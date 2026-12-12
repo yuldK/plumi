@@ -48,16 +48,75 @@ wsc_add_source_filter(wsc_lib_files "domain/view"
     domain/treemap_layout.cpp
     domain/treemap_layout.h)
 
+# application: 도메인 위의 포트다. AI 보조(artifact_advisor)는 v0.1에서 꺼 둔 구현(null_advisor)만 있다.
+wsc_add_source_filter(wsc_lib_files "application"
+    application/artifact_advisor.h
+    application/null_advisor.cpp
+    application/null_advisor.h)
+
 # infrastructure: 파일 시스템 열거와 휴지통이다. Win32만 쓰고 luil은 모른다.
 wsc_add_source_filter(wsc_lib_files "infrastructure/win32"
+    infrastructure/win32/drive_kind.cpp
+    infrastructure/win32/drive_kind.h
+    infrastructure/win32/marker_file_reader.cpp
+    infrastructure/win32/marker_file_reader.h
     infrastructure/win32/recycle_bin.cpp
     infrastructure/win32/recycle_bin.h
     infrastructure/win32/workspace_scanner.cpp
     infrastructure/win32/workspace_scanner.h)
 
+# presentation: luil 화면이다. driver가 상태를 들고, 뷰 빌더가 frame마다 tree를 짓는다.
 wsc_add_source_filter(wsc_lib_files "presentation/app"
-    presentation/cleaner_app.cpp
-    presentation/cleaner_app.h)
+    presentation/app_state.h
+    presentation/cleaner_driver.cpp
+    presentation/cleaner_driver.h
+    presentation/delete_controller.cpp
+    presentation/delete_controller.h
+    presentation/element_kinds.h
+    presentation/intents.h
+    presentation/path_text.cpp
+    presentation/path_text.h
+    presentation/result_relay.cpp
+    presentation/result_relay.h
+    presentation/scan_controller.cpp
+    presentation/scan_controller.h
+    presentation/treemap_model.cpp
+    presentation/treemap_model.h
+    presentation/workspace_view_model.cpp
+    presentation/workspace_view_model.h)
+
+wsc_add_source_filter(wsc_lib_files "presentation/views"
+    presentation/category_colors.cpp
+    presentation/category_colors.h
+    presentation/views/app_caption.cpp
+    presentation/views/app_caption.h
+    presentation/views/artifact_table.cpp
+    presentation/views/artifact_table.h
+    presentation/views/delete_dialogs.cpp
+    presentation/views/delete_dialogs.h
+    presentation/views/detail_card.cpp
+    presentation/views/detail_card.h
+    presentation/views/main_view.cpp
+    presentation/views/main_view.h
+    presentation/views/node_menu.cpp
+    presentation/views/node_menu.h
+    presentation/views/result_card.cpp
+    presentation/views/result_card.h
+    presentation/views/scanning_view.cpp
+    presentation/views/scanning_view.h
+    presentation/views/settings_dialog.cpp
+    presentation/views/settings_dialog.h
+    presentation/views/summary_bar.cpp
+    presentation/views/summary_bar.h
+    presentation/views/view_parts.cpp
+    presentation/views/view_parts.h
+    presentation/views/welcome_view.cpp
+    presentation/views/welcome_view.h)
+
+# 직접 그리는 큰 요소다. 칸 수천 개를 요소 하나가 그린다.
+wsc_add_source_filter(wsc_lib_files "presentation/ui"
+    presentation/ui/treemap_element.cpp
+    presentation/ui/treemap_element.h)
 
 add_library(wsc_lib STATIC ${wsc_lib_files})
 target_include_directories(wsc_lib

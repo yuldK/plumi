@@ -1,0 +1,497 @@
+#include "presentation/ui/treemap_element.h"
+
+#include "presentation/category_colors.h"
+#include "presentation/element_kinds.h"
+#include "presentation/intents.h"
+
+#include "luil/generated/codicons.h"
+#include "luil/ui/draw_primitives.h"
+#include "luil/ui/text_block.h"
+#include "luil/ui/ui_tree.h"
+
+#include "include/core/SkCanvas.h"
+#include "include/core/SkFont.h"
+#include "include/core/SkPaint.h"
+#include "include/core/SkRRect.h"
+#include "include/core/SkRect.h"
+#include "include/core/SkRefCnt.h"
+#include "include/core/SkTypeface.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <utility>
+
+namespace wsc {
+    namespace {
+        // 칸 그림의 치수다(논리 픽셀, docs/design.md 트리맵).
+        constexpr float tile_corner { 2.0f };
+        constexpr float label_font_size { 11.0f };
+        constexpr float label_padding_x { 5.0f };
+        constexpr float label_padding_y { 2.0f };
+        constexpr float label_line_height { 15.0f };
+        constexpr float label_gap { 4.0f };
+        // 이보다 좁거나 낮은 칸은 글을 그리지 않는다(툴팁만).
+        constexpr float label_minimum_width { 22.0f };
+        constexpr float label_minimum_height { 14.0f };
+        constexpr float detail_minimum_width { 96.0f };
+        constexpr float glyph_size { 11.0f };
+        constexpr float glyph_box { 14.0f };
+        constexpr float check_glyph_size { 12.0f };
+        constexpr float selection_ring { 2.0f };
+        constexpr float hover_ring { 2.0f };
+        // 검토(M·A)의 135° 사선 무늬다. 띠 폭과 간격이 각각 4다.
+        constexpr float stripe_period { 8.0f };
+        constexpr float stripe_width { 4.0f };
+        // 보호의 점선 테다.
+        constexpr float dash_length { 3.0f };
+        constexpr float dash_gap { 3.0f };
+        // 여러 줄 툴팁의 치수다(폭 약 250, 11px, 줄 높이 16).
+        constexpr float tooltip_width { 250.0f };
+        constexpr float tooltip_line_height { 16.0f };
+        constexpr std::chrono::milliseconds dwell_delay { 350 };
+
+        [[nodiscard]] SkRect to_sk(const luil::rect_f& box) noexcept
+        {
+            return SkRect::MakeXYWH(box.x, box.y, box.width, box.height);
+        }
+
+        [[nodiscard]] bool contains(const luil::rect_f& box, const float x, const float y) noexcept
+        {
+            return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height;
+        }
+
+        // 여러 줄 툴팁의 내용이다. 첫 줄은 굵은 이름 + 크기, 다음 줄들은 보조 글자다.
+        class tooltip_lines final : public luil::ui_element
+        {
+        public:
+            tooltip_lines(std::u8string name, std::u8string size, std::vector<std::u8string> lines)
+                : ui_element({ kind_mark, u8"tile-tooltip" })
+                , name_ { std::move(name) }
+                , size_ { std::move(size) }
+                , lines_ { std::move(lines) }
+            {
+            }
+
+            [[nodiscard]] float height() const noexcept
+            {
+                return tooltip_line_height * static_cast<float>(lines_.size() + 1);
+            }
+
+            void arrange(const luil::arrange_context& context) override
+            {
+                set_bounds(context.slot);
+            }
+
+            void draw(luil::draw_context& context, const luil::interaction_snapshot&) const override
+            {
+                const luil::rect_f box { bounds() };
+                const float scale { context.scale };
+                const float line { tooltip_line_height * scale };
+                const luil::text_block_style bold { .font = { .size = label_font_size, .weight = luil::font_weight::bold } };
+                const luil::text_block_style regular { .font = { .size = label_font_size } };
+                const SkFont bold_font { luil::make_text_font(context, bold.font) };
+                const float name_width { std::min(box.width, luil::measure_text(name_, bold_font)) };
+                luil::draw_text_block(context, name_, { box.x, box.y, name_width, line }, bold, luil::solid_paint(context.palette.primary_foreground));
+                const float rest { box.width - name_width };
+                if (rest > 0.0f)
+                {
+                    luil::draw_text_block(context, u8" · " + size_, { box.x + name_width, box.y, rest, line }, regular
+                        , luil::solid_paint(context.palette.primary_foreground)
+                    );
+                }
+                float y { box.y + line };
+                for (const std::u8string& text : lines_)
+                {
+                    luil::draw_text_block(context, text, { box.x, y, box.width, line }, regular, luil::solid_paint(context.palette.secondary_foreground));
+                    y += line;
+                }
+            }
+
+        private:
+            std::u8string name_ {};
+            std::u8string size_ {};
+            std::vector<std::u8string> lines_ {};
+        };
+
+        [[nodiscard]] luil::tooltip_config make_tile_tooltip(const treemap_cell& cell)
+        {
+            std::vector<std::u8string> lines {};
+            if (cell.tooltip_class.empty() == false)
+                lines.push_back(cell.tooltip_class);
+            if (cell.tooltip_note.empty() == false)
+                lines.push_back(cell.tooltip_note);
+            auto content { std::make_unique<tooltip_lines>(cell.name, cell.size_text, std::move(lines)) };
+            const float height { content->height() };
+            luil::tooltip_config config {};
+            config.content = std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(std::move(content), { 0.0f, 0.0f, tooltip_width, height }, 1.0f));
+            return config;
+        }
+
+        // 칸 하나의 정체다. 그리지 않는다 — 그리기는 컨테이너가 한 번에 한다.
+        // hover·툴팁·누름·우클릭·머무름과 보조 기술의 list_item을 맡는다.
+        class tile_element final : public luil::ui_element
+        {
+        public:
+            tile_element(const treemap_cell& cell, const bool selected, const bool rich_tooltip)
+                : ui_element({ kind_tile, cell.owner })
+                , name_ { cell.access_name }
+                , key_ { cell.key }
+                , selected_ { selected }
+                , zoomable_ { cell.zoomable }
+            {
+                set_tooltip(cell.tooltip);
+                if (rich_tooltip)
+                    set_tooltip_content(make_tile_tooltip(cell));
+                set_cursor(luil::ui_cursor::hand);
+                set_action(luil::ui_trigger::left_click, luil::make_message_action(select_node_intent { cell.key }));
+                set_action(luil::ui_trigger::double_click, luil::make_message_action(zoom_into_intent { cell.key }));
+                set_action(luil::ui_trigger::right_click, [key = cell.key](const luil::ui_action_context& context) -> std::vector<luil::input_action>
+                    {
+                        return { luil::make_app_action(open_node_menu_intent { key, context.x, context.y }) };
+                    }
+                );
+                set_hover_dwell(luil::hover_dwell_target {
+                    .delay = dwell_delay
+                    , .on_dwell = luil::make_message_action(tile_tooltip_intent { cell.owner, true })
+                    , .on_end = luil::make_message_action(tile_tooltip_intent { cell.owner, false })
+                });
+            }
+
+            void arrange(const luil::arrange_context& context) override
+            {
+                set_bounds(context.slot);
+            }
+
+            void draw(luil::draw_context&, const luil::interaction_snapshot&) const override
+            {
+            }
+
+            [[nodiscard]] luil::access_info accessibility() const override
+            {
+                luil::access_info info { .role = luil::access_role::list_item, .name = name_, .selected = selected_ };
+                // 들어갈 수 있는 폴더는 접힌 항목으로 알린다. 펼치기(UIA Expand)가 그 폴더로 확대한다 — 목록 항목은
+                // 고르기(SelectionItem)를 가져 Invoke가 서지 않으므로, 두 번 누르기와 같은 일을 하는 길이 이것이다.
+                if (zoomable_)
+                    info.expanded = false;
+                return info;
+            }
+
+            [[nodiscard]] std::optional<std::vector<luil::input_action>> access_actions(const luil::access_request& request) const override
+            {
+                if (request.command == luil::access_command::expand && zoomable_)
+                    return std::vector<luil::input_action> { luil::make_app_action(zoom_into_intent { key_ }) };
+                if (request.command == luil::access_command::collapse)
+                    return std::vector<luil::input_action> {};
+                return ui_element::access_actions(request);
+            }
+
+        private:
+            std::u8string name_ {};
+            std::u8string key_ {};
+            bool selected_ { false };
+            bool zoomable_ { false };
+        };
+
+        // 사방에 점선을 긋는다(보호 칸). 모서리가 2라 둥근 길을 따르지 않고 곧은 변만 긋는다.
+        void draw_dashed_rect(SkCanvas& canvas, const SkRect& box, const SkPaint& paint, const float scale)
+        {
+            const float dash { dash_length * scale };
+            const float step { (dash_length + dash_gap) * scale };
+            for (float x { box.left() }; x < box.right(); x += step)
+            {
+                const float end { std::min(x + dash, box.right()) };
+                canvas.drawLine(x, box.top(), end, box.top(), paint);
+                canvas.drawLine(x, box.bottom(), end, box.bottom(), paint);
+            }
+            for (float y { box.top() }; y < box.bottom(); y += step)
+            {
+                const float end { std::min(y + dash, box.bottom()) };
+                canvas.drawLine(box.left(), y, box.left(), end, paint);
+                canvas.drawLine(box.right(), y, box.right(), end, paint);
+            }
+        }
+
+        // 135° 사선 띠를 칸 안에 긋는다(검토).
+        void draw_stripes(SkCanvas& canvas, const SkRect& box, const luil::ui_color color, const float scale)
+        {
+            SkPaint paint { luil::solid_paint(color) };
+            paint.setStyle(SkPaint::kStroke_Style);
+            // 띠는 대각선 방향으로 놓이므로 가로 간격에서 잰 폭을 √2로 나눠 수직 폭이 stripe_width가 되게 한다.
+            paint.setStrokeWidth(stripe_width * scale / 1.41421356f);
+            paint.setAntiAlias(true);
+            const float period { stripe_period * scale };
+            canvas.save();
+            canvas.clipRect(box);
+            for (float start { box.left() - box.height() }; start < box.right(); start += period)
+                canvas.drawLine(start, box.bottom(), start + box.height(), box.top(), paint);
+            canvas.restore();
+        }
+
+        // 칸 글이다. 넓으면 "이름 크기", 좁으면 이름만, 아주 좁으면 없음(툴팁만). 이름은 굵게, 크기는 보조 글자다.
+        // 돌려준 값은 글이 쓴 폭이다.
+        void draw_name_and_size(
+            luil::draw_context& context
+            , const luil::rect_f& box
+            , const std::u8string& name
+            , const std::u8string& size
+            , const std::u8string& suffix
+            , const SkFont& bold_font
+            , const SkFont& regular_font
+        )
+        {
+            const float scale { context.scale };
+            const luil::text_block_style bold { .font = { .size = label_font_size, .weight = luil::font_weight::bold } };
+            const luil::text_block_style regular { .font = { .size = label_font_size } };
+            const float name_width { luil::measure_text(name, bold_font) };
+            const float gap { label_gap * scale };
+            if (name_width >= box.width)
+            {
+                luil::draw_text_block(context, name, box, bold, luil::solid_paint(context.palette.primary_foreground));
+                return;
+            }
+            luil::draw_text_block(context, name, { box.x, box.y, name_width, box.height }, bold, luil::solid_paint(context.palette.primary_foreground));
+            const float size_width { luil::measure_text(size, regular_font) };
+            float x { box.x + name_width + gap };
+            const float right { box.x + box.width };
+            if (x + size_width > right)
+                return;
+            luil::draw_text_block(context, size, { x, box.y, size_width + scale, box.height }, regular, luil::solid_paint(context.palette.secondary_foreground));
+            x += size_width;
+            if (suffix.empty() || x >= right)
+                return;
+            luil::draw_text_block(context, u8" · " + suffix, { x, box.y, right - x, box.height }, regular, luil::solid_paint(context.palette.secondary_foreground));
+        }
+
+        [[nodiscard]] luil::ui_color hover_color(const luil::draw_context& context)
+        {
+            // 시안: 다크는 흰 테, 라이트는 본문 글자색 테다.
+            if (context.theme == luil::color_theme::dark)
+                return luil::make_ui_color(0xff, 0xff, 0xff);
+            return context.palette.primary_foreground;
+        }
+    }
+
+    treemap_element::treemap_element(treemap_view view)
+        : ui_element({ kind_treemap, u8"treemap" })
+        , model_ { std::move(view.model) }
+        , checked_ { std::move(view.checked) }
+    {
+        set_hit_opaque(true);
+        set_access_name(u8"크기 지도");
+        // 칸이 수천 개라 Tab이 칸마다 서면 빠져나갈 수 없다. 묶음 하나로 서고 안은 화살표로 돈다.
+        set_focus_group(luil::focus_axis::both);
+        if (model_ == nullptr)
+            return;
+
+        checked_.resize(model_->cells.size(), 0);
+        // 고른 노드가 칸이면 그 칸, 아니면 그것을 품은 가장 깊은 칸을 표시한다(더 깊어 그려지지 않은 노드).
+        std::size_t best_length { 0 };
+        for (std::size_t index = 0; index < model_->cells.size(); ++index)
+        {
+            const treemap_cell& cell { model_->cells[index] };
+            if (cell.tile.is_other)
+                continue;
+            if (cell.key == view.selected)
+            {
+                selected_ = static_cast<std::ptrdiff_t>(index);
+                selected_exact_ = true;
+                break;
+            }
+            if (view.selected.size() > cell.key.size()
+                && view.selected.starts_with(cell.key)
+                && view.selected[cell.key.size()] == u8'\\'
+                && cell.key.size() >= best_length)
+            {
+                best_length = cell.key.size();
+                selected_ = static_cast<std::ptrdiff_t>(index);
+            }
+        }
+
+        tiles_.reserve(model_->cells.size());
+        for (std::size_t index = 0; index < model_->cells.size(); ++index)
+        {
+            const treemap_cell& cell { model_->cells[index] };
+            const bool selected { selected_exact_ && selected_ == static_cast<std::ptrdiff_t>(index) };
+            auto tile { std::make_unique<tile_element>(cell, selected, cell.owner == view.tooltip_owner) };
+            tiles_.push_back(tile.get());
+            add_child(std::move(tile));
+        }
+        if (selected_exact_)
+            set_focus_entry({ kind_tile, model_->cells[static_cast<std::size_t>(selected_)].owner });
+    }
+
+    void treemap_element::arrange(const luil::arrange_context& context)
+    {
+        set_bounds(context.slot);
+        rects_.clear();
+        if (model_ == nullptr)
+            return;
+        const float scale { context.scale };
+        rects_.reserve(model_->cells.size());
+        for (std::size_t index = 0; index < model_->cells.size(); ++index)
+        {
+            const layout_rect& rect { model_->cells[index].tile.rect };
+            const luil::rect_f box { context.slot.x + rect.x * scale, context.slot.y + rect.y * scale, rect.width * scale, rect.height * scale };
+            rects_.push_back(box);
+            children()[index]->arrange(context.for_child(box));
+        }
+    }
+
+    const luil::ui_element* treemap_element::hit_test(const float x, const float y) const
+    {
+        if (visible() == false || contains(bounds(), x, y) == false)
+            return nullptr;
+        // 칸은 깊이 우선 전위 순서라 뒤에 있는 칸이 더 깊다. 거꾸로 훑어 처음 맞는 칸이 포인터 아래 가장 깊은 칸이다.
+        for (std::size_t index = rects_.size(); index > 0; --index)
+        {
+            if (contains(rects_[index - 1], x, y))
+                return tiles_[index - 1];
+        }
+        return this;
+    }
+
+    void treemap_element::draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const
+    {
+        if (model_ == nullptr || rects_.empty())
+            return;
+        const float scale { context.scale };
+        const float corner { tile_corner * scale };
+        const SkFont bold_font { luil::make_text_font(context, { .size = label_font_size, .weight = luil::font_weight::bold }) };
+        const SkFont regular_font { luil::make_text_font(context, { .size = label_font_size }) };
+        const bool icons { context.codicon_typeface != nullptr };
+        const SkFont glyph_font { icons ? SkFont { sk_ref_sp(context.codicon_typeface), glyph_size * scale } : SkFont {} };
+        const SkFont check_font { icons ? SkFont { sk_ref_sp(context.codicon_typeface), check_glyph_size * scale } : SkFont {} };
+        const luil::text_block_style regular { .font = { .size = label_font_size } };
+        const luil::text_block_style centered { .font = { .size = label_font_size }, .align = luil::text_align::center };
+
+        context.canvas.save();
+        context.canvas.clipRect(to_sk(bounds()));
+        for (std::size_t index = 0; index < rects_.size(); ++index)
+        {
+            const treemap_cell& cell { model_->cells[index] };
+            const luil::rect_f& box { rects_[index] };
+            if (box.width < 1.0f || box.height < 1.0f)
+                continue;
+            const SkRect rect { to_sk(box) };
+            const category_paint colors { category_colors(cell.kind, context.theme, context.palette, cell.inner) };
+
+            // 채움. 검토는 옅은 바탕 위에 진한 사선 띠다.
+            if (colors.stripe != 0)
+            {
+                context.canvas.drawRRect(SkRRect::MakeRectXY(rect, corner, corner), luil::solid_paint(colors.stripe));
+                draw_stripes(context.canvas, rect, colors.fill, scale);
+            }
+            else if (colors.fill != 0)
+            {
+                context.canvas.drawRRect(SkRRect::MakeRectXY(rect, corner, corner), luil::solid_paint(colors.fill));
+            }
+
+            // 테. 1px을 안쪽 반 픽셀에 그어 이웃 칸과 겹치지 않게 한다.
+            SkPaint border { luil::solid_paint(colors.border) };
+            border.setStyle(SkPaint::kStroke_Style);
+            border.setStrokeWidth(scale);
+            const SkRect edge { rect.makeInset(scale / 2.0f, scale / 2.0f) };
+            if (colors.dashed_border)
+                draw_dashed_rect(context.canvas, edge, border, scale);
+            else
+                context.canvas.drawRRect(SkRRect::MakeRectXY(edge, corner, corner), border);
+
+            const bool protected_tile { cell.kind == display_class::protected_ && cell.inner == false };
+            const bool checked { index < checked_.size() && checked_[index] != 0 };
+            float text_left { box.x + label_padding_x * scale };
+            float text_right { box.x + box.width - label_padding_x * scale };
+            if (checked && icons)
+                text_right -= glyph_box * scale;
+
+            if (cell.tile.is_group)
+            {
+                // 폴더 칸의 헤더 띠(18): 이름 굵게 + 크기 + 설명. 보호면 자물쇠를 앞에 둔다.
+                const float band { std::max(0.0f, (cell.tile.content.y - cell.tile.rect.y) * scale) };
+                const luil::rect_f header { text_left, box.y + label_padding_y * scale * 0.5f, std::max(0.0f, text_right - text_left), band - label_padding_y * scale * 0.5f };
+                if (header.width > label_minimum_width * scale && header.height > 0.0f)
+                {
+                    luil::rect_f text_box { header };
+                    if (protected_tile && icons)
+                    {
+                        luil::draw_centered_glyph(context.canvas, luil::codicons::icon_lock, { text_box.x, text_box.y, glyph_box * scale, text_box.height }, glyph_font
+                            , luil::solid_paint(context.palette.secondary_foreground)
+                        );
+                        text_box.x += glyph_box * scale;
+                        text_box.width = std::max(0.0f, text_box.width - glyph_box * scale);
+                    }
+                    draw_name_and_size(context, text_box, cell.name, cell.size_text, cell.detail, bold_font, regular_font);
+                }
+            }
+            else if (cell.tile.is_other)
+            {
+                if (box.width >= 16.0f * scale && box.height >= label_minimum_height * scale)
+                    luil::draw_text_block(context, cell.name, box, centered, luil::solid_paint(context.palette.secondary_foreground));
+            }
+            else if (box.width >= label_minimum_width * scale && box.height >= label_minimum_height * scale)
+            {
+                const float line { label_line_height * scale };
+                luil::rect_f first { text_left, box.y + label_padding_y * scale, std::max(0.0f, text_right - text_left), std::min(line, box.height) };
+                if (protected_tile && icons && first.width > glyph_box * scale * 2.0f)
+                {
+                    luil::draw_centered_glyph(context.canvas, luil::codicons::icon_lock, { first.x, first.y, glyph_box * scale, first.height }, glyph_font
+                        , luil::solid_paint(context.palette.secondary_foreground)
+                    );
+                    first.x += glyph_box * scale;
+                    first.width -= glyph_box * scale;
+                }
+                // 칸이 높으면 크기 뒤에 설명을 잇지 않고 둘째 줄로 내린다(시안의 "skia-prep 629 MB / 의존성 캐시 · …").
+                // 좁은 칸의 둘째 줄은 "스…"처럼 읽히지 않는 조각만 남긴다. 설명이 읽힐 만한 폭에서만 내린다.
+                const bool second_line { box.height >= (label_padding_y * 2.0f + label_line_height * 2.0f) * scale
+                    && box.width >= detail_minimum_width * scale
+                    && cell.detail.empty() == false
+                };
+                draw_name_and_size(context, first, cell.name, cell.size_text, second_line ? std::u8string {} : cell.detail, bold_font, regular_font);
+                if (second_line)
+                {
+                    const luil::rect_f next { box.x + label_padding_x * scale, first.y + line, std::max(0.0f, box.x + box.width - label_padding_x * scale - (box.x + label_padding_x * scale)), line };
+                    luil::draw_text_block(context, cell.detail, next, regular, luil::solid_paint(context.palette.primary_foreground));
+                }
+            }
+
+            if (checked && icons && box.width >= glyph_box * scale * 2.0f && box.height >= glyph_box * scale)
+            {
+                const luil::rect_f mark { box.x + box.width - glyph_box * scale - 2.0f * scale, box.y + 2.0f * scale, glyph_box * scale, glyph_box * scale };
+                luil::draw_centered_glyph(context.canvas, luil::codicons::icon_check, mark, check_font, luil::solid_paint(context.palette.primary_foreground));
+            }
+        }
+
+        // hover: 안쪽 2px 테. 칸 자식 id로 어느 칸인지 안다.
+        if (interaction.hovered.kind == kind_tile)
+        {
+            if (const auto found { model_->by_owner.find(interaction.hovered.owner) }; found != model_->by_owner.end() && found->second < rects_.size())
+            {
+                const float width { hover_ring * scale };
+                SkPaint ring { luil::solid_paint(hover_color(context)) };
+                ring.setStyle(SkPaint::kStroke_Style);
+                ring.setStrokeWidth(width);
+                const SkRect inner { to_sk(rects_[found->second]).makeInset(width / 2.0f, width / 2.0f) };
+                context.canvas.drawRRect(SkRRect::MakeRectXY(inner, corner, corner), ring);
+            }
+        }
+        context.canvas.restore();
+
+        // 고른 칸: 바깥 2px accent 테. 칸 사이 틈(2)으로 나가므로 영역 자르기 밖에서 긋는다.
+        // 고른 노드가 칸으로 그려지지 않았으면 그것을 품은 칸에 1px 테만 둔다.
+        if (selected_ >= 0 && static_cast<std::size_t>(selected_) < rects_.size())
+        {
+            const float width { (selected_exact_ ? selection_ring : 1.0f) * scale };
+            SkPaint ring { luil::solid_paint(context.palette.accent) };
+            ring.setStyle(SkPaint::kStroke_Style);
+            ring.setStrokeWidth(width);
+            ring.setAntiAlias(true);
+            const SkRect outer { to_sk(rects_[static_cast<std::size_t>(selected_)]).makeOutset(width / 2.0f, width / 2.0f) };
+            context.canvas.drawRRect(SkRRect::MakeRectXY(outer, corner + width / 2.0f, corner + width / 2.0f), ring);
+        }
+    }
+
+    luil::access_info treemap_element::accessibility() const
+    {
+        return { .role = luil::access_role::list, .name = u8"크기 지도" };
+    }
+}

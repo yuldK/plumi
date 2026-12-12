@@ -1,0 +1,170 @@
+#pragma once
+
+// 여러 화면이 같이 쓰는 작은 조립기와 직접 그리는 표시 요소다.
+//
+// 직접 그리는 요소는 그림 자체가 정보인 것만 둔다(분류 색 칩, 배지, 고정폭 근거 상자, 표의 크기 막대).
+// 색은 값이 아니라 (팔레트, 테마) 선택자로 받는다 — 분류 색의 알파가 테마마다 달라 팔레트만으로는 정할 수 없다.
+
+#include "domain/artifact_model.h"
+#include "presentation/element_kinds.h"
+
+#include "luil/text/font_style.h"
+#include "luil/theme/ui_theme.h"
+#include "luil/ui/dialog_elements.h"
+#include "luil/ui/label_element.h"
+#include "luil/ui/stack_element.h"
+#include "luil/ui/text_block.h"
+#include "luil/ui/ui_element.h"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace wsc {
+    using theme_color = std::function<luil::ui_color(const luil::ui_color_palette&, luil::color_theme)>;
+
+    // 글 한 줄(또는 wrap)이다. 잘린 글은 툴팁으로 되살리고, 누를 수 없으니 아래 클릭을 먹지 않는다.
+    [[nodiscard]] std::unique_ptr<luil::label_element> make_label(
+        std::u8string owner
+        , std::u8string text
+        , float size = 12.0f
+        , luil::label_color_role role = luil::label_color_role::primary
+        , luil::font_weight weight = luil::font_weight::regular
+    );
+
+    [[nodiscard]] std::unique_ptr<luil::stack_element> make_row(std::u8string owner, float spacing, luil::edge_insets padding = {});
+    [[nodiscard]] std::unique_ptr<luil::stack_element> make_column(std::u8string owner, float spacing, luil::edge_insets padding = {});
+
+    // 아이콘만 있는 단추다. 툴팁이 곧 이름이다.
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, char32_t glyph, std::u8string tooltip, luil::ui_action action, bool enabled = true);
+
+    // 글자 단추다(add_fit으로 담는다).
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_text_button(
+        std::u8string owner
+        , std::u8string text
+        , luil::text_button_visual visual
+        , char32_t glyph
+        , luil::ui_action action
+        , bool enabled = true
+        , bool default_button = false
+    );
+
+    // codicon 글리프 하나다. description이 비면 장식(보조 기술에서 접힘)이다.
+    class glyph_mark final : public luil::ui_element
+    {
+    public:
+        glyph_mark(std::u8string owner, char32_t glyph, float size, theme_color color, std::u8string description = {});
+
+        void arrange(const luil::arrange_context& context) override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        char32_t glyph_ { 0 };
+        float size_ { 16.0f };
+        theme_color color_ {};
+        std::u8string description_ {};
+    };
+
+    // 범례 한 칸: 10×10 분류 색 칩 + "확실 925 MB"(11px 보조 글자).
+    class legend_item final : public luil::ui_element
+    {
+    public:
+        legend_item(std::u8string owner, display_class kind, std::u8string text);
+
+        void arrange(const luil::arrange_context& context) override;
+        [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        display_class kind_ { display_class::other };
+        std::u8string text_ {};
+    };
+
+    // 알약 모양 배지다. 바탕·글자 색을 테마 선택자로 받는다(확실 배지의 다크 분홍 글자처럼 팔레트에 없는 색).
+    class pill_badge final : public luil::ui_element
+    {
+    public:
+        pill_badge(std::u8string owner, std::u8string text, theme_color background, theme_color foreground);
+
+        [[nodiscard]] static constexpr float height() noexcept
+        {
+            return 18.0f;
+        }
+
+        void arrange(const luil::arrange_context& context) override;
+        [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        std::u8string text_ {};
+        theme_color background_ {};
+        theme_color foreground_ {};
+    };
+
+    // 고정폭 글 상자의 한 줄이다. lead(규칙 ID)는 강조색으로 먼저 그린다.
+    struct mono_line
+    {
+        std::u8string lead {};
+        std::u8string text {};
+    };
+
+    // 고정폭 11px, 줄 높이 17의 상자다(근거 목록, 스캔 중 현재 경로). 바탕은 window_background, 모서리 3.
+    class mono_box final : public luil::ui_element
+    {
+    public:
+        mono_box(std::u8string owner, std::vector<mono_line> lines, luil::text_elide elide, theme_color lead_color = {});
+
+        // 줄 수에 맞는 높이다(논리 픽셀).
+        [[nodiscard]] static float height_for(std::size_t line_count) noexcept;
+
+        void arrange(const luil::arrange_context& context) override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        std::vector<mono_line> lines_ {};
+        luil::text_elide elide_ { luil::text_elide::end };
+        theme_color lead_color_ {};
+        std::u8string joined_ {};
+    };
+
+    // 한 줄 글이다. 색을 테마 선택자로 받는다(표의 등급·비용 글자).
+    class colored_text final : public luil::ui_element
+    {
+    public:
+        colored_text(luil::ui_element_id id, std::u8string text, float size, luil::text_align align, theme_color color, luil::font_weight weight = luil::font_weight::regular);
+
+        void arrange(const luil::arrange_context& context) override;
+        [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        std::u8string text_ {};
+        float size_ { 12.0f };
+        luil::text_align align_ { luil::text_align::start };
+        theme_color color_ {};
+        luil::font_weight weight_ { luil::font_weight::regular };
+    };
+
+    // 표의 크기 칸이다. 오른쪽에 크기 글, 그 왼쪽에 행 크기 비율의 4px 막대를 분류 색으로 그린다.
+    class size_cell final : public luil::ui_element
+    {
+    public:
+        size_cell(luil::ui_element_id id, std::u8string text, float fraction, display_class kind, bool dimmed);
+
+        void arrange(const luil::arrange_context& context) override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        std::u8string text_ {};
+        float fraction_ { 0.0f };
+        display_class kind_ { display_class::other };
+        bool dimmed_ { false };
+    };
+}

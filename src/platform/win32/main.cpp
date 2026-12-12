@@ -1,59 +1,90 @@
-// luil 최소 앱이다: 창 하나, custom caption, 라벨 하나, 버튼 하나.
+// Workspace Cleaner의 진입점이다. 조립과 실행뿐이다.
 //
-// 파일 구성
-//   main.cpp       — 이 파일. 조립과 실행뿐이다.
-//   hello_app.h    — 앱 쪽 절반의 선언 (kind·메시지·driver·delegate)과 경계 설명.
-//   hello_app.cpp  — 구현. 상태 변경(handle)과 화면 만들기(make_frame).
-//
-// 실행 흐름
-//   1. run_application_window가 창을 만들고 스레드 셋을 조립한다.
-//      - logic thread: driver가 메시지를 처리하고 frame을 게시한다.
-//      - input thread: hit test와 상호작용 상태 기계를 돌린다.
-//      - UI thread(이 함수): 창 메시지 루프와 그리기.
-//   2. 버튼 클릭 → 액션이 increment_intent를 반환 → logic으로 배달
-//      → handle이 상태 변경 → make_frame이 새 tree 게시 → 화면 갱신.
-//   3. 창을 닫으면 종료 신호(close_intent)가 돌고 스레드가 순서대로 정리된다.
-//
-// 자세한 안내는 docs/how-to-start.md에 있다.
+// 명령줄
+//   workspace-cleaner.exe [<작업 영역 폴더>] [--theme=system|light|dark] [--position=x,y]
+//   - 첫 위치 인자는 시작하자마자 여는 작업 영역이다. 상대 경로는 지금 폴더 기준으로 푼다.
+//     UI 자동화가 폴더 대화상자를 거치지 않고 화면을 띄우는 길이기도 하다.
+//   - --theme는 시스템 설정 대신 테마를 고정한다(시안 비교, 스크린샷).
+//   - --position은 창이 뜰 자리다(물리 픽셀).
 
-#include "presentation/cleaner_app.h"
+#include "platform/win32/resources/resource_ids.h"
+#include "presentation/cleaner_driver.h"
+#include "presentation/views/app_caption.h"
+
+#include "luil/text/fonts.h"
 
 #include <windows.h>
 
 #include <string>
 #include <string_view>
+#include <utility>
+
+namespace {
+    [[nodiscard]] wsc::cleaner_options command_line_options(luil::win32::window_config& config)
+    {
+        wsc::cleaner_options options {};
+        const auto arguments { luil::win32::command_line_arguments() };
+        if (arguments.has_value() == false)
+            return options;
+
+        constexpr std::u8string_view theme_prefix { u8"--theme=" };
+        constexpr std::u8string_view position_prefix { u8"--position=" };
+        // 0번은 실행 파일 경로다.
+        for (std::size_t index = 1; index < arguments->size(); ++index)
+        {
+            const std::u8string& argument { (*arguments)[index] };
+            if (argument.starts_with(theme_prefix))
+            {
+                const std::u8string_view value { std::u8string_view { argument }.substr(theme_prefix.size()) };
+                if (value == u8"light")
+                    options.theme = luil::theme_preference::light;
+                else if (value == u8"dark")
+                    options.theme = luil::theme_preference::dark;
+                else
+                    options.theme = luil::theme_preference::system;
+            }
+            else if (argument.starts_with(position_prefix))
+            {
+                config.initial_position = luil::win32::parse_window_position(std::u8string_view { argument }.substr(position_prefix.size()));
+            }
+            else if (argument.starts_with(u8"--") == false && options.initial_workspace.empty())
+            {
+                options.initial_workspace = argument;
+            }
+        }
+        return options;
+    }
+}
 
 int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
 {
     // DPI 인지는 창을 만들기 전에 한 번 켠다.
     luil::win32::enable_per_monitor_dpi_awareness();
-    // COM STA는 TSF(텍스트 입력)·파일 dialog가 요구한다.
-    // 이 예제는 텍스트 입력이 없지만 켜 두는 것이 관례다.
+    // 파일 대화상자·탐색기 열기·OS 끌어 놓기·UIA가 COM STA를 요구한다.
     const luil::win32::com_sta_scope com {};
+    // Segoe UI를 먼저 두고 한글은 글자 단위 대체(맑은 고딕)에 맡긴다. 시안(.dc.html)의 글꼴 순서다.
+    //  - 맑은 고딕이 앞이면 U+005C가 ₩로 그려져 경로(S:\Lusain\...)가 다른 글자로 읽힌다. 경로를 보이는 앱이라 받아들일 수 없다.
+    luil::set_ui_typeface_families({ u8"Segoe UI", u8"Malgun Gothic" });
 
-    // 창의 겉모습과 정책이다. 길이는 전부 논리 96 DPI 기준 px다.
     luil::win32::window_config config {};
     config.class_name = L"WorkspaceCleaner.Window";
-    config.caption.title = u8"Workspace Cleaner";
-    config.caption.minimize_tooltip = u8"Minimize";
-    config.caption.maximize_tooltip = u8"Maximize or restore";
-    config.caption.close_tooltip = u8"Close";
-    config.initial_width = 800;
-    config.initial_height = 500;
+    config.icon_resource = IDI_WSC_APP;
+    // caption 값은 한 함수에서만 짓는다. 비클라이언트 판정과 tree의 caption이 같은 치수를 본다.
+    config.caption = wsc::make_app_caption(nullptr);
+    config.initial_width = 1280;
+    config.initial_height = 800;
+    config.minimum_client_width = 960;
+    config.minimum_client_height = 600;
+    // 폴더를 창에 끌어 놓으면 그 폴더를 연다 (`cleaner_delegate::on_file_dropped`).
+    config.accept_file_drop = true;
 
-    // --position=x,y 로 창이 뜰 자리를 정한다 (물리 픽셀, 음수도 된다).
-    // 읽지 못하면 그냥 두어 OS가 정한다.
-    if (const auto arguments { luil::win32::command_line_arguments() }; arguments.has_value())
-        for (const std::u8string& argument : *arguments)
-            if (argument.starts_with(u8"--position="))
-                config.initial_position = luil::win32::parse_window_position(std::u8string_view { argument }.substr(11));
-
-    // 앱의 세 조각을 꽂는다.
-    // policy는 텍스트 입력·휠·단축키가 생길 때 구현한다 — 없으면 nullptr로 둔다.
-    wsc::cleaner_driver driver {};
-    wsc::cleaner_delegate delegate {};
+    // driver·policy·delegate는 창이 도는 동안 살아 있어야 한다.
+    wsc::cleaner_driver driver { command_line_options(config) };
+    wsc::cleaner_policy policy {};
+    wsc::cleaner_delegate delegate { &driver.relay() };
     luil::win32::window_environment environment {};
     environment.driver = &driver;
+    environment.policy = &policy;
     environment.delegate = &delegate;
 
     // 메시지 루프가 끝날 때까지 여기서 돈다. 반환값이 프로세스 종료 코드다.

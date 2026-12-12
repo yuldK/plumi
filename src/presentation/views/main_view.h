@@ -1,0 +1,42 @@
+#pragma once
+
+// 작업 영역 틀이다(S1 스캔 중, S2 메인): 탐색 막대 · 정보 막대 · [트리맵 자리 | 분할 손잡이 | 오른쪽 패널] · 요약 막대.
+// 단계에 따라 트리맵 자리와 오른쪽 패널의 내용만 바뀐다.
+
+#include "presentation/app_state.h"
+#include "presentation/treemap_model.h"
+
+#include "luil/ui/info_bar_element.h"
+#include "luil/ui/ui_element.h"
+
+#include <memory>
+#include <vector>
+
+namespace wsc {
+    inline constexpr float minimum_panel_width { 320.0f };
+    inline constexpr float maximum_panel_width { 640.0f };
+    // 트리맵 자리가 이보다 좁아지지 않게 패널 폭을 묶는다.
+    inline constexpr float minimum_treemap_width { 300.0f };
+
+    // 작업 영역 틀에 뜨는 정보 막대들이다. 정리 결과(S5)가 있으면 그 막대가 맨 위다.
+    [[nodiscard]] std::vector<workspace_notice> workspace_notices(const app_state& state);
+
+    // 트리맵이 받을 자리의 크기다(논리 픽셀). width·height는 작업 영역 틀이 받는 크기(caption 아래)다.
+    // 배치 캐시의 키이므로 틀을 지을 때와 같은 식으로 센다 — 정보 막대 높이는 `measure`로 재어 고정 길이로 담는다.
+    [[nodiscard]] luil::size_f treemap_area_size(const app_state& state, float width, float height, float scale);
+
+    // width는 작업 영역 틀의 폭(논리 픽셀)이다. treemap은 메인 단계에서 그릴 칸 모델이다.
+    [[nodiscard]] std::unique_ptr<luil::ui_element> build_workspace_view(
+        const app_state& state
+        , float width
+        , float scale
+        , std::shared_ptr<const treemap_model> treemap
+    );
+
+    // 알림 하나의 정보 막대다. 시작 화면도 스캔 실패를 같은 막대로 알린다.
+    [[nodiscard]] luil::info_bar_config make_notice_config(const workspace_notice& notice);
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_notice_bar(const workspace_notice& notice);
+
+    // 패널 폭을 범위와 창 폭에 맞춰 다듬는다. driver가 끌기를 받을 때와 그릴 때 같은 규칙을 쓴다.
+    [[nodiscard]] float clamp_panel_width(float panel_width, float window_width) noexcept;
+}

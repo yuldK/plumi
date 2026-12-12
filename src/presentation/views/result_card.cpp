@@ -1,0 +1,197 @@
+#include "presentation/views/result_card.h"
+
+#include "domain/size_format.h"
+#include "presentation/intents.h"
+#include "presentation/views/view_parts.h"
+
+#include "luil/generated/codicons.h"
+#include "luil/ui/panel_element.h"
+#include "luil/ui/scroll_area_element.h"
+
+#include <utility>
+
+namespace wsc {
+    namespace {
+        // 카드의 치수다(논리 픽셀, Result 시안).
+        constexpr float padding_x { 14.0f };
+        constexpr float padding_y { 12.0f };
+        constexpr float title_height { 20.0f };
+        constexpr float subtitle_height { 16.0f };
+        constexpr float header_height { 24.0f };
+        constexpr float row_height { 48.0f };
+        constexpr float glyph_width { 22.0f };
+        constexpr float note_height { 22.0f };
+        constexpr float footer_height { 44.0f };
+
+        [[nodiscard]] theme_color outcome_color(const delete_outcome outcome)
+        {
+            switch (outcome)
+            {
+            case delete_outcome::recycled:
+                return [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; };
+            case delete_outcome::permanent_fallback:
+            case delete_outcome::skipped_revalidation:
+                return [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; };
+            case delete_outcome::failed:
+                return [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.error_accent; };
+            case delete_outcome::cancelled:
+                break;
+            }
+            return [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; };
+        }
+
+        [[nodiscard]] char32_t outcome_glyph(const delete_outcome outcome)
+        {
+            switch (outcome)
+            {
+            case delete_outcome::recycled:
+                return luil::codicons::icon_pass;
+            case delete_outcome::permanent_fallback:
+            case delete_outcome::skipped_revalidation:
+                return luil::codicons::icon_warning;
+            case delete_outcome::failed:
+                return luil::codicons::icon_error;
+            case delete_outcome::cancelled:
+                break;
+            }
+            return luil::codicons::icon_circle_slash;
+        }
+
+        [[nodiscard]] std::u8string outcome_text(const result_row& row)
+        {
+            std::u8string text { delete_outcome_name(row.outcome) };
+            // 이동·취소는 이름으로 충분하다. 나머지는 왜 그렇게 되었는지를 붙인다.
+            if (row.outcome != delete_outcome::recycled && row.outcome != delete_outcome::cancelled && row.message.empty() == false)
+                text += u8" — " + row.message;
+            return text;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_row_element(const result_row& row, const std::size_t index)
+        {
+            const std::u8string owner { u8"result-row-" + format_count(index) };
+            auto line { make_row(owner, 6.0f) };
+            line->add(std::make_unique<glyph_mark>(owner + u8"-glyph", outcome_glyph(row.outcome), 15.0f, outcome_color(row.outcome), std::u8string { delete_outcome_name(row.outcome) })
+                , { .length = glyph_width, .cross_length = 20.0f }
+            );
+            auto text { make_column(owner + u8"-text", 2.0f) };
+            text->add(make_label(owner + u8"-path", row.path, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold), 18.0f);
+            const luil::label_color_role role { row.outcome == delete_outcome::failed ? luil::label_color_role::error : luil::label_color_role::dim };
+            text->add(make_label(owner + u8"-outcome", outcome_text(row), 11.0f, role), 16.0f);
+            line->add(std::move(text), { .weight = 1.0f, .cross_length = 36.0f, .minimum = 0.0f });
+            line->add_fit(make_label(owner + u8"-size", format_bytes(row.bytes), 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+            return line;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_badge(std::u8string owner, std::u8string text, theme_color color)
+        {
+            theme_color background { [color](const luil::ui_color_palette& palette, const luil::color_theme theme) { return luil::with_alpha(color(palette, theme), 0.2f); } };
+            return std::make_unique<pill_badge>(std::move(owner), std::move(text), std::move(background), std::move(color));
+        }
+    }
+
+    workspace_notice make_result_notice(const delete_result_view& result)
+    {
+        const std::size_t total { result.rows.size() };
+        const std::size_t not_moved { total - std::min(total, result.moved_count + result.permanent_count) };
+        workspace_notice notice {};
+        notice.key = std::u8string { result_notice_key };
+        notice.severity = not_moved == 0 && result.permanent_count == 0 ? luil::ui_severity::success : luil::ui_severity::warning;
+        notice.title = format_bytes(result.moved_bytes) + u8"를 휴지통으로 옮겼습니다";
+        // 실패와 취소·건너뜀은 따로 말한다. 취소한 항목을 "실패"라 하면 사용자가 잠금·권한을 찾아 헤맨다.
+        if (result.failed_count > 0)
+            notice.title += u8" — " + format_count(total) + u8"개 중 " + format_count(result.failed_count) + u8"개는 실패했습니다";
+        if (result.skipped_count > 0)
+            notice.title += (result.failed_count > 0 ? u8", " : u8" — ") + format_count(result.skipped_count) + u8"개는 옮기지 않았습니다(취소·건너뜀)";
+        notice.message = u8"휴지통을 비우기 전까지 디스크 공간은 확보되지 않습니다.";
+        if (result.permanent_count > 0)
+            notice.message = u8"영구 삭제로 처리된 항목 " + format_count(result.permanent_count) + u8"개는 휴지통에서 되살릴 수 없습니다. " + notice.message;
+        return notice;
+    }
+
+    std::unique_ptr<luil::ui_element> build_result_card(const app_state& state)
+    {
+        auto column { make_column(u8"result-column", 0.0f, luil::edge_insets::symmetric(padding_x, padding_y)) };
+        if (state.delete_result.has_value() == false)
+            return column;
+        const delete_result_view& result { *state.delete_result };
+
+        auto title { make_row(u8"result-title-row", 8.0f) };
+        title->add_fit(make_label(u8"result-title", u8"정리 결과", 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
+        title->add_fit(make_badge(u8"result-badge-moved", u8"이동 " + format_count(result.moved_count) + u8"개"
+            , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
+        ));
+        if (result.permanent_count > 0)
+        {
+            title->add_fit(make_badge(u8"result-badge-permanent", u8"영구 삭제 " + format_count(result.permanent_count) + u8"개"
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
+            ));
+        }
+        if (result.failed_count > 0)
+        {
+            title->add_fit(make_badge(u8"result-badge-failed", u8"실패 " + format_count(result.failed_count) + u8"개"
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.error_accent; }
+            ));
+        }
+        if (result.skipped_count > 0)
+        {
+            title->add_fit(make_badge(u8"result-badge-skipped", u8"취소·건너뜀 " + format_count(result.skipped_count) + u8"개"
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+            ));
+        }
+        title->add_flexible_gap();
+        column->add(std::move(title), title_height);
+        column->add(make_label(u8"result-subtitle", u8"휴지통으로 이동 · " + result.workspace_path, 11.0f, luil::label_color_role::dim), subtitle_height);
+        column->add_gap(8.0f);
+
+        auto header { make_row(u8"result-header", 6.0f) };
+        header->add_gap(glyph_width);
+        header->add_flexible(make_label(u8"result-header-item", u8"항목", 11.0f, luil::label_color_role::dim));
+        header->add_fit(make_label(u8"result-header-size", u8"크기", 11.0f, luil::label_color_role::dim));
+        luil::panel_config header_panel {};
+        header_panel.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
+        header_panel.border_sides = { .top = false, .right = false, .bottom = true, .left = false };
+        auto header_frame { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"result-header-panel" }, std::move(header_panel)) };
+        header_frame->set_content(std::move(header));
+        column->add(std::move(header_frame), header_height);
+
+        auto rows { make_column(u8"result-rows", 0.0f) };
+        for (std::size_t index = 0; index < result.rows.size(); ++index)
+            rows->add(make_row_element(result.rows[index], index), row_height);
+        luil::scroll_area_config scroll {};
+        scroll.owner = u8"result-scroll";
+        scroll.content_height = row_height * static_cast<float>(result.rows.size());
+        scroll.scroll_offset = state.result_scroll;
+        scroll.scroll = [](const float delta) { return luil::make_app_action(result_scroll_intent { delta }); };
+        scroll.scroll_to = [](const float offset) { return luil::make_app_action(result_scroll_to_intent { offset }); };
+        auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
+        area->set_content(std::move(rows));
+        area->set_access_name(u8"정리한 항목");
+        column->add_flexible(std::move(area));
+
+        std::u8string permanent { result.permanent_count == 0
+            ? std::u8string { u8"영구 삭제로 처리된 항목 없음" }
+            : u8"영구 삭제로 처리된 항목 " + format_count(result.permanent_count) + u8"개 — 휴지통에서 되살릴 수 없습니다"
+        };
+        auto note { make_row(u8"result-note", 6.0f) };
+        note->add(std::make_unique<glyph_mark>(u8"result-note-glyph", result.permanent_count == 0 ? luil::codicons::icon_info : luil::codicons::icon_warning, 14.0f
+                , [warning = result.permanent_count > 0](const luil::ui_color_palette& palette, luil::color_theme) { return warning ? palette.warning_accent : palette.secondary_foreground; }
+            ), { .length = 16.0f, .cross_length = 16.0f }
+        );
+        note->add_flexible(make_label(u8"result-permanent", std::move(permanent), 11.0f, luil::label_color_role::dim));
+        column->add(std::move(note), note_height);
+
+        auto footer { make_row(u8"result-footer", 8.0f) };
+        footer->add_flexible(make_label(u8"result-footer-hint"
+            , result.rescanned ? std::u8string { u8"작업 영역을 다시 스캔했습니다." } : std::u8string { u8"닫으면 작업 영역을 다시 스캔합니다." }
+            , 11.0f, luil::label_color_role::dim
+        ));
+        footer->add_fit(make_text_button(u8"result-close", u8"닫기", luil::text_button_visual::accent, 0
+            , luil::make_message_action(close_result_intent {})
+            , state.stage != app_stage::scanning
+            // 모달이 떠 있으면 Enter의 자리는 모달의 기본 단추다. 뒤에 남은 이 단추가 기본을 겹쳐 쥐지 않게 한다.
+            , state.modal == modal_kind::none
+        ));
+        column->add(std::move(footer), footer_height);
+        return column;
+    }
+}

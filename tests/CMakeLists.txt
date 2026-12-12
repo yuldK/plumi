@@ -1,9 +1,10 @@
-# domain·infrastructure 단위 test다. 외부 프레임워크 없이 tests/test_support.h로 돈다.
+# domain·infrastructure 단위 test와 트리맵 모델·요소의 presentation test다. 외부 프레임워크 없이 tests/test_support.h로 돈다.
 # recycle_bin_smoke.cpp는 실제 휴지통을 쓰므로 등록하지 않는다 — fixture에서 손으로만 돌린다.
 set(wsc_test_files)
 wsc_add_source_filter(wsc_test_files "tests"
     classifier_tests.cpp
     delete_plan_tests.cpp
+    presentation_tests.cpp
     scanner_tests.cpp
     test_main.cpp
     test_support.h

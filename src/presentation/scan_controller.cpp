@@ -1,0 +1,152 @@
+#include "presentation/scan_controller.h"
+
+#include "domain/classifier.h"
+#include "infrastructure/win32/marker_file_reader.h"
+#include "presentation/intents.h"
+
+#include "luil/app/platform_services.h"
+
+#include <algorithm>
+#include <exception>
+#include <stop_token>
+#include <utility>
+
+namespace wsc {
+    namespace {
+        // 스캐너의 기본값과 같은 식이다. 진행 카드의 "스레드 N개"에 보인다.
+        [[nodiscard]] unsigned default_thread_count() noexcept
+        {
+            const unsigned hardware { std::thread::hardware_concurrency() };
+            return std::clamp(hardware == 0 ? 2U : hardware, 2U, 8U);
+        }
+
+        [[nodiscard]] std::u8string exception_text(const std::exception& error)
+        {
+            const char* const what { error.what() };
+            std::u8string text { u8"스캔하지 못했습니다: " };
+            for (const char* cursor { what }; cursor != nullptr && *cursor != '\0'; ++cursor)
+                text.push_back(static_cast<char8_t>(*cursor));
+            return text;
+        }
+    }
+
+    scan_controller::scan_controller(post_function post)
+        : post_ { std::move(post) }
+        , progress_ { std::make_shared<scan_progress>() }
+    {
+    }
+
+    scan_controller::~scan_controller()
+    {
+        stop();
+    }
+
+    std::uint64_t scan_controller::start(std::wstring root_path, const classify_options options)
+    {
+        stop();
+        ++generation_;
+        thread_count_ = default_thread_count();
+        progress_ = std::make_shared<scan_progress>();
+
+        const std::uint64_t generation { generation_ };
+        const unsigned threads { thread_count_ };
+        worker_ = std::jthread { [post = post_, progress = progress_, generation, threads, options, root = std::move(root_path)](const std::stop_token stop)
+            {
+                scan_finished_intent finished {};
+                finished.generation = generation;
+                try
+                {
+                    // 사용자를 기다리게 하지 않는 일이다. 실패해도 스캔은 그대로 한다.
+                    static_cast<void>(luil::set_background_priority(true));
+                    scan_options scan {};
+                    scan.root_path = root;
+                    scan.thread_count = threads;
+                    auto result { std::make_shared<scan_result>(scan_workspace(scan, *progress, stop)) };
+                    if (result->cancelled || stop.stop_requested())
+                    {
+                        finished.cancelled = true;
+                    }
+                    else
+                    {
+                        auto classes { std::make_shared<classification>(classify(*result, options, make_marker_file_reader())) };
+                        finished.cancelled = stop.stop_requested();
+                        finished.result = std::move(result);
+                        finished.classes = std::move(classes);
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    finished.error = exception_text(error);
+                }
+                catch (...)
+                {
+                    finished.error = u8"스캔하지 못했습니다: 알 수 없는 오류입니다.";
+                }
+                if (post != nullptr)
+                    post(luil::app_message { std::move(finished) });
+            }
+        };
+        return generation;
+    }
+
+    std::uint64_t scan_controller::reclassify(std::shared_ptr<const scan_result> result, const classify_options options)
+    {
+        stop();
+        ++generation_;
+        const std::uint64_t generation { generation_ };
+        worker_ = std::jthread { [post = post_, generation, options, result = std::move(result)](const std::stop_token stop)
+            {
+                scan_finished_intent finished {};
+                finished.generation = generation;
+                try
+                {
+                    if (result == nullptr)
+                    {
+                        finished.error = u8"다시 분류할 결과가 없습니다.";
+                    }
+                    else
+                    {
+                        auto classes { std::make_shared<classification>(classify(*result, options, make_marker_file_reader())) };
+                        finished.cancelled = stop.stop_requested();
+                        finished.result = result;
+                        finished.classes = std::move(classes);
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    finished.error = exception_text(error);
+                }
+                catch (...)
+                {
+                    finished.error = u8"분류하지 못했습니다: 알 수 없는 오류입니다.";
+                }
+                if (post != nullptr)
+                    post(luil::app_message { std::move(finished) });
+            }
+        };
+        return generation;
+    }
+
+    void scan_controller::cancel() noexcept
+    {
+        worker_.request_stop();
+    }
+
+    void scan_controller::stop()
+    {
+        if (worker_.joinable() == false)
+            return;
+        worker_.request_stop();
+        worker_.join();
+    }
+
+    scan_progress_snapshot scan_controller::snapshot() const
+    {
+        return progress_ != nullptr ? progress_->snapshot() : scan_progress_snapshot {};
+    }
+
+    unsigned scan_controller::thread_count() const noexcept
+    {
+        return thread_count_;
+    }
+}
