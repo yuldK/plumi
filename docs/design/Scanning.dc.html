@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>스캔 중 — 진행 카드</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:codicon;src:url(/_blob/e6c63b78d54b2ddbab47a60b1daabc20) format("truetype")}
+body{margin:0}
+.ci{font-family:codicon;font-size:16px;line-height:1;font-style:normal}
+.c{background:#e06c7561;border:1px solid #e06c75e6}
+.d{background:#3f7ebb80;border:1px solid #6fa3d6}
+.m{background:repeating-linear-gradient(135deg,#dcaa2d2e 0 4px,#dcaa2d14 4px 8px);border:1px solid #dcaa2d99}
+.p{background:#ffffff0a;border:1px dashed #ffffff4d}
+.o{background:#ffffff1a;border:1px solid #ffffff1f}
+.ib{width:28px;height:28px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;display:flex;align-items:center;justify-content:center;padding:0}
+.ib:disabled{color:#ffffff73}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block;opacity:.45}
+.lg{display:flex;align-items:center;gap:5px}
+.k{font-size:11px;line-height:16px;color:#ffffffbf}
+.v{font-size:13px;line-height:18px;font-weight:600}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;background:#1e1e1e;color:#fff;font-family:'Segoe UI','Malgun Gothic',system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;overflow:hidden">
+
+<!-- caption -->
+<div style="height:36px;flex:none;background:#252526;display:flex;align-items:center;padding-left:12px">
+<i class="ci" style="color:#009070;margin-right:8px" aria-hidden="true">&#xEB46;</i>
+<div style="font-size:14px">Workspace Cleaner <span style="color:#ffffffbf">— cyella</span></div>
+<div style="flex:1"></div>
+<button class="ib" aria-label="작업 영역 열기" title="작업 영역 열기"><i class="ci">&#xEAF7;</i></button>
+<button class="ib" disabled="" aria-label="다시 스캔" title="스캔하는 동안에는 다시 스캔할 수 없습니다"><i class="ci">&#xEB37;</i></button>
+<button class="ib" aria-label="설정" title="설정" style="margin-right:8px"><i class="ci">&#xEB51;</i></button>
+<div style="display:flex;height:36px">
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEABA;</i></div>
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEAB9;</i></div>
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEAB8;</i></div>
+</div>
+</div>
+
+<!-- 탐색 막대: 경로만, 범례는 흐리게 -->
+<div style="height:32px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid #ffffff1f">
+<button class="ib" disabled="" aria-label="상위 폴더로" title="상위 폴더로 (Backspace)"><i class="ci">&#xEAA1;</i></button>
+<nav aria-label="경로" style="display:flex;align-items:center;gap:2px">
+<span style="color:#fff;padding:3px 6px;border-radius:3px;background:#ffffff1a">cyella</span>
+<span style="color:#ffffff73;padding:3px 6px">S:\Lusain\cyella</span>
+</nav>
+<div style="flex:1"></div>
+<div aria-hidden="true" style="display:flex;align-items:center;gap:14px;font-size:11px;color:#ffffff73">
+<span class="lg"><i class="sw c"></i>확실 —</span>
+<span class="lg"><i class="sw" style="background:#dcaa2d80;border:1px solid #dcaa2d"></i>후보 —</span>
+<span class="lg"><i class="sw m"></i>검토 —</span>
+<span class="lg"><i class="sw d"></i>의존성 —</span>
+<span class="lg"><i class="sw p"></i>보호 —</span>
+<span class="lg"><i class="sw o"></i>기타</span>
+</div>
+</div>
+
+<!-- 본문 -->
+<div style="flex:1;display:flex;min-height:0">
+
+<!-- 트리맵 자리: 진행 카드 -->
+<div style="flex:1;margin:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+<section role="status" aria-label="스캔 진행" style="width:460px;box-sizing:border-box;background:#2d2d30;border:1px solid #ffffff1f;border-radius:4px;padding:20px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:center;gap:8px;height:20px">
+<i class="ci" style="color:#009070" aria-hidden="true">&#xEB19;</i>
+<div style="font-size:13px;font-weight:600">스캔하는 중…</div>
+</div>
+<div style="font-size:18px;line-height:26px;font-weight:600;white-space:nowrap">파일 4,812개 <span style="color:#ffffff73;font-weight:400">·</span> 폴더 611개 <span style="color:#ffffff73;font-weight:400">·</span> 1.9 GB</div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<div class="k">현재 경로</div>
+<div title="S:\Lusain\cyella\third_party\luil\third_party\skia-prep\out\Release" style="font-size:11px;line-height:16px;color:#ffffffbf;font-family:'Cascadia Code',Consolas,monospace;background:#1e1e1e;border-radius:3px;padding:5px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">S:\Lusain\cyella\third_party\luil\…\skia-prep\out\Release</div>
+</div>
+<div style="display:flex;align-items:flex-end;gap:32px">
+<div><div class="k">경과</div><div class="v">12초</div></div>
+<div><div class="k">스레드</div><div class="v">8개</div></div>
+<div style="flex:1"></div>
+<button style="height:28px;border:1px solid #ffffff59;border-radius:3px;background:#ffffff14;color:#fff;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px"><i class="ci" style="font-size:14px" aria-hidden="true">&#xEAD7;</i>취소</button>
+</div>
+</section>
+<div style="display:flex;align-items:center;gap:6px;font-size:11px;line-height:16px;color:#ffffff73">
+<i class="ci" style="font-size:14px" aria-hidden="true">&#xEA74;</i>
+<span>정션과 심볼릭 링크는 따라가지 않습니다 · 클라우드 전용 파일은 내려받지 않습니다</span>
+</div>
+</div>
+
+<!-- 분할 손잡이 -->
+<div style="width:6px;flex:none;border-left:1px solid #ffffff1f"></div>
+
+<!-- 오른쪽 패널: 빈 상태 -->
+<div style="width:420px;flex:none;background:#2d2d30;display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;height:32px;padding:0 14px;gap:8px;border-bottom:1px solid #ffffff1f">
+<div style="font-weight:600">산출물 후보</div>
+<span style="color:#ffffff73">—</span>
+<div style="flex:1"></div>
+<button class="ib" disabled="" aria-label="걸러 보기" title="걸러 보기"><i class="ci">&#xEAF1;</i></button>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ffffffbf">
+<i class="ci" style="font-size:24px;color:#ffffff73" aria-hidden="true">&#xEB29;</i>
+<div>스캔이 끝나면 산출물 후보가 여기에 보입니다</div>
+</div>
+</div>
+</div>
+
+<!-- 요약 막대: 비활성 -->
+<div style="height:40px;flex:none;border-top:1px solid #ffffff1f;background:#252526;display:flex;align-items:center;gap:18px;padding:0 12px 0 14px;color:#ffffff73">
+<div>전체 <b style="font-weight:600">—</b> · 파일 —</div>
+<div>산출물 <b style="font-weight:600">—</b></div>
+<div style="display:flex;align-items:center;gap:8px">선택 <b style="font-weight:600">—</b>
+<i style="width:160px;height:6px;border-radius:3px;background:#ffffff14;display:inline-block"></i>
+</div>
+<div style="flex:1"></div>
+<button disabled="" style="height:28px;border:0;border-radius:3px;background:#ffffff14;color:#ffffff73;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px"><i class="ci" style="font-size:14px" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

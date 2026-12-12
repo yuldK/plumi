@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>설정 — AI 보조 범주</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:codicon;src:url(/_blob/e6c63b78d54b2ddbab47a60b1daabc20) format("truetype")}
+body{margin:0}
+.ci{font-family:codicon;font-size:16px;line-height:1;font-style:normal}
+.t{position:absolute;box-sizing:border-box;overflow:hidden;border-radius:2px;font-size:11px;color:#fff;padding:2px 5px;white-space:nowrap}
+.t b{font-weight:600}
+.t span{color:#ffffffbf}
+.c{background:#e06c7561;border:1px solid #e06c75e6}
+.d{background:#3f7ebb80;border:1px solid #6fa3d6}
+.m{background:repeating-linear-gradient(135deg,#dcaa2d2e 0 4px,#dcaa2d14 4px 8px);border:1px solid #dcaa2d99}
+.p{background:#ffffff0a;border:1px dashed #ffffff4d}
+.o{background:#ffffff1a;border:1px solid #ffffff1f}
+.ib{width:28px;height:28px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;display:flex;align-items:center;justify-content:center;padding:0}
+.bd{font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;background:#ffffff14;color:#ffffffbf;white-space:nowrap}
+.row{display:grid;grid-template-columns:24px minmax(0,1fr) 96px 34px 34px;align-items:center;height:24px;padding:0 8px 0 4px;font-size:12px}
+.h{font-size:13px;font-weight:600;line-height:20px;margin:0 0 6px}
+.f{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;column-gap:8px;height:28px}
+.dd{height:28px;width:200px;box-sizing:border-box;border:1px solid #ffffff59;border-radius:3px;background:#ffffff14;color:#fff;font:inherit;padding:0 4px 0 8px;display:flex;align-items:center;justify-content:space-between}
+.dd:disabled{color:#ffffff73;border-color:#ffffff1f}
+.ck{display:flex;align-items:center;gap:8px;height:24px}
+.ck input{accent-color:#009070;margin:0;width:14px;height:14px}
+.btn{height:28px;min-width:64px;border:0;border-radius:3px;background:#ffffff14;color:#fff;font:inherit;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.sep{border:0;border-top:1px solid #ffffff1f;margin:10px 0}
+.cat{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:4px;color:#ffffffbf}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;background:#1e1e1e;color:#fff;font-family:'Segoe UI','Malgun Gothic',system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+
+<!-- caption -->
+<div style="height:36px;flex:none;background:#252526;display:flex;align-items:center;padding-left:12px">
+<i class="ci" style="color:#009070;margin-right:8px" aria-hidden="true">&#xEB46;</i>
+<div style="font-size:14px">Workspace Cleaner <span style="color:#ffffffbf">— cyella</span></div>
+<div style="flex:1"></div>
+<button class="ib" aria-label="작업 영역 열기" title="작업 영역 열기"><i class="ci">&#xEAF7;</i></button>
+<button class="ib" aria-label="다시 스캔" title="다시 스캔"><i class="ci">&#xEB37;</i></button>
+<button class="ib" aria-label="설정" title="설정" style="margin-right:8px;background:#ffffff1a;color:#fff"><i class="ci">&#xEB51;</i></button>
+<div style="display:flex;height:36px">
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEABA;</i></div>
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEAB9;</i></div>
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEAB8;</i></div>
+</div>
+</div>
+
+<!-- 뒤 화면(메인) -->
+<div aria-hidden="true" style="flex:1;display:flex;flex-direction:column;min-height:0">
+<div style="height:32px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid #ffffff1f">
+<span class="ib" style="color:#ffffff73"><i class="ci">&#xEAA1;</i></span>
+<span style="padding:3px 6px;border-radius:3px;background:#ffffff1a">cyella</span>
+</div>
+<div style="flex:1;display:flex;min-height:0">
+<div style="flex:1;position:relative;margin:8px">
+<div class="t o" style="left:0;top:0;width:610px;height:344px"><b>build</b> <span>925 MB</span></div>
+<div class="t c" style="left:3px;top:20px;width:604px;height:321px"><b>vs2026</b> <span>925 MB</span></div>
+<div class="t o" style="left:0;top:346px;width:610px;height:330px"><b>third_party</b> <span>895 MB</span></div>
+<div class="t p" style="left:3px;top:366px;width:586px;height:307px"><b>luil</b> <span>867 MB</span></div>
+<div class="t d" style="left:9px;top:406px;width:417px;height:261px"><b>skia-prep</b> <span>629 MB</span></div>
+<div class="t d" style="left:428px;top:406px;width:113px;height:261px"><b>skia-prep-archives</b></div>
+<div class="t p" style="left:612px;top:0;width:226px;height:648px"><b>.git</b> <span>652 MB</span></div>
+<div class="t m" style="left:612px;top:650px;width:124px;height:26px"><b>bin</b> <span>15 MB</span></div>
+</div>
+<div style="width:6px;flex:none;border-left:1px solid #ffffff1f"></div>
+<div style="width:420px;flex:none;background:#2d2d30">
+<div style="padding:12px 14px;border-bottom:1px solid #ffffff1f;font-size:13px;font-weight:600;height:150px;box-sizing:border-box">vs2026</div>
+<div class="row"><span></span><span>build\vs2026</span><span style="text-align:right">925 MB</span><span style="text-align:center">C</span><span style="text-align:center">R1</span></div>
+<div class="row"><span></span><span>skia-prep</span><span style="text-align:right">629 MB</span><span style="text-align:center">H</span><span style="text-align:center">R2</span></div>
+<div class="row"><span></span><span>skia-prep-archives</span><span style="text-align:right">170 MB</span><span style="text-align:center">H</span><span style="text-align:center">R2</span></div>
+<div class="row"><span></span><span>bin</span><span style="text-align:right">15 MB</span><span style="text-align:center">M</span><span style="text-align:center">R1</span></div>
+</div>
+</div>
+<div style="height:40px;flex:none;border-top:1px solid #ffffff1f;background:#252526;display:flex;align-items:center;gap:18px;padding:0 12px 0 14px">
+<div><span style="color:#ffffffbf">전체</span> <b style="font-weight:600">2.5 GB</b> <span style="color:#ffffffbf">· 파일 6,909개</span></div>
+<div style="flex:1"></div>
+<span style="height:28px;border-radius:3px;background:#e06c7533;color:#e06c75;padding:0 12px;display:flex;align-items:center">휴지통으로 이동…</span>
+</div>
+</div>
+
+<!-- scrim -->
+<div style="position:absolute;left:0;top:36px;right:0;bottom:0;background:#00000073"></div>
+
+<!-- 설정 모달 -->
+<div role="dialog" aria-modal="true" aria-labelledby="st" style="position:absolute;left:320px;top:78px;width:640px;height:680px;box-sizing:border-box;background:#2d2d30;border:1px solid #ffffff1f;border-radius:8px;box-shadow:0 6px 12px #00000040;display:flex;flex-direction:column;overflow:hidden">
+<div style="height:34px;flex:none;display:flex;align-items:center;padding:0 4px 0 14px;border-bottom:1px solid #ffffff1f">
+<div id="st" style="flex:1;font-size:13px;font-weight:600">설정</div>
+<button class="ib" aria-label="닫기" title="닫기"><i class="ci" style="font-size:14px">&#xEA76;</i></button>
+</div>
+
+<div style="flex:1;min-height:0;display:flex;gap:20px;padding:20px">
+<!-- 범주 -->
+<nav aria-label="설정 범주" style="width:144px;flex:none;display:flex;flex-direction:column;gap:2px">
+<a href="#s1" class="cat" style="text-decoration:none"><i class="ci" aria-hidden="true">&#xEA70;</i>표시</a>
+<a href="#s2" class="cat" style="text-decoration:none"><i class="ci" aria-hidden="true">&#xEB53;</i>판정</a>
+<a href="#s3" class="cat" aria-current="true" style="text-decoration:none;color:#fff;background:#91ddc22e;box-shadow:inset 3px 0 0 #009070"><i class="ci" style="color:#009070" aria-hidden="true">&#xEC10;</i>AI 보조</a>
+<a href="#s4" class="cat" style="text-decoration:none"><i class="ci" aria-hidden="true">&#xEA74;</i>정보</a>
+</nav>
+
+<!-- 항목 -->
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+<section id="s1" aria-labelledby="h1">
+<div class="h" id="h1">표시</div>
+<div class="f" style="margin-bottom:6px">
+<label for="th">테마</label>
+<button class="dd" id="th" type="button" aria-haspopup="listbox"><span>시스템</span><i class="ci" style="font-size:14px;color:#ffffffbf" aria-hidden="true">&#xEAB4;</i></button>
+</div>
+<div class="f">
+<label for="sz" style="color:#ffffff73">크기 기준</label>
+<div style="display:flex;align-items:center;gap:8px">
+<button class="dd" id="sz" type="button" disabled><span>할당 크기</span><i class="ci" style="font-size:14px" aria-hidden="true">&#xEAB4;</i></button>
+<span class="bd">다음 판에서</span>
+</div>
+</div>
+</section>
+<div class="sep"></div>
+
+<section id="s2" aria-labelledby="h2">
+<div class="h" id="h2">판정</div>
+<label class="ck"><input type="checkbox">중간(M) 항목도 기본으로 고르기</label>
+<label class="ck"><input type="checkbox">다시 받아야 하는(R2) 항목도 기본으로 고르기</label>
+</section>
+<div class="sep"></div>
+
+<section id="s3" aria-labelledby="h3">
+<div class="h" id="h3">AI 보조</div>
+<div role="radiogroup" aria-labelledby="h3" style="margin-bottom:6px">
+<label class="ck"><input type="radio" name="ai" checked>사용 안 함</label>
+<label class="ck" style="color:#ffffff73"><input type="radio" name="ai" disabled>Anthropic API 키<span class="bd">다음 판에서</span></label>
+<label class="ck" style="color:#ffffff73"><input type="radio" name="ai" disabled>Claude Code CLI<span class="bd">다음 판에서</span></label>
+</div>
+<div class="f" style="margin-bottom:6px">
+<label for="key" style="color:#ffffff73">API 키</label>
+<input id="key" type="password" value="xxxxxxxxxxxxxxxxxxxxxxxx" disabled style="width:200px;height:28px;box-sizing:border-box;border:1px solid #ffffff1f;border-radius:3px;background:#ffffff14;color:#ffffff73;font-size:11px;padding:0 8px;min-width:0">
+</div>
+<div class="f" style="margin-bottom:8px">
+<label for="mdl" style="color:#ffffff73">모델</label>
+<button class="dd" id="mdl" type="button" disabled><span>claude-haiku-5-5</span><i class="ci" style="font-size:14px" aria-hidden="true">&#xEAB4;</i></button>
+</div>
+<div style="display:flex;gap:8px;border:1px solid #ffffff1f;border-radius:4px;padding:8px 10px;font-size:11px;line-height:17px;color:#ffffffbf">
+<i class="ci" style="color:#ffffffbf;margin-top:1px" aria-hidden="true">&#xEA74;</i>
+<p style="margin:0;word-break:keep-all">AI에는 폴더 이름·크기·확장자 분포·마커 파일 이름만 보냅니다. 파일 내용·절대 경로·사용자 이름은 보내지 않습니다. AI 판정은 제안일 뿐 자동으로 고르거나 지우지 않습니다.</p>
+</div>
+</section>
+<div class="sep"></div>
+
+<section id="s4" aria-labelledby="h4">
+<div class="h" id="h4">정보</div>
+<div style="display:flex;align-items:center;gap:8px;height:28px">
+<span style="color:#ffffffbf">판</span><span style="flex:1">0.1.0</span>
+<button class="btn" type="button"><i class="ci" style="font-size:14px" aria-hidden="true">&#xEAF7;</i>로그 폴더 열기</button>
+<button class="btn" type="button">제3자 고지</button>
+</div>
+</section>
+</div>
+</div>
+
+<div style="flex:none;display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #ffffff1f">
+<button class="btn" type="button">취소</button>
+<button class="btn" type="button" style="background:#009070;color:#000">저장</button>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

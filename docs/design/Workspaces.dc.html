@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>다중 작업 영역 — 참고 시안</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:codicon;src:url(/_blob/e6c63b78d54b2ddbab47a60b1daabc20) format("truetype")}
+body{margin:0}
+.ci{font-family:codicon;font-size:16px;line-height:1;font-style:normal}
+.t{position:absolute;box-sizing:border-box;overflow:hidden;border-radius:2px;font-size:11px;color:#fff;padding:2px 5px;white-space:nowrap}
+.t b{font-weight:600}
+.t span{color:#ffffffbf}
+.c{background:#e06c7561;border:1px solid #e06c75e6}
+.d{background:#3f7ebb80;border:1px solid #6fa3d6}
+.m{background:repeating-linear-gradient(135deg,#dcaa2d2e 0 4px,#dcaa2d14 4px 8px);border:1px solid #dcaa2d99}
+.p{background:#ffffff0a;border:1px dashed #ffffff4d}
+.o{background:#ffffff1a;border:1px solid #ffffff1f}
+.ib{width:28px;height:28px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;display:flex;align-items:center;justify-content:center;padding:0}
+.bd{font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px}
+.w{position:absolute;box-sizing:border-box;overflow:hidden;border:1px solid #ffffff2e;border-radius:3px;background:#ffffff08;padding:5px 8px;font-size:11px;line-height:16px;color:#ffffffbf}
+.w b{display:block;font-size:12px;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s{display:flex;gap:1px;height:4px;border-radius:2px;overflow:hidden;margin-top:4px;background:#ffffff14}
+.s i{display:block;height:4px}
+.s1{background:#ffffff59}
+.s2{background:#6fa3d6}
+.s3{background:#e06c75}
+.fd{opacity:.35}
+.li{display:block;padding:8px 12px;border-radius:4px;margin:0 6px}
+.lt{display:flex;align-items:center;gap:6px;height:16px}
+.lb{display:flex;align-items:center;gap:6px;height:14px;margin-top:6px;font-size:11px;color:#ffffffbf}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;background:#1e1e1e;color:#fff;font-family:'Segoe UI','Malgun Gothic',system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;overflow:hidden">
+
+<!-- caption -->
+<div style="height:36px;flex:none;background:#252526;display:flex;align-items:center;padding-left:12px">
+<i class="ci" style="color:#009070;margin-right:8px" aria-hidden="true">&#xEB46;</i>
+<div style="font-size:14px">Workspace Cleaner <span style="color:#ffffffbf">— S:\Lusain</span></div>
+<span class="bd" style="background:#91ddc240;color:#fff;margin-left:12px"><i class="ci" style="font-size:12px" aria-hidden="true">&#xEC10;</i>다음 판 기능 — 참고 시안</span>
+<div style="flex:1"></div>
+<button class="ib" aria-label="작업 영역 열기" title="작업 영역 열기"><i class="ci">&#xEAF7;</i></button>
+<button class="ib" aria-label="다시 스캔" title="다시 스캔"><i class="ci">&#xEB37;</i></button>
+<button class="ib" aria-label="설정" title="설정" style="margin-right:8px"><i class="ci">&#xEB51;</i></button>
+<div style="display:flex;height:36px">
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEABA;</i></div>
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEAB9;</i></div>
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci">&#xEAB8;</i></div>
+</div>
+</div>
+
+<!-- 탐색 막대 -->
+<div style="height:32px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid #ffffff1f">
+<button class="ib" disabled aria-label="상위 폴더로" title="상위 폴더로 (Backspace)" style="color:#ffffff73"><i class="ci">&#xEAA1;</i></button>
+<nav aria-label="경로" style="display:flex;align-items:center;gap:2px">
+<a href="#" style="color:#fff;text-decoration:none;padding:3px 6px;border-radius:3px;background:#ffffff1a">S:\Lusain</a>
+<i class="ci" style="font-size:14px;color:#ffffff73" aria-hidden="true">&#xEAB6;</i>
+<span style="color:#ffffff73;padding:3px 6px">작업 영역 타일을 두 번 눌러 들어갑니다</span>
+</nav>
+<div style="flex:1"></div>
+<div style="display:flex;align-items:center;gap:14px;font-size:11px;color:#ffffffbf">
+<span>비율 띠</span>
+<span style="display:flex;align-items:center;gap:5px"><i class="s1" style="width:10px;height:10px;border-radius:2px;display:inline-block"></i>소스</span>
+<span style="display:flex;align-items:center;gap:5px"><i class="s2" style="width:10px;height:10px;border-radius:2px;display:inline-block"></i>의존성</span>
+<span style="display:flex;align-items:center;gap:5px"><i class="s3" style="width:10px;height:10px;border-radius:2px;display:inline-block"></i>산출물</span>
+</div>
+</div>
+
+<!-- 본문 -->
+<div style="flex:1;display:flex;min-height:0">
+
+<!-- 사이드바 -->
+<aside aria-label="작업 영역 목록" style="width:260px;flex:none;box-sizing:border-box;background:#2d2d30;border-right:1px solid #ffffff1f;display:flex;flex-direction:column;min-height:0">
+<div style="height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 18px">
+<div style="font-size:13px;font-weight:600">작업 영역</div>
+<span style="color:#ffffffbf">6개</span>
+<div style="flex:1"></div>
+<button class="ib" aria-label="루트 폴더 바꾸기" title="루트 폴더 바꾸기"><i class="ci">&#xEB46;</i></button>
+</div>
+<div style="height:24px;flex:none;display:flex;align-items:center;gap:6px;padding:0 18px;font-size:11px;color:#ffffffbf">
+<i class="ci" style="font-size:14px" aria-hidden="true">&#xEA83;</i>S:\Lusain
+</div>
+<div role="listbox" aria-label="작업 영역" style="flex:1;min-height:0;overflow:hidden;padding-top:4px">
+<div class="li" role="option" aria-selected="true" style="background:#91ddc22e;box-shadow:inset 3px 0 0 #009070">
+<div class="lt"><i class="ci" style="font-size:14px;color:#ffffffbf" aria-hidden="true">&#xEA62;</i><span style="flex:1">cyella</span><b style="font-weight:600">2.5 GB</b></div>
+<div class="lb"><span>산출물</span><span class="s" style="flex:1;margin:0"><i class="s2" style="width:33%"></i><i class="s3" style="width:37%"></i></span><span style="width:28px;text-align:right;color:#fff">70%</span></div>
+</div>
+<div class="li" role="option" aria-selected="false">
+<div class="lt"><i class="ci" style="font-size:14px;color:#ffffffbf" aria-hidden="true">&#xEA62;</i><span style="flex:1">luil</span><span style="color:#ffffffbf">[크기]</span></div>
+<div class="lb"><span>산출물</span><span class="s fd" style="flex:1;margin:0"><i class="s2" style="width:33%"></i><i class="s3" style="width:33%"></i></span><span style="width:28px;text-align:right">—</span></div>
+</div>
+<div class="li" role="option" aria-selected="false">
+<div class="lt"><i class="ci" style="font-size:14px;color:#ffffffbf" aria-hidden="true">&#xEA62;</i><span style="flex:1">ahc-audio-manager</span><span style="color:#ffffffbf">[크기]</span></div>
+<div class="lb"><span>산출물</span><span class="s fd" style="flex:1;margin:0"><i class="s2" style="width:33%"></i><i class="s3" style="width:33%"></i></span><span style="width:28px;text-align:right">—</span></div>
+</div>
+<div class="li" role="option" aria-selected="false">
+<div class="lt"><i class="ci" style="font-size:14px;color:#ffffffbf" aria-hidden="true">&#xEA62;</i><span style="flex:1">ahc</span><span style="color:#ffffffbf">[크기]</span></div>
+<div class="lb"><span>산출물</span><span class="s fd" style="flex:1;margin:0"><i class="s2" style="width:33%"></i><i class="s3" style="width:33%"></i></span><span style="width:28px;text-align:right">—</span></div>
+</div>
+<div class="li" role="option" aria-selected="false">
+<div class="lt"><i class="ci" style="font-size:14px;color:#ffffffbf" aria-hidden="true">&#xEA62;</i><span style="flex:1">ai-post-skill</span><span style="color:#ffffffbf">[크기]</span></div>
+<div class="lb"><span>산출물</span><span class="s fd" style="flex:1;margin:0"><i class="s2" style="width:33%"></i><i class="s3" style="width:33%"></i></span><span style="width:28px;text-align:right">—</span></div>
+</div>
+<div class="li" role="option" aria-selected="false">
+<div class="lt"><i class="ci" style="font-size:14px;color:#ffffffbf" aria-hidden="true">&#xEA62;</i><span style="flex:1">workspace-cleaner</span><span style="color:#ffffffbf">[크기]</span></div>
+<div class="lb"><span>산출물</span><span class="s fd" style="flex:1;margin:0"><i class="s2" style="width:33%"></i><i class="s3" style="width:33%"></i></span><span style="width:28px;text-align:right">—</span></div>
+</div>
+</div>
+<div style="flex:none;display:flex;gap:6px;padding:10px 18px 12px;border-top:1px solid #ffffff1f;font-size:11px;line-height:16px;color:#ffffffbf">
+<i class="ci" style="font-size:14px;margin-top:1px" aria-hidden="true">&#xEA74;</i>
+<span>CMakeLists.txt, .sln, .git이 있는 폴더를 작업 영역으로 찾습니다</span>
+</div>
+</aside>
+
+<!-- 트리맵 -->
+<div role="list" aria-label="작업 영역 트리맵" style="flex:1;position:relative;margin:8px">
+<!-- cyella -->
+<div class="w" role="listitem" style="left:0;top:0;width:560px;height:676px"><b>cyella <span style="font-weight:400;font-size:11px;color:#ffffffbf">2.5 GB · 파일 6,909개</span></b><div class="s" style="width:240px"><i class="s1" style="width:30%"></i><i class="s2" style="width:33%"></i><i class="s3" style="width:37%"></i></div></div>
+<div class="t c" role="listitem" style="left:4px;top:36px;width:402px;height:324px"><b>build\vs2026</b> <span>925 MB · 확실 C</span></div>
+<div class="t p" role="listitem" style="left:4px;top:362px;width:402px;height:310px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>third_party\luil</b> <span>867 MB · 서브모듈 경계</span></div>
+<div class="t d" role="listitem" style="left:7px;top:382px;width:276px;height:287px;outline:1px dashed #ffffff;outline-offset:-4px"><b>skia-prep</b> <span>629 MB</span><br><span>의존성 캐시 · R2</span><br><span class="bd" style="background:#ffffff1f;color:#fff;margin-top:4px"><i class="ci" style="font-size:12px" aria-hidden="true">&#xEBCC;</i>2벌 중 1</span></div>
+<div class="t d" role="listitem" style="left:285px;top:382px;width:100px;height:287px;white-space:normal"><b>skia-prep-archives</b><br><span>170 MB</span></div>
+<div class="t d" role="listitem" style="left:387px;top:382px;width:8px;height:287px;padding:0"></div>
+<div class="t o" role="listitem" style="left:397px;top:382px;width:6px;height:287px;padding:0"></div>
+<div class="t p" role="listitem" style="left:408px;top:36px;width:148px;height:604px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>.git</b> <span>652 MB · 보호</span></div>
+<div class="t m" role="listitem" style="left:408px;top:642px;width:82px;height:30px;line-height:24px"><b>bin</b> <span>15 MB</span></div>
+<div class="t o" role="listitem" style="left:492px;top:642px;width:30px;height:30px;padding:0"></div>
+<div class="t o" role="listitem" style="left:524px;top:642px;width:32px;height:30px;padding:0"></div>
+<!-- ahc-audio-manager -->
+<div class="w" role="listitem" style="left:562px;top:0;width:441px;height:330px"><b>ahc-audio-manager <span style="font-weight:400;font-size:11px;color:#ffffffbf">[크기]</span></b><div class="s fd" style="width:240px"><i class="s1" style="width:33%"></i><i class="s2" style="width:34%"></i><i class="s3" style="width:33%"></i></div></div>
+<div class="t o" role="listitem" style="left:566px;top:36px;width:433px;height:96px;padding:0"></div>
+<div class="t d" role="listitem" style="left:566px;top:134px;width:433px;height:192px;outline:1px dashed #ffffff;outline-offset:-4px"><b>Skia 패키지</b> <span>629 MB</span><br><span class="bd" style="background:#ffffff1f;color:#fff;margin-top:4px"><i class="ci" style="font-size:12px" aria-hidden="true">&#xEBCC;</i>2벌 중 2</span></div>
+<!-- luil -->
+<div class="w" role="listitem" style="left:562px;top:332px;width:441px;height:200px"><b>luil <span style="font-weight:400;font-size:11px;color:#ffffffbf">[크기]</span></b><div class="s fd" style="width:240px"><i class="s1" style="width:33%"></i><i class="s2" style="width:34%"></i><i class="s3" style="width:33%"></i></div></div>
+<!-- 아래 줄 -->
+<div class="w" role="listitem" style="left:562px;top:534px;width:150px;height:142px"><b>ahc</b><div>[크기]</div><div class="s fd"><i class="s1" style="width:33%"></i><i class="s2" style="width:34%"></i><i class="s3" style="width:33%"></i></div></div>
+<div class="w" role="listitem" style="left:714px;top:534px;width:140px;height:142px"><b>ai-post-skill</b><div>[크기]</div><div class="s fd"><i class="s1" style="width:33%"></i><i class="s2" style="width:34%"></i><i class="s3" style="width:33%"></i></div></div>
+<div class="w" role="listitem" style="left:856px;top:534px;width:147px;height:142px"><b>workspace-cleaner</b><div>[크기]</div><div class="s fd"><i class="s1" style="width:33%"></i><i class="s2" style="width:34%"></i><i class="s3" style="width:33%"></i></div></div>
+
+<!-- 정보 카드 -->
+<section role="status" aria-label="중복 의존성" style="position:absolute;left:675px;top:42px;width:320px;box-sizing:border-box;background:#252526;border:1px solid #5a5a5c;border-radius:6px;padding:8px 6px 8px 10px;display:flex;gap:8px">
+<i class="ci" style="color:#009070;margin-top:1px" aria-hidden="true">&#xEA74;</i>
+<div style="flex:1;min-width:0;font-size:11px;line-height:16px">
+<div style="font-size:12px;font-weight:600">같은 Skia 패키지가 2벌 있습니다</div>
+<div style="color:#ffffffbf">cyella, ahc-audio-manager (각 629 MB)</div>
+<button style="margin-top:6px;height:22px;border:0;border-radius:3px;background:#91ddc240;color:#fff;font:inherit;padding:0 10px">두 곳 보기</button>
+</div>
+<button class="ib" style="width:22px;height:22px" aria-label="닫기" title="닫기"><i class="ci" style="font-size:14px">&#xEA76;</i></button>
+</section>
+</div>
+</div>
+
+<!-- 요약 막대 -->
+<div style="height:40px;flex:none;border-top:1px solid #ffffff1f;background:#252526;display:flex;align-items:center;gap:18px;padding:0 12px 0 14px">
+<div><span style="color:#ffffffbf">전체</span> <b style="font-weight:600">[크기]</b> <span style="color:#ffffffbf">· 작업 영역 6개</span></div>
+<div><span style="color:#ffffffbf">산출물</span> <b style="font-weight:600">[크기]</b></div>
+<div style="display:flex;align-items:center;gap:8px"><span style="color:#ffffffbf">선택</span> <b style="font-weight:600">0 B</b> <span style="color:#ffffffbf">· 0개</span>
+<i style="width:160px;height:6px;border-radius:3px;background:#ffffff14;display:inline-block"></i>
+</div>
+<div style="flex:1"></div>
+<button disabled style="height:28px;border:0;border-radius:3px;background:#ffffff0a;color:#ffffff73;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px"><i class="ci" style="font-size:14px" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

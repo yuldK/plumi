@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>시작 — 작업 영역 열기</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:codicon;src:url(/_blob/e6c63b78d54b2ddbab47a60b1daabc20) format("truetype")}
+body{margin:0}
+.ci{font-family:codicon;font-size:16px;line-height:1;font-style:normal}
+.ib{width:28px;height:28px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;display:flex;align-items:center;justify-content:center;padding:0}
+.rr{width:100%;height:32px;border:0;border-radius:3px;background:transparent;color:#fff;font:inherit;font-size:12px;display:grid;grid-template-columns:24px auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:0 8px;text-align:left}
+.rr .ci{color:#ffffffbf}
+.rr b{font-weight:600}
+.rr .pt{color:#ffffffbf;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rr .sz{color:#ffffffbf;font-size:11px}
+.ln{display:flex;align-items:center;gap:8px;height:18px;font-size:11px;color:#ffffffbf}
+.ln .ci{font-size:14px}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;background:#1e1e1e;color:#fff;font-family:'Segoe UI','Malgun Gothic',system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;overflow:hidden">
+
+<!-- caption -->
+<div style="height:36px;flex:none;background:#252526;display:flex;align-items:center;padding-left:12px">
+<i class="ci" style="color:#009070;margin-right:8px" aria-hidden="true">&#xEB46;</i>
+<div style="font-size:14px">Workspace Cleaner</div>
+<div style="flex:1"></div>
+<button class="ib" aria-label="작업 영역 열기" title="작업 영역 열기"><i class="ci" aria-hidden="true">&#xEAF7;</i></button>
+<button class="ib" disabled aria-label="다시 스캔" title="다시 스캔 — 연 작업 영역이 없습니다" style="color:#ffffff73"><i class="ci" aria-hidden="true">&#xEB37;</i></button>
+<button class="ib" aria-label="설정" title="설정" style="margin-right:8px"><i class="ci" aria-hidden="true">&#xEB51;</i></button>
+<div style="display:flex;height:36px">
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci" aria-hidden="true">&#xEABA;</i></div>
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci" aria-hidden="true">&#xEAB9;</i></div>
+<div style="width:46px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci" aria-hidden="true">&#xEAB8;</i></div>
+</div>
+</div>
+
+<!-- 본문: 빈 상태 -->
+<main style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border-top:1px solid #ffffff1f">
+<div style="width:480px;display:flex;flex-direction:column">
+
+<!-- 시작 카드 -->
+<section aria-label="시작" style="background:#2d2d30;border:1px solid #ffffff1f;border-radius:4px;padding:28px;display:flex;flex-direction:column">
+<div style="width:40px;height:40px;border-radius:4px;background:#91ddc240;display:flex;align-items:center;justify-content:center"><i class="ci" style="font-size:24px;color:#2ca483" aria-hidden="true">&#xEB46;</i></div>
+<h1 style="margin:12px 0 0;font-size:16px;line-height:22px;font-weight:600">Workspace Cleaner</h1>
+<p style="margin:4px 0 0;line-height:18px;color:#ffffffbf">C++ 빌드 산출물을 찾아 정리합니다</p>
+<button style="margin-top:20px;height:36px;border:0;border-radius:3px;background:#009070;color:#000;font:inherit;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px"><i class="ci" aria-hidden="true">&#xEAF7;</i>작업 영역 열기…</button>
+<p style="margin:8px 0 0;line-height:16px;font-size:11px;color:#ffffffbf;text-align:center">폴더를 창에 끌어 놓아도 됩니다</p>
+<div style="height:1px;background:#ffffff1f;margin:20px 0 16px"></div>
+<h2 style="margin:0 0 6px;font-size:11px;line-height:16px;font-weight:400;color:#ffffffbf">최근 연 작업 영역</h2>
+<ul aria-label="최근 연 작업 영역" style="list-style:none;margin:0 -8px;padding:0">
+<li><button class="rr" title="S:\Lusain\cyella 열기"><i class="ci" aria-hidden="true">&#xEA83;</i><b>cyella</b><span class="pt">S:\Lusain\cyella</span><span class="sz">2.5 GB · 파일 6,909개</span></button></li>
+<li><button class="rr" title="S:\Lusain\luil 열기"><i class="ci" aria-hidden="true">&#xEA83;</i><b>luil</b><span class="pt">S:\Lusain\luil</span><span></span></button></li>
+<li><button class="rr" title="S:\Lusain\ahc-audio-manager 열기"><i class="ci" aria-hidden="true">&#xEA83;</i><b>ahc-audio-manager</b><span class="pt">S:\Lusain\ahc-audio-manager</span><span></span></button></li>
+</ul>
+</section>
+
+<!-- 지원 범위와 판정 방식 -->
+<div style="margin-top:16px;padding:0 4px;display:flex;flex-direction:column;gap:0">
+<div class="ln" style="margin-bottom:10px"><i class="ci" aria-hidden="true">&#xEA74;</i><span>지원: CMake 프로젝트 · Visual Studio 프로젝트는 다음 판에서 지원합니다</span></div>
+<div class="ln"><i class="ci" aria-hidden="true">&#xEBA4;</i><span>마커로 확실한 빌드 트리만 기본으로 고릅니다</span></div>
+<div class="ln"><i class="ci" aria-hidden="true">&#xEA81;</i><span>고른 항목은 지우지 않고 휴지통으로 보냅니다</span></div>
+<div class="ln"><i class="ci" aria-hidden="true">&#xEC10;</i><span>AI 판정은 선택 사항입니다 — 기본으로 꺼져 있습니다</span></div>
+</div>
+
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
