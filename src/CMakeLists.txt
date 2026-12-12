@@ -25,6 +25,36 @@ set_source_files_properties(
 # 디렉터리 구조로 지키고 target 경계로는 나누지 않는다. 필터가 곧 source 목록이다 (wsc_add_source_filter).
 set(wsc_lib_files)
 
+# domain: 순수 규칙과 값 타입이다. 표준 라이브러리만 쓴다 — test가 luil 없이 돈다.
+wsc_add_source_filter(wsc_lib_files "domain/model"
+    domain/artifact_model.cpp
+    domain/artifact_model.h
+    domain/scan_model.cpp
+    domain/scan_model.h)
+
+wsc_add_source_filter(wsc_lib_files "domain/rules"
+    domain/classifier.cpp
+    domain/classifier.h
+    domain/cmake_cache.cpp
+    domain/cmake_cache.h)
+
+wsc_add_source_filter(wsc_lib_files "domain/delete"
+    domain/delete_plan.cpp
+    domain/delete_plan.h)
+
+wsc_add_source_filter(wsc_lib_files "domain/view"
+    domain/size_format.cpp
+    domain/size_format.h
+    domain/treemap_layout.cpp
+    domain/treemap_layout.h)
+
+# infrastructure: 파일 시스템 열거와 휴지통이다. Win32만 쓰고 luil은 모른다.
+wsc_add_source_filter(wsc_lib_files "infrastructure/win32"
+    infrastructure/win32/recycle_bin.cpp
+    infrastructure/win32/recycle_bin.h
+    infrastructure/win32/workspace_scanner.cpp
+    infrastructure/win32/workspace_scanner.h)
+
 wsc_add_source_filter(wsc_lib_files "presentation/app"
     presentation/cleaner_app.cpp
     presentation/cleaner_app.h)

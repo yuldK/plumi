@@ -82,3 +82,6 @@ if(WSC_BUILD_TESTS)
 endif()
 
 wsc_set_ide_folder("Libraries" wsc_lib luil)
+if(WSC_BUILD_TESTS)
+    wsc_set_ide_folder("Tests" wsc_tests)
+endif()

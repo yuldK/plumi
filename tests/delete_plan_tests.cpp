@@ -1,0 +1,290 @@
+#include "test_support.h"
+
+#include "domain/delete_plan.h"
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace wsc {
+    namespace {
+        // 노드 번호를 이름으로 불러 테스트가 읽히게 한다.
+        enum fake_node : node_index
+        {
+            root_node = 0,
+            build_node,
+            tree_node,
+            cache_node,
+            obj_node,
+            vs_node,
+            x64_node,
+            debug_node,
+            link_node,
+            third_party_node,
+            sub_node,
+            sub_build_node,
+            git_node,
+            lib_node,
+        };
+
+        [[nodiscard]] scan_node make_node(const node_index parent, const std::u8string& name, const std::uint64_t bytes, const std::uint32_t flags)
+        {
+            scan_node node {};
+            node.parent = parent;
+            node.name = name;
+            node.logical_bytes = bytes;
+            node.allocated_bytes = bytes;
+            node.flags = flags;
+            return node;
+        }
+
+        // 계획 작성은 부모 연결과 플래그만 읽는다. 자식 구간은 비워 둔다.
+        [[nodiscard]] scan_result make_fake_scan(const std::wstring& root_path)
+        {
+            scan_result result {};
+            result.root_path = root_path;
+            result.nodes = {
+                make_node(no_node, u8"ws", 2000, node_flag::directory | node_flag::has_git_marker | node_flag::has_cmake_lists)
+                , make_node(root_node, u8"build", 1000, node_flag::directory | node_flag::contains_reparse_point)
+                , make_node(build_node, u8"vs2026", 1000, node_flag::directory | node_flag::has_cmake_cache | node_flag::has_cmake_files)
+                , make_node(tree_node, u8"CMakeCache.txt", 10, 0)
+                , make_node(tree_node, u8"obj", 900, node_flag::directory)
+                , make_node(root_node, u8".vs", 300, node_flag::directory)
+                , make_node(root_node, u8"x64", 200, node_flag::directory)
+                , make_node(x64_node, u8"Debug", 200, node_flag::directory | node_flag::has_msbuild_marker)
+                , make_node(build_node, u8"link", 0, node_flag::directory | node_flag::reparse_point)
+                , make_node(root_node, u8"third_party", 50, node_flag::directory | node_flag::contains_git_marker)
+                , make_node(third_party_node, u8"sub", 50, node_flag::directory | node_flag::has_git_marker)
+                , make_node(sub_node, u8"build", 50, node_flag::directory | node_flag::has_cmake_cache)
+                , make_node(root_node, u8".git", 5, node_flag::directory)
+                , make_node(tree_node, u8"Lib", 90, node_flag::directory)
+            };
+            return result;
+        }
+
+        [[nodiscard]] verdict make_verdict(const node_index node, const std::u8string_view rule_id, const confidence grade)
+        {
+            verdict value {};
+            value.node = node;
+            value.rule_id = rule_id;
+            value.grade = grade;
+            value.unit = delete_unit_kind::whole;
+            value.default_checked = true;
+            return value;
+        }
+
+        // 판정 순서가 곧 인덱스다. 테스트마다 필요한 인덱스만 체크한다.
+        [[nodiscard]] classification make_fake_classes()
+        {
+            classification classes {};
+
+            verdict tree { make_verdict(tree_node, u8"CM-01", confidence::certain) };
+            tree.expected_marker = u8"build\\vs2026\\CMakeCache.txt";
+            tree.contains_redownload = true;
+            classes.verdicts.push_back(tree);                                                        // 0
+
+            classes.verdicts.push_back(make_verdict(vs_node, u8"VS-01", confidence::high));          // 1
+            classes.verdicts.push_back(make_verdict(debug_node, u8"VS-07", confidence::high));       // 2
+
+            verdict split { make_verdict(tree_node, u8"CM-01", confidence::certain) };
+            split.unit = delete_unit_kind::split;
+            split.split_units = { cache_node, obj_node, lib_node };
+            split.expected_marker = u8"build/vs2026/CMakeCache.txt";
+            classes.verdicts.push_back(split);                                                       // 3
+
+            verdict foreign { make_verdict(sub_build_node, u8"CM-01", confidence::high) };
+            foreign.evidence.push_back(u8"다른 저장소 소속(third_party\\sub)");
+            foreign.default_checked = false;
+            classes.verdicts.push_back(foreign);                                                     // 4
+
+            classes.verdicts.push_back(make_verdict(root_node, u8"CM-04", confidence::medium));      // 5
+            classes.verdicts.push_back(make_verdict(git_node, u8"PR-01", confidence::medium));       // 6
+            classes.verdicts.push_back(make_verdict(link_node, u8"PR-05", confidence::medium));      // 7
+            classes.verdicts.push_back(make_verdict(sub_node, u8"PR-02", confidence::medium));       // 8
+
+            verdict none { make_verdict(debug_node, u8"VS-07", confidence::high) };
+            none.unit = delete_unit_kind::none;
+            classes.verdicts.push_back(none);                                                        // 9
+
+            classes.verdicts.push_back(make_verdict(vs_node, u8"PR-06", confidence::protected_));    // 10
+            classes.verdicts.push_back(make_verdict(obj_node, u8"CM-13", confidence::certain));      // 11
+            return classes;
+        }
+    }
+}
+
+WSC_TEST("delete_plan: whole 판정은 노드 하나씩 들어가고 합계가 맞다")
+{
+    const wsc::scan_result scan { wsc::make_fake_scan(L"S:\\ws") };
+    const wsc::classification classes { wsc::make_fake_classes() };
+    const wsc::delete_plan plan { wsc::make_delete_plan(scan, classes, { 0, 1, 2 }) };
+
+    WSC_CHECK_EQ(std::size_t { 3 }, plan.items.size());
+    WSC_CHECK_EQ(std::uint64_t { 1500 }, plan.total_bytes);
+    if (plan.items.size() != 3)
+        return;
+
+    WSC_CHECK(plan.items[0].path == L"S:\\ws\\build\\vs2026");
+    WSC_CHECK_EQ(wsc::node_index { wsc::tree_node }, plan.items[0].node);
+    WSC_CHECK(plan.items[0].rule_id == u8"CM-01");
+    WSC_CHECK(plan.items[0].expected_marker == L"S:\\ws\\build\\vs2026\\CMakeCache.txt");
+    WSC_CHECK(plan.items[1].path == L"S:\\ws\\.vs");
+    WSC_CHECK(plan.items[1].expected_marker.empty());
+    WSC_CHECK(plan.items[2].path == L"S:\\ws\\x64\\Debug");
+    WSC_CHECK_EQ(std::uint64_t { 200 }, plan.items[2].allocated_bytes);
+}
+
+WSC_TEST("delete_plan: split은 단위마다 펼치고 마커를 품은 단위를 맨 뒤에 둔다")
+{
+    const wsc::scan_result scan { wsc::make_fake_scan(L"S:\\ws") };
+    const wsc::classification classes { wsc::make_fake_classes() };
+    const wsc::delete_plan plan { wsc::make_delete_plan(scan, classes, { 3 }) };
+
+    WSC_CHECK_EQ(std::size_t { 3 }, plan.items.size());
+    WSC_CHECK_EQ(std::uint64_t { 1000 }, plan.total_bytes);
+    if (plan.items.size() != 3)
+        return;
+
+    WSC_CHECK_EQ(wsc::node_index { wsc::obj_node }, plan.items[0].node);
+    WSC_CHECK_EQ(wsc::node_index { wsc::lib_node }, plan.items[1].node);
+    WSC_CHECK_EQ(wsc::node_index { wsc::cache_node }, plan.items[2].node);
+    WSC_CHECK(plan.items[2].path == L"S:\\ws\\build\\vs2026\\CMakeCache.txt");
+    // `/` 구분 마커도 루트 기준 절대 경로로 풀린다.
+    for (const wsc::delete_item& item : plan.items)
+        WSC_CHECK(item.expected_marker == L"S:\\ws\\build\\vs2026\\CMakeCache.txt");
+}
+
+WSC_TEST("delete_plan: 마커는 루트 기준으로만 풀고, 판정 노드 밖이나 절대 경로면 그 판정을 뺀다")
+{
+    const wsc::scan_result scan { wsc::make_fake_scan(L"S:\\ws") };
+    wsc::classification classes { wsc::make_fake_classes() };
+
+    // 판정 노드 기준으로 쓴 마커는 루트 바로 아래를 가리키게 되어 트리 밖이다.
+    classes.verdicts[0].expected_marker = u8"CMakeCache.txt";
+    WSC_CHECK(wsc::make_delete_plan(scan, classes, { 0 }).items.empty());
+
+    classes.verdicts[0].expected_marker = u8"S:\\ws\\build\\vs2026\\CMakeCache.txt";
+    WSC_CHECK(wsc::make_delete_plan(scan, classes, { 0 }).items.empty());
+
+    // 형제 트리를 가리키는 마커도 받지 않는다.
+    classes.verdicts[0].expected_marker = u8"build\\vs2026-other\\CMakeCache.txt";
+    WSC_CHECK(wsc::make_delete_plan(scan, classes, { 0 }).items.empty());
+
+    classes.verdicts[0].expected_marker = u8"build\\vs2026\\CMakeCache.txt";
+    WSC_CHECK_EQ(std::size_t { 1 }, wsc::make_delete_plan(scan, classes, { 0 }).items.size());
+}
+
+WSC_TEST("delete_plan: 금지 경로·링크·경계·none·보호 판정은 걸러 낸다")
+{
+    const wsc::scan_result scan { wsc::make_fake_scan(L"S:\\ws") };
+    const wsc::classification classes { wsc::make_fake_classes() };
+    const wsc::delete_plan plan { wsc::make_delete_plan(scan, classes, { 5, 6, 7, 8, 9, 10 }) };
+
+    WSC_CHECK(plan.items.empty());
+    WSC_CHECK_EQ(std::uint64_t { 0 }, plan.total_bytes);
+    WSC_CHECK_EQ(std::uint32_t { 0 }, plan.redownload_count);
+    WSC_CHECK_EQ(std::uint32_t { 0 }, plan.foreign_repository_count);
+}
+
+WSC_TEST("delete_plan: 겹치는 판정은 바깥 것만, 중복·범위 밖 인덱스는 무시한다")
+{
+    const wsc::scan_result scan { wsc::make_fake_scan(L"S:\\ws") };
+    const wsc::classification classes { wsc::make_fake_classes() };
+    const wsc::delete_plan plan { wsc::make_delete_plan(scan, classes, { 11, 0, 0, 999, 3 }) };
+
+    WSC_CHECK_EQ(std::size_t { 1 }, plan.items.size());
+    WSC_CHECK_EQ(std::uint64_t { 1000 }, plan.total_bytes);
+    if (!plan.items.empty())
+        WSC_CHECK_EQ(wsc::node_index { wsc::tree_node }, plan.items[0].node);
+}
+
+WSC_TEST("delete_plan: 재다운로드와 다른 저장소 소속을 센다")
+{
+    const wsc::scan_result scan { wsc::make_fake_scan(L"S:\\ws") };
+    wsc::classification classes { wsc::make_fake_classes() };
+    const wsc::delete_plan plan { wsc::make_delete_plan(scan, classes, { 0, 1, 4 }) };
+
+    WSC_CHECK_EQ(std::size_t { 3 }, plan.items.size());
+    WSC_CHECK_EQ(std::uint32_t { 1 }, plan.redownload_count);
+    WSC_CHECK_EQ(std::uint32_t { 1 }, plan.foreign_repository_count);
+
+    // 근거 문자열이 없어도 조상에 .git 경계가 있으면 다른 저장소 소속으로 센다.
+    classes.verdicts[4].evidence.clear();
+    classes.verdicts[1].cost = wsc::regen_cost::r2_redownload;
+    const wsc::delete_plan structural { wsc::make_delete_plan(scan, classes, { 1, 4 }) };
+    WSC_CHECK_EQ(std::uint32_t { 1 }, structural.foreign_repository_count);
+    WSC_CHECK_EQ(std::uint32_t { 1 }, structural.redownload_count);
+}
+
+WSC_TEST("delete_plan: 루트 끝 구분자와 대소문자가 달라도 루트 자신은 걸러진다")
+{
+    const wsc::scan_result scan { wsc::make_fake_scan(L"s:\\WS\\") };
+    const wsc::classification classes { wsc::make_fake_classes() };
+    const wsc::delete_plan plan { wsc::make_delete_plan(scan, classes, { 5, 1 }) };
+
+    WSC_CHECK_EQ(std::size_t { 1 }, plan.items.size());
+    if (!plan.items.empty())
+        WSC_CHECK(plan.items[0].path == L"s:\\WS\\.vs");
+}
+
+WSC_TEST("delete_plan: 사용자 프로필 루트 모양과 드라이브 루트는 걸러 낸다")
+{
+    wsc::scan_result scan {};
+    scan.root_path = L"C:\\Users";
+    scan.nodes = {
+        wsc::make_node(wsc::no_node, u8"Users", 100, wsc::node_flag::directory)
+        , wsc::make_node(0, u8"someone", 100, wsc::node_flag::directory)
+        , wsc::make_node(1, u8"build", 40, wsc::node_flag::directory)
+    };
+
+    wsc::classification classes {};
+    classes.verdicts.push_back(wsc::make_verdict(1, u8"CM-06", wsc::confidence::needs_ai));
+    classes.verdicts.push_back(wsc::make_verdict(2, u8"CM-01", wsc::confidence::certain));
+    const wsc::delete_plan plan { wsc::make_delete_plan(scan, classes, { 0, 1 }) };
+
+    WSC_CHECK_EQ(std::size_t { 1 }, plan.items.size());
+    if (!plan.items.empty())
+        WSC_CHECK(plan.items[0].path == L"C:\\Users\\someone\\build");
+
+    wsc::scan_result drive {};
+    drive.root_path = L"D:\\";
+    drive.nodes = {
+        wsc::make_node(wsc::no_node, u8"", 10, wsc::node_flag::directory)
+        , wsc::make_node(0, u8"out", 10, wsc::node_flag::directory)
+    };
+    wsc::classification drive_classes {};
+    drive_classes.verdicts.push_back(wsc::make_verdict(0, u8"CM-04", wsc::confidence::medium));
+    drive_classes.verdicts.push_back(wsc::make_verdict(1, u8"VS-07", wsc::confidence::medium));
+    const wsc::delete_plan drive_plan { wsc::make_delete_plan(drive, drive_classes, { 0, 1 }) };
+
+    WSC_CHECK_EQ(std::size_t { 1 }, drive_plan.items.size());
+    if (!drive_plan.items.empty())
+        WSC_CHECK(drive_plan.items[0].path == L"D:\\out");
+}
+
+WSC_TEST("delete_plan: 빈 스캔과 빈 체크 목록은 빈 계획이다")
+{
+    const wsc::scan_result empty_scan {};
+    const wsc::classification empty_classes {};
+    WSC_CHECK(wsc::make_delete_plan(empty_scan, empty_classes, { 0 }).items.empty());
+
+    const wsc::scan_result scan { wsc::make_fake_scan(L"S:\\ws") };
+    const wsc::classification classes { wsc::make_fake_classes() };
+    const wsc::delete_plan plan { wsc::make_delete_plan(scan, classes, {}) };
+    WSC_CHECK(plan.items.empty());
+    WSC_CHECK_EQ(std::uint64_t { 0 }, plan.total_bytes);
+}
+
+WSC_TEST("delete_progress: 총수와 완료 수를 센다")
+{
+    wsc::delete_progress progress {};
+    progress.set_total(3);
+    progress.complete_one();
+    progress.complete_one();
+    WSC_CHECK_EQ(std::uint32_t { 3 }, progress.total());
+    WSC_CHECK_EQ(std::uint32_t { 2 }, progress.completed());
+
+    progress.set_total(1);
+    WSC_CHECK_EQ(std::uint32_t { 0 }, progress.completed());
+    WSC_CHECK(!wsc::delete_outcome_name(wsc::delete_outcome::permanent_fallback).empty());
+}

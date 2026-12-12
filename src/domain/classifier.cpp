@@ -1,0 +1,1303 @@
+#include "domain/classifier.h"
+
+#include "domain/cmake_cache.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <numeric>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace wsc {
+    namespace {
+        constexpr std::wstring_view long_path_prefix { L"\\\\?\\" };
+        // 근거 목록이 표·상세 카드를 덮지 않게 흡수한 하위 후보는 이만큼만 이름을 적고 나머지는 개수로 줄인다.
+        constexpr std::size_t absorbed_evidence_limit { 8 };
+        constexpr std::size_t handwritten_name_limit { 5 };
+
+        [[nodiscard]] bool is_separator(const wchar_t value) noexcept
+        {
+            return value == L'\\'
+                || value == L'/'
+                ;
+        }
+
+        // 비교용으로 `\\?\` 접두와 끝 구분자를 걷어 낸다. 복사하지 않으려고 view만 줄인다.
+        [[nodiscard]] std::wstring_view comparable_view(std::wstring_view path) noexcept
+        {
+            if (path.starts_with(long_path_prefix))
+                path.remove_prefix(long_path_prefix.size());
+            while (!path.empty()
+                && is_separator(path.back()))
+                path.remove_suffix(1);
+            return path;
+        }
+
+        // NTFS 이름 비교는 볼륨의 대문자 표로 한다. towupper는 "C" 로캘에서 ASCII만 접으므로(실측) 쓰지 않고,
+        // 경로에 흔한 구간(ASCII, 라틴-1, 라틴 확장 A, 그리스·키릴 기본, 전각 라틴)만 직접 접는다.
+        // 한글처럼 대소문자가 없는 글자는 그대로다. 표 밖의 대소문자 쌍은 다르게 보는데, 그 쪽이 안전하다
+        // (같은 경로를 다르다고 보면 판정이 약해질 뿐, 다른 경로를 같다고 보지는 않는다).
+        [[nodiscard]] wchar_t fold_path_character(const wchar_t value) noexcept
+        {
+            if (value == L'/')
+                return L'\\';
+            if (value >= L'a'
+                && value <= L'z')
+                return static_cast<wchar_t>(value - 0x20);
+            if (value < 0xE0)
+                return value;
+            if (value <= 0xFE)
+                return value == 0xF7 ? value : static_cast<wchar_t>(value - 0x20);
+            if (value == 0xFF)
+                return static_cast<wchar_t>(0x178);
+            if (value >= 0x100
+                && value <= 0x17F)
+            {
+                // 라틴 확장 A는 대부분 짝수 = 대문자, 홀수 = 소문자다. 0x139~0x148, 0x179~0x17E만 홀짝이 반대다.
+                const bool odd_upper { (value >= 0x139 && value <= 0x148) || (value >= 0x179 && value <= 0x17E) };
+                if (value == 0x130
+                    || value == 0x131
+                    || value == 0x138
+                    || value == 0x149
+                    || value == 0x178
+                    || value == 0x17F)
+                    return value;
+                const bool is_lower { odd_upper ? (value % 2 == 0) : (value % 2 == 1) };
+                return is_lower ? static_cast<wchar_t>(value - 1) : value;
+            }
+            if (value >= 0x3B1
+                && value <= 0x3C9
+                && value != 0x3C2)
+                return static_cast<wchar_t>(value - 0x20);
+            if (value >= 0x430
+                && value <= 0x44F)
+                return static_cast<wchar_t>(value - 0x20);
+            if (value >= 0x450
+                && value <= 0x45F)
+                return static_cast<wchar_t>(value - 0x50);
+            if (value >= 0xFF41
+                && value <= 0xFF5A)
+                return static_cast<wchar_t>(value - 0x20);
+            return value;
+        }
+
+        [[nodiscard]] bool equal_folded(const std::wstring_view a, const std::wstring_view b) noexcept
+        {
+            if (a.size() != b.size())
+                return false;
+            for (std::size_t position { 0 }; position < a.size(); ++position)
+            {
+                if (fold_path_character(a[position]) != fold_path_character(b[position]))
+                    return false;
+            }
+            return true;
+        }
+
+        [[nodiscard]] char8_t fold_ascii(const char8_t value) noexcept
+        {
+            if (value >= u8'A'
+                && value <= u8'Z')
+                return static_cast<char8_t>(value + (u8'a' - u8'A'));
+            return value;
+        }
+
+        // 규칙 이름(.vs, Debug, _deps …)은 모두 ASCII라 이름 비교는 ASCII만 접으면 된다.
+        [[nodiscard]] bool equals_ascii_nocase(const std::u8string_view a, const std::u8string_view b) noexcept
+        {
+            if (a.size() != b.size())
+                return false;
+            for (std::size_t position { 0 }; position < a.size(); ++position)
+            {
+                if (fold_ascii(a[position]) != fold_ascii(b[position]))
+                    return false;
+            }
+            return true;
+        }
+
+        [[nodiscard]] bool ends_with_ascii_nocase(const std::u8string_view text, const std::u8string_view suffix) noexcept
+        {
+            return text.size() >= suffix.size()
+                && equals_ascii_nocase(text.substr(text.size() - suffix.size()), suffix)
+                ;
+        }
+
+        [[nodiscard]] bool starts_with_ascii_nocase(const std::u8string_view text, const std::u8string_view prefix) noexcept
+        {
+            return text.size() >= prefix.size()
+                && equals_ascii_nocase(text.substr(0, prefix.size()), prefix)
+                ;
+        }
+
+        // domain은 Win32를 쓰지 않으므로 UTF-8 → UTF-16을 손으로 푼다. 잘못된 바이트는 U+FFFD로 바꾼다.
+        [[nodiscard]] std::wstring utf8_to_wide(const std::string_view text)
+        {
+            constexpr char32_t replacement { 0xFFFD };
+            std::wstring wide {};
+            wide.reserve(text.size());
+            std::size_t position { 0 };
+            while (position < text.size())
+            {
+                const auto lead { static_cast<unsigned char>(text[position]) };
+                std::size_t length { 1 };
+                char32_t code { replacement };
+                if (lead < 0x80)
+                    code = lead;
+                else if ((lead & 0xE0U) == 0xC0U)
+                {
+                    length = 2;
+                    code = lead & 0x1FU;
+                }
+                else if ((lead & 0xF0U) == 0xE0U)
+                {
+                    length = 3;
+                    code = lead & 0x0FU;
+                }
+                else if ((lead & 0xF8U) == 0xF0U)
+                {
+                    length = 4;
+                    code = lead & 0x07U;
+                }
+
+                bool valid { lead < 0x80 || length > 1 };
+                if (position + length > text.size())
+                    valid = false;
+                for (std::size_t offset { 1 }; valid && offset < length; ++offset)
+                {
+                    const auto next { static_cast<unsigned char>(text[position + offset]) };
+                    if ((next & 0xC0U) != 0x80U)
+                        valid = false;
+                    else
+                        code = (code << 6U) | (next & 0x3FU);
+                }
+                if (!valid)
+                {
+                    wide.push_back(static_cast<wchar_t>(replacement));
+                    ++position;
+                    continue;
+                }
+
+                position += length;
+                if (code > 0x10FFFF
+                    || (code >= 0xD800 && code <= 0xDFFF))
+                    code = replacement;
+                if (code >= 0x10000)
+                {
+                    const char32_t offset { code - 0x10000 };
+                    wide.push_back(static_cast<wchar_t>(0xD800 + (offset >> 10U)));
+                    wide.push_back(static_cast<wchar_t>(0xDC00 + (offset & 0x3FFU)));
+                }
+                else
+                    wide.push_back(static_cast<wchar_t>(code));
+            }
+            return wide;
+        }
+
+        [[nodiscard]] std::string_view as_chars(const std::u8string_view text) noexcept
+        {
+            return { reinterpret_cast<const char*>(text.data()), text.size() };
+        }
+
+        [[nodiscard]] std::u8string as_u8(const std::string_view text)
+        {
+            return { reinterpret_cast<const char8_t*>(text.data()), text.size() };
+        }
+
+        [[nodiscard]] confidence stronger(const confidence a, const confidence b) noexcept
+        {
+            return std::max(a, b);
+        }
+
+        // 수동 파일 의심의 한 단계 강등이다. C는 CMake 마커로 확인한 것이라 유지하고, A 아래로는 내리지 않는다
+        // (P는 "지우면 안 된다"는 확인이지 "의심스럽다"가 아니다).
+        [[nodiscard]] confidence demote_once(const confidence value) noexcept
+        {
+            switch (value)
+            {
+            case confidence::high:
+                return confidence::medium;
+            case confidence::medium:
+                return confidence::needs_ai;
+            default:
+                return value;
+            }
+        }
+
+        [[nodiscard]] const artifact_rule& rule_of(const std::u8string_view id) noexcept
+        {
+            // 이 파일이 쓰는 ID는 모두 카탈로그에 있다(테스트가 확인한다).
+            return *find_rule(id);
+        }
+
+        [[nodiscard]] verdict make_verdict(const node_index node, const artifact_rule& rule)
+        {
+            verdict value {};
+            value.node = node;
+            value.rule_id = rule.id;
+            value.category = rule.category;
+            value.grade = rule.base_confidence;
+            value.cost = rule.cost;
+            return value;
+        }
+
+        // 판정 하나와 칠하기 방식이다. 인소스 빌드(CM-04)의 P는 그 폴더 자신만 막을 뿐 안의 소스까지
+        // 보호 색으로 덮으면 트리맵이 온통 회색이 되므로 자기 칸만 칠한다.
+        struct verdict_draft
+        {
+            verdict value {};
+            bool paint_self_only { false };
+        };
+
+        struct pending_visit
+        {
+            node_index node { no_node };
+            // 가장 가까운 바깥 저장소 경계다(PR-02). 그 안의 후보는 다른 저장소 소속이다.
+            node_index boundary { no_node };
+            // 부모가 CM-06 컨테이너(build, out …)다.
+            bool in_container { false };
+        };
+
+        class classifier_run
+        {
+        public:
+            classifier_run(const scan_result& result, const classify_options& options, const read_text_file& read_file)
+                : result_ { result }
+                , options_ { options }
+                , read_file_ { read_file }
+            {
+            }
+
+            [[nodiscard]] classification run()
+            {
+                classification output {};
+                const std::size_t node_count { result_.nodes.size() };
+                output.node_classes.assign(node_count, display_class::other);
+                output.node_verdicts.assign(node_count, -1);
+                if (node_count == 0)
+                    return output;
+
+                compute_subtree_has_cmake_cache();
+
+                const scan_node& root { result_.root() };
+                output.root_is_cmake_project = root.has(node_flag::has_cmake_lists);
+                if (root.has(node_flag::has_cmake_cache))
+                {
+                    output.in_source_build = true;
+                    verdict value { make_verdict(0, rule_of(u8"CM-04")) };
+                    value.unit = delete_unit_kind::none;
+                    value.evidence.push_back(u8"작업 영역 루트에 CMakeCache.txt가 있습니다(인소스 빌드)");
+                    value.evidence.push_back(u8"인소스 빌드는 v0.2에서 파일 단위로 정리합니다");
+                    value.expected_marker = u8"CMakeCache.txt";
+                    drafts_.push_back({ std::move(value), true });
+                }
+                push_children(0, no_node, false);
+
+                while (!stack_.empty())
+                {
+                    const pending_visit visit { stack_.back() };
+                    stack_.pop_back();
+                    visit_node(visit);
+                }
+
+                protect_source_roots();
+                finish(output);
+                return output;
+            }
+
+        private:
+            [[nodiscard]] const scan_node& node_at(const node_index index) const noexcept
+            {
+                return result_.nodes[index];
+            }
+
+            [[nodiscard]] std::u8string_view name_of(const node_index index) const noexcept
+            {
+                return node_at(index).name;
+            }
+
+            [[nodiscard]] bool name_is(const node_index index, const std::u8string_view expected) const noexcept
+            {
+                return equals_ascii_nocase(name_of(index), expected);
+            }
+
+            [[nodiscard]] node_index parent_of(const node_index index) const noexcept
+            {
+                return node_at(index).parent;
+            }
+
+            template<typename child_action>
+            void for_each_child(const node_index index, child_action&& action) const
+            {
+                const scan_node& parent { node_at(index) };
+                for (std::uint32_t position { 0 }; position < parent.child_count; ++position)
+                    action(result_.child(parent, position));
+            }
+
+            void push_children(const node_index index, const node_index boundary, const bool in_container)
+            {
+                // 스택이라 뒤에서부터 넣어 앞(큰) 자식부터 방문한다. 순서가 결과를 바꾸지는 않지만 디버깅이 쉽다.
+                const scan_node& parent { node_at(index) };
+                for (std::uint32_t position { parent.child_count }; position > 0; --position)
+                    stack_.push_back({ result_.child(parent, position - 1), boundary, in_container });
+            }
+
+            [[nodiscard]] std::u8string relative_path(const node_index ancestor, const node_index index) const
+            {
+                std::vector<node_index> chain {};
+                for (node_index current { index }; current != ancestor && current != no_node; current = parent_of(current))
+                    chain.push_back(current);
+
+                std::u8string path {};
+                for (auto iterator { chain.rbegin() }; iterator != chain.rend(); ++iterator)
+                {
+                    if (!path.empty())
+                        path.push_back(u8'\\');
+                    path.append(name_of(*iterator));
+                }
+                return path;
+            }
+
+            // scan_model의 node_absolute_path와 같은 값이다. 분류기만 따로 빌드·테스트할 수 있게 여기서 조립한다.
+            [[nodiscard]] std::wstring absolute_path(const node_index index) const
+            {
+                std::wstring path { result_.root_path };
+                while (!path.empty()
+                    && is_separator(path.back()))
+                    path.pop_back();
+                const std::u8string relative { relative_path(0, index) };
+                if (!relative.empty())
+                {
+                    path.push_back(L'\\');
+                    path.append(utf8_to_wide(as_chars(relative)));
+                }
+                return path;
+            }
+
+            // 작업 영역 루트 아래의 절대 경로로 노드를 찾는다. 루트 밖이거나 없으면 no_node다.
+            [[nodiscard]] node_index find_by_absolute_path(const std::wstring_view absolute) const
+            {
+                if (!is_path_under(absolute, result_.root_path))
+                    return no_node;
+                std::wstring_view rest { comparable_view(absolute) };
+                rest.remove_prefix(std::min(rest.size(), comparable_view(result_.root_path).size()));
+
+                node_index current { 0 };
+                while (!rest.empty())
+                {
+                    while (!rest.empty()
+                        && is_separator(rest.front()))
+                        rest.remove_prefix(1);
+                    if (rest.empty())
+                        break;
+
+                    std::size_t end { 0 };
+                    while (end < rest.size()
+                        && !is_separator(rest[end]))
+                        ++end;
+                    const std::wstring_view component { rest.substr(0, end) };
+                    rest.remove_prefix(end);
+
+                    node_index found { no_node };
+                    for_each_child(current, [&](const node_index child)
+                    {
+                        if (found == no_node
+                            && equal_folded(utf8_to_wide(as_chars(name_of(child))), component))
+                            found = child;
+                    });
+                    if (found == no_node)
+                        return no_node;
+                    current = found;
+                }
+                return current;
+            }
+
+            [[nodiscard]] std::optional<std::string> read_text(const std::wstring& path) const
+            {
+                if (!read_file_)
+                    return std::nullopt;
+                return read_file_(path);
+            }
+
+            // 컨테이너 하위를 A로 두기 전에, 더 아래에 빌드 트리가 있는지 알아야 한다(`build\sub\vs2026` 같은 배치).
+            // 노드마다 한 번만 세려고 전위 순서를 거꾸로 돌며 자식 → 부모로 올린다.
+            void compute_subtree_has_cmake_cache()
+            {
+                subtree_has_cmake_cache_.assign(result_.nodes.size(), 0);
+                std::vector<node_index> order {};
+                order.reserve(result_.nodes.size());
+                std::vector<node_index> pending { 0 };
+                while (!pending.empty())
+                {
+                    const node_index current { pending.back() };
+                    pending.pop_back();
+                    order.push_back(current);
+                    if (current != 0
+                        && (name_is(current, u8".git") || node_at(current).has(node_flag::reparse_point)))
+                        continue;
+                    for_each_child(current, [&](const node_index child)
+                    {
+                        pending.push_back(child);
+                    });
+                }
+
+                for (auto iterator { order.rbegin() }; iterator != order.rend(); ++iterator)
+                {
+                    const scan_node& current { node_at(*iterator) };
+                    if (current.is_directory()
+                        && current.has(node_flag::has_cmake_cache))
+                        subtree_has_cmake_cache_[*iterator] = 1;
+                    if (subtree_has_cmake_cache_[*iterator] != 0
+                        && current.parent != no_node
+                        && !name_is(*iterator, u8".git"))
+                        subtree_has_cmake_cache_[current.parent] = 1;
+                }
+            }
+
+            [[nodiscard]] static bool is_container_name(const std::u8string_view name) noexcept
+            {
+                return equals_ascii_nocase(name, u8"build")
+                    || equals_ascii_nocase(name, u8"out")
+                    || equals_ascii_nocase(name, u8"bld")
+                    || equals_ascii_nocase(name, u8"_build")
+                    || starts_with_ascii_nocase(name, u8"build-")
+                    || starts_with_ascii_nocase(name, u8"cmake-build-")
+                    ;
+            }
+
+            [[nodiscard]] bool is_container(const node_index index) const noexcept
+            {
+                const scan_node& current { node_at(index) };
+                return current.is_directory()
+                    && !current.has(node_flag::has_cmake_cache)
+                    && is_container_name(current.name)
+                    ;
+            }
+
+            // FetchContent가 받은 `_deps/<name>-src`는 git 클론이라 `.git`을 갖지만 빌드 트리의 일부다(research 3.4 PR-02 예외).
+            [[nodiscard]] bool is_fetchcontent_clone(const node_index index) const noexcept
+            {
+                const node_index parent { parent_of(index) };
+                return parent != no_node
+                    && name_is(parent, u8"_deps")
+                    && ends_with_ascii_nocase(name_of(index), u8"-src")
+                    ;
+            }
+
+            [[nodiscard]] node_index find_child(const node_index index, const std::u8string_view name) const noexcept
+            {
+                node_index found { no_node };
+                for_each_child(index, [&](const node_index child)
+                {
+                    if (found == no_node
+                        && equals_ascii_nocase(name_of(child), name))
+                        found = child;
+                });
+                return found;
+            }
+
+            // luil의 `third_party/skia-prep`처럼 스크립트가 받는 폴더는 같은 이름의 .json 고정 파일을 형제로 둔다.
+            // `skia-prep-archives`는 따로 .json이 없고 `skia-prep.json`을 같이 쓴다.
+            [[nodiscard]] bool is_prepared_download(const node_index index) const
+            {
+                const std::u8string_view name { name_of(index) };
+                std::u8string base {};
+                if (ends_with_ascii_nocase(name, u8"-prep"))
+                    base.assign(name);
+                else if (ends_with_ascii_nocase(name, u8"-prep-archives"))
+                    base.assign(name.substr(0, name.size() - std::u8string_view { u8"-archives" }.size()));
+                else
+                    return false;
+
+                const node_index parent { parent_of(index) };
+                if (parent == no_node)
+                    return false;
+                const node_index pin { find_child(parent, base + u8".json") };
+                return pin != no_node
+                    && !node_at(pin).is_directory()
+                    ;
+            }
+
+            [[nodiscard]] bool is_vs_output_name(const node_index index) const noexcept
+            {
+                return name_is(index, u8"Debug")
+                    || name_is(index, u8"Release")
+                    ;
+            }
+
+            [[nodiscard]] bool has_platform_parent(const node_index index) const noexcept
+            {
+                const node_index parent { parent_of(index) };
+                return parent != no_node
+                    && (name_is(parent, u8"x64") || name_is(parent, u8"Win32") || name_is(parent, u8"ARM64"))
+                    ;
+            }
+
+            // 이름 규칙 중 빌드 트리 밖에서만 쓰는 것이다. 흡수 근거와 새 후보가 같은 표를 쓰게 한 곳에 둔다.
+            [[nodiscard]] const artifact_rule* match_name_rule(const node_index index) const
+            {
+                if (!node_at(index).is_directory())
+                    return nullptr;
+                if (name_is(index, u8".vs"))
+                    return &rule_of(u8"VS-03");
+                if (name_is(index, u8"ipch"))
+                    return &rule_of(u8"VS-04");
+                if (name_is(index, u8"__pycache__"))
+                    return &rule_of(u8"OT-09");
+                if (is_prepared_download(index))
+                    return &rule_of(u8"OT-08");
+                if (is_vs_output_name(index))
+                    return has_platform_parent(index) ? &rule_of(u8"VS-07") : &rule_of(u8"VS-08");
+                return nullptr;
+            }
+
+            // 후보 안에서 다시 만난 후보다. 따로 행을 만들지 않고 바깥 후보의 근거로 흡수한다.
+            [[nodiscard]] const artifact_rule* match_absorbed(const node_index index, const bool inside_build_tree) const
+            {
+                const scan_node& current { node_at(index) };
+                if (!current.is_directory())
+                    return nullptr;
+                if (current.has(node_flag::has_cmake_cache))
+                    return &rule_of(u8"CM-01");
+                if (name_is(index, u8"_deps"))
+                    return &rule_of(u8"CM-11");
+                if (name_is(index, u8"vcpkg_installed"))
+                    return &rule_of(u8"CM-12");
+                // 빌드 트리 안의 Debug·Release·x64 같은 폴더는 생성기가 늘 만드는 것이라 근거로 적으면 소음만 된다.
+                if (inside_build_tree)
+                    return nullptr;
+                return match_name_rule(index);
+            }
+
+            [[nodiscard]] bool has_vs_user_settings_below(const node_index index) const
+            {
+                std::vector<node_index> pending { index };
+                while (!pending.empty())
+                {
+                    const node_index current { pending.back() };
+                    pending.pop_back();
+                    const scan_node& value { node_at(current) };
+                    if (value.has(node_flag::has_vs_user_settings)
+                        || equals_ascii_nocase(value.name, u8"tasks.vs.json")
+                        || equals_ascii_nocase(value.name, u8"launch.vs.json")
+                        || ends_with_ascii_nocase(value.name, u8".suo"))
+                        return true;
+                    if (value.has(node_flag::reparse_point))
+                        continue;
+                    for_each_child(current, [&](const node_index child)
+                    {
+                        pending.push_back(child);
+                    });
+                }
+                return false;
+            }
+
+            void visit_node(const pending_visit& visit)
+            {
+                const node_index index { visit.node };
+                const scan_node& current { node_at(index) };
+
+                // PR-01: .git과 그 안은 판정 대상이 아니다. 폴더면 보호 행 하나로 보이게 한다.
+                // 서브모듈·worktree의 .git 파일은 경계 행이 이미 대신한다.
+                if (name_is(index, u8".git"))
+                {
+                    if (current.is_directory())
+                    {
+                        verdict value { make_verdict(index, rule_of(u8"PR-01")) };
+                        value.unit = delete_unit_kind::none;
+                        value.evidence.push_back(u8"git 메타데이터 — 절대 대상이 아닙니다");
+                        drafts_.push_back({ std::move(value), false });
+                    }
+                    return;
+                }
+
+                // PR-05: 재분석 지점은 대상을 지우면 원본(다른 드라이브일 수도 있다)이 사라진다.
+                if (current.has(node_flag::reparse_point))
+                {
+                    verdict value { make_verdict(index, rule_of(u8"PR-05")) };
+                    value.unit = delete_unit_kind::none;
+                    value.evidence.push_back(u8"재분석 지점(정션·심볼릭 링크) — 따라가지 않고 크기에 넣지 않습니다");
+                    drafts_.push_back({ std::move(value), false });
+                    return;
+                }
+
+                if (!current.is_directory())
+                    return;
+
+                // PR-02: 루트가 아닌 폴더 바로 아래 .git이 있으면 다른 저장소다. P가 그 폴더를 삭제 단위로 못 쓰게
+                // 막을 뿐 안쪽 판정은 계속한다(안쪽 후보는 그 저장소 소속으로 낮춘다).
+                if (current.has(node_flag::has_git_marker))
+                {
+                    add_boundary_verdict(index);
+                    push_children(index, index, false);
+                    return;
+                }
+
+                if (current.has(node_flag::has_cmake_cache))
+                {
+                    if (classify_cmake_tree(index, visit.boundary))
+                        return;
+                    // CM-04(인소스)는 그 폴더만 막고 안쪽은 계속 본다.
+                    push_children(index, visit.boundary, false);
+                    return;
+                }
+
+                if (const artifact_rule* const rule { match_name_rule(index) }; rule != nullptr)
+                {
+                    add_name_candidate(index, *rule, visit.boundary);
+                    return;
+                }
+
+                // CM-06: 이름만 맞는 build 폴더는 자체 등급이 없고, 그 직속 하위 중 아무 규칙에도 안 맞는 폴더만 A다.
+                // 더 아래에 빌드 트리가 있는 하위는 A로 덮지 않고 내려가 그 트리를 따로 판정한다.
+                if (visit.in_container
+                    && !is_container(index)
+                    && subtree_has_cmake_cache_[index] == 0)
+                {
+                    verdict value { make_verdict(index, rule_of(u8"CM-06")) };
+                    value.category = artifact_category::unknown;
+                    value.evidence.push_back(u8"마커 없는 빌드 폴더(" + std::u8string { name_of(parent_of(index)) } + u8") 아래 — 이름만으로는 판단할 수 없습니다");
+                    add_candidate(std::move(value), visit.boundary, false);
+                    return;
+                }
+
+                push_children(index, visit.boundary, is_container(index));
+            }
+
+            void add_boundary_verdict(const node_index index)
+            {
+                verdict value { make_verdict(index, rule_of(u8"PR-02")) };
+                value.unit = delete_unit_kind::none;
+                const node_index marker { find_child(index, u8".git") };
+                std::u8string kind { u8"중첩 git 저장소" };
+                if (marker != no_node
+                    && !node_at(marker).is_directory())
+                {
+                    // worktree·서브모듈의 .git 파일은 `gitdir: …/.git/worktrees/<이름>` 또는 `…/.git/modules/<이름>`이다.
+                    const std::optional<std::string> content { read_text(absolute_path(marker)) };
+                    const std::string_view text { content ? std::string_view { *content } : std::string_view {} };
+                    if (text.find("/worktrees/") != std::string_view::npos
+                        || text.find("\\worktrees\\") != std::string_view::npos)
+                        kind = u8"git worktree — 정리는 git worktree remove로 하세요";
+                    else if (text.find("/modules/") != std::string_view::npos
+                        || text.find("\\modules\\") != std::string_view::npos)
+                        kind = u8"git 서브모듈";
+                    else
+                        kind = u8"git 저장소(.git 파일)";
+                }
+                value.evidence.push_back(kind);
+                value.evidence.push_back(u8"다른 저장소의 경계 — 상위를 통째로 지울 수 없습니다");
+                drafts_.push_back({ std::move(value), false });
+            }
+
+            // CMakeCache.txt가 있는 폴더를 판정한다(CM-01~04). 후보를 만들었으면 true, 인소스(P)로 막고 안쪽을
+            // 계속 봐야 하면 false다.
+            [[nodiscard]] bool classify_cmake_tree(const node_index index, const node_index boundary)
+            {
+                const scan_node& current { node_at(index) };
+                verdict value { make_verdict(index, rule_of(u8"CM-01")) };
+                value.expected_marker = relative_path(0, index) + u8"\\CMakeCache.txt";
+
+                if (!current.has(node_flag::has_cmake_files))
+                {
+                    value.grade = confidence::medium;
+                    value.evidence.push_back(u8"CMakeCache.txt만 있습니다(CMakeFiles/ 없음)");
+                    add_candidate(std::move(value), boundary, false);
+                    return true;
+                }
+                value.evidence.push_back(u8"CMakeCache.txt + CMakeFiles/");
+
+                const std::wstring directory { absolute_path(index) };
+                const std::optional<std::string> content { read_text(directory + L"\\CMakeCache.txt") };
+                if (!content)
+                {
+                    value.grade = confidence::medium;
+                    value.evidence.push_back(u8"CMakeCache.txt를 읽지 못해 위치·소스 루트를 확인하지 못했습니다");
+                    add_candidate(std::move(value), boundary, false);
+                    return true;
+                }
+
+                const cmake_cache cache { parse_cmake_cache(*content) };
+                const std::optional<std::string_view> home { cache.find("CMAKE_HOME_DIRECTORY") };
+                const std::optional<std::string_view> cache_directory { cache.find("CMAKE_CACHEFILE_DIR") };
+                append_cache_evidence(cache, value);
+
+                if (!cache_directory
+                    || !same_path(utf8_to_wide(*cache_directory), directory))
+                {
+                    value = rebase(std::move(value), rule_of(u8"CM-03"));
+                    value.evidence.push_back(cache_directory
+                        ? u8"CMAKE_CACHEFILE_DIR이 실제 위치와 다릅니다(복사·이동된 트리)"
+                        : u8"CMAKE_CACHEFILE_DIR이 없습니다"
+                    );
+                    add_candidate(std::move(value), boundary, false);
+                    return true;
+                }
+
+                if (!home
+                    || home->empty())
+                {
+                    value = rebase(std::move(value), rule_of(u8"CM-02"));
+                    value.evidence.push_back(u8"CMAKE_HOME_DIRECTORY가 없습니다(고아)");
+                    add_candidate(std::move(value), boundary, false);
+                    return true;
+                }
+
+                const std::wstring home_path { utf8_to_wide(*home) };
+                // 소스 루트가 이 폴더이거나 그 아래면 폴더를 지우는 순간 소스가 사라진다(CM-04).
+                if (is_path_under(home_path, directory))
+                {
+                    // 소스가 이 폴더 아래의 하위 폴더면 그 폴더도 PR-07로 지킨다(안쪽 판정은 계속되므로).
+                    const node_index inner_source { find_by_absolute_path(home_path) };
+                    if (inner_source != no_node
+                        && inner_source != index
+                        && node_at(inner_source).is_directory())
+                        source_roots_.push_back({ inner_source, index });
+                    value = rebase(std::move(value), rule_of(u8"CM-04"));
+                    value.unit = delete_unit_kind::none;
+                    value.evidence.push_back(u8"소스 루트가 이 폴더(또는 그 아래)입니다 — 폴더를 지우면 소스가 사라집니다");
+                    drafts_.push_back({ std::move(value), true });
+                    return false;
+                }
+
+                if (is_path_under(home_path, result_.root_path))
+                {
+                    const node_index source { find_by_absolute_path(home_path) };
+                    // 소스 루트는 CMakeLists.txt가 있든 없든 절대 대상이 아니다(spec 8.3-3, PR-07). 판정이 다 모인 뒤
+                    // protect_source_roots가 그 폴더와 그것을 품은 후보를 고친다.
+                    if (source != no_node
+                        && source != 0
+                        && node_at(source).is_directory())
+                        source_roots_.push_back({ source, index });
+
+                    if (source == no_node
+                        || !node_at(source).is_directory())
+                    {
+                        value = rebase(std::move(value), rule_of(u8"CM-02"));
+                        value.evidence.push_back(u8"소스 루트가 없습니다(고아)");
+                    }
+                    else if (!node_at(source).has(node_flag::has_cmake_lists))
+                    {
+                        value = rebase(std::move(value), rule_of(u8"CM-02"));
+                        value.evidence.push_back(u8"소스 루트에 CMakeLists.txt가 없습니다(고아)");
+                    }
+                    else
+                        value.evidence.push_back(u8"소스 루트와 캐시 위치가 일치합니다");
+                    add_candidate(std::move(value), boundary, false);
+                    return true;
+                }
+
+                // 소스 루트가 열린 작업 영역 밖이다. 스캔 트리로는 확인할 수 없어 CMakeLists.txt를 직접 읽어 보고,
+                // 어느 쪽이든 다른 저장소의 것이므로 H로 낮추고 기본 해제한다(spec 5.1.1).
+                if (read_text(home_path + L"\\CMakeLists.txt"))
+                {
+                    value.grade = stronger(value.grade, confidence::high);
+                    value.evidence.push_back(u8"다른 저장소 소속(" + as_u8(*home) + u8") — 소스 루트가 작업 영역 밖입니다");
+                }
+                else
+                {
+                    value = rebase(std::move(value), rule_of(u8"CM-02"));
+                    value.evidence.push_back(u8"작업 영역 밖의 소스 루트(" + as_u8(*home) + u8")를 찾지 못했습니다(고아)");
+                }
+                add_candidate(std::move(value), boundary, true);
+                return true;
+            }
+
+            [[nodiscard]] static verdict rebase(verdict value, const artifact_rule& rule)
+            {
+                value.rule_id = rule.id;
+                value.category = rule.category;
+                value.grade = rule.base_confidence;
+                value.cost = rule.cost;
+                return value;
+            }
+
+            static void append_cache_evidence(const cmake_cache& cache, verdict& value)
+            {
+                constexpr std::string_view keys[] {
+                    "CMAKE_HOME_DIRECTORY"
+                    , "CMAKE_CACHEFILE_DIR"
+                    , "CMAKE_GENERATOR"
+                    , "CMAKE_INSTALL_PREFIX"
+                    , "FETCHCONTENT_BASE_DIR"
+                    , "VCPKG_INSTALLED_DIR"
+                };
+
+                for (const std::string_view key : keys)
+                {
+                    const std::optional<std::string_view> found { cache.find(key) };
+                    if (!found
+                        || found->empty())
+                        continue;
+                    if (key == "CMAKE_GENERATOR")
+                        value.evidence.push_back(u8"생성기 " + as_u8(*found));
+                    else
+                        value.evidence.push_back(as_u8(key) + u8" = " + as_u8(*found));
+                }
+            }
+
+            void add_name_candidate(const node_index index, const artifact_rule& rule, const node_index boundary)
+            {
+                verdict value { make_verdict(index, rule) };
+                const scan_node& current { node_at(index) };
+                if (rule.id == u8"VS-03")
+                {
+                    if (has_vs_user_settings_below(index))
+                    {
+                        value.grade = confidence::medium;
+                        value.evidence.push_back(u8"사용자 설정 파일(tasks.vs.json·launch.vs.json·.suo)이 있습니다");
+                    }
+                    else
+                        value.evidence.push_back(u8"사용자 설정 파일이 없습니다");
+                    value.evidence.push_back(u8"Visual Studio가 열려 있으면 잠겨 실패할 수 있습니다");
+                }
+                else if (rule.id == u8"VS-04")
+                    value.evidence.push_back(u8"레거시 IntelliSense 캐시(ipch/)");
+                else if (rule.id == u8"OT-09")
+                    value.evidence.push_back(u8"Python이 실행할 때 다시 만듭니다");
+                else if (rule.id == u8"OT-08")
+                {
+                    value.evidence.push_back(u8"패키지 스크립트로 다시 받습니다");
+                    value.evidence.push_back(u8"형제 고정 파일 *.json이 판번을 고정합니다");
+                }
+                else if (rule.id == u8"VS-07"
+                    || rule.id == u8"VS-08")
+                {
+                    if (current.has(node_flag::has_msbuild_marker))
+                        value.evidence.push_back(u8"MSBuild 마커(*.tlog·*.lastbuildstate)가 있습니다");
+                    else
+                    {
+                        value.grade = confidence::medium;
+                        value.evidence.push_back(u8"MSBuild 마커가 없습니다 — 이름만 맞습니다");
+                    }
+                }
+                add_candidate(std::move(value), boundary, false);
+            }
+
+            // 후보 하나를 마무리한다. 하위를 훑어 경계·링크(삭제 단위 분할), 흡수할 안쪽 후보, R2를 찾고
+            // 수동 파일 강등, 다른 저장소 소속 강등, 기본 체크를 정한다.
+            void add_candidate(verdict value, const node_index boundary, const bool foreign_source)
+            {
+                const node_index index { value.node };
+                const bool is_build_tree { value.category == artifact_category::build_tree };
+                // 바깥 후보가 먼저 칠해지고 안쪽 경계·링크가 그 위를 덧칠하도록 자리를 먼저 잡는다.
+                const std::size_t slot { drafts_.size() };
+                drafts_.push_back({});
+
+                std::vector<node_index> boundaries {};
+                std::vector<node_index> links {};
+                // 열지 못했거나(access_denied) 내려가지 않은(클라우드) 폴더다. 안에 .git·정션이 있어도 알 수 없으므로
+                // 경계처럼 피해서 나눈다 — 못 본 것은 지우지 않는다.
+                std::vector<node_index> unseen {};
+                std::vector<std::u8string> absorbed {};
+                std::size_t absorbed_total { 0 };
+
+                struct walk_entry
+                {
+                    node_index node { no_node };
+                    bool absorbed_above { false };
+                };
+                std::vector<walk_entry> pending {};
+                const scan_node& top { node_at(index) };
+                for (std::uint32_t position { top.child_count }; position > 0; --position)
+                    pending.push_back({ result_.child(top, position - 1), false });
+
+                while (!pending.empty())
+                {
+                    const walk_entry entry { pending.back() };
+                    pending.pop_back();
+                    const node_index child { entry.node };
+                    const scan_node& current { node_at(child) };
+
+                    if (current.has(node_flag::reparse_point))
+                    {
+                        links.push_back(child);
+                        stack_.push_back({ child, boundary, false });
+                        continue;
+                    }
+                    // 여기서 만나는 .git은 FetchContent 클론 안의 것뿐이다(다른 .git은 부모가 경계라 거기서 멈춘다).
+                    if (name_is(child, u8".git"))
+                        continue;
+                    if (!current.is_directory())
+                        continue;
+
+                    const bool clone { is_build_tree && is_fetchcontent_clone(child) };
+                    if (current.has(node_flag::has_git_marker)
+                        && !clone)
+                    {
+                        boundaries.push_back(child);
+                        stack_.push_back({ child, boundary, false });
+                        continue;
+                    }
+                    if (is_unseen(child))
+                    {
+                        unseen.push_back(child);
+                        continue;
+                    }
+
+                    bool absorbed_here { entry.absorbed_above };
+                    if (!entry.absorbed_above)
+                    {
+                        if (const artifact_rule* const rule { match_absorbed(child, is_build_tree) }; rule != nullptr)
+                        {
+                            absorbed_here = true;
+                            ++absorbed_total;
+                            if (rule->cost == regen_cost::r2_redownload)
+                                value.contains_redownload = true;
+                            if (absorbed.size() < absorbed_evidence_limit)
+                                absorbed.push_back(u8"포함: " + relative_path(index, child) + u8" (" + std::u8string { rule->id } + u8")");
+                        }
+                    }
+                    if (clone)
+                        absorbed.push_back(u8"FetchContent 클론(.git 포함): " + relative_path(index, child));
+
+                    for (std::uint32_t position { current.child_count }; position > 0; --position)
+                        pending.push_back({ result_.child(current, position - 1), absorbed_here });
+                }
+
+                for (std::u8string& line : absorbed)
+                    value.evidence.push_back(std::move(line));
+                if (absorbed_total > absorbed_evidence_limit)
+                    value.evidence.push_back(u8"외 " + as_u8(std::to_string(absorbed_total - absorbed_evidence_limit)) + u8"개 더 포함");
+                if (value.contains_redownload)
+                    value.evidence.push_back(u8"다시 받아야 하는 의존성(_deps·vcpkg_installed 등)이 들어 있습니다");
+
+                apply_blockers(value, boundaries, links, unseen);
+                // 후보 자신을 다 보지 못했으면 나눌 수도 없다. 안에 무엇이 있는지 모르는 채로 통째 보내지 않는다.
+                if (is_unseen(index))
+                {
+                    value.unit = delete_unit_kind::none;
+                    value.split_units.clear();
+                    value.evidence.push_back(u8"이 폴더를 다 열지 못했거나 클라우드 전용입니다 — 안을 확인할 수 없어 지우지 않습니다");
+                }
+                // OT-08은 형제 .json 고정 파일이 마커다. 받아 온 패키지는 원래 헤더·NOTICE.md를 품으므로
+                // (실측: luil의 skia-prep, webview2-prep) 수동 파일 검사를 하면 실제 사례가 늘 강등된다.
+                if (value.rule_id != u8"OT-08")
+                    apply_handwritten_check(value, is_build_tree);
+
+                const bool in_other_repository { boundary != no_node };
+                if (in_other_repository)
+                {
+                    value.grade = stronger(value.grade, confidence::high);
+                    value.evidence.push_back(u8"다른 저장소 소속(" + std::u8string { name_of(boundary) } + u8")");
+                }
+                value.default_checked = decide_default_checked(value, in_other_repository || foreign_source);
+                drafts_[slot] = { std::move(value), false };
+            }
+
+            // 스캐너가 안을 다 보지 못한 폴더다. 클라우드 폴더는 열거만으로 원격 목록을 받아 올 수 있어 내려가지 않았다.
+            [[nodiscard]] bool is_unseen(const node_index index) const noexcept
+            {
+                const scan_node& current { node_at(index) };
+                return current.is_directory()
+                    && (current.has(node_flag::access_denied) || current.has(node_flag::cloud_placeholder))
+                    ;
+            }
+
+            void apply_blockers(
+                verdict& value
+                , const std::vector<node_index>& boundaries
+                , const std::vector<node_index>& links
+                , const std::vector<node_index>& unseen
+            ) const
+            {
+                if (boundaries.empty()
+                    && links.empty()
+                    && unseen.empty())
+                    return;
+
+                value.blockers = boundaries;
+                value.blockers.insert(value.blockers.end(), links.begin(), links.end());
+                value.blockers.insert(value.blockers.end(), unseen.begin(), unseen.end());
+                if (!boundaries.empty())
+                {
+                    std::u8string names {};
+                    for (std::size_t position { 0 }; position < boundaries.size() && position < handwritten_name_limit; ++position)
+                    {
+                        if (!names.empty())
+                            names.append(u8", ");
+                        names.append(name_of(boundaries[position]));
+                    }
+                    if (boundaries.size() > handwritten_name_limit)
+                        names.append(u8" …");
+                    value.evidence.push_back(u8"하위에 git 저장소 " + as_u8(std::to_string(boundaries.size())) + u8"개(" + names + u8") — 통째 삭제 불가");
+                }
+                if (!links.empty())
+                    value.evidence.push_back(u8"링크 포함(" + as_u8(std::to_string(links.size())) + u8"개) — 링크를 피해 나눕니다");
+                if (!unseen.empty())
+                    value.evidence.push_back(u8"열지 못했거나 클라우드 전용인 하위 폴더 " + as_u8(std::to_string(unseen.size())) + u8"개 — 피해서 나눕니다");
+
+                compute_split_units(value);
+            }
+
+            // blockers를 피해 삭제 단위를 다시 나눈다. 경계·링크의 조상은 쪼개 내려가고, 그 밖의 형제는 통째 단위로 남긴다.
+            void compute_split_units(verdict& value) const
+            {
+                value.split_units.clear();
+                std::unordered_set<node_index> blocked { value.blockers.begin(), value.blockers.end() };
+                std::unordered_set<node_index> tainted {};
+                for (const node_index blocker : value.blockers)
+                {
+                    for (node_index current { parent_of(blocker) }; current != value.node && current != no_node; current = parent_of(current))
+                        tainted.insert(current);
+                }
+
+                std::vector<node_index> pending { value.node };
+                while (!pending.empty())
+                {
+                    const node_index current { pending.back() };
+                    pending.pop_back();
+                    for_each_child(current, [&](const node_index child)
+                    {
+                        // 경계 자신과 FetchContent 클론의 .git은 삭제 단위로 따로 내놓지 않는다.
+                        if (blocked.contains(child)
+                            || name_is(child, u8".git"))
+                            return;
+                        if (tainted.contains(child))
+                            pending.push_back(child);
+                        else
+                            value.split_units.push_back(child);
+                    });
+                }
+                value.unit = value.split_units.empty() ? delete_unit_kind::none : delete_unit_kind::split;
+            }
+
+            // 후보 최상위에 손으로 쓴 것 같은 파일이 있으면 사람이 만든 폴더일 수 있다.
+            // 빌드 트리에서는 생성기가 .slnx·.vcxproj를 늘 만들므로 그 확장자는 빼고 본다.
+            void apply_handwritten_check(verdict& value, const bool is_build_tree) const
+            {
+                constexpr std::u8string_view common_extensions[] {
+                    u8".cpp", u8".h", u8".hpp", u8".c", u8".md", u8".ps1", u8".py"
+                };
+                constexpr std::u8string_view project_extensions[] {
+                    u8".sln", u8".slnx", u8".vcxproj"
+                };
+
+                std::vector<std::u8string_view> names {};
+                bool has_files { false };
+                for_each_child(value.node, [&](const node_index child)
+                {
+                    const scan_node& current { node_at(child) };
+                    if (current.is_directory())
+                        return;
+                    has_files = true;
+                    bool matched { false };
+                    for (const std::u8string_view extension : common_extensions)
+                        matched = matched || ends_with_ascii_nocase(current.name, extension);
+                    if (!is_build_tree)
+                    {
+                        for (const std::u8string_view extension : project_extensions)
+                            matched = matched || ends_with_ascii_nocase(current.name, extension);
+                        matched = matched || equals_ascii_nocase(current.name, u8"CMakeLists.txt");
+                    }
+                    if (matched)
+                        names.push_back(current.name);
+                });
+
+                const scan_node& top { node_at(value.node) };
+                // 스캐너가 파일 노드를 남기지 않았을 때는 플래그만 믿는다. 빌드 트리는 플래그가 생성기 파일로도 서므로 제외한다.
+                const bool flagged {
+                    !is_build_tree
+                    && !has_files
+                    && (top.has(node_flag::has_handwritten_file) || top.has(node_flag::has_cmake_lists))
+                };
+
+                if (names.empty()
+                    && !flagged)
+                    return;
+
+                std::u8string line { u8"수동 파일 의심" };
+                if (!names.empty())
+                {
+                    line.append(u8": ");
+                    for (std::size_t position { 0 }; position < names.size() && position < handwritten_name_limit; ++position)
+                    {
+                        if (position > 0)
+                            line.append(u8", ");
+                        line.append(names[position]);
+                    }
+                    if (names.size() > handwritten_name_limit)
+                        line.append(u8" …");
+                }
+                value.evidence.push_back(std::move(line));
+                value.grade = demote_once(value.grade);
+            }
+
+            [[nodiscard]] bool decide_default_checked(const verdict& value, const bool other_repository) const noexcept
+            {
+                if (value.grade == confidence::protected_
+                    || value.unit == delete_unit_kind::none
+                    || other_repository)
+                    return false;
+                if ((value.cost == regen_cost::r2_redownload || value.contains_redownload)
+                    && !options_.check_redownload_by_default)
+                    return false;
+                switch (value.grade)
+                {
+                case confidence::certain:
+                case confidence::high:
+                    return true;
+                case confidence::medium:
+                    return options_.check_medium_by_default;
+                default:
+                    // A는 규칙이 판단하지 못한 것이라 설정과 무관하게 해제다. spec 5.1.1 CM-06 "A(기본 해제)"와
+                    // 6.4 "설정에 따라 M, R2 조정"을 따른다 — 설정은 M과 R2만 움직인다.
+                    return false;
+                }
+            }
+
+            [[nodiscard]] bool is_strict_ancestor(const node_index ancestor, const node_index index) const noexcept
+            {
+                for (node_index current { parent_of(index) }; current != no_node; current = parent_of(current))
+                {
+                    if (current == ancestor)
+                        return true;
+                }
+                return false;
+            }
+
+            // 후보의 blockers가 이미 index(또는 그 조상)를 피하고 있으면 index는 삭제 단위에 들지 않는다.
+            [[nodiscard]] bool already_blocked(const verdict& value, const node_index index) const
+            {
+                for (node_index current { index }; current != value.node && current != no_node; current = parent_of(current))
+                {
+                    if (std::find(value.blockers.begin(), value.blockers.end(), current) != value.blockers.end())
+                        return true;
+                }
+                return false;
+            }
+
+            // PR-07: 각 빌드 트리의 소스 루트(CMAKE_HOME_DIRECTORY)는 절대 대상이 아니다(spec 8.3-3). 소스 루트는 그 트리를
+            // 판정할 때야 알 수 있고 트리보다 먼저 방문했을 수 있으므로, 판정이 다 모인 뒤 한 번에 고친다.
+            // 실측: luil의 `build\video-benchmark`는 CMakeLists.txt와 손으로 쓴 소스를 둔 폴더이고 그 안의 `bin`이
+            // 빌드 트리다. `bin`이 없어지면 컨테이너 하위 A 후보가 되어 통째로 지울 수 있게 된다.
+            void protect_source_roots()
+            {
+                std::unordered_set<node_index> done {};
+                for (const auto& [source, tree] : source_roots_)
+                {
+                    if (!done.insert(source).second)
+                        continue;
+
+                    const std::u8string reason { u8"빌드 트리(" + relative_path(0, tree) + u8")의 소스 루트(CMAKE_HOME_DIRECTORY)입니다 — 지우지 않습니다" };
+                    bool protected_already { false };
+                    bool inside_candidate { false };
+                    for (verdict_draft& draft : drafts_)
+                    {
+                        verdict& value { draft.value };
+                        if (value.node == source)
+                        {
+                            if (value.grade != confidence::protected_)
+                            {
+                                // 후보 자신이 소스 루트다. 안쪽은 흡수되어 따로 판정되지 않았으므로 하위까지 보호 색이 맞다.
+                                value = rebase(std::move(value), rule_of(u8"PR-07"));
+                                value.unit = delete_unit_kind::none;
+                                value.split_units.clear();
+                                value.default_checked = false;
+                                value.evidence.push_back(reason);
+                            }
+                            protected_already = true;
+                            continue;
+                        }
+                        if (value.grade == confidence::protected_
+                            || value.unit == delete_unit_kind::none
+                            || !is_strict_ancestor(value.node, source)
+                            || already_blocked(value, source))
+                            continue;
+
+                        inside_candidate = true;
+                        value.blockers.push_back(source);
+                        compute_split_units(value);
+                        value.evidence.push_back(u8"소스 루트 포함(" + relative_path(value.node, source) + u8") — 피해서 나눕니다");
+                        if (value.unit == delete_unit_kind::none)
+                            value.default_checked = false;
+                    }
+                    if (protected_already)
+                        continue;
+
+                    verdict value { make_verdict(source, rule_of(u8"PR-07")) };
+                    value.unit = delete_unit_kind::none;
+                    value.evidence.push_back(reason);
+                    // 따로 방문된 소스 폴더는 안쪽 판정(그 트리 자신 등)을 덮지 않게 자기 칸만 칠한다. 후보 안에 있던
+                    // 소스는 안쪽이 흡수되어 판정이 없으므로 하위까지 보호 색으로 칠한다.
+                    drafts_.push_back({ std::move(value), !inside_candidate });
+                }
+            }
+
+            // 표 순서(할당 크기 내림차순)로 정렬한 뒤, 만든 순서(바깥 → 안쪽)로 칠해 안쪽 판정이 덧칠되게 한다.
+            void finish(classification& output)
+            {
+                std::vector<std::size_t> order(drafts_.size());
+                std::iota(order.begin(), order.end(), std::size_t { 0 });
+                std::stable_sort(order.begin(), order.end(), [&](const std::size_t a, const std::size_t b)
+                {
+                    const std::uint64_t size_a { node_at(drafts_[a].value.node).allocated_bytes };
+                    const std::uint64_t size_b { node_at(drafts_[b].value.node).allocated_bytes };
+                    if (size_a != size_b)
+                        return size_a > size_b;
+                    return drafts_[a].value.node < drafts_[b].value.node;
+                });
+
+                std::vector<std::int32_t> rank(drafts_.size(), -1);
+                for (std::size_t position { 0 }; position < order.size(); ++position)
+                    rank[order[position]] = static_cast<std::int32_t>(position);
+
+                for (std::size_t draft { 0 }; draft < drafts_.size(); ++draft)
+                {
+                    const verdict& value { drafts_[draft].value };
+                    const display_class painted { display_class_of(value) };
+                    std::vector<node_index> pending { value.node };
+                    while (!pending.empty())
+                    {
+                        const node_index current { pending.back() };
+                        pending.pop_back();
+                        output.node_classes[current] = painted;
+                        output.node_verdicts[current] = rank[draft];
+                        if (drafts_[draft].paint_self_only)
+                            break;
+                        for_each_child(current, [&](const node_index child)
+                        {
+                            pending.push_back(child);
+                        });
+                    }
+                }
+
+                output.verdicts.reserve(drafts_.size());
+                for (const std::size_t draft : order)
+                    output.verdicts.push_back(std::move(drafts_[draft].value));
+            }
+
+            const scan_result& result_;
+            const classify_options& options_;
+            const read_text_file& read_file_;
+            std::vector<verdict_draft> drafts_ {};
+            std::vector<pending_visit> stack_ {};
+            std::vector<std::uint8_t> subtree_has_cmake_cache_ {};
+            // (소스 루트 노드, 그것을 가리킨 빌드 트리 노드)다. 작업 영역 안에서 찾은 것만 든다.
+            std::vector<std::pair<node_index, node_index>> source_roots_ {};
+        };
+    }
+
+    bool same_path(const std::wstring_view a, const std::wstring_view b) noexcept
+    {
+        return equal_folded(comparable_view(a), comparable_view(b));
+    }
+
+    bool is_path_under(const std::wstring_view child, const std::wstring_view parent) noexcept
+    {
+        const std::wstring_view child_view { comparable_view(child) };
+        const std::wstring_view parent_view { comparable_view(parent) };
+        if (parent_view.empty()
+            || parent_view.size() > child_view.size())
+            return false;
+        if (!equal_folded(child_view.substr(0, parent_view.size()), parent_view))
+            return false;
+        return child_view.size() == parent_view.size()
+            || is_separator(child_view[parent_view.size()])
+            ;
+    }
+
+    classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file)
+    {
+        return classifier_run { result, options, read_file }.run();
+    }
+}
