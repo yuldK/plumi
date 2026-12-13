@@ -1,0 +1,243 @@
+# StatesV2 보드: 다른 보드가 한 상태만 보여서 빠진 상태를 한 장에 모은 문서용 보드다.
+# 스캔 중의 윗줄, 주의·오류 정보 막대, 상세 카드의 네 경우, 표의 거른 상태와 빈 상태, 알림(토스트).
+from kit import KIT_CSS, MONO, PAL, ci, shoot, write_board
+import main_v2
+from main_v2 import legend_chip, table_row
+
+CSS = main_v2.CSS + KIT_CSS + '''
+.scp{position:absolute;font-size:11px;line-height:16px;color:@fg2@;white-space:nowrap}
+.scp b{font-weight:600;color:@fg@}
+.sfr{position:absolute;box-sizing:border-box;border:1px solid @div@;border-radius:4px;overflow:hidden;display:flex;flex-direction:column}
+.spn{position:absolute;box-sizing:border-box;border:1px solid @div@;border-radius:4px;overflow:hidden;background:@surf@;display:flex;flex-direction:column}
+.scard{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.sib{box-sizing:border-box;min-height:40px;border-radius:6px;background:@raised@;display:flex;align-items:flex-start;gap:8px;padding:8px 6px 8px 12px;margin:4px 8px 0}
+.sib>.ci{margin-top:1px;flex:none}
+.sib .stx{flex:1;min-width:0;line-height:17px}
+.sib .stx b{font-weight:600;display:block}
+.sib .sx{width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:@fg2@;flex:none}
+.sib .qb{flex:none;align-self:center}
+.semp{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:14px 16px;text-align:center}
+.semp .ci{font-size:20px;color:@fg2@;margin-bottom:2px}
+.semp b{font-weight:600}
+.semp span{font-size:11px;line-height:16px;color:@fg2@}
+.sto{height:40px;box-sizing:border-box;border-radius:6px;background:@raised@;border:1px solid @tipbd@;display:flex;align-items:center;gap:8px;padding:0 8px 0 10px;box-shadow:0 4px 12px @shadow@;white-space:nowrap}
+.sto .stt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sto .qb{height:24px;min-width:64px;width:64px;padding:0}
+/* 꺼진 칩: 통째로 흐리게 하지 않고 글만 꺼진 색으로 그린다 */
+.lg.dis,.lg.dis *{color:@fg3@}
+.spin{width:14px;height:14px;box-sizing:border-box;border-radius:7px;border:2px solid @inbd@;border-top-color:@acchi@;display:inline-block;flex:none}
+'''
+
+
+def info_bar(glyph, tone, title, message, action='', tip=''):
+    """luil info_bar_element의 모양이다: 바탕 raised, 테는 심각도 색, 모서리 6, 제목 줄과 본문 줄."""
+    button = f'<button class="qb" style="height:24px" title="{tip}">{action}</button>' if action else ''
+    return f'''<div class="sib" role="status" style="border:1px solid {tone}">
+{ci(glyph, 16, tone)}
+<div class="stx"><b>{title}</b>{message}</div>
+{button}
+<span class="sx" role="button" aria-label="닫기" title="닫기">{ci('EA76', 14)}</span>
+</div>'''
+
+
+def toast(glyph, tone, text, action='', tip=''):
+    button = f'<button class="qb" title="{tip}">{action}</button>' if action else ''
+    return f'<div class="sto" role="status">{ci(glyph, 14, tone)}<span class="stt">{text}</span>{button}</div>'
+
+
+def card_head(name, badges, check=''):
+    return f'''<div style="display:flex;align-items:center;gap:6px;height:20px">
+<div style="font-size:13px;font-weight:600;margin-right:2px">{name}</div>
+{badges}
+<div style="flex:1"></div>
+{check}
+</div>'''
+
+
+def path_line(path, copy_tip='경로 복사 (Ctrl+Shift+C)', reveal=True):
+    reveal_part = f'''<button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)">{ci('EB14', 14)}</button>''' if reveal else ''
+    return f'''<div style="display:flex;align-items:center;gap:2px;color:@fg2@;font-size:11px;height:22px;margin:-2px 0">
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{path}">{path}</span>
+<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="{copy_tip}">{ci('EBCC', 14)}</button>
+{reveal_part}
+</div>'''
+
+
+def numbers(items):
+    cells = ''.join(f'<div><div class="kv">{label}</div><div>{value}</div></div>' for label, value in items)
+    return f'<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">{cells}</div>'
+
+
+def evidence(lines):
+    rows = ''.join(f'<div>{line}</div>' for line in lines)
+    return f'''<div aria-label="판정 근거" style="font-size:11px;line-height:17px;color:@fg2@;font-family:{MONO};background:@win@;border-radius:3px;padding:6px 8px">{rows}</div>'''
+
+
+def scanning():
+    tools = f'''<span style="font-size:11px;color:@fg2@;margin-right:6px;display:flex;align-items:center;gap:6px" role="status"><i class="spin" role="img" aria-label="진행 중"></i>스캔하는 중… 12초</span>
+<button class="ib" aria-label="스캔 중지" title="스캔 중지 (Esc)">{ci('EAD7')}</button>
+<button class="ib" aria-label="규칙·예외 관리" title="규칙·예외 관리 (Ctrl+Shift+R)">{ci('EB12')}</button>
+<button class="ib on" aria-label="오른쪽 패널" aria-pressed="true" title="오른쪽 패널 (Ctrl+B)">{ci('EBF4')}</button>
+<button class="ib" aria-label="설정" title="설정 (Ctrl+,)">{ci('EB51')}</button>'''
+    menus = ''.join(f'<div class="mi" role="menuitem">{label}</div>' for label in ['파일(F)', '편집(E)', '보기(V)', '규칙(R)', '도움말(H)'])
+    chips = ''.join(
+        legend_chip(cls, name, '—' if cls != 'o' else '', f'{name} — 스캔이 끝나면 크기가 보입니다').replace('class="lg"', 'class="lg dis" disabled aria-disabled="true"', 1)
+        for cls, name in [('c', '확실'), ('h', '후보'), ('m', '검토'), ('d', '의존성'), ('p', '보호'), ('o', '기타')])
+    return f'''<div class="sfr" style="left:12px;top:32px;width:622px;height:226px">
+<div class="mbar"><div role="menubar" aria-label="메뉴 막대" style="display:flex;align-items:center">{menus}</div><div style="flex:1"></div>{tools}</div>
+<div class="nav">
+<button class="ib off" disabled aria-label="뒤로" title="뒤로 (Alt+←) — 스캔하는 중입니다">{ci('EA9B')}</button>
+<button class="ib off" disabled aria-label="앞으로" title="앞으로 (Alt+→) — 스캔하는 중입니다">{ci('EA9C')}</button>
+<button class="ib off" disabled aria-label="위로" title="위로 (Alt+↑) — 스캔하는 중입니다" style="margin-right:4px">{ci('EAA1')}</button>
+<span class="seg cur" aria-current="location">luil</span>
+<div style="flex:1;min-width:8px"></div>
+<div role="group" aria-label="분류 강조" aria-disabled="true" style="display:flex;align-items:center;gap:4px">{chips}</div>
+</div>
+<div style="flex:1;display:flex;align-items:center;justify-content:center">
+<div role="status" style="width:420px;box-sizing:border-box;background:@surf@;border:1px solid @div@;border-radius:8px;padding:14px 18px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;gap:8px"><i class="spin" role="img" aria-label="진행 중"></i><b style="font-weight:600">스캔하는 중…</b><span style="color:@fg2@">파일 166,392개 · 폴더 14,938개 · 49.9 GB</span></div>
+<div style="font-family:{MONO};font-size:11px;line-height:17px;background:@win@;border-radius:3px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="지금 읽는 폴더">S:\\Lusain\\luil\\build\\vs2026\\third_party\\skia.dir\\Debug</div>
+<div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:@fg2@">경과 12초 · 스레드 8개</span><div style="flex:1"></div><button class="qb" title="스캔 중지 (Esc)">{ci('EAD7', 14)}취소</button></div>
+</div>
+</div>
+</div>'''
+
+
+def notices():
+    return f'''<div class="sfr" style="left:646px;top:32px;width:622px;height:226px;padding-bottom:4px">
+{info_bar('EA74', '@blue@', 'CMake 작업 영역이 아닙니다', '크기만 보고, 산출물은 마커가 있는 빌드 트리만 판정합니다.')}
+{info_bar('EA6C', '@warn@', '일부 폴더를 열지 못했습니다', '폴더 3개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다.', '목록 보기', '열지 못한 폴더와 이유를 봅니다')}
+{info_bar('EA6C', '@warn@', '고정 드라이브가 아닙니다', '휴지통을 쓸 수 없는 드라이브라 "휴지통으로 이동"을 껐습니다.')}
+{info_bar('EA87', '@err@', '스캔하지 못했습니다', 'S:\\Lusain\\old-project — 폴더를 찾을 수 없습니다.', '다시 시도', '같은 폴더를 다시 스캔합니다 (F5)')}
+</div>'''
+
+
+def cards():
+    unchecked = '<label style="display:flex;align-items:center;gap:6px;color:@fg2@" title="휴지통으로 보낼 항목에 넣습니다 (Space)"><span class="cb" role="checkbox" aria-checked="false" aria-label="{} 체크"></span>체크</label>'
+    mixed = '<label style="display:flex;align-items:center;gap:6px;color:@fg2@" title="고른 5개 모두에 적용합니다 (Space)"><span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="고른 항목 체크"></span>체크</label>'
+    neutral = '<span class="bd" style="background:@inbg@;color:@fg2@">{}</span>'
+    return f'''<!-- 상세 카드: 선택 없음 -->
+<div class="scp" style="left:12px;top:270px"><b>상세 카드 — 선택 없음</b> · 연 곳의 요약</div>
+<div class="spn" style="left:12px;top:290px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+{card_head('luil', neutral.format('CMake 작업 영역') + neutral.format('git'))}
+{path_line('S:\\Lusain\\luil')}
+{numbers([('전체', '18.6 GB'), ('산출물', '15.0 GB'), ('체크', '7.0 GB'), ('후보', '12개')])}
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:@fg2@">{ci('EA74', 14, '@fg2@', 'margin-top:1px')}<span>칸이나 행을 누르면 판정 근거가 보입니다.</span></div>
+</section>
+</div>
+
+<!-- 상세 카드: 판정 없는 폴더 — 산출물로 지정이 켜지는 자리 -->
+<div class="scp" style="left:12px;top:444px"><b>판정 없는 폴더(기타)</b> · "산출물로 지정…"이 켜지는 곳</div>
+<div class="spn" style="left:12px;top:464px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+{card_head('dist', neutral.format('기타') + neutral.format('판정 없음'))}
+{path_line('S:\\Lusain\\luil\\tools\\packager\\dist')}
+{numbers([('할당 크기', '310 MB'), ('논리 크기', '306 MB'), ('파일', '212개'), ('폴더', '9개')])}
+{evidence(['어떤 규칙도 이 폴더를 판정하지 않았습니다'])}
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:@fg2@">{ci('EA61', 14, '@warn@', 'margin-top:1px')}<span>빌드가 만든 폴더면 산출물로 지정하세요. 다음부터 자동으로 찾습니다.</span></div>
+<div style="display:flex;gap:6px">
+<button class="btn" title="이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)">{ci('EB53')}예외로 지정…</button>
+<button class="btn" title="이 폴더를 산출물로 판정하는 조건을 만듭니다 (Ctrl+M)">{ci('EA60')}산출물로 지정…</button>
+<div style="flex:1"></div>
+<button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)">{ci('EB81')}여기로 확대</button>
+</div>
+</section>
+</div>
+
+<!-- 상세 카드: 예외로 보호한 폴더 — 체크 자리를 비우고, 고칠 길을 단추로 준다 -->
+<div class="scp" style="left:444px;top:270px"><b>보호 — 예외 폴더(EX-1)</b> · 체크 상자 없음, "예외 편집…"으로 되돌림</div>
+<div class="spn" style="left:444px;top:290px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+{card_head('sdk', '<span class="bd" style="background:@inbg@;color:@fg2@">' + ci('EA75', 12) + '보호 P</span>' + neutral.format('예외 폴더'))}
+{path_line('S:\\Lusain\\luil\\third_party\\sdk')}
+{numbers([('할당 크기', '2.1 GB'), ('논리 크기', '2.1 GB'), ('파일', '8,412개'), ('폴더', '377개')])}
+{evidence(['<span style="color:@fg@">EX-1</span> 예외 폴더 · 상대 경로 = third_party\\sdk', '메모: 손으로 받은 SDK'])}
+<div style="display:flex;gap:6px">
+<button class="btn" title="규칙·예외 관리에서 예외 EX-1을 엽니다">{ci('EA73')}예외 편집…</button>
+<button class="btn off" disabled aria-disabled="true" title="산출물로 지정할 수 없습니다 — 보호하는 폴더입니다">{ci('EA60')}산출물로 지정…</button>
+<div style="flex:1"></div>
+<button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)">{ci('EB81')}여기로 확대</button>
+</div>
+</section>
+</div>
+
+<!-- 상세 카드: 여러 행 선택 -->
+<div class="scp" style="left:444px;top:506px"><b>여러 행 선택</b> · 합계와 세 상태 체크, 경로 복사만</div>
+<div class="spn" style="left:444px;top:526px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+{card_head('5개 선택', neutral.format('2개 체크됨'), mixed)}
+{path_line('build\\vs2026 외 4개', '경로 5개 복사 (Ctrl+Shift+C)', reveal=False)}
+{numbers([('할당 크기', '9.4 GB'), ('체크한 크기', '6.8 GB'), ('파일', '48,210개'), ('폴더', '3,106개')])}
+</section>
+</div>'''
+
+
+def tables():
+    rows = '\n'.join([
+        table_row(False, 'third_party\\skia-prep', '629 MB', 20, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08', selected=True),
+        table_row(False, 'build\\wt-nodes\\third_party\\skia-prep', '517 MB', 16, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08'),
+        table_row(False, 'build\\wt-merge\\third_party\\skia-prep', '336 MB', 11, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08'),
+        table_row(False, 'third_party\\skia-prep-archives', '170 MB', 5, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08'),
+    ]).replace('grid-template', 'grid-template')
+    return f'''<!-- 표: 검색과 분류로 거른 상태 -->
+<div class="scp" style="left:876px;top:270px"><b>표 — 거르는 중</b> · 배지 "맞는 수 / 전체", 지우기 단추, 켜진 거르기</div>
+<div class="spn" style="left:876px;top:290px;width:392px">
+<div style="display:flex;align-items:center;height:36px;flex:none;padding:0 8px 0 14px;gap:6px">
+<div style="font-weight:600">산출물 후보</div>
+<span class="bd" style="background:@inbg@;color:@fg2@;margin-right:4px" title="맞는 후보 4개 · 전체 12개">4 / 12</span>
+<div role="search" style="flex:1;height:26px;box-sizing:border-box;border:1px solid @acchi@;border-radius:3px;background:@inbg@;display:flex;align-items:center;gap:5px;padding:0 2px 0 8px" title="이름이나 경로로 거릅니다 (Ctrl+F)">
+{ci('EA6D', 14, '@fg2@')}<span aria-label="산출물 찾기" style="flex:1">skia</span><span role="button" aria-label="검색어 지우기" title="검색어 지우기 (Esc)" style="width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:@fg2@">{ci('EA76', 14)}</span>
+</div>
+<button class="ib on" aria-label="분류 거르기" aria-haspopup="true" title="분류 거르기 — 의존성만 보이는 중" style="color:@acchi@">{ci('EBCE')}</button>
+<button class="ib" aria-label="보호 행 숨기기" aria-pressed="false" title="보호 행 숨기기 (Ctrl+H)">{ci('EA75')}</button>
+</div>
+<div role="table" aria-label="산출물 후보">
+<div class="row hd" role="row">
+<span class="hm" style="border-left:0"><span class="cb" role="checkbox" aria-checked="false" aria-label="모두 체크" title="모두 체크 — 보이는 4개 중 0개"></span></span>
+<span>이름</span>
+<span class="he" aria-sort="descending" title="크기 — 큰 것부터">크기{ci('EAB4', 12)}</span>
+<span class="hm">등급</span><span class="hm">비용</span><span>규칙</span>
+</div>
+{rows}
+</div>
+<div style="height:8px"></div>
+</div>
+
+<!-- 표: 빈 상태 둘 -->
+<div class="scp" style="left:876px;top:468px"><b>표 — 맞는 항목 없음</b> · 검색·거르기로 0개</div>
+<div class="spn" style="left:876px;top:488px;width:392px;height:112px">
+<div class="semp" role="status">{ci('EB4E')}<b>맞는 항목이 없습니다</b><span>"skai"와 맞는 후보가 없습니다. <a class="qlink" href="#" title="검색어와 분류 거르기를 모두 풉니다 (Esc)">거르기 풀기</a></span></div>
+</div>
+<div class="scp" style="left:876px;top:612px"><b>표 — 후보 없음</b> · 스캔은 끝났고 잡힌 것이 없을 때</div>
+<div class="spn" style="left:876px;top:632px;width:392px;height:156px">
+<div class="semp" role="status">{ci('EBA4')}<b>산출물 후보가 없습니다</b><span>정리할 빌드 산출물을 찾지 못했습니다.<br>기본 규칙이 놓친 폴더가 있으면 조건으로 더해 두세요.</span>
+<button class="qb" style="margin-top:6px" title="규칙·예외 관리의 산출물 조건 탭에서 새 조건을 만듭니다">{ci('EA60', 14)}산출물 조건 추가…</button></div>
+</div>'''
+
+
+def toasts():
+    return f'''<!-- 알림(토스트): 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64 -->
+<div class="scp" style="left:444px;top:660px"><b>알림(토스트)</b> · 높이 40 · 폭 420 · 동작 단추 폭 64 · 요약 막대 위 12</div>
+<div style="position:absolute;left:444px;top:680px;width:420px;display:flex;flex-direction:column;gap:8px">
+{toast('EBA4', '@acchi@', '예외로 지정했습니다 — third_party\\skia-prep', '되돌리기', '예외 EX-4를 지우고 다시 판정합니다')}
+{toast('EA74', '@blue@', '경로 5개를 복사했습니다')}
+</div>'''
+
+
+def body():
+    return f'''<div class="root">
+<div class="scp" style="left:12px;top:12px"><b>스캔 중(S1)</b> · 메뉴 막대 줄과 탐색 막대는 자리를 지킵니다. 다시 스캔 단추가 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다</div>
+{scanning()}
+<div class="scp" style="left:646px;top:12px"><b>주의·오류(S6)</b> · 탐색 막대 아래 정보 막대. 닫을 수 있고, 다시 스캔하면 다시 판단합니다</div>
+{notices()}
+{cards()}
+{toasts()}
+{tables()}
+</div>'''
+
+
+if __name__ == '__main__':
+    write_board('StatesV2', '상태 모음 v0.2 — 스캔 중·정보 막대·상세 카드·표·알림', CSS, body(), PAL)
+    shoot('StatesV2')
+    print('ok')
