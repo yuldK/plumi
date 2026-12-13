@@ -7,6 +7,22 @@
 #include <vector>
 
 namespace wsc {
+    bool toast_action_blocked(const app_state& state, const toast_action action) noexcept
+    {
+        if (state.modal == modal_kind::none)
+            return false;
+        // 규칙·예외 관리가 떠 있는 동안에는 되돌리지 않는다. 사본이 견주는 저장값이 발밑에서 바뀐다.
+        if (action == toast_action::undo_builtin_rules || action == toast_action::undo_rules_save || action == toast_action::undo_checks)
+            return true;
+        // 시작 화면의 최근 목록은 대화상자 아래에서 고치지 않는다(forget_recent_entry).
+        if (action == toast_action::forget_recent)
+            return true;
+        // 설정의 되돌리기는 설정 대화상자 위에서도 누른다 — 설정에는 사본이 없고, 대화상자가 바뀐 값을 그대로 다시 그린다.
+        if (action == toast_action::undo_recents_clear || action == toast_action::undo_judgment)
+            return state.modal != modal_kind::settings;
+        return false;
+    }
+
     std::unique_ptr<luil::ui_element> build_toast_stack(const app_state& state)
     {
         std::vector<luil::toast_config> toasts {};
@@ -17,7 +33,7 @@ namespace wsc {
             config.id = u8"toast-" + std::u8string { reinterpret_cast<const char8_t*>(std::to_string(toast->id).c_str()) };
             config.text = toast->text;
             config.severity = toast->severity;
-            if (toast->action != toast_action::none && toast->action_label.empty() == false)
+            if (toast->action != toast_action::none && toast->action_label.empty() == false && toast_action_blocked(state, toast->action) == false)
             {
                 config.action_label = toast->action_label;
                 config.action = luil::make_message_action(toast_action_intent { toast->id });

@@ -63,6 +63,17 @@
 - **v0.2 폴더 열기 바로잡기**: "폴더 열기"(여러 작업 영역)로 고른 폴더가 그 자체로 작업 영역이면(작업 영역 찾기와 같은 판단 `is_workspace_root`: `.git`, `CMakeLists.txt`, `*.sln`·`*.slnx`) 작업 영역 하나로 판정한다. 그러지 않으면 그 폴더 안의 서브모듈(`third_party\luil` 등)이 바깥 작업 영역 없이 따로 열려, 그 안의 빌드 트리가 "다른 저장소 소속"으로 내려가지 않는다. 알림 "이 폴더는 작업 영역입니다 — 작업 영역 하나로 열었습니다"(8초)를 한 번 띄우고, 창 제목·최근 목록·다시 스캔은 실제로 쓴 방식(작업 영역)을 따른다.
 - 고정 드라이브가 아니다(`GetDriveTypeW` ≠ `DRIVE_FIXED`): 휴지통이 없을 수 있으므로 v0.1은 삭제 버튼을 끄고 이유를 툴팁으로 보인다.
 
+### 3.3 v0.2 규칙·예외·설정 흐름
+
+- **산출물 조건·예외 폴더 관리**: 규칙 ▸ 규칙·예외 관리…(Ctrl+Shift+R), 메뉴 막대 줄의 규칙 단추, 규칙 ▸ 산출물 조건 추가…·예외 폴더 추가…, 기본 규칙 ▸ 규칙별로 켜고 끄기…, 설정의 "관리…", 빠른 지정의 "자세히 편집…"으로 연다. 모달 하나에 탭 셋(산출물 조건 · 예외 폴더 · 기본 규칙)이 있다.
+  1. 편집은 **사본(draft)**에 한다. 닫으려 할 때 바뀐 것이 있으면 "바꾼 내용을 저장할까요?"로 묻는다. 즉시 적용으로 하지 않은 이유는 조건과 예외가 무엇이 체크되고 휴지통으로 가는지를 바꾸기 때문이다.
+  2. 사본을 바꿀 때마다 **미리 보기**가 다시 센다(치고 150ms 뒤). 지금 연 곳의 스캔 결과에 사본을 적용해 새 후보, 짐작 판정을 대신하는 곳, 다른 규칙이 먼저인 곳, 보호되는 곳, 후보에서 빠지는 곳을 센다. 연 곳이 없으면 "작업 영역을 열면 맞는 곳을 미리 봅니다.", 스캔 중이면 "스캔이 끝나면 셉니다."를 보인다.
+  3. "저장"은 사본 전체를 `saved_settings::user_rules`에 한 번에 쓰고 **다시 판정한다. 다시 스캔하지 않는다.** 후보가 새로 잡히면 알림 "규칙을 저장했습니다 — 후보 N곳이 새로 잡혔습니다" [되돌리기](6초)로 알리고, 되돌리면 저장 전 규칙으로 돌아간다. 패턴 오류가 있거나 바뀐 것이 없으면 "저장"은 꺼진다.
+  4. 조건 목록의 순서는 우선순위다. 같은 곳에 여러 조건이 맞으면 위에 있는 켜진 조건 하나가 판정한다. 예외는 모두 보호(P)라 순서가 없다.
+  5. 기본 규칙 탭은 끌 수 있는 14개를 `disabled_rules`로 켜고 끈다. 보호(P) 규칙 5개는 끌 수 없다. 끈 규칙이 잡던 곳은 "판정 없음"이 되고 산출물 조건이 대신 잡을 수 있다.
+- **빠른 지정**: 표·크기 지도의 우클릭, 상세 카드, 규칙 메뉴에서 선택한 폴더를 바로 "산출물로 지정"(Ctrl+M, 같은 이름 모두)하거나 "예외로 지정"(Ctrl+E)한다. 작은 대화상자가 맞출 범위("이 폴더만" · "같은 이름 모두" · 직접 입력)와 맞는 곳 미리 보기를 보이고, "조건 만들기"·"예외로 지정"이 사본 없이 바로 저장하고 다시 판정한다. 알림 "조건 US-2를 만들었습니다 — N곳이 새로 잡혔습니다" / "예외로 지정했습니다 — <패턴>" [되돌리기]. 세부 설정이 필요하면 "자세히 편집…"이 대화상자를 닫고 관리 화면의 새 항목으로 이어 준다. 지정할 수 없는 곳(이미 확인한 기본 판정이 있거나 보호 중이거나 폴더가 아님)은 메뉴가 꺼지고 상세 카드 단추의 툴팁이 까닭을 쓴다.
+- **설정은 바꾸면 바로 적용하고 저장한다.** 단추는 "닫기" 하나다. 판정의 두 스위치는 다시 판정하되 다시 스캔하지 않고, 손으로 바꾼 체크는 판정이 그대로인 곳에서 이어 간다. 저장하지 못하면 대화상자 위에 오류 막대와 [다시 시도], 그 밖에서는 알림 [재시도]를 보인다.
+
 ---
 
 ## 4. 화면 구성 (시안이 따를 목록)
@@ -109,7 +120,10 @@
 | S5 | 결과 | 정보 막대(success 또는 warning) + 결과 카드: "2.7 GB를 휴지통으로 옮겼습니다 (11/12)". 실패 표(경로, 원인: 잠김·권한·재검증 실패, 잠근 프로세스 이름 힌트), "영구 삭제로 처리됨" 항목, "휴지통을 비우기 전까지 디스크 공간은 확보되지 않습니다" 안내, "로그 열기" 링크 버튼. 닫으면 재스캔된 S2. **v0.2**: 건너뛴 행은 "건너뜀(재검증 실패) · <까닭>"으로 까닭을 보이고, 다시 스캔하면 풀리는 까닭이 있으면 "건너뛴 N개는 다시 스캔하면 다시 고를 수 있습니다." 줄과 "다시 스캔" 단추(닫기 왼쪽)가 선다 |
 | S6 | 오류·주의 | 탐색 막대 아래 `info_bar_element`: CMake 작업 영역 아님(info), 일부 폴더 접근 불가(warning), 고정 드라이브 아님(warning), 스캔 실패(error) |
 | S7 | 설정 | 모달 또는 전체 패널. 묶음: (1) 표시: 테마(시스템/라이트/다크), 크기 단위(논리/할당, v0.1은 할당 고정·비활성 표시), (2) 판정: "중간(M) 항목도 기본 선택"(꺼짐), "재다운로드(R2) 항목 기본 선택"(꺼짐), (3) **AI 보조(v0.1은 자리만)**: 사용 안 함 / Anthropic API 키 / Claude Code CLI 라디오(뒤 둘은 비활성 + "다음 판에서 지원" 배지), API 키 입력칸(`secret`, 비활성), 모델 선택(비활성), 전송 내용 고지 문구, (4) 정보: 판번, 로그 폴더 열기, 제3자 고지 |
-| S8 | (이후, 참고 시안) 다중 작업 영역 | 왼쪽 사이드바에 작업 영역 목록(이름, 총 크기, 산출물 막대 74%), 트리맵 최상위가 작업 영역 타일. 각 타일 헤더에 소스/의존성/산출물 비율 막대. v0.1 구현 대상 아님 |
+| S7 (v0.2) | 설정 | 모달 800×720, 단추는 "닫기" 하나이고 바꾸면 바로 적용·저장한다. 범주 여섯: 일반(삭제 뒤 다시 스캔, 최근 목록 비우기, 설정 파일 위치) · 표시(테마, 크기 기준, 보호 행 숨기기) · 판정(검토(M)·다시 받기(R2) 처음 체크) · 규칙·예외(개수 요약과 "관리…") · AI 보조(꺼진 자리) · 정보(판, 로그 폴더 열기, 제3자 고지). 시안 `SettingsV2.dc.html`, 수치는 design.md |
+| S10 | 규칙·예외 관리 | 모달 1080×652. 탭 셋, 목록 │ 편집 폼 │ 미리 보기 3열, 기본 규칙 표, 우선순위 줄. 3.3절의 흐름. 시안 `Rules`·`RulesExclusions`·`RulesBuiltin` |
+| S11 | 빠른 지정 | 모달 폭 468. "산출물로 지정"과 "예외로 지정" 둘. 시안 `QuickRule.dc.html` |
+| S8 | (이후, 참고 시안) 다중 작업 영역 | 왼쪽 사이드바에 작업 영역 목록(이름, 총 크기, 산출물 막대 74%), 트리맵 최상위가 작업 영역 타일. 각 타일 헤더에 소스/의존성/산출물 비율 막대. v0.1 구현 대상 아님. v0.2에서도 사이드바와 작업 영역 묶음 표는 아직 없다 |
 
 ### 4.2 트리맵
 
@@ -216,6 +230,11 @@
 - **잠금 힌트**: Restart Manager로 잠근 프로세스 이름, "실패 항목만 재시도".
 - **휴지통 용량 사전 경고**(실측 결과에 따라), 스캔 중 부분 결과 표시.
 - 결과 JSON/CSV 내보내기, 정리 전후 비교(재스캔 차이).
+- **산출물 조건·예외 폴더 관리**(구현): 사본 편집 → 미리 보기 → 저장 즉시 다시 판정(다시 스캔 없음), 조건 순서가 우선순위, 기본 규칙 켜고 끄기(`disabled_rules`). 3.3절.
+- **빠른 지정**(구현): 폴더 하나를 산출물 조건 또는 예외로 바로 지정하고 되돌린다. 3.3절.
+- **설정 v0.2**(구현): 바꾸면 바로 적용·저장, 판정 스위치는 다시 스캔하지 않고 다시 판정한다. 3.3절.
+- **수동 파일 의심**(구현): 일괄 체크가 새로 체크하지 않고, 확인 대화상자가 목록과 "목록을 확인했습니다"를 요구한다. 8.3의 12.
+- **아직 없음**: 작업 영역 사이드바와 묶음 표(S8), 여러 행 선택, 단축키 표·판정 방식·정보 대화상자, 표 머리 체크 상자, 크기 지도 휠 확대.
 - `node_modules`, `.venv`, Qt(OT-01), clangd/ccls 캐시(OT-03/04), CPack(OT-07), 레거시 IntelliSense 낱개 파일(VS-04).
 
 ### 5.3 v0.3 이후
@@ -373,7 +392,7 @@ struct delete_report_item { delete_item item; delete_outcome outcome; std::int32
 | domain | `src/domain/` | `scan_node`·`scan_result`, `artifact_rule` 카탈로그, `classifier`(순수 함수, `probe_context` 포트 사용), `cmake_cache_parser`(문자열 → 키·값), `path_key`(정규화·대소문자 무시 비교), `treemap_layout`(squarified, 순수), `delete_plan` 작성, `format_size` | 표준 라이브러리만. Win32·luil 없음 |
 | application | `src/application/` | 포트 인터페이스(`directory_enumerator`, `marker_reader`, `recycle_bin`, `artifact_advisor`, `settings_store`, `delete_log`), `scan_job`(열거 → 집계 → 분류 묶음), `delete_job`(재검증 → 실행 → 보고), 진행 스냅숏 | domain |
 | infrastructure | `src/infrastructure/win32/` | `win32_directory_enumerator`(FindFirstFileExW + 스레드 풀), `win32_marker_reader`, `shell_recycle_bin`(IFileOperation, STA 스레드), `jsonl_delete_log`, `json_settings_store`, `null_advisor`; v0.2 `posix_permanent_deleter`, `restart_manager_lock_probe`; 이후 `messages_api_advisor`, `claude_cli_advisor` | application, Win32, luil 플랫폼 서비스 |
-| presentation | `src/presentation/` | `cleaner_app`(driver·policy·delegate), intent 정의, 화면 상태(`view_state`: 확대 노드, 선택, 체크, 표 펼침·스크롤, 패널 폭), 뷰 빌더(`welcome_view`, `scan_view`, `main_view`, `confirm_dialog`, `result_view`, `settings_view`), 커스텀 요소 `treemap_element`·`treemap_tile`, 분류 색표 | application, luil UI |
+| presentation | `src/presentation/` | `cleaner_app`(driver·policy·delegate), intent 정의, 화면 상태(`view_state`: 확대 노드, 선택, 체크, 표 펼침·스크롤, 패널 폭), 뷰 빌더(`welcome_view`, `scan_view`, `main_view`, `confirm_dialog`, `result_view`, `settings_view`), v0.2 `commands`(명령 표와 꺼지는 조건), `rules_editor`(사본 편집 상태, 패턴 검사, 미리 보기 계산), `rules_preview_controller`(미리 보기 워커), `quick_rule`(빠른 지정 상태·미리 보기 글), 뷰 `rules_dialog`·`quick_rule_dialog`·`settings_dialog`·`detail_card`·`artifact_table`·`node_menu`·`menu_bar_row`·`toasts`, 커스텀 요소 `treemap_element`·`treemap_tile`, 분류 색표 | application, luil UI |
 | platform | `src/platform/win32/` | `main.cpp`(DPI, `com_sta_scope`, 글꼴, `run_application_window`), 리소스(manifest `PerMonitorV2`·`longPathAware`, 아이콘 105) | 전부 |
 | tests | `tests/` | domain 단위 테스트, fixture 생성 스크립트 | domain, application |
 
@@ -386,6 +405,7 @@ struct delete_report_item { delete_item item; delete_outcome outcome; std::int32
 | logic (luil) | `logic_driver::handle`·`tick`: 모든 앱 상태 변경, frame 조립, 트리맵 배치 캐시 | **앱 상태 전부** |
 | 스캔 풀(N개) | 열거·집계, 끝나면 한 스레드가 분류까지. `set_background_priority(true)` | 작업 지역 데이터만 |
 | 삭제 스레드(1개) | `CoInitializeEx(COINIT_APARTMENTTHREADED)` 후 `IFileOperation` | 계획 사본만 |
+| 미리 보기 워커(1개, v0.2) | 규칙·예외 관리와 빠른 지정의 "맞는 곳" 세기(`rules_preview_controller`). "가장 최근 요청" 한 칸만 두고 시작하지 않은 앞 요청은 갈아 끼운다(사본은 친 뒤 150ms가 지나야 요청한다). 늦게 온 결과는 번호(generation)로 버린다. 스레드는 처음 요청할 때 띄운다 | 요청에 실린 입력 사본만 |
 
 - 진행률: 워커는 원자 카운터와 mutex로 보호한 "현재 경로"만 갱신한다. driver의 `next_tick()`이 작업 중에만 `now + 100ms`를 돌려주고 `tick`에서 스냅숏을 상태로 옮긴다.
 - 완료·실패·삭제 결과: relay 큐(mutex + vector, 깨우는 메시지는 한 번만 `post_app_message_ticketed`)로 logic에 넘긴다. inbox가 차면 메시지가 조용히 버려지므로 결과를 메시지 하나하나로 쏟지 않는다.

@@ -131,12 +131,12 @@ namespace wsc {
                 , { id::manage_rules, u8"규칙·예외 관리…", U'R', chord(key_code::key_r, true, true), u8"Ctrl+Shift+R", ci::icon_law }
                 , { id::builtin, u8"기본 규칙", U'B' }
                 , { id::builtin_manage, u8"규칙별로 켜고 끄기…", U'R' }
-                , { id::builtin_note, u8"보호 규칙(PR)은 끌 수 없습니다", 0, {}, {}, ci::icon_lock }
+                , { id::builtin_note, u8"보호(P) 규칙은 끌 수 없습니다", 0, {}, {}, ci::icon_lock }
 
                 , { id::shortcuts, u8"단축키", U'K', chord(key_code::f1), u8"F1", ci::icon_keyboard }
                 , { id::palette, u8"명령 찾기…", U'C', chord(key_code::key_p, true, true), u8"Ctrl+Shift+P" }
                 , { id::judgment, u8"판정 방식", U'J' }
-                , { id::open_logs, u8"로그 폴더 열기", U'L', {}, {}, ci::icon_folder_opened }
+                , { id::open_logs, u8"로그 폴더 열기", U'L' }
                 , { id::about, u8"Workspace Cleaner 정보", U'W', {}, {}, ci::icon_info }
                 , { id::ask_ai, u8"AI 판정 요청 (다음 판)", 0, {}, {}, ci::icon_sparkle }
             };
@@ -294,6 +294,10 @@ namespace wsc {
         constexpr std::u8string_view no_result_reason { u8"작업 영역을 열고 스캔을 마치면 켜집니다" };
 
         // 파일 ▸ 최근 작업 영역의 오른쪽 글이다. 작업 영역은 부모 폴더, 폴더 열기로 연 곳은 찾은 작업 영역 수다(Menus 보드).
+        // 최근 작업 영역 하위 메뉴의 글 길이 상한이다(글자 수). 이름 20 + 부모 경로 18이면 12px 글꼴에서 하위 메뉴가 300 안팎이다.
+        constexpr std::size_t recent_label_limit { 20 };
+        constexpr std::size_t recent_detail_limit { 18 };
+
         [[nodiscard]] std::u8string recent_detail_text(const recent_workspace& recent)
         {
             if (recent.mode == open_mode::folder_of_workspaces)
@@ -374,8 +378,9 @@ namespace wsc {
                 // 폴더를 찾을 수 없는 항목도 켜 둔다. 누르면 열지 않고 알림의 [빼기]로 목록에서 뺄 길을 준다.
                 command_status status { on() };
                 const recent_workspace& recent { state.settings.recents[index] };
-                status.label = leaf_name(recent.path);
-                status.detail = recent_detail_text(recent);
+                // 메뉴 폭은 가장 긴 줄이 정한다. 긴 이름·경로는 가운데를 줄여 하위 메뉴가 시안 폭(약 270)을 크게 넘지 않게 한다.
+                status.label = elide_middle(leaf_name(recent.path), recent_label_limit);
+                status.detail = elide_middle(recent_detail_text(recent), recent_detail_limit);
                 return status;
             }
             return std::nullopt;
@@ -502,6 +507,28 @@ namespace wsc {
             return id.starts_with(u8"US-");
         }
 
+        // 폴더 열기(여러 작업 영역)에서 산출물 조건이 닿지 않는 자리인가. 찾은 작업 영역의 루트 자신은 판정 대상이 아니고(PR-07),
+        // 어느 작업 영역에도 들지 않은 곳은 판정하지 않는다. 그런 곳의 "이 폴더만" 조건은 어디에도 맞지 않는다.
+        //  - 루트면 "작업 영역 루트입니다", 밖이면 "작업 영역 밖입니다"를, 닿으면 빈 글을 돌려준다.
+        [[nodiscard]] std::u8string_view outside_workspaces(const app_state& state, const node_index node)
+        {
+            if (state.mode != open_mode::folder_of_workspaces || has_result(state) == false)
+                return {};
+            const std::vector<discovered_workspace>& workspaces { state.classes->workspaces };
+            const auto is_root = [&workspaces](const node_index index)
+            {
+                return std::ranges::any_of(workspaces, [index](const discovered_workspace& workspace) { return workspace.node == index; });
+            };
+            if (is_root(node))
+                return u8"작업 영역 루트입니다";
+            for (node_index index { state.result->nodes[node].parent }; index != no_node; index = state.result->nodes[index].parent)
+            {
+                if (is_root(index))
+                    return {};
+            }
+            return u8"작업 영역 밖입니다";
+        }
+
         // 보호 판정의 근거 규칙 ID다. 보호 경계 안이면 덮는 판정의 것이다.
         [[nodiscard]] std::u8string protection_id(const target_facts& facts)
         {
@@ -591,10 +618,14 @@ namespace wsc {
             blocked = artifact_head + (is_user_rule_id(owner) ? u8"산출물 조건 " : u8"기본 규칙 ") + owner + u8"이 판정한 후보 안입니다";
         }
 
+        // 같은 이름 모두는 범위가 모든 작업 영역이라 연 곳 밖의 폴더에서 시작해도 뜻이 있다. 이 폴더만은 없다.
+        const std::u8string_view unreachable { outside_workspaces(state, facts.node) };
         if (facts.directory == false)
             result.mark_artifact_reason = artifact_head + pick_folder;
         else if (blocked.empty() == false)
             result.mark_artifact_reason = blocked;
+        else if (unreachable.empty() == false)
+            result.mark_artifact_reason = artifact_head + std::u8string { unreachable };
         else
             result.mark_artifact = true;
 
@@ -620,6 +651,29 @@ namespace wsc {
             result.mark_exclusion = true;
         }
         return result;
+    }
+
+    std::u8string scope_workspace_path(const app_state& state)
+    {
+        if (state.workspace_path.empty())
+            return {};
+        if (state.mode != open_mode::folder_of_workspaces || state.result == nullptr || state.classes == nullptr || state.classes->workspaces.empty())
+            return state.workspace_path;
+        const scan_result& result { *state.result };
+        const node_index selected { state.selected.empty() ? no_node : find_node_by_relative_path(result, state.selected) };
+        for (node_index cursor { selected }; cursor != no_node && cursor < result.nodes.size(); cursor = result.nodes[cursor].parent)
+        {
+            for (const discovered_workspace& workspace : state.classes->workspaces)
+            {
+                if (workspace.node != cursor)
+                    continue;
+                const std::u8string relative { node_relative_path(result, cursor) };
+                if (relative.empty())
+                    return state.workspace_path;
+                return state.workspace_path + (state.workspace_path.ends_with(u8"\\") ? u8"" : u8"\\") + relative;
+            }
+        }
+        return {};
     }
 
     std::span<const luil::app_command> command_table()
@@ -802,11 +856,13 @@ namespace wsc {
                 possible = availability.mark_exclusion;
                 reason = availability.mark_exclusion_reason;
             }
-            // 조건은 맞아도 빠른 지정 대화상자가 아직 없다. 눌러도 아무 일이 없는 명령을 두지 않으려 꺼 둔다.
-            return off(possible ? std::u8string { dialog_not_ready_reason } : std::move(reason));
+            // 켜짐과 꺼진 이유는 assess_quick_rules 하나가 정한다(메뉴 막대·우클릭·상세 카드·단축키가 같은 답을 본다).
+            return possible ? on() : off(std::move(reason));
         }
-        if (id == ids::add_rule || id == ids::add_exclusion || id == ids::manage_rules || id == ids::builtin_manage
-            || id == ids::shortcuts || id == ids::judgment || id == ids::about)
+        // 규칙·예외 관리는 작업 영역 없이도, 스캔 중에도 연다(design.md 빈 상태·스캔 중). 미리 보기만 결과를 기다린다.
+        if (id == ids::add_rule || id == ids::add_exclusion || id == ids::manage_rules || id == ids::builtin_manage)
+            return on();
+        if (id == ids::shortcuts || id == ids::judgment || id == ids::about)
             return off(std::u8string { dialog_not_ready_reason });
         if (id == ids::builtin_note || id == ids::ask_ai)
             return off();
@@ -922,7 +978,13 @@ namespace wsc {
             if (spec.id == ids::recent || spec.id == ids::check_class || spec.id == ids::highlight || spec.id == ids::basis
                 || spec.id == ids::theme || spec.id == ids::builtin || spec.id == ids::builtin_note || spec.id == ids::ask_ai)
                 continue;
-            commands.push_back(command_for(state, spec.id));
+            luil::app_command command { command_for(state, spec.id) };
+            // 하위 메뉴 안의 고정 항목도 부모를 붙인다. "목록 지우기"만으로는 무엇의 목록인지 모른다.
+            if (spec.id == ids::recent_clear)
+                command.label = command_label(state, ids::recent) + u8" ▸ " + command.label;
+            else if (spec.id == ids::builtin_manage)
+                command.label = command_label(state, ids::builtin) + u8" ▸ " + command.label;
+            commands.push_back(std::move(command));
         }
         for (const dynamic_spec& spec : dynamic_specs())
         {
@@ -945,20 +1007,61 @@ namespace wsc {
                 config.label = std::u8string { label };
             return config;
         };
+        const auto short_label = [&state](const std::u8string_view id)
+        {
+            return command_surface_label(state, id, command_surface::node_menu);
+        };
         std::vector<luil::menu_item_config> items {};
         items.push_back(item(ids::reveal, {}, false));
         items.push_back(item(ids::copy_path, {}, false));
-        items.push_back(item(ids::zoom, u8"여기로 확대", true));
-        const command_status check { evaluate_command(state, ids::check_selected) };
-        items.push_back(item(ids::check_selected, check.label == u8"선택한 항목 체크 해제" ? u8"체크 해제" : u8"체크", false));
-        items.push_back(item(ids::mark_exclusion, u8"예외로 지정…", true));
-        items.push_back(item(ids::mark_artifact, u8"이 폴더를 산출물로 지정…", false));
+        items.push_back(item(ids::zoom, short_label(ids::zoom), true));
+        items.push_back(item(ids::check_selected, short_label(ids::check_selected), false));
+        items.push_back(item(ids::mark_exclusion, short_label(ids::mark_exclusion), true));
+        items.push_back(item(ids::mark_artifact, short_label(ids::mark_artifact), false));
         items.push_back(item(ids::mark_same_name, {}, false));
         items.push_back(item(ids::ask_ai, {}, true));
         // 단축키 글은 그대로 보이되 아이콘은 보드처럼 달린 것만 남긴다.
         items[4].icon = luil::codicons::icon_shield;
         items[5].icon = luil::codicons::icon_add;
         return items;
+    }
+
+    std::u8string command_surface_label(const app_state& state, const std::u8string_view id, const command_surface surface)
+    {
+        namespace ids = command_ids;
+        if (id == ids::zoom)
+            return u8"여기로 확대";
+        if (id == ids::check_selected)
+            return evaluate_command(state, ids::check_selected).label == u8"선택한 항목 체크 해제" ? u8"체크 해제" : u8"체크";
+        if (id == ids::mark_exclusion)
+            return u8"예외로 지정…";
+        if (id == ids::mark_artifact)
+            return surface == command_surface::node_menu ? u8"이 폴더를 산출물로 지정…" : u8"산출물로 지정…";
+        return command_label(state, id);
+    }
+
+    std::u8string command_card_tooltip(const app_state& state, const std::u8string_view id)
+    {
+        namespace ids = command_ids;
+        const command_status status { evaluate_command(state, id) };
+        if (status.enabled == false && status.reason.empty() == false)
+            return status.reason;
+        std::u8string text {};
+        if (id == ids::mark_exclusion)
+            text = u8"이 폴더와 그 아래를 지우지 않게 보호합니다";
+        else if (id == ids::zoom)
+            text = u8"이 폴더를 크기 지도에 크게 보입니다";
+        else if (id == ids::mark_artifact)
+        {
+            text = u8"이 폴더를 산출물로 판정하는 조건을 만듭니다";
+            const target_facts facts { facts_of(state) };
+            if (facts.own != nullptr && user_rule_overrides_builtin(facts.own->rule_id))
+                text += u8" — " + facts.own->rule_id + u8"의 짐작보다 조건이 앞섭니다";
+        }
+        else
+            return command_tooltip_text(state, id);
+        const std::u8string shortcut { command_shortcut_text(id) };
+        return shortcut.empty() ? text : text + u8" (" + shortcut + u8")";
     }
 
     std::u8string command_tooltip_text(const app_state& state, const std::u8string_view id)

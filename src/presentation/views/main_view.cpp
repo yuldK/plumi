@@ -336,7 +336,7 @@ namespace wsc {
             }
             else if (state.stage == app_stage::main && state.result != nullptr)
             {
-                detail_card_view card { build_detail_card(state) };
+                detail_card_view card { build_detail_card(state, panel_width) };
                 column->add(std::move(card.element), card.height);
                 column->add(make_divider(u8"side-divider"), 1.0f);
                 column->add(build_artifact_head(state), table_head_height);

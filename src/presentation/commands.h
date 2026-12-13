@@ -137,6 +137,13 @@ namespace wsc {
 
     [[nodiscard]] quick_rule_availability assess_quick_rules(const app_state& state);
 
+    // 규칙·예외 관리의 "이 작업 영역"이 가리킬 루트(절대 경로)다. 비면 묶을 곳이 없어 "이 작업 영역"이 꺼진다.
+    //  - 작업 영역 하나로 열었으면 그 루트다. 연 곳이 없으면 비었다.
+    //  - 폴더 열기면 고른 노드를 품은 찾은 작업 영역이다. 루트("전체")나 작업 영역 밖을 고르고 있으면 비었다 — 연 폴더 자신은
+    //    작업 영역이 아니다(design.md 적용 범위). 첫 작업 영역으로 떨어뜨리면 표에서 본 경로(연 폴더 기준)로 쓴 상대 경로
+    //    예외가 그 작업 영역 기준으로 읽혀 어디에도 맞지 않고, 지키려던 폴더가 후보와 함께 휴지통으로 간다.
+    [[nodiscard]] std::u8string scope_workspace_path(const app_state& state);
+
     // 빠른 지정·규칙 관리 대화상자가 아직 없다(다음 단계가 붙인다). 그 명령은 조건이 맞아도 꺼 두고 이 글을 이유로 보인다.
     inline constexpr std::u8string_view dialog_not_ready_reason { u8"아직 준비되지 않았습니다 — 다음 판에서 엽니다" };
 
@@ -183,4 +190,18 @@ namespace wsc {
 
     // 도구 단추·상세 카드 단추의 툴팁이다. 켜졌으면 "라벨 (단축키)", 꺼졌으면 이유다.
     [[nodiscard]] std::u8string command_tooltip_text(const app_state& state, std::u8string_view id);
+
+    // 명령이 메뉴 막대 밖(우클릭 메뉴, 상세 카드 단추)에 설 때의 짧은 글이다. 메뉴 막대의 긴 글("선택한 폴더를 …")은 고른 것이
+    // 무엇인지 말해야 하지만, 고른 것 바로 옆에 뜨는 자리는 짧게 쓴다(시안 Menus·MainV2). 짧은 글이 없는 명령은 메뉴 막대 글이다.
+    enum class command_surface : std::uint8_t
+    {
+        node_menu,
+        detail_card,
+    };
+
+    [[nodiscard]] std::u8string command_surface_label(const app_state& state, std::u8string_view id, command_surface surface);
+
+    // 상세 카드 단추의 툴팁이다. 켜졌으면 하는 일 + 단축키("이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)"), 꺼졌으면 이유다.
+    // 산출물로 지정이 짐작 판정(CM-06·CM-07) 위에서 켜졌으면 조건이 짐작보다 앞선다는 것을 덧붙인다.
+    [[nodiscard]] std::u8string command_card_tooltip(const app_state& state, std::u8string_view id);
 }

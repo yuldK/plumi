@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace wsc {
     std::wstring to_wide(const std::u8string_view text)
@@ -53,6 +54,26 @@ namespace wsc {
         {
             return std::nullopt;
         }
+    }
+
+    std::u8string elide_middle(const std::u8string_view text, const std::size_t limit)
+    {
+        // 코드 포인트의 시작 자리를 모은다(UTF-8 이어지는 바이트 10xxxxxx는 건너뛴다).
+        std::vector<std::size_t> starts {};
+        for (std::size_t index { 0 }; index < text.size(); ++index)
+        {
+            if ((static_cast<unsigned char>(text[index]) & 0xC0u) != 0x80u)
+                starts.push_back(index);
+        }
+        if (limit < 2 || starts.size() <= limit)
+            return std::u8string { text };
+        const std::size_t kept { limit - 1 };
+        const std::size_t head { (kept + 1) / 2 };
+        const std::size_t tail { kept - head };
+        std::u8string result { text.substr(0, starts[head]) };
+        result += u8"…";
+        result += text.substr(starts[starts.size() - tail]);
+        return result;
     }
 
     std::u8string leaf_name(const std::u8string_view path)

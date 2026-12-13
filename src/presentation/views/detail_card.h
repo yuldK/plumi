@@ -17,5 +17,6 @@ namespace wsc {
         float height { 0.0f };
     };
 
-    [[nodiscard]] detail_card_view build_detail_card(const app_state& state);
+    // panel_width는 카드가 놓일 오른쪽 패널의 폭이다(논리 픽셀). 근거 상자가 이 폭에 맞춰 줄을 나눈다. 0이면 나누지 않는다.
+    [[nodiscard]] detail_card_view build_detail_card(const app_state& state, float panel_width = 0.0f);
 }

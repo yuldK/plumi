@@ -19,9 +19,16 @@ namespace wsc {
     // 머리 줄 찾기 칸의 owner다. 편집 → Ctrl+F가 이 칸으로 초점을 보낸다.
     inline constexpr std::u8string_view search_input_owner { u8"artifact-search" };
 
+    // 머리 줄 개수 배지의 글이다. 거르지 않으면 후보 수("12"), 검색·분류 강조로 거르면 "보이는 후보 / 전체 후보"("4 / 12")다.
+    [[nodiscard]] std::u8string artifact_count_text(const app_state& state);
+
     // 머리 줄이다. 스캔 중이면 개수 자리에 "—"를 두고 찾기 칸을 세우지 않는다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_artifact_head(const app_state& state);
 
-    // 표다. width는 패널 폭(논리 픽셀)이고 이름 열이 남는 폭을 가진다.
+    // 보일 행이 없을 때 표 자리에 두는 안내다. 검색·분류 강조로 비었으면 "맞는 항목이 없습니다" + "거르기 풀기",
+    // 후보가 아예 없으면 "산출물 후보가 없습니다" + "산출물 조건 추가…"다(design.md 결과 없음).
+    [[nodiscard]] std::unique_ptr<luil::ui_element> build_artifact_empty(const app_state& state);
+
+    // 표다. width는 패널 폭(논리 픽셀)이고 이름 열이 남는 폭을 가진다. 보일 행이 없으면 build_artifact_empty다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_artifact_table(const app_state& state, float width);
 }

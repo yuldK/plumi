@@ -20,6 +20,7 @@
 #include "presentation/views/main_view.h"
 #include "presentation/views/node_menu.h"
 #include "presentation/views/result_card.h"
+#include "presentation/views/view_parts.h"
 #include "presentation/views/welcome_view.h"
 #include "presentation/workspace_view_model.h"
 
@@ -805,12 +806,16 @@ namespace wsc {
         WSC_CHECK(!excluded.mark_artifact && !excluded.mark_exclusion);
         WSC_CHECK(excluded.exclusion_id == u8"EX-1");
 
-        // 메뉴·우클릭 메뉴·상세 카드가 보는 명령 상태다. 대화상자가 아직 없어 늘 꺼져 있고, 이유는 판단을 따른다.
+        // 메뉴·우클릭 메뉴·상세 카드가 보는 명령 상태다. 켜짐과 꺼진 이유는 판단(assess_quick_rules)을 그대로 따른다.
         state.selected = u8"docs";
-        WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).enabled == false);
-        WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).reason == dialog_not_ready_reason);
+        WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).enabled);
+        WSC_CHECK(evaluate_command(state, command_ids::mark_exclusion).enabled);
+        WSC_CHECK(evaluate_command(state, command_ids::mark_same_name).enabled);
         state.selected = u8".vs";
+        WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).enabled == false);
         WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).reason == assess_quick_rules(state).mark_artifact_reason);
+        WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).reason != dialog_not_ready_reason);
+        state.selected = u8".git";
         bool found { false };
         for (const luil::menu_item_config& item : node_menu_items(state))
         {
@@ -821,6 +826,21 @@ namespace wsc {
             }
         }
         WSC_CHECK(found);
+        state.selected = u8"docs";
+        found = false;
+        for (const luil::menu_item_config& item : node_menu_items(state))
+        {
+            if (item.key == command_ids::mark_exclusion)
+            {
+                found = true;
+                WSC_CHECK(item.enabled);
+            }
+        }
+        WSC_CHECK(found);
+        // 대화상자가 떠 있으면 다른 명령처럼 꺼진다.
+        state.modal = modal_kind::settings;
+        WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).enabled == false);
+        state.modal = modal_kind::none;
     }
 
     WSC_TEST("commands: install location (CM-07) can be marked as an artifact")
@@ -2045,5 +2065,45 @@ namespace wsc {
         WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
         WSC_CHECK_EQ(std::size_t { 1 }, toast_count());
         driver.stop_workers();
+    }
+
+    WSC_TEST("detail card: long evidence lines flow onto a second line instead of being cut at panel width 420")
+    {
+        // 머리 "규칙" 뒤의 긴 근거다. 420 패널(안쪽 392)에서 한 줄에 들지 않는다.
+        const std::vector<mono_line> lines {
+            { .lead = u8"규칙", .text = u8"US-2 배포 출력 · 폴더 이름 deploy-output-for-release · 모든 작업 영역" }
+            , { .lead = u8"크기", .text = u8"12 MB" }
+        };
+        const std::vector<mono_line> wrapped { wrap_mono_lines(lines, 420.0f - 28.0f) };
+        WSC_CHECK(wrapped.size() == 3);
+        if (wrapped.size() != 3)
+            return;
+        WSC_CHECK(wrapped[0].lead == u8"규칙" && wrapped[0].continued == false);
+        WSC_CHECK(wrapped[1].lead.empty() && wrapped[1].continued);
+        WSC_CHECK(wrapped[2].lead == u8"크기" && wrapped[2].text == u8"12 MB");
+        // 나눈 두 줄을 이으면 원래 글 그대로다(끊은 자리의 공백은 앞 줄 끝에 남는다). 보조 기술 이름도 원래 글이다.
+        WSC_CHECK(wrapped[0].text + wrapped[1].text == lines[0].text);
+        WSC_CHECK(wrapped[1].text.starts_with(u8" ") == false);
+        const mono_box box { u8"evidence", wrapped, luil::text_elide::end };
+        WSC_CHECK(box.accessibility().name == u8"규칙 " + lines[0].text + u8"\n크기 12 MB");
+        // 줄마다 머리 뒤 자리에 든다.
+        const float room { 420.0f - 28.0f - 16.0f - mono_text_width(u8"규칙", 11.0f) - 7.0f };
+        const auto shown = [](std::u8string text)
+        {
+            while (text.empty() == false && text.back() == u8' ')
+                text.pop_back();
+            return text;
+        };
+        WSC_CHECK(mono_text_width(shown(wrapped[0].text), 11.0f) <= room + 1.0f);
+        WSC_CHECK(mono_text_width(shown(wrapped[1].text), 11.0f) <= room + 1.0f);
+        // 폭을 모르면(0) 나누지 않는다.
+        WSC_CHECK(wrap_mono_lines(lines, 0.0f).size() == 2);
+        // 아주 긴 줄도 두 줄까지만 흐르고, 둘째 줄이 나머지를 모두 든다(그릴 때 끝을 줄인다).
+        const std::vector<mono_line> long_line {
+            { .lead = u8"근거", .text = u8"CMAKE_HOME_DIRECTORY = C:/Users/someone/AppData/Local/Temp/claude/s/420961643576/scratchpad/s2f/fx/build/vs2026/very/deep/path" }
+        };
+        const std::vector<mono_line> capped { wrap_mono_lines(long_line, 420.0f - 28.0f) };
+        WSC_CHECK(capped.size() == 2);
+        WSC_CHECK(capped.size() == 2 && capped[0].text + capped[1].text == long_line[0].text);
     }
 }

@@ -9,7 +9,9 @@
 #include "presentation/views/main_view.h"
 #include "presentation/views/menu_bar_row.h"
 #include "presentation/views/node_menu.h"
+#include "presentation/views/quick_rule_dialog.h"
 #include "presentation/views/result_card.h"
+#include "presentation/views/rules_dialog.h"
 #include "presentation/views/settings_dialog.h"
 #include "presentation/views/summary_bar.h"
 #include "presentation/views/toasts.h"
@@ -25,6 +27,7 @@
 #include <array>
 #include <filesystem>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 
 namespace wsc {
@@ -39,6 +42,9 @@ namespace wsc {
         constexpr std::chrono::milliseconds toast_long { 8000 };
         constexpr std::u8string_view folder_is_workspace_toast { u8"이 폴더는 작업 영역입니다 — 작업 영역 하나로 열었습니다" };
         constexpr std::size_t toast_limit { 3 };
+        // 규칙·예외 관리 미리 보기는 마지막 입력 뒤 이만큼 기다렸다 센다(칠 때마다 세지 않는다).
+        constexpr std::chrono::milliseconds rules_delete_undo_duration { std::chrono::seconds { 6 } };
+        constexpr std::chrono::milliseconds rules_preview_delay { 150 };
         // 확대 기록의 길이다. 끝없이 쌓지 않는다.
         constexpr std::size_t zoom_history_limit { 50 };
 
@@ -103,6 +109,7 @@ namespace wsc {
         : options_ { std::move(options) }
         , scanner_ { [this](luil::app_message message) { relay_.post(std::move(message)); } }
         , deleter_ { [this](luil::app_message message) { relay_.post(std::move(message)); } }
+        , previewer_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.preview_reader }
     {
         if (options_.shell.copy == nullptr)
             options_.shell.copy = [this](const std::u8string& text) { return relay_.post_clipboard(text); };
@@ -131,7 +138,7 @@ namespace wsc {
             }
         }
         state_.settings.panel_width = std::clamp(state_.settings.panel_width, minimum_panel_width, maximum_panel_width);
-        state_.settings_draft = state_.settings;
+        state_.settings_path = to_utf8(options_.settings_path);
         enter_welcome();
     }
 
@@ -171,6 +178,11 @@ namespace wsc {
         }
         if (message.get<relay_drain_intent>() != nullptr)
             return;
+        if (message.get<window_close_request_intent>() != nullptr)
+        {
+            request_window_close();
+            return;
+        }
         if (const auto* const finished { message.get<scan_finished_intent>() }; finished != nullptr)
         {
             finish_scan(*finished);
@@ -186,6 +198,10 @@ namespace wsc {
             run_command(command->id, command->from_key);
             return;
         }
+        if (dispatch_rules(message))
+            return;
+        if (dispatch_quick(message))
+            return;
         if (const auto* const bar { message.get<menu_bar_state_intent>() }; bar != nullptr)
         {
             // 막대가 쉬거나 다른 메뉴로 옮기면 열린 하위 메뉴도 닫는다.
@@ -206,6 +222,18 @@ namespace wsc {
         }
         if (message.get<close_menus_intent>() != nullptr)
         {
+            // 규칙·예외 관리 안의 드롭다운·메뉴가 먼저 닫힌다. 대화상자는 Esc가 한 번 더 와야 닫는다.
+            if (state_.rules.has_value() && (state_.rules->category_open || state_.rules->add_menu_open))
+            {
+                state_.rules->category_open = false;
+                state_.rules->add_menu_open = false;
+                return;
+            }
+            if (state_.quick.has_value() && state_.quick->kind_open)
+            {
+                state_.quick->kind_open = false;
+                return;
+            }
             if (state_.palette_open)
                 state_.palette_open = false;
             else if (state_.menu.has_value())
@@ -241,6 +269,16 @@ namespace wsc {
             click_legend(legend->kind, legend->additive);
             return;
         }
+        if (message.get<clear_filters_intent>() != nullptr)
+        {
+            if (state_.modal != modal_kind::none)
+                return;
+            state_.highlight = 0;
+            state_.search = {};
+            state_.search_composition.reset();
+            refresh_visible_rows();
+            return;
+        }
         if (const auto* const sort { message.get<table_sort_intent>() }; sort != nullptr)
         {
             sort_by(sort->column);
@@ -256,6 +294,15 @@ namespace wsc {
             if (state_.file_dialog.has_value() == false || state_.file_dialog->id != result->id)
                 return;
             state_.file_dialog.reset();
+            if (dialog_for_exclusion_)
+            {
+                // 예외 폴더 고르기다. 작업 영역을 열지 않고, 다음 "작업 영역 열기"의 시작 폴더도 고치지 않는다.
+                dialog_for_exclusion_ = false;
+                if (result->status == luil::file_dialog_status::chosen && result->paths.empty() == false)
+                    apply_exclusion_folder(result->paths.front());
+                dialog_new_exclusion_ = false;
+                return;
+            }
             if (result->status != luil::file_dialog_status::chosen || result->paths.empty())
                 return;
             // 다음 대화상자는 고른 폴더 옆(부모)에서 연다. 같은 곳 아래의 다른 작업 영역을 잇달아 여는 일이 흔하다.
@@ -305,6 +352,8 @@ namespace wsc {
         }
         if (const auto* const pin { message.get<pin_recent_intent>() }; pin != nullptr)
         {
+            if (state_.modal != modal_kind::none)
+                return;
             const recent_workspace* const found { find_recent(state_.settings, pin->path) };
             if (found == nullptr || found->pinned == pin->pinned)
                 return;
@@ -501,29 +550,360 @@ namespace wsc {
             run_command(command_ids::settings, false);
             return;
         }
+        static_cast<void>(dispatch_settings(message));
+    }
+
+    bool cleaner_driver::dispatch_settings(const luil::app_message& message)
+    {
+        // 설정 대화상자 안의 조작이다. 대화상자가 닫힌 뒤 늦게 온 것(오래된 frame의 누름)은 받지 않는다.
+        const bool open { state_.modal == modal_kind::settings };
+        if (message.get<close_settings_intent>() != nullptr)
+        {
+            close_settings();
+            return true;
+        }
         if (const auto* const theme { message.get<settings_theme_intent>() }; theme != nullptr)
         {
-            if (state_.modal == modal_kind::settings)
-                state_.settings_draft.theme = theme->theme;
-            return;
+            if (open)
+                apply_theme(theme->theme);
+            return true;
         }
-        if (message.get<settings_toggle_medium_intent>() != nullptr)
+        if (const auto* const basis { message.get<settings_basis_intent>() }; basis != nullptr)
         {
-            if (state_.modal == modal_kind::settings)
-                state_.settings_draft.check_medium_by_default = state_.settings_draft.check_medium_by_default == false;
-            return;
+            if (open)
+                apply_basis(basis->basis);
+            return true;
         }
-        if (message.get<settings_toggle_redownload_intent>() != nullptr)
+        if (const auto* const value { message.get<settings_switch_intent>() }; value != nullptr)
         {
-            if (state_.modal == modal_kind::settings)
-                state_.settings_draft.check_redownload_by_default = state_.settings_draft.check_redownload_by_default == false;
-            return;
+            if (open)
+                apply_switch(value->which, value->value);
+            return true;
         }
-        if (const auto* const close { message.get<close_settings_intent>() }; close != nullptr)
+        if (const auto* const category { message.get<settings_category_intent>() }; category != nullptr)
         {
-            close_settings(close->save);
+            if (open)
+            {
+                state_.settings_view.category = category->category;
+                state_.settings_view.scroll = std::clamp(category->top, 0.0f, std::max(0.0f, category->maximum));
+            }
+            return true;
+        }
+        if (const auto* const scroll { message.get<settings_scroll_intent>() }; scroll != nullptr)
+        {
+            if (open == false)
+                return true;
+            const float maximum { std::max(0.0f, scroll->maximum) };
+            const float next { std::clamp(scroll->absolute ? scroll->value : state_.settings_view.scroll + scroll->value, 0.0f, maximum) };
+            state_.settings_view.scroll = next;
+            // 손으로 흘렸다. 맨 위에 걸친 절의 범주를 켠다(머리가 1px 안쪽이면 그 절이다).
+            std::size_t index { 0 };
+            for (std::size_t candidate = 0; candidate < settings_category_count; ++candidate)
+            {
+                if (scroll->tops[candidate] <= next + 1.0f)
+                    index = candidate;
+            }
+            state_.settings_view.category = static_cast<settings_category>(index);
+            return true;
+        }
+        if (message.get<settings_clear_recents_intent>() != nullptr)
+        {
+            if (open)
+                clear_recents();
+            return true;
+        }
+        if (message.get<settings_open_location_intent>() != nullptr)
+        {
+            if (open)
+                open_settings_location();
+            return true;
+        }
+        if (message.get<settings_copy_path_intent>() != nullptr)
+        {
+            if (open == false || state_.settings_path.empty())
+                return true;
+            if (options_.shell.copy(state_.settings_path))
+                push_toast(u8"경로를 복사했습니다", luil::ui_severity::success);
+            else
+                push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+            return true;
+        }
+        if (message.get<settings_open_logs_intent>() != nullptr)
+        {
+            if (open)
+                open_log_folder();
+            return true;
+        }
+        if (message.get<settings_manage_rules_intent>() != nullptr)
+        {
+            // 설정을 닫고 연다(한 번에 모달 하나). open_rules가 설정을 내린다.
+            if (open)
+                open_rules(last_rules_tab_, {});
+            return true;
+        }
+        if (message.get<settings_retry_save_intent>() != nullptr)
+        {
+            if (open)
+                persist();
+            return true;
+        }
+        return false;
+    }
+
+    void cleaner_driver::apply_theme(const theme_choice theme)
+    {
+        // 고르면 명령줄 --theme도 풀린다. 사용자가 지금 고른 것이 이긴다(보기 ▸ 테마와 같다).
+        const bool same { state_.theme_override.has_value() == false && state_.settings.theme == theme };
+        state_.theme_override.reset();
+        if (same)
+            return;
+        state_.settings.theme = theme;
+        persist();
+    }
+
+    void cleaner_driver::apply_basis(const size_basis basis)
+    {
+        if (state_.settings.basis == basis)
+            return;
+        state_.settings.basis = basis;
+        persist();
+        treemap_.clear();
+        rebuild_rows();
+    }
+
+    void cleaner_driver::apply_switch(const settings_switch which, const bool value)
+    {
+        saved_settings& settings { state_.settings };
+        switch (which)
+        {
+        case settings_switch::rescan_after_delete:
+            if (settings.rescan_after_delete == value)
+                return;
+            settings.rescan_after_delete = value;
+            persist();
+            return;
+        case settings_switch::hide_protected_rows:
+            if (settings.hide_protected_rows == value)
+                return;
+            settings.hide_protected_rows = value;
+            persist();
+            refresh_visible_rows();
+            return;
+        case settings_switch::check_medium_by_default:
+        case settings_switch::check_redownload_by_default:
+            break;
+        }
+
+        bool& target { which == settings_switch::check_medium_by_default ? settings.check_medium_by_default : settings.check_redownload_by_default };
+        if (target == value)
+            return;
+        // 바꾸기 전의 설정과 체크다. 다시 판정이 끝나면(finish_scan) 늘고 준 체크를 세어 알린다. 잇달아 바꾸면 앞 판정은 버려지므로
+        // 첫 변경 전의 것 하나만 든다. 결과가 없거나 스캔 중이면 판정할 것이 없다 — 저장만 한다.
+        if (state_.stage == app_stage::main && state_.result != nullptr)
+        {
+            if (judgment_pending_.has_value() == false)
+            {
+                judgment_pending_ = judgment_undo {
+                    .check_medium_by_default = settings.check_medium_by_default
+                    , .check_redownload_by_default = settings.check_redownload_by_default
+                    , .checked = state_.checked
+                    , .manual_checks = state_.manual_checks
+                    , .suspects = state_.rows != nullptr ? suspect_keys(*state_.rows) : std::set<std::u8string> {}
+                };
+            }
+            judgment_last_ = which;
+        }
+        target = value;
+        // 앞선 되돌리기(기본 체크·규칙·묶음 체크)는 이 변경 전의 체크를 든다. 누르면 이 변경까지 지우므로 거둔다(글은 남긴다).
+        // 잇달아 바꾸는 기본 체크는 judgment_pending_이 첫 변경 전 것 하나로 묶는다.
+        retire_check_undos();
+        persist();
+        // 판정만 다시 한다. 손대지 않은 행은 새 기본 체크를 따르고, 판정이 그대로인 손 체크는 지킨다(carry_checks).
+        reclassify();
+    }
+
+    void cleaner_driver::retire_check_undos()
+    {
+        std::set<std::uint64_t> ids {};
+        for (const rules_undo& undo : state_.rule_undos)
+            ids.insert(undo.toast);
+        for (const check_undo& undo : state_.check_undos)
+            ids.insert(undo.toast);
+        for (const judgment_undo& undo : state_.judgment_undos)
+            ids.insert(undo.toast);
+        for (app_toast& toast : state_.toasts)
+        {
+            if (ids.contains(toast.id))
+            {
+                toast.action = toast_action::none;
+                toast.action_label.clear();
+            }
+        }
+        state_.rule_undos.clear();
+        state_.check_undos.clear();
+        state_.judgment_undos.clear();
+    }
+
+    void cleaner_driver::detach_check_undos()
+    {
+        // 체크 키는 작업 영역 루트 기준 상대 경로다. "build"·"out\Debug"처럼 흔한 키가 다른 곳의 행과 겹쳐, 그곳에서 체크한 적
+        // 없는 행이 체크된다. 규칙·기본 체크는 설정이라 어디서든 되돌릴 뜻이 있으므로 설정 쪽만 남긴다.
+        std::set<std::uint64_t> ids {};
+        for (const check_undo& undo : state_.check_undos)
+            ids.insert(undo.toast);
+        for (app_toast& toast : state_.toasts)
+        {
+            if (ids.contains(toast.id))
+            {
+                toast.action = toast_action::none;
+                toast.action_label.clear();
+            }
+        }
+        state_.check_undos.clear();
+        for (rules_undo& undo : state_.rule_undos)
+        {
+            undo.keep_checks = false;
+            undo.checked.clear();
+            undo.manual_checks.clear();
+            undo.suspects.clear();
+        }
+        for (judgment_undo& undo : state_.judgment_undos)
+        {
+            undo.keep_checks = false;
+            undo.checked.clear();
+            undo.manual_checks.clear();
+            undo.suspects.clear();
+        }
+        restore_checks_.reset();
+        judgment_pending_.reset();
+    }
+
+    void cleaner_driver::announce_judgment(const std::set<std::u8string>& after)
+    {
+        if (judgment_pending_.has_value() == false)
+            return;
+        judgment_undo undo { std::move(*judgment_pending_) };
+        judgment_pending_.reset();
+        std::size_t added { 0 };
+        std::size_t removed { 0 };
+        for (const std::u8string& key : after)
+        {
+            if (undo.checked.contains(key) == false)
+                ++added;
+        }
+        for (const std::u8string& key : undo.checked)
+        {
+            if (after.contains(key) == false)
+                ++removed;
+        }
+        // 설정이 처음 값으로 돌아왔거나 바뀐 체크가 없으면 알리지 않는다.
+        const bool unchanged { undo.check_medium_by_default == state_.settings.check_medium_by_default
+            && undo.check_redownload_by_default == state_.settings.check_redownload_by_default
+        };
+        if (unchanged || (added == 0 && removed == 0))
+            return;
+        const std::u8string label { judgment_last_ == settings_switch::check_medium_by_default ? u8"검토(M) 항목 " : u8"다시 받아야 하는(R2) 항목 " };
+        std::u8string text {};
+        if (removed == 0)
+            text = label + format_count(added) + u8"개를 체크했습니다";
+        else if (added == 0)
+            text = label + format_count(removed) + u8"개의 체크를 풀었습니다";
+        else
+            text = u8"체크를 바꿨습니다 — " + format_count(added) + u8"개 체크, " + format_count(removed) + u8"개 해제";
+        undo.toast = push_toast(std::move(text), luil::ui_severity::info, u8"되돌리기", toast_action::undo_judgment, toast_with_action);
+        state_.judgment_undos.push_back(std::move(undo));
+    }
+
+    void cleaner_driver::undo_judgment(const std::uint64_t toast)
+    {
+        const auto found { std::ranges::find_if(state_.judgment_undos, [toast](const judgment_undo& undo) { return undo.toast == toast; }) };
+        if (found == state_.judgment_undos.end())
+            return;
+        judgment_undo undo { std::move(*found) };
+        state_.judgment_undos.erase(found);
+        judgment_pending_.reset();
+        state_.settings.check_medium_by_default = undo.check_medium_by_default;
+        state_.settings.check_redownload_by_default = undo.check_redownload_by_default;
+        persist();
+        // 체크를 뜬 작업 영역이 아직 열려 있을 때만 체크를 되살린다. 다른 곳이면 그곳 체크는 새 기본 체크를 따른다.
+        if (undo.keep_checks && state_.stage == app_stage::main && state_.result != nullptr)
+        {
+            restore_checks_ = rules_undo {
+                .checked = std::move(undo.checked)
+                , .manual_checks = std::move(undo.manual_checks)
+                , .suspects = std::move(undo.suspects)
+            };
+        }
+        reclassify();
+        push_toast(u8"기본 체크 설정을 되돌렸습니다", luil::ui_severity::info);
+    }
+
+    void cleaner_driver::clear_recents()
+    {
+        // 고정한 곳은 남긴다. 목록 지우기는 "지나간 기록"을 지우는 것이다.
+        std::vector<recent_workspace> removed {};
+        for (const recent_workspace& item : state_.settings.recents)
+        {
+            if (item.pinned == false)
+                removed.push_back(item);
+        }
+        if (removed.empty())
+            return;
+        std::erase_if(state_.settings.recents, [](const recent_workspace& item) { return item.pinned == false; });
+        std::erase_if(state_.missing_recents, [this](const std::u8string& path) { return find_recent(state_.settings, path) == nullptr; });
+        if (find_recent(state_.settings, state_.recent_cursor) == nullptr)
+            state_.recent_cursor.clear();
+        state_.recent_scroll = 0.0f;
+        persist();
+        const std::size_t count { removed.size() };
+        const std::uint64_t toast { push_toast(u8"최근 목록 " + format_count(count) + u8"곳을 비웠습니다", luil::ui_severity::info, u8"되돌리기", toast_action::undo_recents_clear, toast_with_action) };
+        state_.recents_undos.push_back({ .toast = toast, .removed = std::move(removed) });
+    }
+
+    void cleaner_driver::undo_recents_clear(const std::uint64_t toast)
+    {
+        const auto found { std::ranges::find_if(state_.recents_undos, [toast](const recents_undo& undo) { return undo.toast == toast; }) };
+        if (found == state_.recents_undos.end())
+            return;
+        recents_undo undo { std::move(*found) };
+        state_.recents_undos.erase(found);
+        // 목록을 통째로 덮지 않는다. 비운 뒤에 연 곳은 그대로 두고 뺀 것만 연 때 순서대로 다시 넣는다(touch_recent가 정렬한다).
+        std::size_t restored { 0 };
+        for (const recent_workspace& item : undo.removed)
+        {
+            if (find_recent(state_.settings, item.path) != nullptr)
+                continue;
+            touch_recent(state_.settings, item);
+            ++restored;
+        }
+        if (restored == 0)
+            return;
+        persist();
+        if (state_.stage == app_stage::welcome)
+            enter_welcome();
+        push_toast(u8"최근 목록 " + format_count(restored) + u8"곳을 되살렸습니다", luil::ui_severity::info);
+    }
+
+    void cleaner_driver::open_settings_location()
+    {
+        if (state_.settings_path.empty())
+            return;
+        const std::filesystem::path file { options_.settings_path };
+        std::error_code error {};
+        // 파일이 있으면 탐색기에서 그 파일을 고른 채로 연다. 아직 저장한 적이 없으면 폴더만 연다.
+        if (std::filesystem::is_regular_file(file, error))
+        {
+            if (options_.shell.reveal(state_.settings_path) == false)
+                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
             return;
         }
+        if (folder_exists(file.parent_path().native()))
+        {
+            if (options_.shell.open_folder(to_utf8(file.parent_path().native())) == false)
+                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+            return;
+        }
+        push_toast(u8"아직 설정 파일이 없습니다 — 설정을 바꾸면 만듭니다", luil::ui_severity::info);
     }
 
     void cleaner_driver::run_command(const std::u8string_view id, const bool from_key)
@@ -572,13 +952,8 @@ namespace wsc {
         }
         if (id == ids::recent_clear)
         {
-            // 고정한 곳은 남긴다. 목록 지우기는 "지나간 기록"을 지우는 것이다.
-            std::erase_if(state_.settings.recents, [](const recent_workspace& item) { return item.pinned == false; });
-            std::erase_if(state_.missing_recents, [this](const std::u8string& path) { return find_recent(state_.settings, path) == nullptr; });
-            if (find_recent(state_.settings, state_.recent_cursor) == nullptr)
-                state_.recent_cursor.clear();
-            state_.recent_scroll = 0.0f;
-            persist();
+            // 설정의 "최근 목록 비우기"와 같은 길이다(알림의 [되돌리기]까지).
+            clear_recents();
             return;
         }
         if (id == ids::rescan)
@@ -592,6 +967,7 @@ namespace wsc {
                 carried_manual_ = state_.manual_checks;
             }
             begin_scan();
+            announce_scan_ = true;
             return;
         }
         if (id == ids::stop_scan)
@@ -615,12 +991,43 @@ namespace wsc {
             close_workspace();
             return;
         }
+        if (id == ids::mark_artifact || id == ids::mark_same_name || id == ids::mark_exclusion)
+        {
+            // 켜졌는지는 위에서 evaluate_command(= assess_quick_rules)로 봤다. 메뉴·우클릭·상세 카드·단축키가 모두 이 길이다.
+            const quick_rule_kind kind { id == ids::mark_exclusion ? quick_rule_kind::exclusion : quick_rule_kind::artifact };
+            open_quick_rule(kind, id == ids::mark_same_name ? quick_rule_choice::same_name : quick_rule_choice::this_folder);
+            return;
+        }
+        if (id == ids::manage_rules)
+        {
+            open_rules(last_rules_tab_, {});
+            return;
+        }
+        if (id == ids::builtin_manage)
+        {
+            open_rules(rules_tab::builtin, {});
+            return;
+        }
+        if (id == ids::add_rule)
+        {
+            open_rules(rules_tab::conditions, {});
+            add_rules_item(rules_tab::conditions);
+            return;
+        }
+        if (id == ids::add_exclusion)
+        {
+            open_rules(rules_tab::exclusions, {});
+            add_rules_item(rules_tab::exclusions);
+            return;
+        }
         if (id == ids::settings)
         {
             state_.menu.reset();
             state_.palette_open = false;
             state_.menu_bar = {};
-            state_.settings_draft = state_.settings;
+            state_.menu_bar_submenu.clear();
+            // 열 때마다 일반에서 시작한다. 지난 흘림이 남으면 범주와 보이는 절이 어긋난다.
+            state_.settings_view = {};
             state_.modal = modal_kind::settings;
             return;
         }
@@ -637,16 +1044,22 @@ namespace wsc {
         if (id == ids::check_all || id == ids::invert_checks)
         {
             // 보이는 행에만 하고, 수동 파일 의심 행은 새로 체크하지 않는다(apply_bulk_check).
+            const std::set<std::u8string> before { state_.checked };
+            const std::set<std::u8string> before_manual { state_.manual_checks };
             bulk_check_result bulk { apply_bulk_check(state_, id == ids::check_all ? bulk_check_kind::check_all : bulk_check_kind::invert) };
             set_checks(std::move(bulk.checked), bulk.touched);
+            notify_bulk_check(before, before_manual);
             notify_held_back(bulk.held_back);
             return;
         }
         if (id == ids::uncheck_all)
         {
             // 해제는 숨은 행까지 한다. 덜 지우는 쪽이라 보지 못해도 안전하다.
+            const std::set<std::u8string> before { state_.checked };
+            const std::set<std::u8string> before_manual { state_.manual_checks };
             const std::vector<std::u8string> touched { state_.checked.begin(), state_.checked.end() };
             set_checks({}, touched);
+            notify_bulk_check(before, before_manual);
             return;
         }
         if (id.starts_with(ids::check_class_prefix))
@@ -656,16 +1069,22 @@ namespace wsc {
             if (kind.has_value() == false)
                 return;
             // 모두 체크돼 있으면 해제하고, 아니면 모두 체크한다(메뉴의 체크 표시와 같은 뜻 — class_fully_checked).
+            const std::set<std::u8string> before { state_.checked };
+            const std::set<std::u8string> before_manual { state_.manual_checks };
             bulk_check_result bulk { apply_bulk_check(state_, bulk_check_kind::check_class, kind, status.checked) };
             set_checks(std::move(bulk.checked), bulk.touched);
+            notify_bulk_check(before, before_manual);
             notify_held_back(bulk.held_back);
             return;
         }
         if (id == ids::reset_checks)
         {
+            const std::set<std::u8string> before { state_.checked };
+            const std::set<std::u8string> before_manual { state_.manual_checks };
             state_.checked = default_checked_keys(*state_.rows, *state_.classes);
             state_.manual_checks.clear();
             refresh_totals();
+            notify_bulk_check(before, before_manual);
             return;
         }
         if (id == ids::copy_path)
@@ -738,30 +1157,20 @@ namespace wsc {
             }
             return;
         }
+        // 보기 메뉴와 설정 대화상자가 같은 값을 바꾼다. 두 길이 같은 도우미를 쓴다.
         if (id == ids::hide_protected)
         {
-            state_.settings.hide_protected_rows = state_.settings.hide_protected_rows == false;
-            persist();
-            refresh_visible_rows();
+            apply_switch(settings_switch::hide_protected_rows, state_.settings.hide_protected_rows == false);
             return;
         }
         if (id == ids::basis_allocated || id == ids::basis_logical)
         {
-            const size_basis basis { id == ids::basis_logical ? size_basis::logical : size_basis::allocated };
-            if (state_.settings.basis == basis)
-                return;
-            state_.settings.basis = basis;
-            persist();
-            treemap_.clear();
-            rebuild_rows();
+            apply_basis(id == ids::basis_logical ? size_basis::logical : size_basis::allocated);
             return;
         }
         if (id == ids::theme_system || id == ids::theme_light || id == ids::theme_dark)
         {
-            // 메뉴로 고르면 명령줄 --theme도 풀린다. 사용자가 지금 고른 것이 이긴다.
-            state_.theme_override.reset();
-            state_.settings.theme = id == ids::theme_light ? theme_choice::light : (id == ids::theme_dark ? theme_choice::dark : theme_choice::system);
-            persist();
+            apply_theme(id == ids::theme_light ? theme_choice::light : (id == ids::theme_dark ? theme_choice::dark : theme_choice::system));
             return;
         }
         if (id == ids::panel)
@@ -824,6 +1233,9 @@ namespace wsc {
 
     void cleaner_driver::forget_recent_entry(const std::u8string_view path)
     {
+        // 여는 것(open_recent)과 같이 대화상자가 떠 있으면 시작 화면의 목록을 고치지 않는다. 뒤 덮개 밖에서 온 UIA·낡은 frame의 누름이다.
+        if (state_.modal != modal_kind::none)
+            return;
         const recent_workspace* const found { find_recent(state_.settings, path) };
         if (found == nullptr)
             return;
@@ -917,6 +1329,7 @@ namespace wsc {
             state_.classes.reset();
             state_.rows.reset();
             state_.row_items.reset();
+            state_.visible_candidates = 0;
             state_.checked.clear();
             state_.manual_checks.clear();
             state_.selected.clear();
@@ -934,6 +1347,8 @@ namespace wsc {
             state_.last_scan_time.reset();
             treemap_.clear();
             carry_ = check_carry::defaults;
+            // 앞 작업 영역의 체크를 든 되돌리기가 이곳 행에 체크를 되살리지 않게 한다.
+            detach_check_undos();
         }
         else if (state_.stage == app_stage::main)
         {
@@ -952,26 +1367,36 @@ namespace wsc {
     {
         scanner_.cancel();
         scan_generation_ = 0;
+        // 닫은 곳의 체크를 든 되돌리기가 다음에 여는 곳의 행에 체크를 되살리지 않게 한다. 설정 되돌리기는 남는다.
+        detach_check_undos();
         // 닫은 곳에 키보드 커서를 둔다. 시작 화면에서 Tab으로 목록에 들어오면 방금 닫은 행에 선다.
         std::u8string closed { state_.workspace_path };
         state_ = app_state {
             .recent_cursor = std::move(closed)
             , .settings = std::move(state_.settings)
+            , .settings_path = std::move(state_.settings_path)
+            , .settings_save_error = std::move(state_.settings_save_error)
             , .theme_override = state_.theme_override
             , .toasts = std::move(state_.toasts)
             , .toast_serial = state_.toast_serial
             , .rule_undos = std::move(state_.rule_undos)
+            , .recents_undos = std::move(state_.recents_undos)
+            , .judgment_undos = std::move(state_.judgment_undos)
         };
-        state_.settings_draft = state_.settings;
         treemap_.clear();
         carry_ = check_carry::defaults;
         restore_checks_.reset();
+        judgment_pending_.reset();
         enter_welcome();
     }
 
     void cleaner_driver::begin_scan()
     {
         // 알림은 결과가 올 때 새로 짓는다. 다시 스캔을 취소하면 앞 결과의 알림이 그대로 맞다.
+        // "스캔을 마쳤습니다"는 다시 스캔 명령만 켠다(begin_scan 뒤에). 그 스캔이 끝나기 전에 다른 곳을 열면 여기서 내린다.
+        announce_scan_ = false;
+        // 새 스캔이다. 기본 체크를 바꾸기 전 체크와 견줄 것이 없다.
+        judgment_pending_.reset();
         state_.stage = app_stage::scanning;
         std::erase_if(state_.notices, [](const workspace_notice& notice) { return notice.key == u8"scan-failed"; });
         state_.progress = {};
@@ -1021,6 +1446,7 @@ namespace wsc {
         if (finished.generation == 0 || finished.generation != scan_generation_)
             return;
         scan_generation_ = 0;
+        const bool announce { std::exchange(announce_scan_, false) };
         if (finished.cancelled)
             return;
 
@@ -1073,19 +1499,10 @@ namespace wsc {
 
         if (restore_checks_.has_value())
         {
-            // 되돌리기다. 바꾸기 전의 체크를 그대로 되살린다(이제 체크할 수 없는 행만 뺀다).
-            state_.checked.clear();
-            state_.manual_checks.clear();
-            for (const std::u8string& key : restore_checks_->checked)
-            {
-                if (const artifact_row* const row { find_row(*rows, key) }; row != nullptr && row->checkable)
-                    state_.checked.insert(key);
-            }
-            for (const std::u8string& key : restore_checks_->manual_checks)
-            {
-                if (find_row(*rows, key) != nullptr)
-                    state_.manual_checks.insert(key);
-            }
+            // 되돌리기다. 바꾸기 전의 체크를 되살린다. 이제 체크할 수 없는 행과 그 사이 수동 파일 의심이 새로 선 행은 뺀다.
+            carried_checks restored { restore_checks(*rows, restore_checks_->checked, restore_checks_->manual_checks, restore_checks_->suspects) };
+            state_.checked = std::move(restored.checked);
+            state_.manual_checks = std::move(restored.manual);
             restore_checks_.reset();
         }
         else if (carry_ == check_carry::verdict_policy && state_.rows != nullptr && state_.classes != nullptr)
@@ -1098,27 +1515,10 @@ namespace wsc {
         {
             // 다시 스캔이면 사용자가 고른 것을 되살린다. 사라졌거나 이제 체크할 수 없는 행은 뺀다. 이번 스캔에서 수동 파일 의심이
             // 새로 선 행도 뺀다 — 체크했을 때는 없던 경고라 사용자가 보지 못한 채 휴지통으로 가면 안 된다.
-            const std::shared_ptr<const std::vector<artifact_row>> before_rows { state_.rows };
-            state_.checked.clear();
-            state_.manual_checks.clear();
-            for (const std::u8string& key : carried_checked_)
-            {
-                const artifact_row* const row { find_row(*rows, key) };
-                if (row == nullptr || row->checkable == false)
-                    continue;
-                if (row->handwritten_suspect)
-                {
-                    const artifact_row* const old_row { before_rows != nullptr ? find_row(*before_rows, key) : nullptr };
-                    if (old_row == nullptr || old_row->handwritten_suspect == false)
-                        continue;
-                }
-                state_.checked.insert(key);
-            }
-            for (const std::u8string& key : carried_manual_)
-            {
-                if (find_row(*rows, key) != nullptr)
-                    state_.manual_checks.insert(key);
-            }
+            const std::set<std::u8string> suspects { state_.rows != nullptr ? suspect_keys(*state_.rows) : std::set<std::u8string> {} };
+            carried_checks restored { restore_checks(*rows, carried_checked_, carried_manual_, suspects) };
+            state_.checked = std::move(restored.checked);
+            state_.manual_checks = std::move(restored.manual);
         }
         else
         {
@@ -1155,6 +1555,61 @@ namespace wsc {
         update_progress(std::chrono::steady_clock::now());
         // 시작 화면 최근 목록의 "마지막 크기"와 산출물 막대다. 다시 판정만 해도 산출물 크기가 바뀌므로 매번 맞춘다.
         update_recent_sizes();
+
+        // 규칙·예외 관리의 "저장"·빠른 지정이 청한 다시 판정이 끝났다. 알림에 새로 잡힌 곳 수를 붙인다.
+        //  - 빠른 지정의 조건은 그 조건이 판정하게 된 곳(새 후보 + 짐작 대신)을 센다.
+        //  - 규칙·예외 관리의 저장은 새로 생긴 체크 가능 행을 센다.
+        if (saved_rules_toast_ != 0 && pending_options_ == current_classify_options())
+        {
+            std::u8string text {};
+            if (saved_rules_count_id_.empty() == false)
+            {
+                const std::size_t taken {
+                    static_cast<std::size_t>(std::ranges::count_if(finished.classes->verdicts, [this](const verdict& value) { return value.rule_id == saved_rules_count_id_; }))
+                };
+                if (taken > 0)
+                    text = saved_rules_text_ + u8" — " + format_count(taken) + u8"곳이 새로 잡혔습니다";
+            }
+            else
+            {
+                std::size_t fresh { 0 };
+                for (const artifact_row& row : *rows)
+                {
+                    if (row.checkable && saved_rules_candidates_.contains(row.key) == false)
+                        ++fresh;
+                }
+                if (fresh > 0)
+                    text = u8"규칙을 저장했습니다 — 후보 " + format_count(fresh) + u8"곳이 새로 잡혔습니다";
+            }
+            const std::uint64_t toast { saved_rules_toast_ };
+            if (const auto found { std::ranges::find_if(state_.toasts, [toast](const app_toast& item) { return item.id == toast; }) }; found != state_.toasts.end() && text.empty() == false)
+                found->text = std::move(text);
+            saved_rules_toast_ = 0;
+            saved_rules_candidates_.clear();
+            saved_rules_count_id_.clear();
+            saved_rules_text_.clear();
+        }
+        // 설정의 기본 체크를 바꿔 청한 다시 판정이 끝났다. 늘고 준 체크를 알린다(되돌리기로 되살린 것은 알리지 않는다).
+        if (pending_options_ == current_classify_options())
+            announce_judgment(state_.checked);
+        // 대화상자가 떠 있는 사이 스캔·판정이 끝났다. 새 결과로 미리 보기를 다시 센다.
+        if (state_.rules.has_value())
+            schedule_rules_preview(true);
+        if (state_.quick.has_value())
+        {
+            // 빠른 지정의 대상이 사라졌으면(다시 스캔) 만들 곳이 없다. 닫는다.
+            if (node_exists(*state_.result, state_.quick->target) == false || state_.quick->target.empty())
+                end_quick();
+            else
+                schedule_rules_preview(true);
+        }
+        // 다시 스캔(F5·다시 스캔 단추)이 끝났다. 다시 판정만 한 것은 알리지 않는다.
+        if (announce && same_result == false)
+        {
+            const auto tenths { (state_.last_scan_duration.count() + 50) / 100 };
+            std::u8string seconds { format_count(static_cast<std::uint64_t>(tenths / 10)) + u8"." + format_count(static_cast<std::uint64_t>(tenths % 10)) };
+            push_toast(u8"스캔을 마쳤습니다 — " + seconds + u8"초", luil::ui_severity::success);
+        }
 
         // 스캔·판정하는 사이 판정 옵션이 바뀌었으면 새 옵션으로 다시 판정한다. 값으로 견준다(classify_options::operator==).
         if (pending_options_ != current_classify_options())
@@ -1256,10 +1711,14 @@ namespace wsc {
             .disabled_rules = state_.settings.user_rules.disabled_rules
             , .checked = state_.checked
             , .manual_checks = state_.manual_checks
+            , .suspects = state_.rows != nullptr ? suspect_keys(*state_.rows) : std::set<std::u8string> {}
         };
         const bool enabled { wsc::toggle_builtin_group(state_.settings.user_rules, *group) };
         if (state_.settings.user_rules.disabled_rules == undo.disabled_rules)
             return;
+        // 앞선 되돌리기는 이 변경 전의 규칙·체크를 통째로 든다. 누르면 이 변경까지 덮으므로 거둔다(B3).
+        retire_check_undos();
+        judgment_pending_.reset();
         persist();
         // 묶음 이름 끝이 받침 유무가 제각각이라("캐시(VS-01·03·04)") 조사를 붙이지 않는 꼴로 쓴다.
         const std::u8string text { (enabled ? u8"기본 규칙을 켰습니다: " : u8"기본 규칙을 껐습니다: ") + group_label(*group) };
@@ -1275,12 +1734,21 @@ namespace wsc {
             return;
         rules_undo undo { std::move(*found) };
         state_.rule_undos.erase(found);
-        state_.settings.user_rules.disabled_rules = undo.disabled_rules;
+        // 규칙·예외 관리의 저장이면 규칙 전체를, 기본 규칙 켜고 끄기면 끈 목록만 되살린다.
+        const bool whole { undo.rules.has_value() };
+        std::u8string undone { std::move(undo.undone_text) };
+        if (undone.empty())
+            undone = whole ? u8"규칙을 저장 전으로 되돌렸습니다" : u8"기본 규칙을 되돌렸습니다";
+        if (whole)
+            state_.settings.user_rules = *undo.rules;
+        else
+            state_.settings.user_rules.disabled_rules = undo.disabled_rules;
         persist();
-        if (state_.stage == app_stage::main && state_.result != nullptr)
+        // 체크를 뜬 작업 영역이 아직 열려 있을 때만 체크를 되살린다(다른 곳이면 그곳 체크는 판정을 따른다).
+        if (undo.keep_checks && state_.stage == app_stage::main && state_.result != nullptr)
             restore_checks_ = std::move(undo);
         reclassify();
-        push_toast(u8"기본 규칙을 되돌렸습니다", luil::ui_severity::info);
+        push_toast(std::move(undone), luil::ui_severity::info);
     }
 
     void cleaner_driver::request_delete()
@@ -1381,26 +1849,22 @@ namespace wsc {
         }
     }
 
-    void cleaner_driver::close_settings(const bool save)
+    void cleaner_driver::close_settings()
     {
         if (state_.modal != modal_kind::settings)
             return;
+        // 바꾼 값은 이미 적용·저장했다. 닫을 것만 남았다.
         state_.modal = modal_kind::none;
-        if (save == false)
-        {
-            state_.settings_draft = state_.settings;
-            return;
-        }
-        const bool judgment_changed { state_.settings.check_medium_by_default != state_.settings_draft.check_medium_by_default
-            || state_.settings.check_redownload_by_default != state_.settings_draft.check_redownload_by_default
-        };
-        if (state_.settings_draft.theme != state_.settings.theme)
-            state_.theme_override.reset();
-        state_.settings = state_.settings_draft;
-        persist();
-        // 기본 체크 설정이 바뀌었으면 판정만 다시 한다. 손대지 않은 행은 새 기본 체크를 따르고, 손으로 바꾼 행은 그대로다.
-        if (judgment_changed)
-            reclassify();
+        // 대화상자 안의 오류 막대로 보이던 저장 실패다. 닫으면 막대가 사라지므로 알림의 [재시도]로 넘긴다.
+        if (state_.settings_save_error.empty() == false)
+            push_save_failure();
+    }
+
+    void cleaner_driver::push_save_failure()
+    {
+        // 같은 실패를 겹쳐 쌓지 않는다. 앞 알림을 새 것으로 바꾼다.
+        std::erase_if(state_.toasts, [](const app_toast& toast) { return toast.action == toast_action::retry_save; });
+        push_toast(u8"설정을 저장하지 못했습니다 — " + state_.settings_save_error, luil::ui_severity::error, u8"재시도", toast_action::retry_save, toast_long);
     }
 
     void cleaner_driver::open_palette()
@@ -1417,6 +1881,16 @@ namespace wsc {
 
     void cleaner_driver::edit_text(const luil::text_edit_request& request)
     {
+        if (request.target == target_quick_name || request.target == target_quick_pattern || request.target == target_quick_note)
+        {
+            edit_quick_text(request);
+            return;
+        }
+        if (request.target == target_rules_name || request.target == target_rules_pattern || request.target == target_rules_note || request.target == target_rules_search)
+        {
+            edit_rules_text(request);
+            return;
+        }
         if (request.target == target_palette)
         {
             luil::apply_text_edit(state_.palette_query, request);
@@ -1433,7 +1907,19 @@ namespace wsc {
     void cleaner_driver::compose_text(const luil::text_composition_event& event)
     {
         std::optional<luil::text_composition_event>* slot { nullptr };
-        if (event.target == target_palette)
+        if (event.target == target_rules_name || event.target == target_rules_pattern || event.target == target_rules_note || event.target == target_rules_search)
+        {
+            if (state_.rules.has_value() == false)
+                return;
+            slot = &state_.rules->composition;
+        }
+        else if (event.target == target_quick_name || event.target == target_quick_pattern || event.target == target_quick_note)
+        {
+            if (state_.quick.has_value() == false)
+                return;
+            slot = &state_.quick->composition;
+        }
+        else if (event.target == target_palette)
             slot = &state_.palette_composition;
         else if (event.target == target_search)
             slot = &state_.search_composition;
@@ -1484,9 +1970,20 @@ namespace wsc {
             return;
         const toast_action action { found->action };
         const std::u8string target { found->target };
+        // 대화상자 때문에 받지 않는 동작이다(까닭은 toast_action_blocked). 화면도 같은 판단으로 단추를 숨긴다.
+        if (toast_action_blocked(state_, action))
+            return;
         state_.toasts.erase(found);
-        if (action == toast_action::undo_builtin_rules)
+        if (action == toast_action::undo_recents_clear)
+            undo_recents_clear(id);
+        else if (action == toast_action::undo_judgment)
+            undo_judgment(id);
+        else if (action == toast_action::undo_builtin_rules)
             undo_builtin_rules(id);
+        else if (action == toast_action::undo_rules_save)
+            undo_rules_save(id);
+        else if (action == toast_action::undo_checks)
+            undo_checks(id);
         else if (action == toast_action::retry_save)
             persist();
         else if (action == toast_action::forget_recent)
@@ -1526,10 +2023,19 @@ namespace wsc {
             return;
         std::u8string error {};
         if (save_settings(options_.settings_path, state_.settings, &error))
+        {
+            // 다시 시도가 통했다. 남은 [재시도] 알림은 거둔다.
+            if (state_.settings_save_error.empty() == false)
+                std::erase_if(state_.toasts, [](const app_toast& toast) { return toast.action == toast_action::retry_save; });
+            state_.settings_save_error.clear();
             return;
-        // 같은 실패를 겹쳐 쌓지 않는다. 앞 알림을 새 것으로 바꾼다.
-        std::erase_if(state_.toasts, [](const app_toast& toast) { return toast.action == toast_action::retry_save; });
-        push_toast(u8"설정을 저장하지 못했습니다: " + error, luil::ui_severity::error, u8"재시도", toast_action::retry_save, toast_long);
+        }
+        // 메모리의 값은 되돌리지 않는다. 화면은 바꾼 대로 두고 다음 저장(재시도·다음 변경)이 같은 값을 쓴다.
+        state_.settings_save_error = error.empty() ? std::u8string { u8"알 수 없는 오류" } : std::move(error);
+        // 설정 대화상자가 떠 있으면 본문 위 오류 막대가 알린다. 알림까지 띄우면 같은 말이 두 번 선다(닫을 때 알림으로 넘긴다).
+        if (state_.modal == modal_kind::settings)
+            return;
+        push_save_failure();
     }
 
     std::uint64_t cleaner_driver::push_toast(std::u8string text, const luil::ui_severity severity, std::u8string action_label, const toast_action action, const std::chrono::milliseconds duration, std::u8string target)
@@ -1560,6 +2066,18 @@ namespace wsc {
         {
             return std::ranges::none_of(state_.toasts, [&undo](const app_toast& toast) { return toast.id == undo.toast; });
         });
+        std::erase_if(state_.check_undos, [this](const check_undo& undo)
+        {
+            return std::ranges::none_of(state_.toasts, [&undo](const app_toast& toast) { return toast.id == undo.toast; });
+        });
+        std::erase_if(state_.recents_undos, [this](const recents_undo& undo)
+        {
+            return std::ranges::none_of(state_.toasts, [&undo](const app_toast& toast) { return toast.id == undo.toast; });
+        });
+        std::erase_if(state_.judgment_undos, [this](const judgment_undo& undo)
+        {
+            return std::ranges::none_of(state_.toasts, [&undo](const app_toast& toast) { return toast.id == undo.toast; });
+        });
     }
 
     void cleaner_driver::refresh_totals()
@@ -1575,6 +2093,19 @@ namespace wsc {
     void cleaner_driver::refresh_visible_rows()
     {
         state_.row_items = std::make_shared<const std::vector<luil::virtual_list_item>>(build_visible_items(state_));
+        state_.visible_candidates = 0;
+        if (state_.rows != nullptr)
+        {
+            std::unordered_set<std::u8string_view> shown {};
+            shown.reserve(state_.row_items->size());
+            for (const luil::virtual_list_item& item : *state_.row_items)
+                shown.insert(item.key);
+            for (const artifact_row& row : *state_.rows)
+            {
+                if (row.checkable && shown.contains(row.key))
+                    ++state_.visible_candidates;
+            }
+        }
         const float limit { static_cast<float>(state_.row_items->size()) * table_row_height };
         state_.table_scroll = std::clamp(state_.table_scroll, 0.0f, limit);
     }
@@ -1650,18 +2181,36 @@ namespace wsc {
         body->arrange({ body_slot, scale });
         root->add(std::move(body));
 
-        // 모달은 메뉴 막대 줄 아래 작업 영역을 덮는다. caption은 창 끌기·닫기를 위해 남기고 막대는 끈다.
+        // 모달의 뒤 덮개는 caption 아래 전부다 — 메뉴 막대 줄도 덮어 꺼진 모양으로 보인다(design.md 대화상자 공통 "뒤 덮개").
+        // caption은 창 끌기·닫기를 위해 남긴다. 대화상자는 이 자리 가운데에 선다.
+        const float modal_height { std::max(0.0f, height - caption_height) };
+        const luil::rect_f modal_slot { 0.0f, caption_height, width, modal_height };
         std::unique_ptr<luil::ui_element> modal {};
         if (state_.modal == modal_kind::confirm_delete)
-            modal = build_confirm_dialog(state_, width / scale, body_height / scale);
+            modal = build_confirm_dialog(state_, width / scale, modal_height / scale);
         else if (state_.modal == modal_kind::deleting)
-            modal = build_deleting_dialog(state_, width / scale, body_height / scale);
+            modal = build_deleting_dialog(state_, width / scale, modal_height / scale);
         else if (state_.modal == modal_kind::settings)
-            modal = build_settings_dialog(state_, width / scale, body_height / scale);
+            modal = build_settings_dialog(state_, width / scale, modal_height / scale);
+        else if (state_.modal == modal_kind::rules && state_.rules.has_value())
+            modal = build_rules_dialog(state_, width / scale, modal_height / scale);
+        else if (state_.modal == modal_kind::quick_rule && state_.quick.has_value())
+            modal = build_quick_rule_dialog(state_, width / scale, modal_height / scale);
         if (modal != nullptr)
         {
-            modal->arrange({ body_slot, scale });
+            modal->arrange({ modal_slot, scale });
             root->add(std::move(modal));
+        }
+        // 닫기 전에 묻는 상자는 대화상자 위의 모달이다(한 번에 하나만 뜬다는 규칙의 예외 — 닫기의 한 단계다).
+        if (std::unique_ptr<luil::ui_element> confirm { build_rules_close_confirm(state_) }; confirm != nullptr)
+        {
+            confirm->arrange({ modal_slot, scale });
+            root->add(std::move(confirm));
+        }
+        if (std::unique_ptr<luil::ui_element> confirm { build_quick_close_confirm(state_) }; confirm != nullptr)
+        {
+            confirm->arrange({ modal_slot, scale });
+            root->add(std::move(confirm));
         }
 
         // 알림은 아래 가운데, 요약 막대 위 12다. 쌓을 자리만 잡고 빈 자리는 누름을 아래로 흘린다.
@@ -1677,10 +2226,19 @@ namespace wsc {
 
         auto frame { std::make_shared<luil::ui_frame>() };
         frame->tree = std::make_shared<const luil::ui_tree>(std::move(root));
+        // 규칙·예외 관리의 드롭다운·메뉴는 자리를 잡은 tree에서 칸의 자리를 읽어 그 아래에 띄운다.
+        for (luil::ui_popup& popup : build_rules_popups(state_, *frame->tree, scale, { 0.0f, 0.0f, width, height }))
+            frame->popups.push_back(std::move(popup));
+        for (luil::ui_popup& popup : build_quick_rule_popups(state_, *frame->tree, scale, { 0.0f, 0.0f, width, height }))
+            frame->popups.push_back(std::move(popup));
         frame->appearance = luil::appearance_settings { .theme = to_theme_preference(effective_theme(state_)) };
         // 판정 근거·현재 경로는 열이 맞아야 읽힌다. 한글은 luil이 UI 글꼴로 메운다.
         frame->fonts.code_family = u8"Consolas";
         frame->file_dialog = state_.file_dialog;
+        // 저장하지 않은 사본이 있으면 창 닫기(캡션 닫기·Alt+F4·작업 표시줄)가 끝내지 않고 먼저 묻는다(design.md "닫으려 하면 묻는다").
+        // 없으면 훅을 비워 둔다 — 지금처럼 바로 끝난다.
+        if (has_unsaved_dialog())
+            frame->close = [] { return luil::make_app_action(window_close_request_intent {}); };
         if (state_.modal == modal_kind::deleting)
         {
             const float value { state_.deleting.total > 0 ? static_cast<float>(state_.deleting.completed) / static_cast<float>(state_.deleting.total) : 0.0f };
@@ -1705,8 +2263,1352 @@ namespace wsc {
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .surface = std::u8string { palette_popup_id }, .target = { luil::ui_element_kind::command_palette_search, std::u8string { palette_popup_id } } };
             else if (state_.focus_target == u8"search")
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_search_input, std::u8string { search_input_owner } } };
+            else if (state_.focus_target == u8"rules-pattern" && state_.rules.has_value())
+                frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_rules_pattern, std::u8string { rules_pattern_owner } } };
+            else if (state_.focus_target == u8"rules-name" && state_.rules.has_value())
+                frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_rules_name, u8"rules-name" } };
+            else if (state_.focus_target == u8"quick-note" && state_.quick.has_value())
+                frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_note, std::u8string { quick_note_owner } } };
+            else if (state_.focus_target == u8"quick-pattern" && state_.quick.has_value())
+                frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_pattern, std::u8string { quick_pattern_owner } } };
         }
         return frame;
+    }
+
+    void cleaner_driver::open_rules(const rules_tab tab, const std::u8string_view select)
+    {
+        // 한 번에 모달 하나다. 삭제 확인·삭제 중에는 열지 않고, 설정은 닫고 연다(초안은 버린다).
+        if (state_.modal == modal_kind::confirm_delete || state_.modal == modal_kind::deleting)
+            return;
+        if (state_.modal == modal_kind::quick_rule)
+            end_quick();
+        // 설정에서 왔으면 설정을 닫는 길(close_settings)로 닫는다. 그 자리에서 모달만 바꾸면 설정 안의 저장 실패 막대가
+        // 사라지면서 [재시도] 알림으로도 넘어가지 않는다.
+        if (state_.modal == modal_kind::settings)
+            close_settings();
+        state_.menu.reset();
+        state_.palette_open = false;
+        state_.menu_bar = {};
+        state_.menu_bar_submenu.clear();
+        if (state_.modal != modal_kind::rules || state_.rules.has_value() == false)
+        {
+            rules_editor_state editor {};
+            editor.draft = state_.settings.user_rules;
+            if (editor.draft.rules.empty() == false)
+                editor.selected_rule = editor.draft.rules.front().id;
+            if (editor.draft.exclusions.empty() == false)
+                editor.selected_exclusion = editor.draft.exclusions.front().id;
+            editor.selected_builtin = builtin_rule_ids().front();
+            state_.rules = std::move(editor);
+            state_.modal = modal_kind::rules;
+            preview_generation_ = 0;
+            schedule_rules_preview(true);
+        }
+        rules_editor_state& editor { *state_.rules };
+        editor.tab = tab;
+        last_rules_tab_ = tab;
+        editor.confirm_close = false;
+        if (select.empty() == false)
+        {
+            if (tab == rules_tab::conditions && find_user_rule(editor.draft, select) != nullptr)
+                editor.selected_rule = std::u8string { select };
+            else if (tab == rules_tab::exclusions && find_user_exclusion(editor.draft, select) != nullptr)
+                editor.selected_exclusion = std::u8string { select };
+            else if (tab == rules_tab::builtin && find_rule(select) != nullptr)
+                editor.selected_builtin = std::u8string { select };
+        }
+        refill_rules_fields();
+    }
+
+    bool cleaner_driver::dispatch_rules(const luil::app_message& message)
+    {
+        if (const auto* const finished { message.get<rules_preview_finished_intent>() }; finished != nullptr)
+        {
+            finish_rules_preview(*finished);
+            return true;
+        }
+        if (const auto* const open { message.get<open_rules_intent>() }; open != nullptr)
+        {
+            open_rules(open->tab, open->select);
+            return true;
+        }
+        if (const auto* const open { message.get<open_rules_with_draft_intent>() }; open != nullptr)
+        {
+            if (open->rule.has_value())
+            {
+                open_rules(rules_tab::conditions, {});
+                if (state_.rules.has_value())
+                    add_rule_from(*open->rule);
+            }
+            else if (open->exclusion.has_value())
+            {
+                open_rules(rules_tab::exclusions, {});
+                if (state_.rules.has_value())
+                    add_exclusion_from(*open->exclusion);
+            }
+            else
+            {
+                open_rules(rules_tab::conditions, {});
+            }
+            return true;
+        }
+        // 아래는 대화상자 안의 조작이다. 떠 있지 않으면(늦게 온 메시지) 버린다.
+        const bool open { state_.modal == modal_kind::rules && state_.rules.has_value() };
+        if (const auto* const close { message.get<rules_close_intent>() }; close != nullptr)
+        {
+            if (open)
+                close_rules(close->close);
+            settle_window_close();
+            return true;
+        }
+        if (const auto* const tab { message.get<rules_tab_intent>() }; tab != nullptr)
+        {
+            if (open && state_.rules->tab != tab->tab)
+            {
+                state_.rules->tab = tab->tab;
+                last_rules_tab_ = tab->tab;
+                state_.rules->list_scroll = 0.0f;
+                state_.rules->preview_scroll = 0.0f;
+                state_.rules->form_scroll = 0.0f;
+                refill_rules_fields();
+            }
+            return true;
+        }
+        if (const auto* const select { message.get<rules_select_intent>() }; select != nullptr)
+        {
+            if (open)
+                select_rules_item(select->tab, select->id);
+            return true;
+        }
+        if (const auto* const add { message.get<rules_add_intent>() }; add != nullptr)
+        {
+            if (open)
+                add_rules_item(add->tab);
+            return true;
+        }
+        if (const auto* const pick { message.get<rules_pick_folder_intent>() }; pick != nullptr)
+        {
+            if (open)
+                pick_exclusion_folder(pick->new_item);
+            return true;
+        }
+        if (const auto* const move { message.get<rules_move_intent>() }; move != nullptr)
+        {
+            if (open && state_.rules->tab == rules_tab::conditions && move_user_rule(state_.rules->draft, state_.rules->selected_rule, move->delta))
+                rules_changed();
+            return true;
+        }
+        if (message.get<rules_duplicate_intent>() != nullptr)
+        {
+            if (open)
+                duplicate_rules_item();
+            return true;
+        }
+        if (message.get<rules_delete_intent>() != nullptr)
+        {
+            if (open)
+                delete_rules_item();
+            return true;
+        }
+        if (const auto* const enabled { message.get<rules_set_enabled_intent>() }; enabled != nullptr)
+        {
+            if (open)
+                set_rules_enabled(*enabled);
+            return true;
+        }
+        if (const auto* const toggle { message.get<rules_toggle_selected_intent>() }; toggle != nullptr)
+        {
+            if (open == false || toggle->tab != state_.rules->tab)
+                return true;
+            // 지금 고른 항목과 지금 값을 읽어 뒤집는다(그린 때의 값이 아니다).
+            const rules_editor_state& editor { *state_.rules };
+            if (toggle->tab == rules_tab::conditions)
+            {
+                if (const user_artifact_rule* const rule { find_user_rule(editor.draft, editor.selected_rule) }; rule != nullptr)
+                    set_rules_enabled({ .tab = toggle->tab, .id = rule->id, .enabled = rule->enabled == false });
+            }
+            else if (toggle->tab == rules_tab::exclusions)
+            {
+                if (const user_exclusion* const exclusion { find_user_exclusion(editor.draft, editor.selected_exclusion) }; exclusion != nullptr)
+                    set_rules_enabled({ .tab = toggle->tab, .id = exclusion->id, .enabled = exclusion->enabled == false });
+            }
+            else if (editor.selected_builtin.empty() == false)
+            {
+                const bool off { std::ranges::find(editor.draft.disabled_rules, editor.selected_builtin) != editor.draft.disabled_rules.end() };
+                set_rules_enabled({ .tab = toggle->tab, .id = editor.selected_builtin, .enabled = off });
+            }
+            return true;
+        }
+        if (const auto* const kind { message.get<rules_set_kind_intent>() }; kind != nullptr)
+        {
+            if (open == false)
+                return true;
+            if (user_artifact_rule* const rule { state_.rules->tab == rules_tab::conditions ? selected_rule() : nullptr }; rule != nullptr)
+            {
+                if (rule->kind != kind->kind)
+                {
+                    rule->kind = kind->kind;
+                    rules_changed();
+                }
+            }
+            else if (user_exclusion* const exclusion { state_.rules->tab == rules_tab::exclusions ? selected_exclusion() : nullptr }; exclusion != nullptr)
+            {
+                if (exclusion->kind != kind->kind)
+                {
+                    exclusion->kind = kind->kind;
+                    rules_changed();
+                }
+            }
+            return true;
+        }
+        if (const auto* const scope { message.get<rules_set_scope_intent>() }; scope != nullptr)
+        {
+            if (open)
+                set_rules_scope(scope->this_workspace);
+            return true;
+        }
+        if (const auto* const category { message.get<rules_set_category_intent>() }; category != nullptr)
+        {
+            if (open == false)
+                return true;
+            state_.rules->category_open = false;
+            if (user_artifact_rule* const rule { selected_rule() }; rule != nullptr && rule->category != category->category)
+            {
+                rule->category = category->category;
+                rules_changed();
+            }
+            return true;
+        }
+        if (const auto* const grade { message.get<rules_set_grade_intent>() }; grade != nullptr)
+        {
+            if (user_artifact_rule* const rule { open ? selected_rule() : nullptr }; rule != nullptr && rule->grade != grade->grade)
+            {
+                rule->grade = grade->grade;
+                rules_changed();
+            }
+            return true;
+        }
+        if (const auto* const cost { message.get<rules_set_cost_intent>() }; cost != nullptr)
+        {
+            if (user_artifact_rule* const rule { open ? selected_rule() : nullptr }; rule != nullptr && rule->cost != cost->cost)
+            {
+                rule->cost = cost->cost;
+                rules_changed();
+            }
+            return true;
+        }
+        if (const auto* const checked { message.get<rules_set_default_checked_intent>() }; checked != nullptr)
+        {
+            if (user_artifact_rule* const rule { open ? selected_rule() : nullptr }; rule != nullptr && rule->default_checked != checked->checked)
+            {
+                rule->default_checked = checked->checked;
+                rules_changed();
+            }
+            return true;
+        }
+        if (const auto* const category_open { message.get<rules_category_open_intent>() }; category_open != nullptr)
+        {
+            if (open)
+            {
+                state_.rules->category_open = category_open->open;
+                state_.rules->add_menu_open = false;
+            }
+            return true;
+        }
+        if (const auto* const add_menu { message.get<rules_add_menu_intent>() }; add_menu != nullptr)
+        {
+            if (open)
+            {
+                state_.rules->add_menu_open = add_menu->open;
+                state_.rules->category_open = false;
+            }
+            return true;
+        }
+        if (const auto* const add_choice { message.get<rules_add_menu_select_intent>() }; add_choice != nullptr)
+        {
+            if (open == false)
+                return true;
+            state_.rules->add_menu_open = false;
+            if (add_choice->key == u8"pick")
+                pick_exclusion_folder(true);
+            else if (add_choice->key == u8"pattern")
+                add_rules_item(rules_tab::exclusions);
+            return true;
+        }
+        if (const auto* const filter { message.get<rules_builtin_filter_intent>() }; filter != nullptr)
+        {
+            if (open && (filter->filter == u8"all" || filter->filter == u8"on" || filter->filter == u8"off"))
+            {
+                state_.rules->builtin_filter = filter->filter;
+                state_.rules->builtin_scroll = 0.0f;
+            }
+            return true;
+        }
+        if (message.get<rules_enable_all_builtin_intent>() != nullptr)
+        {
+            if (open && state_.rules->draft.disabled_rules.empty() == false)
+            {
+                state_.rules->draft.disabled_rules.clear();
+                rules_changed();
+            }
+            return true;
+        }
+        if (const auto* const reveal { message.get<rules_reveal_intent>() }; reveal != nullptr)
+        {
+            if (open)
+                reveal_rules_row(reveal->key);
+            return true;
+        }
+        if (const auto* const sort { message.get<rules_builtin_sort_intent>() }; sort != nullptr)
+        {
+            if (open == false)
+                return true;
+            rules_editor_state& editor { *state_.rules };
+            // 같은 열을 다시 누르면 차례를 뒤집는다. 처음 누르면 글은 오름차순, 잡은 크기는 큰 것부터다.
+            if (editor.builtin_sort == sort->column)
+            {
+                editor.builtin_descending = !editor.builtin_descending;
+            }
+            else
+            {
+                editor.builtin_sort = sort->column;
+                editor.builtin_descending = sort->column == u8"caught";
+            }
+            editor.builtin_scroll = 0.0f;
+            return true;
+        }
+        if (message.get<rules_undo_delete_intent>() != nullptr)
+        {
+            if (open)
+                undo_rules_delete();
+            return true;
+        }
+        if (message.get<rules_focus_name_intent>() != nullptr)
+        {
+            if (open && state_.rules->tab != rules_tab::builtin)
+            {
+                state_.focus_target = state_.rules->tab == rules_tab::conditions ? u8"rules-name" : u8"rules-pattern";
+                ++state_.focus_revision;
+            }
+            return true;
+        }
+        if (const auto* const scroll { message.get<rules_scroll_intent>() }; scroll != nullptr)
+        {
+            if (open == false)
+                return true;
+            float* offset { &state_.rules->list_scroll };
+            if (scroll->target == rules_scroll_target::preview)
+                offset = &state_.rules->preview_scroll;
+            else if (scroll->target == rules_scroll_target::builtin)
+                offset = &state_.rules->builtin_scroll;
+            else if (scroll->target == rules_scroll_target::form)
+                offset = &state_.rules->form_scroll;
+            *offset = std::max(0.0f, scroll->absolute ? scroll->delta : *offset + scroll->delta);
+            return true;
+        }
+        return false;
+    }
+
+    void cleaner_driver::set_rules_enabled(const rules_set_enabled_intent& enabled)
+    {
+        user_rule_set& draft { state_.rules->draft };
+        if (enabled.tab == rules_tab::conditions)
+        {
+            const auto found { std::ranges::find_if(draft.rules, [&enabled](const user_artifact_rule& rule) { return rule.id == enabled.id; }) };
+            if (found != draft.rules.end() && found->enabled != enabled.enabled)
+            {
+                found->enabled = enabled.enabled;
+                rules_changed();
+            }
+            return;
+        }
+        if (enabled.tab == rules_tab::exclusions)
+        {
+            const auto found { std::ranges::find_if(draft.exclusions, [&enabled](const user_exclusion& exclusion) { return exclusion.id == enabled.id; }) };
+            if (found != draft.exclusions.end() && found->enabled != enabled.enabled)
+            {
+                found->enabled = enabled.enabled;
+                rules_changed();
+            }
+            return;
+        }
+        // 보호(P) 규칙은 끌 수 없다. 스위치 자리에 자물쇠를 두지만 UIA·키로 와도 여기서 거른다.
+        if (can_disable_builtin_rule(enabled.id) == false)
+            return;
+        const auto found { std::ranges::find(draft.disabled_rules, enabled.id) };
+        if (enabled.enabled && found != draft.disabled_rules.end())
+        {
+            draft.disabled_rules.erase(found);
+            rules_changed();
+        }
+        else if (enabled.enabled == false && found == draft.disabled_rules.end())
+        {
+            draft.disabled_rules.push_back(enabled.id);
+            rules_changed();
+        }
+    }
+
+    void cleaner_driver::set_rules_scope(const bool this_workspace)
+    {
+        const std::u8string workspace { this_workspace ? scope_workspace() : std::u8string {} };
+        // 이미 묶인 범위는 그대로 둔다("이 작업 영역"을 다시 눌러도 다른 작업 영역으로 옮겨 가지 않는다).
+        const auto next_of = [this_workspace, &workspace](const std::u8string& current)
+        {
+            return this_workspace && current.empty() == false ? current : workspace;
+        };
+        if (user_artifact_rule* const rule { state_.rules->tab == rules_tab::conditions ? selected_rule() : nullptr }; rule != nullptr)
+        {
+            const std::u8string next { next_of(rule->workspace) };
+            if (rule->workspace != next)
+            {
+                rule->workspace = next;
+                rules_changed();
+            }
+        }
+        else if (user_exclusion* const exclusion { state_.rules->tab == rules_tab::exclusions ? selected_exclusion() : nullptr }; exclusion != nullptr)
+        {
+            const std::u8string next { next_of(exclusion->workspace) };
+            if (exclusion->workspace != next)
+            {
+                exclusion->workspace = next;
+                rules_changed();
+            }
+        }
+    }
+
+    void cleaner_driver::reveal_rules_row(const std::u8string& key)
+    {
+        // 저장하지 않은 변경이 있으면 누를 수 없다(줄은 저장된 판정이 아니라 사본의 것이다).
+        if (count_rule_changes(state_.settings.user_rules, state_.rules->draft) != 0)
+            return;
+        if (state_.result == nullptr || state_.stage != app_stage::main || node_exists(*state_.result, key) == false)
+            return;
+        end_rules();
+        // 확대한 자리 밖이면 루트로 돌아가야 크기 지도에 그 칸이 선다.
+        const bool inside_zoom { state_.zoom.empty()
+            || key == state_.zoom
+            || (key.starts_with(state_.zoom) && key.size() > state_.zoom.size() && key[state_.zoom.size()] == u8'\\')
+        };
+        if (inside_zoom == false)
+            set_zoom({});
+        state_.selected = key;
+    }
+
+    void cleaner_driver::close_rules(const rules_close close)
+    {
+        rules_editor_state& editor { *state_.rules };
+        switch (close)
+        {
+        case rules_close::save:
+            save_rules();
+            return;
+        case rules_close::cancel:
+            // 바꾼 것이 있으면 먼저 묻는다. 묻는 중에 한 번 더 오면(Esc 두 번) 묻는 상자의 취소다.
+            if (editor.confirm_close)
+            {
+                editor.confirm_close = false;
+                return;
+            }
+            // 손대지 않은 새 빈 항목(추가하자마자 닫기)만 있으면 묻지 않고 버린다. 물으면 "패턴 오류가 있어 저장할 수 없습니다"가 뜬다.
+            if (count_rule_changes(state_.settings.user_rules, without_blank_new_items(state_.settings.user_rules, editor.draft)) != 0)
+            {
+                editor.confirm_close = true;
+                editor.category_open = false;
+                editor.add_menu_open = false;
+                return;
+            }
+            end_rules();
+            return;
+        case rules_close::discard:
+            end_rules();
+            return;
+        case rules_close::keep:
+            editor.confirm_close = false;
+            return;
+        }
+    }
+
+    void cleaner_driver::end_rules()
+    {
+        state_.rules.reset();
+        if (state_.modal == modal_kind::rules)
+            state_.modal = modal_kind::none;
+        previewer_.cancel();
+        preview_due_.reset();
+        preview_generation_ = 0;
+        // 예외 폴더 고르기가 떠 있던 채 닫혔다. 늦게 온 결과가 "작업 영역 열기"로 흐르지 않게 요청 자체를 거둔다
+        // (dispatch는 id가 맞는 요청이 있을 때만 결과를 받는다).
+        if (dialog_for_exclusion_)
+            state_.file_dialog.reset();
+        dialog_for_exclusion_ = false;
+        dialog_new_exclusion_ = false;
+        if (state_.focus_target == u8"rules-pattern" || state_.focus_target == u8"rules-name")
+            state_.focus_target.clear();
+    }
+
+    void cleaner_driver::save_rules()
+    {
+        rules_editor_state& editor { *state_.rules };
+        editor.confirm_close = false;
+        std::u8string first_error {};
+        if (count_pattern_errors(editor.draft, &first_error) > 0)
+        {
+            // 저장을 누른 뒤부터는 빈 패턴도 오류로 보이고, 첫 오류 항목으로 간다.
+            editor.reveal_errors = true;
+            if (first_error.starts_with(u8"US-"))
+                select_rules_item(rules_tab::conditions, first_error);
+            else
+                select_rules_item(rules_tab::exclusions, first_error);
+            editor.tab = first_error.starts_with(u8"US-") ? rules_tab::conditions : rules_tab::exclusions;
+            refill_rules_fields();
+            return;
+        }
+        const user_rule_set before { state_.settings.user_rules };
+        if (count_rule_changes(before, editor.draft) == 0)
+        {
+            end_rules();
+            return;
+        }
+        // 먼저 파일에 쓴다. 쓰지 못하면 대화상자와 사본을 그대로 두고 꼬리에 알린다(바꾼 것을 잃지 않는다).
+        std::u8string error {};
+        if (commit_rules(editor.draft, u8"규칙을 저장했습니다", {}, {}, &error) == false)
+        {
+            editor.save_error = std::move(error);
+            return;
+        }
+        end_rules();
+    }
+
+    bool cleaner_driver::commit_rules(const user_rule_set& next_rules, std::u8string toast_text, std::u8string undone_text, std::u8string count_id, std::u8string* const error)
+    {
+        saved_settings next { state_.settings };
+        next.user_rules = next_rules;
+        if (options_.settings_path.empty() == false)
+        {
+            std::u8string reason {};
+            if (save_settings(options_.settings_path, next, &reason) == false)
+            {
+                if (error != nullptr)
+                    *error = u8"설정을 저장하지 못했습니다 — " + (reason.empty() ? std::u8string { u8"알 수 없는 오류입니다" } : reason);
+                return false;
+            }
+        }
+        rules_undo undo {
+            .disabled_rules = state_.settings.user_rules.disabled_rules
+            , .rules = state_.settings.user_rules
+            , .checked = state_.checked
+            , .manual_checks = state_.manual_checks
+            , .suspects = state_.rows != nullptr ? suspect_keys(*state_.rows) : std::set<std::u8string> {}
+            , .undone_text = std::move(undone_text)
+        };
+        // 앞선 되돌리기(저장·빠른 지정·기본 규칙·기본 체크·묶음 체크)는 이 변경 전의 규칙·체크를 든다. 누르면 이 저장까지
+        // 덮으므로 거둔다. 앞 알림은 글만 남긴다.
+        retire_check_undos();
+        judgment_pending_.reset();
+        state_.settings = std::move(next);
+        state_.settings_save_error.clear();
+        std::erase_if(state_.toasts, [](const app_toast& toast) { return toast.action == toast_action::retry_save; });
+        undo.toast = push_toast(toast_text, luil::ui_severity::success, u8"되돌리기", toast_action::undo_rules_save, toast_with_action);
+        const std::uint64_t toast { undo.toast };
+        state_.rule_undos.push_back(std::move(undo));
+        if (state_.stage == app_stage::main && state_.result != nullptr && state_.rows != nullptr)
+        {
+            // 다시 스캔하지 않고 판정만 다시 한다. 판정이 그대로인 행의 손 체크는 carry_checks가 지킨다.
+            saved_rules_toast_ = toast;
+            saved_rules_count_id_ = std::move(count_id);
+            saved_rules_text_ = std::move(toast_text);
+            saved_rules_candidates_.clear();
+            for (const artifact_row& row : *state_.rows)
+            {
+                if (row.checkable)
+                    saved_rules_candidates_.insert(row.key);
+            }
+            reclassify();
+        }
+        return true;
+    }
+
+    void cleaner_driver::undo_rules_save(const std::uint64_t toast)
+    {
+        undo_builtin_rules(toast);
+    }
+
+    user_artifact_rule* cleaner_driver::selected_rule()
+    {
+        if (state_.rules.has_value() == false)
+            return nullptr;
+        rules_editor_state& editor { *state_.rules };
+        const auto found { std::ranges::find_if(editor.draft.rules, [&editor](const user_artifact_rule& rule) { return rule.id == editor.selected_rule; }) };
+        return found == editor.draft.rules.end() ? nullptr : &*found;
+    }
+
+    user_exclusion* cleaner_driver::selected_exclusion()
+    {
+        if (state_.rules.has_value() == false)
+            return nullptr;
+        rules_editor_state& editor { *state_.rules };
+        const auto found { std::ranges::find_if(editor.draft.exclusions, [&editor](const user_exclusion& exclusion) { return exclusion.id == editor.selected_exclusion; }) };
+        return found == editor.draft.exclusions.end() ? nullptr : &*found;
+    }
+
+    void cleaner_driver::refill_rules_fields()
+    {
+        if (state_.rules.has_value() == false)
+            return;
+        rules_editor_state& editor { *state_.rules };
+        const auto fill = [](luil::text::text_edit_state& field, const std::u8string& text)
+        {
+            field = {};
+            field.text = text;
+            field.caret = text.size();
+            field.anchor = text.size();
+        };
+        if (editor.tab == rules_tab::conditions)
+        {
+            const user_artifact_rule* const rule { selected_rule() };
+            fill(editor.name, rule != nullptr ? rule->name : std::u8string {});
+            fill(editor.pattern, rule != nullptr ? rule->pattern : std::u8string {});
+        }
+        else if (editor.tab == rules_tab::exclusions)
+        {
+            const user_exclusion* const exclusion { selected_exclusion() };
+            fill(editor.pattern, exclusion != nullptr ? exclusion->pattern : std::u8string {});
+            fill(editor.note, exclusion != nullptr ? exclusion->note : std::u8string {});
+        }
+        editor.composition.reset();
+        editor.category_open = false;
+        editor.add_menu_open = false;
+    }
+
+    void cleaner_driver::select_rules_item(const rules_tab tab, const std::u8string_view id)
+    {
+        rules_editor_state& editor { *state_.rules };
+        if (tab == rules_tab::conditions && find_user_rule(editor.draft, id) != nullptr)
+            editor.selected_rule = std::u8string { id };
+        else if (tab == rules_tab::exclusions && find_user_exclusion(editor.draft, id) != nullptr)
+            editor.selected_exclusion = std::u8string { id };
+        else if (tab == rules_tab::builtin && find_rule(id) != nullptr)
+            editor.selected_builtin = std::u8string { id };
+        else
+            return;
+        if (tab == editor.tab)
+        {
+            editor.preview_scroll = 0.0f;
+            editor.form_scroll = 0.0f;
+            refill_rules_fields();
+        }
+    }
+
+    void cleaner_driver::add_rules_item(const rules_tab tab)
+    {
+        if (state_.rules.has_value() == false)
+            return;
+        if (tab == rules_tab::conditions)
+        {
+            // 새 조건은 폴더 이름 · 중간 산출물 · 후보(H) · 재빌드(R1)이고(design.md 조건 폼의 기본값) 처음부터 체크한다 —
+            // 시안(Rules·QuickRule)의 체크 상자가 켜진 모양이고, 빠른 지정의 기본값(design.md 빠른 지정 "처음부터 체크 켜짐")과 같다.
+            // 같은 조건이 어느 길로 만드냐에 따라 체크가 다르면 안 된다.
+            user_artifact_rule rule {};
+            rule.default_checked = true;
+            add_rule_from(std::move(rule));
+        }
+        else if (tab == rules_tab::exclusions)
+        {
+            // 새 예외는 상대 경로이고 범위는 이 작업 영역이다 — 상대 경로는 그 작업 영역 루트 기준이기 때문이다.
+            user_exclusion exclusion {};
+            exclusion.kind = user_match_kind::relative_path;
+            exclusion.workspace = scope_workspace();
+            add_exclusion_from(std::move(exclusion));
+        }
+    }
+
+    void cleaner_driver::add_rule_from(user_artifact_rule rule)
+    {
+        rules_editor_state& editor { *state_.rules };
+        rule.id = fresh_rule_id(state_.settings.user_rules, editor);
+        editor.selected_rule = rule.id;
+        editor.draft.rules.push_back(std::move(rule));
+        editor.tab = rules_tab::conditions;
+        refill_rules_fields();
+        rules_changed();
+        state_.focus_target = u8"rules-pattern";
+        ++state_.focus_revision;
+    }
+
+    void cleaner_driver::add_exclusion_from(user_exclusion exclusion)
+    {
+        rules_editor_state& editor { *state_.rules };
+        exclusion.id = fresh_exclusion_id(state_.settings.user_rules, editor);
+        editor.selected_exclusion = exclusion.id;
+        editor.draft.exclusions.push_back(std::move(exclusion));
+        editor.tab = rules_tab::exclusions;
+        refill_rules_fields();
+        rules_changed();
+        state_.focus_target = u8"rules-pattern";
+        ++state_.focus_revision;
+    }
+
+    void cleaner_driver::duplicate_rules_item()
+    {
+        rules_editor_state& editor { *state_.rules };
+        if (editor.tab == rules_tab::conditions)
+        {
+            const auto at { std::ranges::find_if(editor.draft.rules, [&editor](const user_artifact_rule& item) { return item.id == editor.selected_rule; }) };
+            if (at == editor.draft.rules.end())
+                return;
+            user_artifact_rule copy { *at };
+            copy.id = fresh_rule_id(state_.settings.user_rules, editor);
+            if (copy.name.empty() == false)
+                copy.name += u8" 사본";
+            editor.selected_rule = copy.id;
+            editor.draft.rules.insert(at + 1, std::move(copy));
+        }
+        else if (editor.tab == rules_tab::exclusions)
+        {
+            const auto at { std::ranges::find_if(editor.draft.exclusions, [&editor](const user_exclusion& item) { return item.id == editor.selected_exclusion; }) };
+            if (at == editor.draft.exclusions.end())
+                return;
+            user_exclusion copy { *at };
+            copy.id = fresh_exclusion_id(state_.settings.user_rules, editor);
+            editor.selected_exclusion = copy.id;
+            editor.draft.exclusions.insert(at + 1, std::move(copy));
+        }
+        else
+        {
+            return;
+        }
+        refill_rules_fields();
+        rules_changed();
+    }
+
+    void cleaner_driver::delete_rules_item()
+    {
+        rules_editor_state& editor { *state_.rules };
+        // 지운 뒤 고를 것은 같은 자리의 다음 항목, 없으면 앞 항목이다.
+        const auto next_of = [](const auto& list, const std::ptrdiff_t index) -> std::u8string
+        {
+            if (list.empty())
+                return {};
+            const std::ptrdiff_t last { static_cast<std::ptrdiff_t>(list.size()) - 1 };
+            return list[static_cast<std::size_t>(std::min(index, last))].id;
+        };
+        if (editor.tab == rules_tab::conditions)
+        {
+            const auto found { std::ranges::find_if(editor.draft.rules, [&editor](const user_artifact_rule& rule) { return rule.id == editor.selected_rule; }) };
+            if (found == editor.draft.rules.end())
+                return;
+            const std::ptrdiff_t index { found - editor.draft.rules.begin() };
+            editor.deleted = rules_deleted_item {
+                .tab = rules_tab::conditions
+                , .rule = *found
+                , .index = static_cast<std::size_t>(index)
+                , .until = std::chrono::steady_clock::now() + rules_delete_undo_duration
+            };
+            editor.draft.rules.erase(found);
+            editor.selected_rule = next_of(editor.draft.rules, index);
+        }
+        else if (editor.tab == rules_tab::exclusions)
+        {
+            const auto found { std::ranges::find_if(editor.draft.exclusions, [&editor](const user_exclusion& exclusion) { return exclusion.id == editor.selected_exclusion; }) };
+            if (found == editor.draft.exclusions.end())
+                return;
+            const std::ptrdiff_t index { found - editor.draft.exclusions.begin() };
+            editor.deleted = rules_deleted_item {
+                .tab = rules_tab::exclusions
+                , .exclusion = *found
+                , .index = static_cast<std::size_t>(index)
+                , .until = std::chrono::steady_clock::now() + rules_delete_undo_duration
+            };
+            editor.draft.exclusions.erase(found);
+            editor.selected_exclusion = next_of(editor.draft.exclusions, index);
+        }
+        else
+        {
+            return;
+        }
+        refill_rules_fields();
+        rules_changed();
+    }
+
+    void cleaner_driver::undo_rules_delete()
+    {
+        rules_editor_state& editor { *state_.rules };
+        if (editor.deleted.has_value() == false)
+            return;
+        rules_deleted_item deleted { std::move(*editor.deleted) };
+        editor.deleted.reset();
+        // 새 항목은 지운 항목의 ID를 피해 정한다(fresh_rule_id). 그래도 겹치면(낡은 상태) 새 ID를 준다 — 같은 ID가 둘이면
+        // 둘째 것은 고를 수도 고칠 수도 없고 설정 파일에 둘 다 쓰인다.
+        if (deleted.rule.has_value() && find_user_rule(editor.draft, deleted.rule->id) != nullptr)
+            deleted.rule->id = fresh_rule_id(state_.settings.user_rules, editor);
+        if (deleted.exclusion.has_value() && find_user_exclusion(editor.draft, deleted.exclusion->id) != nullptr)
+            deleted.exclusion->id = fresh_exclusion_id(state_.settings.user_rules, editor);
+        if (deleted.rule.has_value())
+        {
+            const std::size_t index { std::min(deleted.index, editor.draft.rules.size()) };
+            editor.selected_rule = deleted.rule->id;
+            editor.draft.rules.insert(editor.draft.rules.begin() + static_cast<std::ptrdiff_t>(index), std::move(*deleted.rule));
+        }
+        else if (deleted.exclusion.has_value())
+        {
+            const std::size_t index { std::min(deleted.index, editor.draft.exclusions.size()) };
+            editor.selected_exclusion = deleted.exclusion->id;
+            editor.draft.exclusions.insert(editor.draft.exclusions.begin() + static_cast<std::ptrdiff_t>(index), std::move(*deleted.exclusion));
+        }
+        editor.tab = deleted.tab;
+        refill_rules_fields();
+        rules_changed();
+    }
+
+    void cleaner_driver::pick_exclusion_folder(const bool new_item)
+    {
+        if (state_.workspace_path.empty() || state_.file_dialog.has_value())
+            return;
+        dialog_for_exclusion_ = true;
+        dialog_new_exclusion_ = new_item;
+        const user_exclusion* const exclusion { new_item ? nullptr : selected_exclusion() };
+        // 묶을 작업 영역이 없으면(폴더 열기의 전체) 연 폴더에서 연다.
+        std::u8string start { exclusion != nullptr && exclusion->workspace.empty() == false ? exclusion->workspace : scope_workspace() };
+        if (start.empty())
+            start = state_.workspace_path;
+        state_.file_dialog = luil::file_dialog_request {
+            .id = ++dialog_revision_
+            , .kind = luil::file_dialog_kind::folder
+            , .title = u8"예외로 둘 폴더 고르기"
+            , .initial_folder = start
+        };
+    }
+
+    void cleaner_driver::apply_exclusion_folder(const std::u8string_view chosen)
+    {
+        if (state_.modal != modal_kind::rules || state_.rules.has_value() == false)
+            return;
+        rules_editor_state& editor { *state_.rules };
+        const relative_pick pick { pick_relative_path(chosen, state_.workspace_path, state_.mode, state_.result.get(), state_.classes.get()) };
+        const bool new_item { dialog_new_exclusion_ || selected_exclusion() == nullptr };
+        if (pick.ok == false)
+        {
+            // 작업 영역 밖이다. 새로 더하려던 것이면 빈 예외를 남기지 않고 꼬리에 알리고, 고치던 예외면 그 패턴 칸 아래에 둔다.
+            constexpr std::u8string_view outside { u8"작업 영역 안의 폴더만 예외로 둘 수 있습니다" };
+            if (new_item)
+            {
+                editor.save_error = std::u8string { outside };
+                return;
+            }
+            editor.folder_error = std::u8string { outside };
+            editor.folder_error_id = selected_exclusion()->id;
+            return;
+        }
+        if (new_item)
+            add_rules_item(rules_tab::exclusions);
+        user_exclusion* const exclusion { selected_exclusion() };
+        if (exclusion == nullptr)
+            return;
+        exclusion->kind = user_match_kind::relative_path;
+        exclusion->pattern = pick.pattern;
+        exclusion->workspace = pick.workspace;
+        editor.folder_error.clear();
+        editor.folder_error_id.clear();
+        refill_rules_fields();
+        rules_changed();
+    }
+
+    void cleaner_driver::edit_rules_text(const luil::text_edit_request& request)
+    {
+        if (state_.modal != modal_kind::rules || state_.rules.has_value() == false)
+            return;
+        rules_editor_state& editor { *state_.rules };
+        if (request.target == target_rules_search)
+        {
+            luil::apply_text_edit(editor.search, request);
+            editor.builtin_scroll = 0.0f;
+            return;
+        }
+        if (request.target == target_rules_name)
+        {
+            user_artifact_rule* const rule { editor.tab == rules_tab::conditions ? selected_rule() : nullptr };
+            if (rule == nullptr)
+                return;
+            luil::apply_text_edit(editor.name, request);
+            if (rule->name != editor.name.text)
+            {
+                rule->name = editor.name.text;
+                rules_changed();
+            }
+            return;
+        }
+        if (request.target == target_rules_pattern)
+        {
+            luil::apply_text_edit(editor.pattern, request);
+            if (user_artifact_rule* const rule { editor.tab == rules_tab::conditions ? selected_rule() : nullptr }; rule != nullptr)
+            {
+                if (rule->pattern != editor.pattern.text)
+                {
+                    rule->pattern = editor.pattern.text;
+                    rules_changed();
+                }
+            }
+            else if (user_exclusion* const exclusion { editor.tab == rules_tab::exclusions ? selected_exclusion() : nullptr }; exclusion != nullptr)
+            {
+                if (exclusion->pattern != editor.pattern.text)
+                {
+                    exclusion->pattern = editor.pattern.text;
+                    if (editor.folder_error_id == exclusion->id)
+                    {
+                        editor.folder_error.clear();
+                        editor.folder_error_id.clear();
+                    }
+                    rules_changed();
+                }
+            }
+            return;
+        }
+        if (request.target == target_rules_note)
+        {
+            user_exclusion* const exclusion { editor.tab == rules_tab::exclusions ? selected_exclusion() : nullptr };
+            if (exclusion == nullptr)
+                return;
+            luil::apply_text_edit(editor.note, request);
+            if (exclusion->note != editor.note.text)
+            {
+                exclusion->note = editor.note.text;
+                rules_changed();
+            }
+        }
+    }
+
+    void cleaner_driver::rules_changed()
+    {
+        rules_editor_state& editor { *state_.rules };
+        ++editor.draft_revision;
+        editor.save_error.clear();
+        schedule_rules_preview(false);
+    }
+
+    void cleaner_driver::schedule_rules_preview(const bool immediate)
+    {
+        const auto now { std::chrono::steady_clock::now() };
+        preview_due_ = immediate ? now : now + rules_preview_delay;
+    }
+
+    void cleaner_driver::request_rules_preview()
+    {
+        if (state_.quick.has_value())
+        {
+            // 빠른 지정이다. 저장된 규칙에 이 항목 하나를 더해 규칙·예외 관리와 같은 계산으로 센다.
+            quick_rule_state& quick { *state_.quick };
+            if (state_.result == nullptr || state_.stage != app_stage::main || quick_rule_error(quick).empty() == false)
+            {
+                previewer_.cancel();
+                preview_generation_ = 0;
+                quick.preview.reset();
+                quick.preview_revision = quick.revision;
+                return;
+            }
+            rules_preview_request request {};
+            request.generation = ++preview_serial_;
+            request.input.result = state_.result;
+            request.input.saved = state_.classes;
+            request.input.checked = state_.checked;
+            request.input.options = current_classify_options();
+            request.input.options.user_rules = quick_rule_applied(state_.settings.user_rules, quick);
+            request.input.basis = state_.settings.basis;
+            preview_generation_ = request.generation;
+            preview_draft_revision_ = quick.revision;
+            previewer_.request(std::move(request));
+            return;
+        }
+        if (state_.rules.has_value() == false)
+            return;
+        rules_editor_state& editor { *state_.rules };
+        // 스캔 결과가 없거나 스캔 중이면 세지 않는다. 화면은 "작업 영역을 열면 …"·"스캔이 끝나면 셉니다"를 보인다.
+        if (state_.result == nullptr || state_.stage != app_stage::main)
+        {
+            previewer_.cancel();
+            preview_generation_ = 0;
+            editor.preview.reset();
+            editor.preview_revision = editor.draft_revision;
+            return;
+        }
+        rules_preview_request request {};
+        request.generation = ++preview_serial_;
+        request.input.result = state_.result;
+        request.input.saved = state_.classes;
+        request.input.checked = state_.checked;
+        request.input.options = current_classify_options();
+        request.input.options.user_rules = editor.draft;
+        request.input.basis = state_.settings.basis;
+        preview_generation_ = request.generation;
+        preview_draft_revision_ = editor.draft_revision;
+        previewer_.request(std::move(request));
+    }
+
+    void cleaner_driver::finish_rules_preview(const rules_preview_finished_intent& finished)
+    {
+        if (finished.generation == 0 || finished.generation != preview_generation_)
+            return;
+        preview_generation_ = 0;
+        if (state_.quick.has_value())
+        {
+            quick_rule_state& quick { *state_.quick };
+            if (finished.failed || finished.preview == nullptr)
+            {
+                quick.preview_revision = preview_draft_revision_;
+                return;
+            }
+            if (finished.preview->result != state_.result)
+                return;
+            quick.preview = finished.preview;
+            quick.preview_revision = preview_draft_revision_;
+            return;
+        }
+        if (state_.rules.has_value() == false)
+            return;
+        rules_editor_state& editor { *state_.rules };
+        if (finished.failed || finished.preview == nullptr)
+        {
+            editor.preview_revision = preview_draft_revision_;
+            return;
+        }
+        // 세는 사이 스캔 결과가 바뀌었다(다시 스캔). 새 결과로 다시 센 것이 곧 온다.
+        if (finished.preview->result != state_.result)
+            return;
+        editor.preview = finished.preview;
+        editor.preview_revision = preview_draft_revision_;
+    }
+
+    std::u8string cleaner_driver::scope_workspace() const
+    {
+        // 화면의 힌트(rules_dialog의 scope_hint_path)와 같은 답을 내야 한다. 둘 다 이 함수 하나를 쓴다.
+        return scope_workspace_path(state_);
+    }
+
+    void cleaner_driver::open_quick_rule(const quick_rule_kind kind, const quick_rule_choice choice)
+    {
+        if (state_.modal != modal_kind::none || state_.stage != app_stage::main)
+            return;
+        std::u8string error {};
+        std::optional<quick_rule_state> quick { make_quick_rule(state_, kind, choice, &error) };
+        if (quick.has_value() == false)
+        {
+            push_toast((kind == quick_rule_kind::artifact ? u8"산출물로 지정할 수 없습니다 — " : u8"예외로 지정할 수 없습니다 — ") + error, luil::ui_severity::warning);
+            return;
+        }
+        state_.menu.reset();
+        state_.palette_open = false;
+        state_.menu_bar = {};
+        state_.menu_bar_submenu.clear();
+        state_.quick = std::move(*quick);
+        state_.modal = modal_kind::quick_rule;
+        preview_generation_ = 0;
+        schedule_rules_preview(true);
+        // 예외는 선택지가 대개 기본값 그대로이고 남기는 이유를 적는 일이 남는다. 열 때 메모 칸에 선다(design.md).
+        if (kind == quick_rule_kind::exclusion)
+        {
+            state_.focus_target = u8"quick-note";
+            ++state_.focus_revision;
+        }
+    }
+
+    bool cleaner_driver::dispatch_quick(const luil::app_message& message)
+    {
+        // 대화상자가 떠 있지 않으면(늦게 온 메시지) 버린다. 메시지가 빠른 지정의 것이면 참을 돌려 다른 분기로 흘리지 않는다.
+        const bool open { state_.modal == modal_kind::quick_rule && state_.quick.has_value() };
+        if (const auto* const close { message.get<quick_rule_close_intent>() }; close != nullptr)
+        {
+            if (open)
+                close_quick(close->close);
+            settle_window_close();
+            return true;
+        }
+        if (const auto* const choice { message.get<quick_rule_choice_intent>() }; choice != nullptr)
+        {
+            if (open == false || state_.quick->choice == choice->choice)
+                return true;
+            // 예외 쪽에는 직접 입력이 없다("자세히 편집…"으로 간다).
+            if (choice->choice == quick_rule_choice::custom && state_.quick->kind == quick_rule_kind::exclusion)
+                return true;
+            // 작업 영역 밖 대상의 "이 폴더만" 조건은 어디에도 맞지 않는다. 꺼진 선택지가 UIA·낡은 frame으로 와도 받지 않는다.
+            if (choice->choice == quick_rule_choice::this_folder && quick_rule_outside(*state_.quick))
+                return true;
+            set_quick_choice(*state_.quick, choice->choice);
+            state_.quick->kind_open = false;
+            quick_changed();
+            if (choice->choice == quick_rule_choice::custom)
+            {
+                state_.focus_target = u8"quick-pattern";
+                ++state_.focus_revision;
+            }
+            return true;
+        }
+        if (const auto* const kind { message.get<quick_rule_kind_intent>() }; kind != nullptr)
+        {
+            if (open == false)
+                return true;
+            state_.quick->kind_open = false;
+            if (state_.quick->choice != quick_rule_choice::custom || state_.quick->custom_kind == kind->kind)
+                return true;
+            state_.quick->custom_kind = kind->kind;
+            quick_changed();
+            return true;
+        }
+        if (const auto* const kind_open { message.get<quick_rule_kind_open_intent>() }; kind_open != nullptr)
+        {
+            if (open)
+                state_.quick->kind_open = kind_open->open && state_.quick->choice == quick_rule_choice::custom;
+            return true;
+        }
+        if (const auto* const grade { message.get<quick_rule_grade_intent>() }; grade != nullptr)
+        {
+            // 조건은 확실·후보·검토만 받는다(user_artifact_rule::grade).
+            if (open && (grade->grade == confidence::certain || grade->grade == confidence::high || grade->grade == confidence::medium))
+                state_.quick->grade = grade->grade;
+            return true;
+        }
+        if (const auto* const cost { message.get<quick_rule_cost_intent>() }; cost != nullptr)
+        {
+            if (open && (cost->cost == regen_cost::r0_instant || cost->cost == regen_cost::r1_rebuild || cost->cost == regen_cost::r2_redownload))
+                state_.quick->cost = cost->cost;
+            return true;
+        }
+        if (const auto* const checked { message.get<quick_rule_default_checked_intent>() }; checked != nullptr)
+        {
+            if (open)
+                state_.quick->default_checked = checked->checked;
+            return true;
+        }
+        if (const auto* const scope { message.get<quick_rule_scope_intent>() }; scope != nullptr)
+        {
+            if (open == false || state_.quick->this_workspace == scope->this_workspace)
+                return true;
+            if (scope->this_workspace && quick_rule_outside(*state_.quick))
+                return true;
+            state_.quick->this_workspace = scope->this_workspace;
+            state_.quick->scope_touched = true;
+            quick_changed();
+            return true;
+        }
+        return false;
+    }
+
+    void cleaner_driver::close_quick(const quick_rule_close close)
+    {
+        if (close == quick_rule_close::cancel)
+        {
+            // 창을 닫으려다 묻는 중이면 Esc는 묻는 상자의 취소다(대화상자로 돌아간다).
+            if (state_.quick->confirm_close)
+            {
+                state_.quick->confirm_close = false;
+                return;
+            }
+            end_quick();
+            return;
+        }
+        if (close == quick_rule_close::keep)
+        {
+            state_.quick->confirm_close = false;
+            return;
+        }
+        if (close == quick_rule_close::discard)
+        {
+            end_quick();
+            return;
+        }
+        state_.quick->confirm_close = false;
+        if (close == quick_rule_close::details)
+        {
+            // 지금 값을 새 항목 사본으로 담아 규칙·예외 관리를 연다. 설정 파일은 그쪽에서 저장할 때만 바뀐다.
+            const quick_rule_state quick { std::move(*state_.quick) };
+            end_quick();
+            if (quick.kind == quick_rule_kind::artifact)
+            {
+                open_rules(rules_tab::conditions, {});
+                if (state_.rules.has_value())
+                    add_rule_from(quick_rule_condition(quick));
+            }
+            else
+            {
+                open_rules(rules_tab::exclusions, {});
+                if (state_.rules.has_value())
+                    add_exclusion_from(quick_rule_exclusion(quick));
+            }
+            return;
+        }
+
+        // 저장이다. 단추가 꺼져 있어도 키·UIA·낡은 frame에서 올 수 있으니 여기서 다시 본다.
+        quick_rule_state& quick { *state_.quick };
+        if (quick_rule_error(quick).empty() == false)
+            return;
+        if (state_.result == nullptr || state_.stage != app_stage::main || node_exists(*state_.result, quick.target) == false)
+        {
+            end_quick();
+            return;
+        }
+        // ID는 저장 순간에 다시 정한다. 대화상자가 떠 있는 사이 다른 길(알림의 되돌리기)로 목록이 바뀌었을 수 있다.
+        quick.item_id = quick.kind == quick_rule_kind::artifact ? next_user_rule_id(state_.settings.user_rules) : next_user_exclusion_id(state_.settings.user_rules);
+        const user_rule_set next { quick_rule_applied(state_.settings.user_rules, quick) };
+        const std::u8string text { quick_rule_saved_text(quick) };
+        const std::u8string undone {
+            quick.kind == quick_rule_kind::artifact
+                ? u8"조건 " + quick.item_id + std::u8string { object_particle(quick.item_id) } + u8" 만들기 전으로 되돌렸습니다"
+                : std::u8string { u8"예외 지정을 되돌렸습니다 — " } + quick_rule_pattern(quick)
+        };
+        std::u8string error {};
+        if (commit_rules(next, text, undone, quick.kind == quick_rule_kind::artifact ? quick.item_id : std::u8string {}, &error) == false)
+        {
+            quick.save_error = std::move(error);
+            return;
+        }
+        end_quick();
+    }
+
+    bool cleaner_driver::has_unsaved_dialog() const
+    {
+        if (state_.modal == modal_kind::rules && state_.rules.has_value())
+            return count_rule_changes(state_.settings.user_rules, without_blank_new_items(state_.settings.user_rules, state_.rules->draft)) != 0;
+        if (state_.modal == modal_kind::quick_rule && state_.quick.has_value())
+            return quick_rule_has_typed(*state_.quick);
+        return false;
+    }
+
+    void cleaner_driver::request_window_close()
+    {
+        // 낡은 frame의 훅이 사본이 깨끗해진 뒤에 올 수 있다. 그때는 묻지 않고 끝낸다.
+        if (has_unsaved_dialog() == false)
+        {
+            exit_after_close_ = false;
+            static_cast<void>(relay_.post_ui_command(luil::ui_command::application_exit));
+            return;
+        }
+        exit_after_close_ = true;
+        if (state_.modal == modal_kind::rules)
+        {
+            state_.rules->confirm_close = true;
+            state_.rules->category_open = false;
+            state_.rules->add_menu_open = false;
+        }
+        else
+        {
+            state_.quick->confirm_close = true;
+            state_.quick->kind_open = false;
+        }
+        state_.menu.reset();
+        state_.palette_open = false;
+    }
+
+    void cleaner_driver::settle_window_close()
+    {
+        if (exit_after_close_ == false)
+            return;
+        const bool rules_open { state_.modal == modal_kind::rules && state_.rules.has_value() };
+        const bool quick_open { state_.modal == modal_kind::quick_rule && state_.quick.has_value() };
+        // 저장했거나 버려 대화상자가 닫혔다. 사용자가 누른 창 닫기를 마저 한다(훅을 다시 거치지 않는 끝내기).
+        if (rules_open == false && quick_open == false)
+        {
+            exit_after_close_ = false;
+            static_cast<void>(relay_.post_ui_command(luil::ui_command::application_exit));
+            return;
+        }
+        // 아직 묻는 중이다.
+        if ((rules_open && state_.rules->confirm_close) || (quick_open && state_.quick->confirm_close))
+            return;
+        // "취소"로 돌아갔거나 저장하지 못했다(패턴 오류·쓰기 실패). 앱은 그대로 둔다 — 표시가 남으면 나중의 평범한 저장이 앱을 끈다.
+        exit_after_close_ = false;
+    }
+
+    void cleaner_driver::end_quick()
+    {
+        state_.quick.reset();
+        if (state_.modal == modal_kind::quick_rule)
+            state_.modal = modal_kind::none;
+        previewer_.cancel();
+        preview_due_.reset();
+        preview_generation_ = 0;
+        if (state_.focus_target == u8"quick-note" || state_.focus_target == u8"quick-pattern")
+            state_.focus_target.clear();
+    }
+
+    void cleaner_driver::quick_changed()
+    {
+        quick_rule_state& quick { *state_.quick };
+        ++quick.revision;
+        quick.save_error.clear();
+        schedule_rules_preview(false);
+    }
+
+    void cleaner_driver::edit_quick_text(const luil::text_edit_request& request)
+    {
+        if (state_.modal != modal_kind::quick_rule || state_.quick.has_value() == false)
+            return;
+        quick_rule_state& quick { *state_.quick };
+        if (request.target == target_quick_name)
+        {
+            luil::apply_text_edit(quick.name, request);
+            return;
+        }
+        if (request.target == target_quick_note)
+        {
+            luil::apply_text_edit(quick.note, request);
+            return;
+        }
+        if (request.target == target_quick_pattern && quick.choice == quick_rule_choice::custom)
+        {
+            const std::u8string before { quick.pattern.text };
+            luil::apply_text_edit(quick.pattern, request);
+            if (quick.pattern.text != before)
+                quick_changed();
+        }
+    }
+
+    void cleaner_driver::notify_bulk_check(const std::set<std::u8string>& before, const std::set<std::u8string>& before_manual)
+    {
+        std::size_t added { 0 };
+        std::size_t removed { 0 };
+        for (const std::u8string& key : state_.checked)
+        {
+            if (before.contains(key) == false)
+                ++added;
+        }
+        for (const std::u8string& key : before)
+        {
+            if (state_.checked.contains(key) == false)
+                ++removed;
+        }
+        if (added == 0 && removed == 0)
+            return;
+        std::u8string text {};
+        if (removed == 0)
+            text = format_count(added) + u8"개를 체크했습니다";
+        else if (added == 0)
+            text = format_count(removed) + u8"개의 체크를 풀었습니다";
+        else
+            text = u8"체크를 바꿨습니다 — " + format_count(added) + u8"개 체크, " + format_count(removed) + u8"개 해제";
+        check_undo undo {
+            .checked = before
+            , .manual_checks = before_manual
+            , .suspects = state_.rows != nullptr ? suspect_keys(*state_.rows) : std::set<std::u8string> {}
+        };
+        // 앞선 되돌리기는 이 묶음 전의 체크·규칙을 통째로 든다. 누르면 이 묶음까지 덮으므로 거둔다(B3).
+        retire_check_undos();
+        judgment_pending_.reset();
+        undo.toast = push_toast(std::move(text), luil::ui_severity::info, u8"되돌리기", toast_action::undo_checks, toast_with_action);
+        state_.check_undos.push_back(std::move(undo));
+    }
+
+    void cleaner_driver::undo_checks(const std::uint64_t toast)
+    {
+        const auto found { std::ranges::find_if(state_.check_undos, [toast](const check_undo& undo) { return undo.toast == toast; }) };
+        if (found == state_.check_undos.end())
+            return;
+        check_undo undo { std::move(*found) };
+        state_.check_undos.erase(found);
+        if (state_.rows == nullptr || state_.stage != app_stage::main)
+            return;
+        // 그 사이 판정이 바뀌었거나 다시 스캔했을 수 있다. 아직 체크할 수 있고 새로 의심이 서지 않은 행만 되살린다.
+        carried_checks restored { restore_checks(*state_.rows, undo.checked, undo.manual_checks, undo.suspects) };
+        state_.checked = std::move(restored.checked);
+        state_.manual_checks = std::move(restored.manual);
+        refresh_totals();
     }
 
     luil::app_message cleaner_driver::make_close_message()
@@ -1724,6 +3626,7 @@ namespace wsc {
         relay_.unbind();
         scanner_.stop();
         deleter_.stop();
+        previewer_.stop();
     }
 
     std::optional<std::chrono::steady_clock::time_point> cleaner_driver::next_tick()
@@ -1739,6 +3642,12 @@ namespace wsc {
         const bool deleting { state_.modal == modal_kind::deleting && delete_generation_ != 0 };
         if (scanning || deleting)
             earliest(now + progress_interval);
+        // 규칙·예외 관리 미리 보기를 셀 때다(마지막 입력 뒤 150ms).
+        if (preview_due_.has_value())
+            earliest(*preview_due_);
+        // 목록 아래 "US-3을 지웠습니다"가 사라지는 때다.
+        if (state_.rules.has_value() && state_.rules->deleted.has_value())
+            earliest(state_.rules->deleted->until);
         // 알림이 끝나는 때다. luil은 흐리게만 하고 목록에서 빼는 것은 앱이다.
         for (const app_toast& toast : state_.toasts)
             earliest(toast.shown_at + toast.duration);
@@ -1759,6 +3668,13 @@ namespace wsc {
             update_progress(now);
         if (state_.modal == modal_kind::deleting)
             state_.deleting.completed = deleter_.completed();
+        if (preview_due_.has_value() && *preview_due_ <= now)
+        {
+            preview_due_.reset();
+            request_rules_preview();
+        }
+        if (state_.rules.has_value() && state_.rules->deleted.has_value() && state_.rules->deleted->until <= now)
+            state_.rules->deleted.reset();
         expire_toasts(now);
     }
 
@@ -1771,6 +3687,20 @@ namespace wsc {
     {
         if (kind == kind_search_input)
             return target_search;
+        if (kind == kind_rules_name)
+            return target_rules_name;
+        if (kind == kind_rules_pattern)
+            return target_rules_pattern;
+        if (kind == kind_rules_note)
+            return target_rules_note;
+        if (kind == kind_rules_search)
+            return target_rules_search;
+        if (kind == kind_quick_name)
+            return target_quick_name;
+        if (kind == kind_quick_pattern)
+            return target_quick_pattern;
+        if (kind == kind_quick_note)
+            return target_quick_note;
         if (kind == luil::ui_element_kind::command_palette_search)
             return target_palette;
         return std::nullopt;

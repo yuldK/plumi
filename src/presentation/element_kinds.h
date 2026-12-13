@@ -23,4 +23,13 @@ namespace wsc {
     inline constexpr luil::ui_element_kind kind_tile { luil::application_element_kind(8) };
     // 표 머리 막대의 검색 칸이다. 정책의 `text_target_of`가 이 kind를 `target_search`로 옮긴다.
     inline constexpr luil::ui_element_kind kind_search_input { luil::application_element_kind(9) };
+    // 규칙·예외 관리의 글 칸이다(이름, 패턴, 메모, 기본 규칙 찾기). 정책이 각자의 대상(target_rules_*)으로 옮긴다.
+    inline constexpr luil::ui_element_kind kind_rules_name { luil::application_element_kind(10) };
+    inline constexpr luil::ui_element_kind kind_rules_pattern { luil::application_element_kind(11) };
+    inline constexpr luil::ui_element_kind kind_rules_note { luil::application_element_kind(12) };
+    inline constexpr luil::ui_element_kind kind_rules_search { luil::application_element_kind(13) };
+    // 빠른 지정의 글 칸이다(조건 이름, 직접 입력 패턴, 예외 메모). 정책이 target_quick_*로 옮긴다.
+    inline constexpr luil::ui_element_kind kind_quick_name { luil::application_element_kind(14) };
+    inline constexpr luil::ui_element_kind kind_quick_pattern { luil::application_element_kind(15) };
+    inline constexpr luil::ui_element_kind kind_quick_note { luil::application_element_kind(16) };
 }

@@ -76,6 +76,21 @@ namespace wsc {
         , const classification& after
     );
 
+    // 수동 파일 의심이 선 행의 키다. 체크를 담아 두는 되돌리기·다시 스캔이 그때의 의심을 함께 적는다.
+    [[nodiscard]] std::set<std::u8string> suspect_keys(const std::vector<artifact_row>& rows);
+
+    // 담아 둔 체크를 지금 행에 되살린다(다시 스캔, 알림의 "되돌리기").
+    //  - 사라졌거나 이제 체크할 수 없는 행은 뺀다.
+    //  - 지금 수동 파일 의심이 섰는데 담을 때(suspects)는 없던 행은 체크하지 않는다. 체크했을 때는 없던 경고라
+    //    사용자가 보지 못한 채 휴지통으로 가면 안 된다.
+    //  - 손으로 바꾼 표시(manual)는 아직 있는 행에만 남긴다.
+    [[nodiscard]] carried_checks restore_checks(
+        const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+        , const std::set<std::u8string>& manual
+        , const std::set<std::u8string>& suspects
+    );
+
     // 묶음 체크 명령이다(편집 ▸ 모두 체크 · 체크 반전 · 분류별 체크).
     enum class bulk_check_kind : std::uint8_t
     {

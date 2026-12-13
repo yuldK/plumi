@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 
 namespace wsc {
     namespace {
@@ -300,6 +301,48 @@ namespace wsc {
                 carried.checked.insert(row.key);
         }
         return carried;
+    }
+
+    std::set<std::u8string> suspect_keys(const std::vector<artifact_row>& rows)
+    {
+        std::set<std::u8string> keys {};
+        for (const artifact_row& row : rows)
+        {
+            if (row.handwritten_suspect)
+                keys.insert(row.key);
+        }
+        return keys;
+    }
+
+    carried_checks restore_checks(
+        const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+        , const std::set<std::u8string>& manual
+        , const std::set<std::u8string>& suspects
+    )
+    {
+        // 행이 수만 개일 수 있다. 키마다 행을 선형으로 찾지 않고 한 번 색인을 짓는다.
+        std::unordered_map<std::u8string_view, const artifact_row*> index {};
+        index.reserve(rows.size());
+        for (const artifact_row& row : rows)
+            index.emplace(row.key, &row);
+        carried_checks restored {};
+        for (const std::u8string& key : checked)
+        {
+            const auto found { index.find(key) };
+            if (found == index.end() || found->second->checkable == false)
+                continue;
+            // 체크했을 때는 없던 경고다. 사용자가 보지 못한 채 휴지통으로 가면 안 된다.
+            if (found->second->handwritten_suspect && suspects.contains(key) == false)
+                continue;
+            restored.checked.insert(key);
+        }
+        for (const std::u8string& key : manual)
+        {
+            if (index.contains(key))
+                restored.manual.insert(key);
+        }
+        return restored;
     }
 
     bulk_check_result apply_bulk_check(

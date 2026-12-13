@@ -122,12 +122,26 @@ namespace wsc {
         theme_color foreground_ {};
     };
 
+    // 판정 배지다(design.md 배지). 분류는 확실이면 붉은 배지, 나머지는 중립이다. 비용은 다시 받기(R2)만 주의 색이다.
+    // 상세 카드와 빠른 지정 대화상자의 대상 상자가 함께 쓴다.
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_class_badge(std::u8string owner, display_class kind, confidence grade);
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_cost_badge(std::u8string owner, regen_cost cost);
+    // 중립 배지다(기타, 규칙 ID).
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_neutral_badge(std::u8string owner, std::u8string text);
+
     // 고정폭 글 상자의 한 줄이다. lead(규칙 ID)는 강조색으로 먼저 그린다.
     struct mono_line
     {
         std::u8string lead {};
         std::u8string text {};
+        // 앞 줄이 넘쳐 이어지는 줄이다. 앞 줄에 머리(lead)가 있었으면 그 폭만큼 들여 본문 열에 맞춘다(머리는 비어 있다).
+        bool continued { false };
     };
+
+    // 상자 폭(논리 픽셀)을 넘는 줄을 이어지는 줄로 나눈다. 근거 상자는 줄임표로 끊지 않고 흐른다(design.md "패널 폭 420에서는
+    // 두 줄로 흐른다"). 폭은 고정폭 어림(mono_text_width)으로 재고, 공백·`\`·`/`·`,`·`·` 뒤에서 먼저 끊는다.
+    // 한 줄은 두 줄까지다 — 둘째 줄에 남은 것을 모두 두고, 넘치면 그리는 쪽이 끝을 줄인다(접근 이름은 전체 글이다).
+    [[nodiscard]] std::vector<mono_line> wrap_mono_lines(const std::vector<mono_line>& lines, float box_width);
 
     // 고정폭 11px, 줄 높이 17의 상자다(근거 목록, 스캔 중 현재 경로). 바탕은 window_background, 모서리 3.
     class mono_box final : public luil::ui_element
@@ -147,6 +161,28 @@ namespace wsc {
         luil::text_elide elide_ { luil::text_elide::end };
         theme_color lead_color_ {};
         std::u8string joined_ {};
+    };
+
+    // 고정폭 글 한 줄의 어림 폭이다(ASCII 0.6em, 그 밖 1em, 논리 픽셀). measure_context::text_width는 UI 글꼴만 잰다.
+    [[nodiscard]] float mono_text_width(std::u8string_view text, float size) noexcept;
+
+    // 고정폭 글 한 줄이다(패턴·경로). label_element는 글꼴 면(code)을 고를 수 없어 이것으로 그린다.
+    class mono_text final : public luil::ui_element
+    {
+    public:
+        mono_text(std::u8string owner, std::u8string text, float size, theme_color color, luil::text_elide elide = luil::text_elide::end);
+
+        void arrange(const luil::arrange_context& context) override;
+        // measure_context::text_width는 UI 글꼴만 잰다. 고정폭 글꼴의 한 글자 폭(ASCII 0.6em, 그 밖 1em)으로 어림한다.
+        [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        std::u8string text_ {};
+        float size_ { 12.0f };
+        theme_color color_ {};
+        luil::text_elide elide_ { luil::text_elide::end };
     };
 
     // 한 줄 글이다. 색을 테마 선택자로 받는다(표의 등급·비용 글자).

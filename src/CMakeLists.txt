@@ -88,6 +88,12 @@ wsc_add_source_filter(wsc_lib_files "presentation/app"
     presentation/path_text.h
     presentation/result_relay.cpp
     presentation/result_relay.h
+    presentation/quick_rule.cpp
+    presentation/quick_rule.h
+    presentation/rules_editor.cpp
+    presentation/rules_editor.h
+    presentation/rules_preview_controller.cpp
+    presentation/rules_preview_controller.h
     presentation/scan_controller.cpp
     presentation/scan_controller.h
     presentation/treemap_model.cpp
@@ -114,6 +120,10 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/node_menu.h
     presentation/views/result_card.cpp
     presentation/views/result_card.h
+    presentation/views/quick_rule_dialog.cpp
+    presentation/views/quick_rule_dialog.h
+    presentation/views/rules_dialog.cpp
+    presentation/views/rules_dialog.h
     presentation/views/scanning_view.cpp
     presentation/views/scanning_view.h
     presentation/views/settings_dialog.cpp

@@ -29,6 +29,11 @@ namespace wsc {
         constexpr float tool_glyph_size { 14.0f };
         constexpr float tool_corner { 3.0f };
         constexpr float row_padding_right { 8.0f };
+        constexpr float row_padding_left { 4.0f };
+        constexpr float bar_slot_height { 24.0f };
+        constexpr float bar_inset_y { 2.0f };
+        // 하위 메뉴가 부모 popup에 겹치는 폭이다. 붙은 항목에서 하위 메뉴로 옮겨 가는 길이 끊기지 않는다.
+        constexpr float submenu_overlap { 4.0f };
         constexpr float tool_spacing { 2.0f };
         constexpr float scan_age_gap { 10.0f };
         constexpr float palette_width { 460.0f };
@@ -123,8 +128,13 @@ namespace wsc {
         auto bar { std::make_unique<luil::menu_bar_element>(make_bar_config(state)) };
         const luil::menu_bar_element* const bar_pointer { bar.get() };
 
-        auto row { make_row(u8"menu-bar-row", tool_spacing, luil::edge_insets { .left = 0.0f, .top = 0.0f, .right = row_padding_right, .bottom = 1.0f }) };
-        row->add_fit(std::move(bar));
+        auto row { make_row(u8"menu-bar-row", tool_spacing, luil::edge_insets { .left = row_padding_left, .top = 0.0f, .right = row_padding_right, .bottom = 0.0f }) };
+        // 막대를 줄(28)보다 낮은 칸(24)에 위아래 2씩 띄워 놓는다. 항목 강조가 줄 끝까지 닿지 않고 도구 단추(26)와 비슷한 높이로 선다(시안 Menus).
+        auto bar_slot { make_column(u8"menu-bar-slot", 0.0f) };
+        bar_slot->add_gap(bar_inset_y);
+        bar_slot->add(std::move(bar), bar_slot_height);
+        bar_slot->add_flexible_gap();
+        row->add_fit(std::move(bar_slot));
         row->add_flexible_gap();
         if (scan_age.empty() == false)
         {
@@ -140,10 +150,9 @@ namespace wsc {
         row->add(make_tool(state, ids::panel, u8"tool-panel", luil::codicons::icon_layout_sidebar_right, true), { .length = tool_button_size, .cross_length = tool_button_size });
         row->add(make_tool(state, ids::settings, u8"tool-settings", luil::codicons::icon_settings_gear, false), { .length = tool_button_size, .cross_length = tool_button_size });
 
+        // 바탕을 caption 색으로 이어 caption과 한 덩어리로 보인다. 아래 구분선은 두지 않는다 — 탐색 막대의 위 경계가 대신한다(시안 MainV2).
         luil::panel_config panel {};
-        panel.background = [](const luil::ui_color_palette& palette) { return palette.window_background; };
-        panel.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
-        panel.border_sides = { .top = false, .right = false, .bottom = true, .left = false };
+        panel.background = [](const luil::ui_color_palette& palette) { return palette.caption.background; };
         auto frame { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"menu-bar-panel" }, std::move(panel)) };
         frame->set_content(std::move(row));
         return { std::move(frame), bar_pointer };
@@ -206,7 +215,7 @@ namespace wsc {
                     luil::menu_popup_config child_popup {};
                     child_popup.id = std::u8string { submenu_popup_id };
                     child_popup.anchor = std::u8string { menu_bar_popup_id };
-                    child_popup.x = top.width;
+                    child_popup.x = top.width - submenu_overlap;
                     child_popup.y = submenu_y - luil::menu_padding;
                     child_popup.scale = scale;
                     // Esc는 하위 메뉴만 닫는다. 그 밖의 닫힘은 막대도 쉬게 한다.

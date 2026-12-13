@@ -22,5 +22,9 @@ namespace wsc {
         return luil::toast_height * static_cast<float>(toast_stack_limit) + 8.0f * static_cast<float>(toast_stack_limit - 1);
     }
 
+    // 지금 떠 있는 대화상자 때문에 그 알림의 동작(되돌리기 등)을 받지 않는가. driver가 누름을 거르고, 화면은 단추를 숨긴다 —
+    // 눌러도 아무 일이 없는 단추를 세우지 않는다(luil toast_config에는 단추를 끈 모양이 없다). 대화상자를 닫으면 다시 선다.
+    [[nodiscard]] bool toast_action_blocked(const app_state& state, toast_action action) noexcept;
+
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_toast_stack(const app_state& state);
 }

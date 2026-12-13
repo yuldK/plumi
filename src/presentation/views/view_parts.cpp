@@ -16,6 +16,7 @@
 #include "include/core/SkTypeface.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace wsc {
@@ -281,7 +282,8 @@ namespace wsc {
     {
         for (const mono_line& line : lines_)
         {
-            if (joined_.empty() == false)
+            // 이어지는 줄은 보조 기술에 원래 한 줄로 읽힌다(나눈 것은 화면의 일이다). 끊은 자리의 공백은 앞 줄 끝에 남아 있다.
+            if (joined_.empty() == false && line.continued == false)
                 joined_ += u8"\n";
             joined_ += line.lead.empty() ? line.text : line.lead + u8" " + line.text;
         }
@@ -311,6 +313,8 @@ namespace wsc {
         const luil::text_block_style style { .font = { .size = mono_font_size, .face = luil::text_layout_face::code }, .elide = elide_ };
         const SkFont font { luil::make_text_font(context, style.font) };
         float y { box.y + mono_padding_y * scale };
+        // 이어지는 줄은 앞 줄의 머리 폭만큼 들인다.
+        float lead_indent { 0.0f };
         for (std::size_t index = 0; index < lines_.size(); ++index)
         {
             const mono_line& line { lines_[index] };
@@ -318,13 +322,27 @@ namespace wsc {
             const float right { box.x + box.width - mono_padding_x * scale };
             if (line.lead.empty() == false)
             {
-                const float lead_width { font.measureText(line.lead.data(), line.lead.size(), SkTextEncoding::kUTF8) };
+                // 대체 글꼴까지 따라 잰다. 고정폭 글꼴에 없는 한글("저장소")을 measureText로 재면 그린 폭보다 좁아 본문과 겹친다.
+                const float lead_width { luil::measure_text(line.lead, font) };
                 luil::draw_text_block(context, line.lead, { x, y, std::max(0.0f, right - x), mono_line_height * scale }, style
                     , luil::solid_paint(pick(lead_color_, context, context.palette.accent))
                 );
-                x += lead_width + mono_lead_gap * scale;
+                lead_indent = lead_width + mono_lead_gap * scale;
+                x += lead_indent;
             }
-            luil::draw_text_block(context, line.text, { x, y, std::max(0.0f, right - x), mono_line_height * scale }, style
+            else if (line.continued)
+            {
+                x += lead_indent;
+            }
+            else
+            {
+                lead_indent = 0.0f;
+            }
+            // 나눈 줄 끝에 남긴 공백은 그리지 않는다. 재면 폭을 넘어 줄임표가 붙는다.
+            std::u8string_view text { line.text };
+            while (text.empty() == false && text.back() == u8' ')
+                text.remove_suffix(1);
+            luil::draw_text_block(context, text, { x, y, std::max(0.0f, right - x), mono_line_height * scale }, style
                 , luil::solid_paint(context.palette.primary_foreground)
             );
             y += mono_line_height * scale;
@@ -335,6 +353,153 @@ namespace wsc {
     luil::access_info mono_box::accessibility() const
     {
         return { .role = luil::access_role::static_text, .name = joined_ };
+    }
+
+    std::unique_ptr<luil::ui_element> make_class_badge(std::u8string owner, const display_class kind, const confidence grade)
+    {
+        std::u8string text { std::u8string { display_class_name(kind) } + u8" " + std::u8string { confidence_letter(grade) } };
+        if (kind == display_class::certain)
+        {
+            return std::make_unique<pill_badge>(std::move(owner), std::move(text)
+                , [](const luil::ui_color_palette& palette, const luil::color_theme theme) { return certain_badge_background(theme, palette); }
+                , [](const luil::ui_color_palette& palette, const luil::color_theme theme) { return certain_badge_foreground(theme, palette); }
+            );
+        }
+        return make_neutral_badge(std::move(owner), std::move(text));
+    }
+
+    std::unique_ptr<luil::ui_element> make_cost_badge(std::u8string owner, const regen_cost cost)
+    {
+        std::u8string text { std::u8string { regen_cost_name(cost) } + u8" " + std::u8string { regen_cost_label(cost) } };
+        if (cost == regen_cost::r2_redownload)
+        {
+            return std::make_unique<pill_badge>(std::move(owner), std::move(text)
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return luil::with_alpha(palette.warning_accent, 0.2f); }
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
+            );
+        }
+        return make_neutral_badge(std::move(owner), std::move(text));
+    }
+
+    std::unique_ptr<luil::ui_element> make_neutral_badge(std::u8string owner, std::u8string text)
+    {
+        return std::make_unique<pill_badge>(std::move(owner), std::move(text)
+            , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; }
+            , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+        );
+    }
+
+    mono_text::mono_text(std::u8string owner, std::u8string text, const float size, theme_color color, const luil::text_elide elide)
+        : ui_element({ kind_label, std::move(owner) })
+        , text_ { std::move(text) }
+        , size_ { size }
+        , color_ { std::move(color) }
+        , elide_ { elide }
+    {
+        set_hit_opaque(false);
+    }
+
+    void mono_text::arrange(const luil::arrange_context& context)
+    {
+        set_bounds(context.slot);
+    }
+
+    std::vector<mono_line> wrap_mono_lines(const std::vector<mono_line>& lines, const float box_width)
+    {
+        std::vector<mono_line> wrapped {};
+        const float inner { box_width - mono_padding_x * 2.0f };
+        for (const mono_line& line : lines)
+        {
+            const float lead { line.lead.empty() ? 0.0f : mono_text_width(line.lead, mono_font_size) + mono_lead_gap };
+            const float room { inner - lead };
+            // 자리가 너무 좁으면(패널을 최소로 줄임) 나누지 않고 줄임표에 맡긴다. 한 글자씩 세로로 흐르면 읽을 수 없다.
+            if (room < mono_font_size * 8.0f || mono_text_width(line.text, mono_font_size) <= room)
+            {
+                wrapped.push_back(line);
+                continue;
+            }
+            std::u8string_view rest { line.text };
+            bool first { true };
+            while (rest.empty() == false)
+            {
+                // 한 줄은 두 줄까지만 흐른다(design.md). 둘째 줄에 남은 것을 모두 두면 그리는 쪽이 끝을 줄임표로 줄인다.
+                if (first == false)
+                {
+                    wrapped.push_back({ .text = std::u8string { rest }, .continued = true });
+                    break;
+                }
+                // 코드 포인트 단위로 자리에 드는 만큼 센다. mono_text_width의 끝 여유(2)는 한 번만 넣는다.
+                float width { 2.0f };
+                std::size_t fit { 0 };
+                std::size_t soft { 0 };
+                std::size_t index { 0 };
+                while (index < rest.size())
+                {
+                    const auto byte { static_cast<unsigned char>(rest[index]) };
+                    std::size_t length { 1 };
+                    if (byte >= 0xF0u)
+                        length = 4;
+                    else if (byte >= 0xE0u)
+                        length = 3;
+                    else if (byte >= 0xC0u)
+                        length = 2;
+                    length = std::min(length, rest.size() - index);
+                    const float advance { byte < 0x80u ? mono_font_size * 0.6f : mono_font_size };
+                    if (width + advance > room && fit > 0)
+                        break;
+                    width += advance;
+                    index += length;
+                    fit = index;
+                    const std::u8string_view unit { rest.substr(index - length, length) };
+                    if (unit == u8" " || unit == u8"\\" || unit == u8"," || unit == u8"·" || unit == u8"/")
+                        soft = index;
+                }
+                // 끝까지 들었으면 남은 것이 한 줄이다. 아니면 끊을 자리(공백·구분자 뒤)가 줄의 절반을 넘으면 거기서 끊는다.
+                std::size_t cut { fit };
+                if (fit < rest.size() && soft > fit / 2)
+                    cut = soft;
+                // 끊은 자리의 공백은 앞 줄 끝에 남긴다(그려도 보이지 않는다). 이은 줄을 붙이면 원래 글 그대로라
+                // 보조 기술이 읽는 이름(joined_)에 없던 공백이 끼지 않는다.
+                while (cut < rest.size() && rest[cut] == u8' ')
+                    ++cut;
+                wrapped.push_back({ .lead = first ? line.lead : std::u8string {}, .text = std::u8string { rest.substr(0, cut) }, .continued = first == false });
+                rest.remove_prefix(cut);
+                first = false;
+            }
+        }
+        return wrapped;
+    }
+
+    float mono_text_width(const std::u8string_view text, const float size) noexcept
+    {
+        float width { 0.0f };
+        for (const char8_t unit : text)
+        {
+            const auto byte { static_cast<unsigned char>(unit) };
+            if (byte < 0x80u)
+                width += size * 0.6f;
+            else if ((byte & 0xC0u) == 0xC0u)
+                width += size;
+        }
+        return std::ceil(width) + 2.0f;
+    }
+
+    std::optional<luil::size_f> mono_text::preferred_size(const luil::measure_context&, float) const
+    {
+        return luil::size_f { mono_text_width(text_, size_), size_ + 6.0f };
+    }
+
+    void mono_text::draw(luil::draw_context& context, const luil::interaction_snapshot&) const
+    {
+        luil::draw_text_block(context, text_, bounds()
+            , { .font = { .size = size_, .face = luil::text_layout_face::code }, .elide = elide_ }
+            , luil::solid_paint(color_(context.palette, context.theme))
+        );
+    }
+
+    luil::access_info mono_text::accessibility() const
+    {
+        return { .role = luil::access_role::static_text, .name = text_ };
     }
 
     colored_text::colored_text(

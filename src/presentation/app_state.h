@@ -9,6 +9,9 @@
 #include "domain/artifact_model.h"
 #include "domain/delete_plan.h"
 #include "domain/scan_model.h"
+#include "domain/user_rules.h"
+#include "presentation/quick_rule.h"
+#include "presentation/rules_editor.h"
 
 #include "luil/app/file_dialog.h"
 #include "luil/text/text_edit.h"
@@ -102,8 +105,12 @@ namespace wsc {
         confirm_delete,
         // S4 삭제 중
         deleting,
-        // S7 설정(v0.1 화면. v0.2 화면은 다음 단계가 붙인다)
+        // S7 설정(SettingsV2). 바꾸면 바로 적용하고 저장한다. 상태는 `app_state::settings_view`다.
         settings,
+        // S10 규칙·예외 관리. 상태는 `app_state::rules`다.
+        rules,
+        // 빠른 지정(산출물로 지정·예외로 지정). 상태는 `app_state::quick`이다.
+        quick_rule,
     };
 
     // 알림(토스트)의 동작 단추가 하는 일이다. 단추를 누르면 `toast_action_intent`가 알림 id로 오고 driver가 이 값으로 가른다.
@@ -116,6 +123,57 @@ namespace wsc {
         retry_save,
         // 최근 목록에서 그 경로를 뺀다(폴더를 찾을 수 없는 최근 항목). 경로는 알림의 `target`이다.
         forget_recent,
+        // 규칙·예외 관리의 "저장"·빠른 지정을 되돌린다(`rules_undo::rules`).
+        undo_rules_save,
+        // 묶음 체크(모두 체크·체크 반전·분류별 체크)를 되돌린다(`check_undo`).
+        undo_checks,
+        // 최근 목록 비우기를 되돌린다(`recents_undo`).
+        undo_recents_clear,
+        // 설정의 기본 체크(검토 M·다시 받기 R2)를 바꾼 것을 되돌린다(`judgment_undo`).
+        undo_judgment,
+    };
+
+    // 설정 대화상자의 범주다. 순서가 곧 화면의 절 순서다.
+    enum class settings_category : std::uint8_t
+    {
+        general,
+        display,
+        judgment,
+        rules,
+        ai,
+        about,
+    };
+
+    inline constexpr std::size_t settings_category_count { 6 };
+
+    // 설정 대화상자(S7)가 떠 있는 동안의 화면 상태다. 값 자체는 `app_state::settings`에 바로 쓴다(초안이 없다).
+    struct settings_view_state
+    {
+        // 켠 범주다. 범주를 누르면 그 범주, 손으로 흘리면 맨 위에 걸친 절의 범주다.
+        settings_category category { settings_category::general };
+        // 항목 열의 흘러간 양이다(논리 픽셀).
+        float scroll { 0.0f };
+    };
+
+    // 최근 목록 비우기 전의 항목이다. 알림의 "되돌리기"가 그 사이 연 곳을 지우지 않고 뺀 것만 다시 넣는다.
+    struct recents_undo
+    {
+        std::uint64_t toast { 0 };
+        std::vector<recent_workspace> removed {};
+    };
+
+    // 설정의 기본 체크를 바꾸기 전의 값과 체크다. 알림의 "되돌리기"가 설정을 되돌리고 체크를 되살린다.
+    struct judgment_undo
+    {
+        std::uint64_t toast { 0 };
+        bool check_medium_by_default { false };
+        bool check_redownload_by_default { false };
+        std::set<std::u8string> checked {};
+        std::set<std::u8string> manual_checks {};
+        // 그때 수동 파일 의심이 서 있던 행이다. 되살릴 때 그 사이 새로 의심이 선 행은 체크하지 않는다(`restore_checks`).
+        std::set<std::u8string> suspects {};
+        // 체크를 뜬 작업 영역이 아직 열려 있다. 다른 곳을 열거나 닫으면 거짓이 되고, 되돌리기는 설정만 되살린다.
+        bool keep_checks { true };
     };
 
     // 화면 아래 가운데에 잠깐 뜨는 알림이다. 목록에서 지우는 것은 driver의 tick이다(luil은 흐리게만 한다).
@@ -138,8 +196,24 @@ namespace wsc {
     {
         std::uint64_t toast { 0 };
         std::vector<std::u8string> disabled_rules {};
+        // 규칙·예외 관리의 "저장" 전 규칙 전체다. 있으면 disabled_rules 대신 이것을 되살린다.
+        std::optional<user_rule_set> rules {};
         std::set<std::u8string> checked {};
         std::set<std::u8string> manual_checks {};
+        // 그때 의심이 서 있던 행과 체크를 뜬 작업 영역이 아직 열려 있는가다(`judgment_undo`와 같다).
+        std::set<std::u8string> suspects {};
+        bool keep_checks { true };
+        // 되돌린 뒤 알림 글이다. 비면 "규칙을 저장 전으로 되돌렸습니다"(규칙 전체)·"기본 규칙을 되돌렸습니다"다.
+        std::u8string undone_text {};
+    };
+
+    // 묶음 체크 전의 체크다. 알림의 "되돌리기"가 이것을 되살린다(아직 체크할 수 있는 행만). 다른 곳을 열거나 닫으면 거둔다.
+    struct check_undo
+    {
+        std::uint64_t toast { 0 };
+        std::set<std::u8string> checked {};
+        std::set<std::u8string> manual_checks {};
+        std::set<std::u8string> suspects {};
     };
 
     // 확인 대화상자의 표 한 줄이다(삭제 계획의 항목).
@@ -248,6 +322,9 @@ namespace wsc {
         std::shared_ptr<const std::vector<artifact_row>> rows {};
         // 표에 보이는 행이다(검색·분류 강조·보호 행 숨기기로 거르고 정렬한 것, `build_visible_items`). 거르기·정렬이 바뀔 때만 다시 짓는다.
         std::shared_ptr<const std::vector<luil::virtual_list_item>> row_items {};
+        // row_items 가운데 체크할 수 있는 행의 수다(표 머리 개수 배지의 "보이는 후보"). row_items를 지을 때 같이 센다 —
+        // frame마다 행마다 find_row로 찾으면 행 수의 제곱이 된다.
+        std::size_t visible_candidates { 0 };
 
         // 체크한 판정의 키(상대 경로)다.
         std::set<std::u8string> checked {};
@@ -288,8 +365,17 @@ namespace wsc {
         modal_kind modal { modal_kind::none };
         // 껐다 켜도 남는 설정이다. 테마·크기 기준·기본 체크·보호 행 숨기기·패널 폭·정렬·사용자 규칙을 모두 이 값 하나가 든다.
         saved_settings settings {};
-        // 설정 대화상자(v0.1)에서 고치는 중인 값이다. "저장"에서만 settings로 옮긴다.
-        saved_settings settings_draft {};
+        // 설정 대화상자의 범주·흘림이다. 대화상자를 열 때마다 일반에서 시작한다.
+        settings_view_state settings_view {};
+        // 설정 파일의 절대 경로다(`cleaner_options::settings_path`). 비면 설정을 읽지도 쓰지도 않는다.
+        // 설정 대화상자의 "설정 파일" 줄과 "위치 열기"·"경로 복사"가 쓴다.
+        std::u8string settings_path {};
+        // 마지막으로 설정을 저장하지 못한 이유다. 저장에 성공하면 비운다. 설정 대화상자가 본문 위 오류 막대로 보인다.
+        std::u8string settings_save_error {};
+        // 규칙·예외 관리가 떠 있는 동안의 상태(사본·고른 항목·미리 보기)다. 닫으면 비운다.
+        std::optional<rules_editor_state> rules {};
+        // 빠른 지정이 떠 있는 동안의 상태다. 닫으면 비운다.
+        std::optional<quick_rule_state> quick {};
         // 명령줄 --theme다. 있으면 설정의 테마 대신 쓰고 저장하지 않는다. 메뉴로 테마를 고르면 풀린다.
         std::optional<theme_choice> theme_override {};
 
@@ -305,6 +391,11 @@ namespace wsc {
         std::uint64_t toast_serial { 0 };
         // 기본 규칙 켜고 끄기의 되돌리기다. 알림 하나에 하나다.
         std::vector<rules_undo> rule_undos {};
+        // 묶음 체크의 되돌리기다. 알림 하나에 하나다.
+        std::vector<check_undo> check_undos {};
+        // 최근 목록 비우기와 설정 기본 체크의 되돌리기다. 알림 하나에 하나다.
+        std::vector<recents_undo> recents_undos {};
+        std::vector<judgment_undo> judgment_undos {};
         std::optional<delete_confirm_view> confirm {};
         delete_running_view deleting {};
         // 마지막 정리 결과다. 닫기 전까지 오른쪽 패널에 결과 카드와 정보 막대로 남는다.

@@ -1,0 +1,2072 @@
+#include "presentation/views/rules_dialog.h"
+
+#include "domain/classifier.h"
+#include "domain/size_format.h"
+#include "presentation/category_colors.h"
+#include "presentation/commands.h"
+#include "presentation/element_kinds.h"
+#include "presentation/intents.h"
+#include "presentation/path_text.h"
+#include "presentation/views/view_parts.h"
+
+#include "luil/app/menu_popup.h"
+#include "luil/generated/codicons.h"
+#include "luil/ui/check_element.h"
+#include "luil/ui/choice_group_element.h"
+#include "luil/ui/commands.h"
+#include "luil/ui/dialog_elements.h"
+#include "luil/ui/draw_primitives.h"
+#include "luil/ui/dropdown_element.h"
+#include "luil/ui/message_box.h"
+#include "luil/ui/modal_host_element.h"
+#include "luil/ui/panel_element.h"
+#include "luil/ui/scroll_area_element.h"
+#include "luil/ui/spinner_element.h"
+#include "luil/ui/split_button_element.h"
+#include "luil/ui/tab_bar_element.h"
+#include "luil/ui/table_element.h"
+#include "luil/ui/text_area_element.h"
+#include "luil/ui/text_block.h"
+#include "luil/ui/virtual_list_element.h"
+
+#include "include/core/SkCanvas.h"
+#include "include/core/SkFont.h"
+#include "include/core/SkRRect.h"
+#include "include/core/SkRect.h"
+#include "include/core/SkRefCnt.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <optional>
+#include <utility>
+
+namespace wsc {
+    namespace {
+        // 대화상자의 치수다(논리 픽셀, design.md "규칙·예외 관리"·"대화상자 공통", 시안 rules.py).
+        constexpr float dialog_width { 1080.0f };
+        constexpr float dialog_height { 652.0f };
+        constexpr float screen_margin { 16.0f };
+        constexpr float tabs_height { 40.0f };
+        constexpr float tab_width { 176.0f };
+        // 대화상자가 이보다 좁으면(창 최소 960에서 928) 탭을 이 폭으로 줄인다.
+        constexpr float narrow_dialog_width { 1000.0f };
+        constexpr float narrow_tab_width { 150.0f };
+        constexpr float footer_height { 52.0f };
+        constexpr float footer_padding_x { 16.0f };
+        constexpr float list_width { 260.0f };
+        constexpr float list_toolbar_height { 44.0f };
+        constexpr float list_row_height { 48.0f };
+        constexpr float list_status_height { 32.0f };
+        constexpr float list_margin { 4.0f };
+        constexpr float tool_button_size { 26.0f };
+        constexpr float preview_width { 320.0f };
+        constexpr float preview_padding_x { 16.0f };
+        constexpr float preview_padding_y { 14.0f };
+        constexpr float preview_row_height { 24.0f };
+        constexpr float preview_group_height { 24.0f };
+        constexpr float preview_size_width { 50.0f };
+        constexpr float preview_tag_width { 60.0f };
+        constexpr float form_padding_x { 20.0f };
+        constexpr float form_padding_y { 14.0f };
+        constexpr float form_gap { 8.0f };
+        constexpr float form_header_height { 24.0f };
+        // 시안은 84다. luil 선택 묶음(fill)은 칸마다 좌우 14를 비워(choice_segment_padding, 시안은 4) "안에 든 파일"이 줄었다.
+        // 가장 긴 라벨("적용 범위")이 드는 64로 줄여 묶음에 자리를 준다.
+        constexpr float field_label_width { 64.0f };
+        // 폼 열이 이보다 좁으면 미리 보기 열, 그다음 목록 열을 줄인다(아래로는 줄이지 않는다). 폼의 "맞출 것" 네 칸에
+        // "안에 든 파일"이 줄지 않고 드는 폭이다 — 시안 폭(1080)에서도 미리 보기가 320보다 조금 좁아진다.
+        constexpr float form_min_width { 540.0f };
+        constexpr float list_min_width { 200.0f };
+        constexpr float preview_min_width { 190.0f };
+        // 목록 열이 이보다 좁으면 도구 막대의 "조건 추가"를 아이콘만 둔다. 글자 단추와 아이콘 넷이 드는 폭이다.
+        constexpr float list_text_add_width { 240.0f };
+        constexpr float field_gap { 8.0f };
+        constexpr float field_height { 28.0f };
+        constexpr float hint_gap { 3.0f };
+        constexpr float hint_height { 16.0f };
+        constexpr float note_height { 50.0f };
+        constexpr float category_width { 200.0f };
+        constexpr float builtin_toolbar_height { 38.0f };
+        constexpr float builtin_row_height { 24.0f };
+        constexpr float search_width { 220.0f };
+        constexpr float search_height { 26.0f };
+
+        constexpr std::u8string_view priority_tip { u8"앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다." };
+        constexpr std::u8string_view priority_name { u8"우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다" };
+        constexpr std::u8string_view lock_tip { u8"보호(P) 규칙은 끌 수 없습니다" };
+        constexpr std::u8string_view guess_tip { u8"마커 없이 이름·위치로 짐작한 판정입니다. 같은 곳에 맞는 산출물 조건이 있으면 조건이 앞섭니다." };
+
+        [[nodiscard]] SkRect to_sk(const luil::rect_f& box) noexcept
+        {
+            return SkRect::MakeXYWH(box.x, box.y, box.width, box.height);
+        }
+
+        [[nodiscard]] theme_color secondary_color()
+        {
+            return [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; };
+        }
+
+        // 글과 그 뒤로 가는 1px 가름줄이다("잡힌 항목의 판정 ────").
+        class sub_header final : public luil::ui_element
+        {
+        public:
+            sub_header(std::u8string owner, std::u8string text)
+                : ui_element({ kind_label, std::move(owner) })
+                , text_ { std::move(text) }
+            {
+                set_hit_opaque(false);
+            }
+
+            void arrange(const luil::arrange_context& context) override
+            {
+                set_bounds(context.slot);
+            }
+
+            void draw(luil::draw_context& context, const luil::interaction_snapshot&) const override
+            {
+                const luil::rect_f box { bounds() };
+                const luil::rect_f text { luil::draw_text_block(context, text_, box, { .font = { .size = 11.0f } }, luil::solid_paint(context.palette.secondary_foreground)) };
+                const float left { text.x + text.width + 8.0f * context.scale };
+                if (left < box.x + box.width)
+                    context.canvas.drawRect(SkRect::MakeXYWH(left, box.y + box.height / 2.0f, box.x + box.width - left, context.scale), luil::solid_paint(context.palette.divider));
+            }
+
+            [[nodiscard]] luil::access_info accessibility() const override
+            {
+                return { .role = luil::access_role::static_text, .name = text_ };
+            }
+
+        private:
+            std::u8string text_ {};
+        };
+
+        // 미리 보기의 비율 막대다(6px, 앞 칸 = 새로 후보가 되는 크기).
+        class ratio_bar final : public luil::ui_element
+        {
+        public:
+            ratio_bar(std::u8string owner, const double fraction)
+                : ui_element({ kind_mark, std::move(owner) })
+                , fraction_ { static_cast<float>(std::clamp(fraction, 0.0, 1.0)) }
+            {
+                set_hit_opaque(false);
+            }
+
+            void arrange(const luil::arrange_context& context) override
+            {
+                set_bounds(context.slot);
+            }
+
+            void draw(luil::draw_context& context, const luil::interaction_snapshot&) const override
+            {
+                const luil::rect_f box { bounds() };
+                const float radius { box.height / 2.0f };
+                context.canvas.drawRRect(SkRRect::MakeRectXY(to_sk(box), radius, radius), luil::solid_paint(context.palette.input_background));
+                if (fraction_ <= 0.0f)
+                    return;
+                const SkRect fill { SkRect::MakeXYWH(box.x, box.y, std::max(box.height, box.width * fraction_), box.height) };
+                context.canvas.drawRRect(SkRRect::MakeRectXY(fill, radius, radius), luil::solid_paint(category_accent(display_class::candidate, context.theme, context.palette)));
+            }
+
+            [[nodiscard]] luil::access_info accessibility() const override
+            {
+                return { .role = luil::access_role::image, .name = u8"맞는 곳 가운데 새로 후보가 되는 비율 " + format_percent(static_cast<std::uint64_t>(fraction_ * 1000.0f), 1000) };
+            }
+
+        private:
+            float fraction_ { 0.0f };
+        };
+
+        // 조건·예외 목록 줄의 내용이다(스위치 오른쪽 두 줄). 누름은 그 아래의 목록 행이 받는다.
+        struct list_row_model
+        {
+            std::u8string key {};
+            std::u8string title {};
+            bool mono_title { false };
+            std::u8string id {};
+            std::u8string detail {};
+            std::u8string count {};
+            bool warn { false };
+            bool enabled { true };
+            bool dirty { false };
+        };
+
+        class list_row_view final : public luil::ui_element
+        {
+        public:
+            explicit list_row_view(list_row_model model)
+                : ui_element({ kind_cell, u8"rules-row-view:" + model.key })
+                , model_ { std::move(model) }
+            {
+                set_hit_opaque(false);
+            }
+
+            void arrange(const luil::arrange_context& context) override
+            {
+                set_bounds(context.slot);
+            }
+
+            void draw(luil::draw_context& context, const luil::interaction_snapshot&) const override
+            {
+                const float scale { context.scale };
+                const luil::rect_f box { bounds() };
+                const luil::ui_color_palette& palette { context.palette };
+                const float line { 18.0f * scale };
+                const float top { box.y + (box.height - line * 2.0f) / 2.0f };
+                const luil::rect_f first { box.x, top, box.width, line };
+                const luil::rect_f second { box.x, top + line, box.width, line };
+
+                // 첫 줄: 이름(예외는 고정폭 패턴) · 점 · 오른쪽 끝 ID.
+                const luil::text_block_style id_style { .font = { .size = 11.0f, .face = luil::text_layout_face::code }, .align = luil::text_align::end };
+                const luil::rect_f id_box { luil::draw_text_block(context, model_.id, first, id_style, luil::solid_paint(palette.secondary_foreground)) };
+                const float title_right { id_box.x - 8.0f * scale };
+                const luil::text_font title_font {
+                    .size = 12.0f
+                    , .face = model_.mono_title ? luil::text_layout_face::code : luil::text_layout_face::ui
+                    , .weight = model_.enabled && model_.mono_title == false ? luil::font_weight::semibold : luil::font_weight::regular
+                };
+                const float dot { model_.dirty ? 12.0f * scale : 0.0f };
+                const luil::rect_f title_box {
+                    luil::draw_text_block(context, model_.title, { first.x, first.y, std::max(0.0f, title_right - first.x - dot), line }
+                        , { .font = title_font }
+                        , luil::solid_paint(model_.enabled ? palette.primary_foreground : palette.secondary_foreground)
+                    )
+                };
+                if (model_.dirty)
+                {
+                    const float size { 6.0f * scale };
+                    const SkRect mark { SkRect::MakeXYWH(title_box.x + title_box.width + 6.0f * scale, first.y + (line - size) / 2.0f, size, size) };
+                    context.canvas.drawRRect(SkRRect::MakeRectXY(mark, size / 2.0f, size / 2.0f), luil::solid_paint(palette.accent));
+                }
+
+                // 둘째 줄: "종류 · 패턴"(예외는 "종류 · 메모") · 오른쪽 끝 "N곳 · 크기"/"꺼짐"/"맞는 곳 없음".
+                const luil::text_block_style small { .font = { .size = 11.0f }, .align = luil::text_align::end };
+                const luil::rect_f count_box { luil::draw_text_block(context, model_.count, second, small, luil::solid_paint(model_.warn ? palette.warning_accent : palette.secondary_foreground)) };
+                const float detail_right { count_box.width > 0.0f ? count_box.x - 8.0f * scale : second.x + second.width };
+                luil::draw_text_block(context, model_.detail, { second.x, second.y, std::max(0.0f, detail_right - second.x), line }
+                    , { .font = { .size = 11.0f } }
+                    , luil::solid_paint(palette.secondary_foreground)
+                );
+            }
+
+            [[nodiscard]] luil::access_info accessibility() const override
+            {
+                // 행(목록 항목)의 이름이 모두 말한다.
+                return {};
+            }
+
+        private:
+            list_row_model model_ {};
+        };
+
+        // 미리 보기 줄이다: 글리프 · 고정폭 경로(가운데 줄임) · 크기 · 오른쪽 글. 저장한 것만 누를 수 있다.
+        class preview_row_view final : public luil::ui_element
+        {
+        public:
+            preview_row_view(rules_preview_row row, const bool clickable)
+                : ui_element({ kind_cell, u8"rules-preview:" + row.key })
+                , row_ { std::move(row) }
+            {
+                set_tooltip(row_.tooltip);
+                if (clickable)
+                {
+                    set_cursor(luil::ui_cursor::hand);
+                    set_action(luil::ui_trigger::left_click, luil::make_message_action(rules_reveal_intent { row_.key }));
+                }
+                else
+                {
+                    set_hit_opaque(true);
+                }
+                clickable_ = clickable;
+            }
+
+            void arrange(const luil::arrange_context& context) override
+            {
+                set_bounds(context.slot);
+            }
+
+            void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override
+            {
+                const float scale { context.scale };
+                const luil::rect_f box { bounds() };
+                const luil::ui_color_palette& palette { context.palette };
+                if (clickable_ && interaction.hovered == id())
+                    context.canvas.drawRRect(SkRRect::MakeRectXY(to_sk(box), 3.0f * scale, 3.0f * scale), luil::solid_paint(palette.button_hover_background));
+
+                const bool dim { row_.mark == rules_preview_mark::other_rule || row_.mark == rules_preview_mark::released };
+                if (context.codicon_typeface != nullptr)
+                {
+                    const SkFont font { sk_ref_sp(context.codicon_typeface), 14.0f * scale };
+                    luil::draw_centered_glyph(context.canvas, glyph(), { box.x, box.y, 16.0f * scale, box.height }, font, luil::solid_paint(glyph_color(context)));
+                }
+                // 상태 글 자리는 60이다. "수동 파일 의심"처럼 더 긴 글은 그만큼 왼쪽으로 늘리고 경로가 줄어든다.
+                const float tag_room { preview_tag_width * 1.8f * scale };
+                const luil::rect_f tag_box {
+                    luil::draw_text_block(context, row_.tag, { box.x + box.width - tag_room, box.y, tag_room, box.height }
+                        , { .font = { .size = 11.0f }, .align = luil::text_align::end }
+                        , luil::solid_paint(row_.mark == rules_preview_mark::suspect ? palette.warning_accent : palette.secondary_foreground)
+                    )
+                };
+                const float tag_left { std::min(box.x + box.width - preview_tag_width * scale, tag_box.x - 6.0f * scale) };
+                const float size_left { tag_left - preview_size_width * scale };
+                luil::draw_text_block(context, format_bytes(row_.bytes), { size_left, box.y, preview_size_width * scale, box.height }
+                    , { .font = { .size = 12.0f }, .align = luil::text_align::end }
+                    , luil::solid_paint(dim ? palette.secondary_foreground : palette.primary_foreground)
+                );
+                const float path_left { box.x + 22.0f * scale };
+                luil::draw_text_block(context, row_.path, { path_left, box.y, std::max(0.0f, size_left - path_left - 6.0f * scale), box.height }
+                    , { .font = { .size = 11.0f, .face = luil::text_layout_face::code }, .elide = luil::text_elide::middle }
+                    , luil::solid_paint(dim ? palette.secondary_foreground : palette.primary_foreground)
+                );
+            }
+
+            [[nodiscard]] luil::access_info accessibility() const override
+            {
+                return {
+                    .role = clickable_ ? luil::access_role::button : luil::access_role::list_item
+                    , .name = row_.path + u8", " + format_bytes(row_.bytes) + u8", " + row_.tag
+                };
+            }
+
+        private:
+            [[nodiscard]] char32_t glyph() const noexcept
+            {
+                switch (row_.mark)
+                {
+                case rules_preview_mark::checked:
+                    return luil::codicons::icon_check;
+                case rules_preview_mark::unchecked:
+                    return luil::codicons::icon_circle_outline;
+                case rules_preview_mark::suspect:
+                    return luil::codicons::icon_warning;
+                case rules_preview_mark::other_rule:
+                    return luil::codicons::icon_law;
+                case rules_preview_mark::protect:
+                    return luil::codicons::icon_lock;
+                case rules_preview_mark::split:
+                    return luil::codicons::icon_package;
+                case rules_preview_mark::released:
+                    return luil::codicons::icon_circle_slash;
+                }
+                return luil::codicons::icon_circle_outline;
+            }
+
+            [[nodiscard]] luil::ui_color glyph_color(const luil::draw_context& context) const
+            {
+                switch (row_.mark)
+                {
+                case rules_preview_mark::checked:
+                    return context.palette.accent;
+                case rules_preview_mark::suspect:
+                    return context.palette.warning_accent;
+                case rules_preview_mark::split:
+                    return category_accent(display_class::certain, context.theme, context.palette);
+                default:
+                    return context.palette.secondary_foreground;
+                }
+            }
+
+            rules_preview_row row_ {};
+            bool clickable_ { false };
+        };
+
+        // 쌓은 높이를 함께 센다. modal_host·scroll_area는 내용 높이를 받아야 한다.
+        class column_builder
+        {
+        public:
+            explicit column_builder(std::unique_ptr<luil::stack_element> column)
+                : column_ { std::move(column) }
+            {
+            }
+
+            void add(std::unique_ptr<luil::ui_element> element, const float length)
+            {
+                column_->add(std::move(element), length);
+                height_ += length;
+            }
+
+            void gap(const float length)
+            {
+                column_->add_gap(length);
+                height_ += length;
+            }
+
+            [[nodiscard]] float height() const noexcept
+            {
+                return height_;
+            }
+
+            [[nodiscard]] std::unique_ptr<luil::stack_element> take()
+            {
+                return std::move(column_);
+            }
+
+        private:
+            std::unique_ptr<luil::stack_element> column_ {};
+            float height_ { 0.0f };
+        };
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> bordered(std::u8string owner, std::unique_ptr<luil::ui_element> content, const luil::panel_border_sides sides, const bool window_background = false)
+        {
+            luil::panel_config config {};
+            config.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
+            config.border_sides = sides;
+            if (window_background)
+                config.background = [](const luil::ui_color_palette& palette) { return palette.window_background; };
+            auto panel { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, std::move(owner) }, std::move(config)) };
+            panel->set_content(std::move(content));
+            return panel;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> hint_label(std::u8string owner, std::u8string text, const bool warning = false)
+        {
+            if (warning)
+            {
+                return std::make_unique<colored_text>(luil::ui_element_id { kind_label, std::move(owner) }, std::move(text), 11.0f, luil::text_align::start
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
+                );
+            }
+            return make_label(std::move(owner), std::move(text), 11.0f, luil::label_color_role::dim);
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> icon_button(std::u8string owner, const char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, const bool enabled)
+        {
+            auto button { make_icon_button(std::move(owner), glyph, std::move(tooltip), std::move(action), enabled) };
+            button->set_access_name(std::move(name));
+            return button;
+        }
+
+        // 라벨 열(field_label_width) + 칸이다. hint가 있으면 칸 아래 3에 한 줄을 둔다.
+        struct sized_element
+        {
+            std::unique_ptr<luil::ui_element> element {};
+            float height { 0.0f };
+        };
+
+        // 폼 줄을 그 높이와 함께 담는다. 높이를 인자 평가 순서에 맡기지 않으려고 한 값으로 받는다.
+        void add_field(column_builder& form, sized_element field)
+        {
+            form.add(std::move(field.element), field.height);
+        }
+
+        void add_field(luil::stack_element& form, sized_element field)
+        {
+            form.add(std::move(field.element), field.height);
+        }
+
+        // 이름 칸(폴더 이름·파일 이름·안에 든 파일)에 경로 구분자를 쓴 오류다. 힌트 자리에 "상대 경로로 바꾸기" 링크를 둔다(design.md 패턴 검사).
+        [[nodiscard]] bool needs_relative_link(const user_match_kind kind, const std::u8string& pattern)
+        {
+            return kind != user_match_kind::relative_path && pattern.find_first_of(u8"\\/") != std::u8string::npos;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> relative_link()
+        {
+            auto row { make_row(u8"rules-pattern-hint-row", 0.0f) };
+            auto link { make_text_button(u8"rules-to-relative", u8"상대 경로로 바꾸기", luil::text_button_visual::link, 0, luil::make_message_action(rules_set_kind_intent { user_match_kind::relative_path })) };
+            link->set_cursor(luil::ui_cursor::hand);
+            link->set_tooltip(u8"맞출 것을 상대 경로로 바꿉니다. 패턴은 그대로 둡니다");
+            row->add_fit(std::move(link));
+            row->add_flexible_gap();
+            return row;
+        }
+
+        [[nodiscard]] sized_element field_row(const std::u8string& owner, std::u8string label, std::unique_ptr<luil::ui_element> control, const float control_height, std::unique_ptr<luil::ui_element> hint)
+        {
+            auto column { make_column(owner + u8"-field", 0.0f) };
+            auto row { make_row(owner + u8"-row", field_gap) };
+            // 라벨이 없는 줄(처음부터 체크)은 빈 글 대신 자리만 비운다. 빈 Text가 보조 기술에 서지 않게 한다.
+            if (label.empty())
+                row->add_gap(field_label_width);
+            else
+                row->add(make_label(owner + u8"-label", std::move(label), 12.0f, luil::label_color_role::dim), { .length = field_label_width, .cross_length = field_height });
+            row->add_flexible(std::move(control));
+            const float row_height { std::max(control_height, field_height) };
+            column->add(std::move(row), row_height);
+            float height { row_height };
+            if (hint != nullptr)
+            {
+                column->add_gap(hint_gap);
+                auto hint_row { make_row(owner + u8"-hint-row", 0.0f) };
+                hint_row->add_gap(field_label_width + field_gap);
+                hint_row->add_flexible(std::move(hint));
+                column->add(std::move(hint_row), hint_height);
+                height += hint_gap + hint_height;
+            }
+            return { std::move(column), height };
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_switch(std::u8string owner, std::u8string name, const bool on, luil::ui_action toggle, std::u8string tooltip = {})
+        {
+            luil::check_config config {};
+            config.owner = std::move(owner);
+            config.style = luil::check_style::toggle_switch;
+            config.checked = on;
+            config.toggle = std::move(toggle);
+            config.tooltip = std::move(tooltip);
+            auto element { std::make_unique<luil::check_element>(std::move(config)) };
+            element->set_access_name(std::move(name));
+            return element;
+        }
+
+        [[nodiscard]] std::u8string kind_value(const user_match_kind kind)
+        {
+            switch (kind)
+            {
+            case user_match_kind::folder_name:
+                return u8"folder";
+            case user_match_kind::file_name:
+                return u8"file";
+            case user_match_kind::relative_path:
+                return u8"path";
+            case user_match_kind::contains_file:
+                return u8"contains";
+            }
+            return u8"folder";
+        }
+
+        [[nodiscard]] user_match_kind kind_from(const std::u8string& value)
+        {
+            if (value == u8"file")
+                return user_match_kind::file_name;
+            if (value == u8"path")
+                return user_match_kind::relative_path;
+            if (value == u8"contains")
+                return user_match_kind::contains_file;
+            return user_match_kind::folder_name;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> kind_choice(const user_match_kind kind)
+        {
+            luil::choice_group_config config {};
+            config.owner = u8"rules-kind";
+            config.style = luil::choice_style::toggle;
+            config.width = luil::choice_width::fill;
+            config.items = {
+                { .value = u8"folder", .label = u8"폴더 이름" }
+                , { .value = u8"file", .label = u8"파일 이름" }
+                , { .value = u8"path", .label = u8"상대 경로" }
+                , { .value = u8"contains", .label = u8"안에 든 파일" }
+            };
+            config.selected = kind_value(kind);
+            config.select = [](const std::u8string& value) { return luil::make_app_action(rules_set_kind_intent { kind_from(value) }); };
+            config.name = u8"맞출 것";
+            return std::make_unique<luil::choice_group_element>(std::move(config));
+        }
+
+        [[nodiscard]] std::u8string kind_hint(const user_match_kind kind, const bool exclusion)
+        {
+            if (exclusion)
+            {
+                switch (kind)
+                {
+                case user_match_kind::folder_name:
+                    return u8"이름이 패턴과 맞는 폴더와 그 아래 전부를 보호합니다.";
+                case user_match_kind::file_name:
+                    return u8"이름이 패턴과 맞는 파일을 보호합니다.";
+                case user_match_kind::relative_path:
+                    return u8"이 경로의 폴더·파일과 그 아래 전부를 보호합니다.";
+                case user_match_kind::contains_file:
+                    return u8"바로 아래에 이름이 맞는 것이 있는 폴더와 그 아래 전부를 보호합니다.";
+                }
+                return {};
+            }
+            switch (kind)
+            {
+            case user_match_kind::folder_name:
+                return u8"폴더 자기 이름이 패턴과 맞으면 그 폴더를 통째로 후보로 냅니다.";
+            case user_match_kind::file_name:
+                return u8"이름이 패턴과 맞는 파일을 하나씩 후보로 냅니다.";
+            case user_match_kind::relative_path:
+                return u8"작업 영역 루트부터의 경로가 통째로 맞는 폴더·파일을 후보로 냅니다.";
+            case user_match_kind::contains_file:
+                return u8"바로 아래에 이름이 맞는 파일이나 폴더가 있는 폴더를 후보로 냅니다.";
+            }
+            return {};
+        }
+
+        [[nodiscard]] std::u8string pattern_placeholder(const user_match_kind kind)
+        {
+            switch (kind)
+            {
+            case user_match_kind::folder_name:
+                return u8"예: out, cmake-build-*";
+            case user_match_kind::file_name:
+                return u8"예: *.pdb, *.ilk";
+            case user_match_kind::relative_path:
+                return u8"예: tools\\*\\bin, **\\generated";
+            case user_match_kind::contains_file:
+                return u8"예: *.tlog, .build-marker";
+            }
+            return {};
+        }
+
+        [[nodiscard]] std::u8string pattern_hint(const user_match_kind kind)
+        {
+            std::u8string text { u8"* 여러 글자 · ? 한 글자 · 대소문자를 가리지 않습니다" };
+            if (kind == user_match_kind::relative_path)
+                text += u8" · ** 폴더 여러 단계";
+            return text;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> scope_choice(const bool this_workspace, const bool available)
+        {
+            luil::choice_group_config config {};
+            config.owner = u8"rules-scope";
+            config.style = luil::choice_style::toggle;
+            config.width = luil::choice_width::fill;
+            config.items = {
+                { .value = u8"all", .label = u8"모든 작업 영역" }
+                , { .value = u8"this", .label = u8"이 작업 영역" }
+            };
+            config.selected = this_workspace ? u8"this" : u8"all";
+            config.select = [](const std::u8string& value) { return luil::make_app_action(rules_set_scope_intent { value == u8"this" }); };
+            config.name = u8"적용 범위";
+            auto element { std::make_unique<luil::choice_group_element>(std::move(config)) };
+            // 연 작업 영역이 없고 이미 묶인 범위도 없으면 "이 작업 영역"이 가리킬 곳이 없다.
+            element->set_enabled(available || this_workspace);
+            return element;
+        }
+
+        // 대소문자와 끝 구분자를 가리지 않고 같은 폴더인지 본다.
+        [[nodiscard]] bool same_folder(const std::u8string& left, const std::u8string& right)
+        {
+            return same_path(to_wide(left), to_wide(right));
+        }
+
+        // 적용 범위 줄이다. 다른 작업 영역으로 묶인 항목은 선택 묶음 대신 "범위: <경로>"와 "모든 작업 영역으로 바꾸기"를 보인다.
+        // 그렇지 않으면 "모든 작업 영역 / 이 작업 영역"이고 힌트가 이 작업 영역의 경로다.
+        // item은 그 항목의 미리 보기다(없으면 세는 중이거나 연 곳이 없다). opened는 작업 영역이나 폴더를 열었는가다.
+        [[nodiscard]] sized_element scope_row(const std::u8string& bound, const std::u8string& scope, const rules_item_preview* const item, const bool opened)
+        {
+            if (bound.empty() == false && (scope.empty() || same_folder(bound, scope) == false))
+            {
+                // 경로는 길 수 있다. 남는 자리를 경로가 갖고 끝을 줄여, 바꾸기 링크가 늘 보이게 한다.
+                auto row { make_row(u8"rules-scope-other", 8.0f) };
+                auto path { make_label(u8"rules-scope-bound", u8"범위: " + bound, 12.0f, luil::label_color_role::primary) };
+                path->set_tooltip(bound);
+                row->add_flexible(std::move(path));
+                auto link { make_text_button(u8"rules-scope-all", u8"모든 작업 영역으로 바꾸기", luil::text_button_visual::link, 0, luil::make_message_action(rules_set_scope_intent { false })) };
+                link->set_cursor(luil::ui_cursor::hand);
+                row->add_fit(std::move(link));
+                // 쓰이는지는 미리 보기(분류기와 같은 범위 규칙)가 안다. 폴더 열기 안의 작업 영역이나 연 곳을 품은 범위의 예외는
+                // 지금 연 곳에서도 쓰인다 — "쓰이지 않습니다"라고 하면 틀린다.
+                std::u8string_view hint {};
+                if (item != nullptr)
+                    hint = item->out_of_scope ? u8"지금 연 곳에는 쓰이지 않습니다" : u8"지금 연 곳에서는 이 범위 안에서만 쓰입니다";
+                else
+                    hint = opened ? u8"다른 작업 영역의 항목입니다" : u8"다른 작업 영역의 항목입니다. 그 작업 영역을 열었을 때만 쓰입니다";
+                return field_row(u8"rules-scope", u8"적용 범위", std::move(row), field_height
+                    , hint_label(u8"rules-scope-hint", std::u8string { hint })
+                );
+            }
+            const bool this_workspace { bound.empty() == false };
+            const std::u8string shown { this_workspace ? bound : scope };
+            std::u8string hint {};
+            if (shown.empty() == false)
+                hint = u8"이 작업 영역 = " + shown;
+            else if (opened)
+                hint = u8"여러 작업 영역을 보는 중입니다 — 그 안을 고른 뒤 열면 묶을 수 있습니다";
+            else
+                hint = u8"작업 영역을 열면 그 작업 영역으로 묶을 수 있습니다";
+            return field_row(u8"rules-scope", u8"적용 범위", scope_choice(this_workspace, scope.empty() == false), luil::choice_toggle_height
+                , hint_label(u8"rules-scope-hint", std::move(hint))
+            );
+        }
+
+        [[nodiscard]] std::u8string count_text(const rules_item_preview& item)
+        {
+            if (item.count == 0)
+                return {};
+            return format_count(item.count) + u8"곳 · " + format_bytes(item.bytes);
+        }
+
+        // 목록 줄 오른쪽 끝 글이다. 미리 보기가 아직 없으면(작업 영역 없음·세는 중) 비운다.
+        [[nodiscard]] std::pair<std::u8string, bool> list_count(const rules_editor_state& editor, const std::u8string& id, const bool enabled, const bool has_result)
+        {
+            if (enabled == false)
+                return { u8"꺼짐", false };
+            if (has_result == false || editor.preview == nullptr)
+                return { {}, false };
+            const auto found { editor.preview->items.find(id) };
+            if (found == editor.preview->items.end())
+                return { {}, false };
+            if (found->second.count == 0)
+                return { u8"맞는 곳 없음", true };
+            return { count_text(found->second), false };
+        }
+
+        [[nodiscard]] const rules_item_preview* item_preview(const rules_editor_state& editor, const std::u8string& id)
+        {
+            if (editor.preview == nullptr)
+                return nullptr;
+            const auto found { editor.preview->items.find(id) };
+            return found == editor.preview->items.end() ? nullptr : &found->second;
+        }
+
+        [[nodiscard]] rules_tab next_tab(const rules_tab tab, const bool back)
+        {
+            const int index { static_cast<int>(tab) };
+            return static_cast<rules_tab>((index + (back ? 2 : 1)) % 3);
+        }
+
+        // ── 탭 줄 ──────────────────────────────────────────────
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_priority_strip(const rules_tab tab, const bool narrow)
+        {
+            const int me { tab == rules_tab::conditions ? 3 : (tab == rules_tab::exclusions ? 0 : 2) };
+            auto row { make_row(u8"rules-priority", 4.0f) };
+            row->add_flexible_gap();
+            // 좁은 창에서는 머리 "우선순위"를 뺀다. 뜻은 끝의 ⓘ(접근 이름·툴팁)가 그대로 말한다.
+            if (narrow == false)
+                row->add_fit(make_label(u8"rules-priority-label", u8"우선순위", 11.0f, luil::label_color_role::dim));
+            const std::array<std::u8string_view, 4> parts { u8"예외 폴더", u8"보호 규칙", u8"기본 규칙", u8"산출물 조건" };
+            for (std::size_t index { 0 }; index < parts.size(); ++index)
+            {
+                const bool current { static_cast<int>(index) == me };
+                const std::u8string owner { u8"rules-priority-" + format_count(index) };
+                if (index > 0)
+                {
+                    row->add(std::make_unique<glyph_mark>(owner + u8"-arrow", luil::codicons::icon_chevron_right, 12.0f, secondary_color())
+                        , { .length = 12.0f, .cross_length = 16.0f }
+                    );
+                }
+                theme_color background { current
+                    ? theme_color { [](const luil::ui_color_palette& palette, luil::color_theme) { return luil::with_alpha(palette.accent, 0.18f); } }
+                    : theme_color { [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; } }
+                };
+                row->add_fit(std::make_unique<pill_badge>(owner, std::u8string { parts[index] }, std::move(background)
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
+                ));
+            }
+            auto info { std::make_unique<glyph_mark>(u8"rules-priority-info", luil::codicons::icon_info, 14.0f, secondary_color(), std::u8string { priority_name }) };
+            info->set_tooltip(std::u8string { priority_tip });
+            info->set_hit_opaque(true);
+            row->add(std::move(info), { .length = 18.0f, .cross_length = 18.0f });
+            return row;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_tabs(const rules_editor_state& editor, const float width)
+        {
+            // 창이 좁으면(대화상자 < 1000) 탭을 줄이고 우선순위 띠의 머리를 뺀다. 그대로면 띠 끝 ⓘ가 대화상자 밖으로 밀린다.
+            const bool narrow { width < narrow_dialog_width };
+            const float tabs_width { narrow ? narrow_tab_width : tab_width };
+            const user_rule_set& draft { editor.draft };
+            // 설정의 요약 칸과 같은 셈이다(summarize_rules).
+            const rules_summary summary { summarize_rules(draft) };
+            const std::size_t rules_off { summary.conditions_off };
+            const std::size_t exclusions_off { summary.exclusions_off };
+            const std::size_t builtin_off { summary.builtin_off };
+            const auto off_text = [](const std::size_t off)
+            {
+                return off == 0 ? std::u8string {} : u8" · " + format_count(off) + u8"개 꺼짐";
+            };
+
+            luil::tab_bar_config config {};
+            config.owner = u8"rules-tabs";
+            config.tab_width = tabs_width;
+            config.middle_click_close = false;
+            luil::tab_item conditions { .key = u8"conditions", .label = u8"산출물 조건", .icon = luil::codicons::icon_checklist };
+            conditions.badge = luil::tab_badge { .text = format_count(draft.rules.size()), .tone = luil::badge_tone::neutral, .description = u8"조건 " + format_count(draft.rules.size()) + u8"개" + off_text(rules_off) };
+            luil::tab_item exclusions { .key = u8"exclusions", .label = u8"예외 폴더", .icon = luil::codicons::icon_shield };
+            exclusions.badge = luil::tab_badge { .text = format_count(draft.exclusions.size()), .tone = luil::badge_tone::neutral, .description = u8"예외 " + format_count(draft.exclusions.size()) + u8"개" + off_text(exclusions_off) };
+            luil::tab_item builtin { .key = u8"builtin", .label = u8"기본 규칙", .icon = luil::codicons::icon_package };
+            if (builtin_off > 0)
+            {
+                builtin.badge = luil::tab_badge {
+                    .text = format_count(builtin_off) + u8"개 꺼짐"
+                    , .tone = luil::badge_tone::warning
+                    , .description = u8"끌 수 있는 기본 규칙 14개 가운데 " + format_count(builtin_off) + u8"개를 껐습니다"
+                };
+            }
+            config.items = { std::move(conditions), std::move(exclusions), std::move(builtin) };
+            config.selected = editor.tab == rules_tab::conditions ? u8"conditions" : (editor.tab == rules_tab::exclusions ? u8"exclusions" : u8"builtin");
+            config.select = [](const std::u8string& key)
+            {
+                const rules_tab tab { key == u8"exclusions" ? rules_tab::exclusions : (key == u8"builtin" ? rules_tab::builtin : rules_tab::conditions) };
+                return luil::make_app_action(rules_tab_intent { tab });
+            };
+            auto bar { std::make_unique<luil::tab_bar_element>(std::move(config)) };
+            bar->set_access_name(u8"규칙 종류");
+
+            auto row { make_row(u8"rules-tabs-row", 8.0f, luil::edge_insets { 8.0f, 0.0f, 12.0f, 0.0f }) };
+            row->add(std::move(bar), { .length = tabs_width * 3.0f + 12.0f, .cross_length = tabs_height });
+            row->add_flexible(make_priority_strip(editor.tab, narrow));
+            return bordered(u8"rules-tabs-panel", std::move(row), { .top = false, .right = false, .bottom = true, .left = false });
+        }
+
+        // ── 목록 열 ──────────────────────────────────────────────
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_item_list(const app_state& state, const rules_editor_state& editor, const bool exclusions)
+        {
+            const user_rule_set& saved { state.settings.user_rules };
+            const bool has_result { state.result != nullptr && state.stage == app_stage::main };
+            auto models { std::make_shared<std::vector<list_row_model>>() };
+            std::vector<luil::virtual_list_item> items {};
+            const auto push = [&](list_row_model model, std::u8string name)
+            {
+                std::u8string label { std::move(name) + u8", " + model.id + u8", " + model.detail };
+                if (model.count.empty() == false)
+                    label += u8", " + model.count;
+                if (model.dirty)
+                    label += u8", 저장하지 않은 변경";
+                items.push_back({ .key = model.key, .label = std::move(label) });
+                models->push_back(std::move(model));
+            };
+            if (exclusions)
+            {
+                for (const user_exclusion& item : editor.draft.exclusions)
+                {
+                    auto [count, warn] { list_count(editor, item.id, item.enabled, has_result) };
+                    const std::u8string title { item.pattern.empty() ? item.id : item.pattern };
+                    push({
+                        .key = item.id
+                        , .title = title
+                        , .mono_title = true
+                        , .id = item.id
+                        , .detail = std::u8string { user_match_kind_name(item.kind) } + (item.note.empty() ? std::u8string {} : u8" · " + item.note)
+                        , .count = std::move(count)
+                        , .warn = warn
+                        , .enabled = item.enabled
+                        , .dirty = rule_item_dirty(saved, editor.draft, item.id)
+                    }, title);
+                }
+            }
+            else
+            {
+                for (const user_artifact_rule& item : editor.draft.rules)
+                {
+                    auto [count, warn] { list_count(editor, item.id, item.enabled, has_result) };
+                    const std::u8string title { rule_display_name(item) };
+                    push({
+                        .key = item.id
+                        , .title = title
+                        , .id = item.id
+                        , .detail = std::u8string { user_match_kind_name(item.kind) } + u8" · " + item.pattern
+                        , .count = std::move(count)
+                        , .warn = warn
+                        , .enabled = item.enabled
+                        , .dirty = rule_item_dirty(saved, editor.draft, item.id)
+                    }, title);
+                }
+            }
+
+            const std::u8string owner { exclusions ? rules_exclusion_list_owner : rules_list_owner };
+            const std::u8string selected { exclusions ? editor.selected_exclusion : editor.selected_rule };
+            const rules_tab tab { exclusions ? rules_tab::exclusions : rules_tab::conditions };
+            luil::virtual_list_config config {};
+            config.owner = owner;
+            config.items = std::move(items);
+            config.selected = selected;
+            config.cursor = selected;
+            config.row_height = list_row_height;
+            config.scroll_offset = editor.list_scroll;
+            config.overscan = 2;
+            config.build_row = [models, owner, tab](const luil::virtual_list_item&, const std::size_t index, bool) -> std::unique_ptr<luil::ui_element>
+            {
+                if (index >= models->size())
+                    return nullptr;
+                const list_row_model& model { (*models)[index] };
+                auto row { make_row(u8"rules-row:" + model.key, 10.0f, luil::edge_insets::symmetric(8.0f, 0.0f)) };
+                auto toggle {
+                    make_switch(u8"rules-enabled:" + model.key, model.title + u8" 켜짐", model.enabled
+                        , luil::make_message_action(rules_set_enabled_intent { tab, model.key, model.enabled == false })
+                        , tab == rules_tab::conditions ? u8"끄면 이 조건은 판정하지 않습니다" : u8"끄면 이 예외는 보호하지 않습니다"
+                    )
+                };
+                // 눌러도 초점은 목록에 남긴다 — 스위치가 초점을 가져가면 그 뒤의 ↑↓·Alt+↑가 목록의 것이 아니다.
+                toggle->set_tab_stop(false);
+                toggle->set_pointer_focus_target({ luil::ui_element_kind::virtual_list, owner });
+                row->add(std::move(toggle), { .length = luil::check_switch_width, .cross_length = luil::check_switch_height });
+                row->add_flexible(std::make_unique<list_row_view>(model));
+                return row;
+            };
+            config.select = [tab](const std::u8string& key) { return luil::make_app_action(rules_select_intent { tab, key }); };
+            config.move = [tab](const std::u8string& key) { return luil::make_app_action(rules_select_intent { tab, key }); };
+            config.scroll = [](const float delta) { return luil::make_app_action(rules_scroll_intent { rules_scroll_target::list, delta }); };
+            config.scroll_to = [](const float offset) { return luil::make_app_action(rules_scroll_intent { rules_scroll_target::list, offset, true }); };
+            auto list { std::make_unique<luil::virtual_list_element>(std::move(config)) };
+            list->set_access_name(exclusions ? u8"예외 폴더" : u8"산출물 조건");
+            // 목록의 키다(design.md 목록 키). 수식 키 없는 ↑↓는 목록이 커서를 옮긴다.
+            //  - Alt+↑↓는 고른 조건의 순서를 바꾼다(창의 "위로"(Alt+↑)로 흐르지 않는다).
+            //  - Delete 지우기, Ctrl+N 더하기, Ctrl+D 복제, Space 켜고 끄기.
+            list->set_key_handler([tab, selected](const luil::key_pressed_event& event) -> std::optional<std::vector<luil::input_action>>
+            {
+                const bool plain { event.control == false && event.alt == false && event.shift == false };
+                if (event.alt && event.control == false && (event.key == luil::key_code::arrow_up || event.key == luil::key_code::arrow_down))
+                {
+                    if (tab != rules_tab::conditions)
+                        return std::vector<luil::input_action> {};
+                    return std::vector<luil::input_action> { luil::make_app_action(rules_move_intent { event.key == luil::key_code::arrow_up ? -1 : 1 }) };
+                }
+                if (plain && event.key == luil::key_code::delete_forward)
+                    return std::vector<luil::input_action> { luil::make_app_action(rules_delete_intent {}) };
+                if (plain && event.key == luil::key_code::space && selected.empty() == false)
+                    return std::vector<luil::input_action> { luil::make_app_action(rules_toggle_selected_intent { tab }) };
+                if (event.control && event.alt == false && event.shift == false && event.key == luil::key_code::key_d)
+                    return std::vector<luil::input_action> { luil::make_app_action(rules_duplicate_intent {}) };
+                if (plain && event.key == luil::key_code::f2 && selected.empty() == false)
+                    return std::vector<luil::input_action> { luil::make_app_action(rules_focus_name_intent {}) };
+                return std::nullopt;
+            });
+            return list;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_list_column(const app_state& state, const rules_editor_state& editor, const bool exclusions, const float width)
+        {
+            auto column { make_column(exclusions ? u8"rules-exclusion-column" : u8"rules-list-column", 0.0f) };
+
+            auto toolbar { make_row(u8"rules-list-toolbar", 4.0f, luil::edge_insets { 12.0f, 0.0f, 8.0f, 0.0f }) };
+            const bool any { exclusions ? editor.draft.exclusions.empty() == false : editor.draft.rules.empty() == false };
+            if (exclusions)
+            {
+                luil::split_button_config add {};
+                add.owner = u8"rules-add-exclusion";
+                add.look.text = u8"예외 추가";
+                add.look.glyph = luil::codicons::icon_add;
+                // 폴더 고르기는 작업 영역이 열려 있어야 한다. 없으면 본체가 "패턴 직접 입력"이다.
+                add.invoke = state.workspace_path.empty()
+                    ? luil::make_message_action(rules_add_intent { rules_tab::exclusions })
+                    : luil::make_message_action(rules_pick_folder_intent { true });
+                add.open = editor.add_menu_open;
+                add.set_open = [](const bool open) { return luil::make_app_action(rules_add_menu_intent { open }); };
+                add.tooltip = state.workspace_path.empty() ? u8"패턴을 직접 써서 예외를 더합니다 (Ctrl+N)" : u8"폴더를 골라 예외로 더합니다";
+                add.arrow_name = u8"예외 추가 방법";
+                add.arrow_tooltip = u8"폴더 고르기… / 패턴 직접 입력";
+                toolbar->add_fit(std::make_unique<luil::split_button_element>(std::move(add)));
+            }
+            else if (width < list_text_add_width)
+            {
+                // 좁은 창: 글자를 빼도 접근 이름은 그대로 "조건 추가"다.
+                toolbar->add(icon_button(u8"rules-add", luil::codicons::icon_add, u8"조건 추가", u8"빈 조건을 더합니다 (Ctrl+N)"
+                    , luil::make_message_action(rules_add_intent { rules_tab::conditions }), true
+                ), { .length = tool_button_size, .cross_length = tool_button_size });
+            }
+            else
+            {
+                auto add { make_text_button(u8"rules-add", u8"조건 추가", luil::text_button_visual::normal, luil::codicons::icon_add, luil::make_message_action(rules_add_intent { rules_tab::conditions })) };
+                add->set_tooltip(u8"빈 조건을 더합니다 (Ctrl+N)");
+                toolbar->add_fit(std::move(add));
+            }
+            toolbar->add_flexible_gap();
+            const luil::stack_item tool { .length = tool_button_size, .cross_length = tool_button_size };
+            if (exclusions == false)
+            {
+                const auto at { std::ranges::find_if(editor.draft.rules, [&editor](const user_artifact_rule& rule) { return rule.id == editor.selected_rule; }) };
+                const bool first { at == editor.draft.rules.begin() };
+                const bool last { at == editor.draft.rules.end() || at + 1 == editor.draft.rules.end() };
+                toolbar->add(icon_button(u8"rules-up", luil::codicons::icon_arrow_up, u8"위로 옮기기"
+                    , u8"고른 조건을 위로 옮깁니다 (Alt+↑) — 같은 곳에 여러 조건이 맞으면 위에 있는 조건을 씁니다"
+                    , luil::make_message_action(rules_move_intent { -1 }), any && first == false
+                ), tool);
+                toolbar->add(icon_button(u8"rules-down", luil::codicons::icon_arrow_down, u8"아래로 옮기기", u8"고른 조건을 아래로 옮깁니다 (Alt+↓)"
+                    , luil::make_message_action(rules_move_intent { 1 }), any && last == false
+                ), tool);
+            }
+            const std::u8string noun { exclusions ? u8"예외" : u8"조건" };
+            toolbar->add(icon_button(u8"rules-duplicate", luil::codicons::icon_copy, noun + u8" 복제", u8"고른 " + noun + u8" 복제 (Ctrl+D)"
+                , luil::make_message_action(rules_duplicate_intent {}), any
+            ), tool);
+            toolbar->add(icon_button(u8"rules-delete", luil::codicons::icon_trash, noun + u8" 삭제", u8"고른 " + noun + u8" 삭제 (Delete)"
+                , luil::make_message_action(rules_delete_intent {}), any
+            ), tool);
+            column->add(std::move(toolbar), list_toolbar_height);
+
+            auto list_frame { make_column(u8"rules-list-frame", 0.0f, luil::edge_insets::symmetric(list_margin, 0.0f)) };
+            list_frame->add_flexible(make_item_list(state, editor, exclusions));
+            column->add_flexible(std::move(list_frame));
+
+            // 아래 상태 줄: "조건 4개 · 켜짐 3개 · 위에 있는 조건이 먼저".
+            std::size_t total { 0 };
+            std::size_t on { 0 };
+            if (exclusions)
+            {
+                total = editor.draft.exclusions.size();
+                on = static_cast<std::size_t>(std::ranges::count_if(editor.draft.exclusions, [](const user_exclusion& item) { return item.enabled; }));
+            }
+            else
+            {
+                total = editor.draft.rules.size();
+                on = static_cast<std::size_t>(std::ranges::count_if(editor.draft.rules, [](const user_artifact_rule& item) { return item.enabled; }));
+            }
+            std::u8string status { noun + u8" " + format_count(total) + u8"개 · 켜짐 " + format_count(on) + u8"개" };
+            if (exclusions == false)
+                status += u8" · 위에 있는 조건이 먼저";
+            auto status_row { make_row(u8"rules-list-status-row", 0.0f, luil::edge_insets::symmetric(14.0f, 0.0f)) };
+            auto status_label { make_label(u8"rules-list-status", std::move(status), 11.0f, luil::label_color_role::dim) };
+            status_label->set_tooltip(exclusions
+                ? u8"같은 곳에 여러 예외가 맞으면 목록에서 위에 있는 켜진 예외가 판정 근거에 보입니다"
+                : u8"같은 곳에 여러 조건이 맞으면 목록에서 위에 있는 켜진 조건 하나를 씁니다"
+            );
+            // 방금 지운 것이 있으면 6초 동안 상태 줄이 그것을 말하고 되돌리기를 건다.
+            const bool deleted { editor.deleted.has_value() && editor.deleted->tab == (exclusions ? rules_tab::exclusions : rules_tab::conditions) };
+            if (deleted)
+            {
+                const std::u8string id { editor.deleted->rule.has_value() ? editor.deleted->rule->id : editor.deleted->exclusion->id };
+                status_row->add_fit(make_label(u8"rules-list-deleted", id + std::u8string { object_particle(id) } + u8" 지웠습니다", 11.0f, luil::label_color_role::dim));
+                status_row->add_gap(8.0f);
+                auto undo { make_text_button(u8"rules-undo-delete", u8"되돌리기", luil::text_button_visual::link, 0, luil::make_message_action(rules_undo_delete_intent {})) };
+                undo->set_cursor(luil::ui_cursor::hand);
+                undo->set_tooltip(id + std::u8string { object_particle(id) } + u8" 같은 자리에 다시 넣습니다");
+                status_row->add_fit(std::move(undo));
+                status_row->add_flexible_gap();
+            }
+            else
+            {
+                status_row->add_flexible(std::move(status_label));
+            }
+            column->add(bordered(u8"rules-list-status-panel", std::move(status_row), { .top = true, .right = false, .bottom = false, .left = false }), list_status_height);
+            return bordered(u8"rules-list-panel", std::move(column), { .top = false, .right = true, .bottom = false, .left = false });
+        }
+
+        // ── 편집 폼 ──────────────────────────────────────────────
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_form_header(std::u8string title, const bool mono, const std::u8string& id, const bool enabled, const rules_tab tab)
+        {
+            auto row { make_row(u8"rules-form-header", 8.0f) };
+            if (mono)
+            {
+                row->add_fit(std::make_unique<mono_text>(u8"rules-form-title", std::move(title), 13.0f
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
+                ));
+            }
+            else
+            {
+                row->add_fit(make_label(u8"rules-form-title", std::move(title), 13.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+            }
+            auto badge {
+                std::make_unique<pill_badge>(u8"rules-form-id", id
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; }
+                    , secondary_color()
+                )
+            };
+            badge->set_tooltip(tab == rules_tab::conditions
+                ? u8"조건 ID — 만들 때 정해지고 바뀌지 않습니다. 표의 규칙 열과 판정 근거에 보입니다"
+                : u8"예외 ID — 보호 판정의 규칙 열에 보입니다"
+            );
+            row->add_fit(std::move(badge));
+            row->add_flexible_gap();
+            row->add_fit(make_label(u8"rules-form-enabled-label", u8"켜짐", 12.0f, luil::label_color_role::dim));
+            row->add(make_switch(u8"rules-item-enabled", tab == rules_tab::conditions ? u8"조건 켜짐" : u8"예외 켜짐", enabled
+                    , luil::make_message_action(rules_set_enabled_intent { tab, id, enabled == false })
+                    , tab == rules_tab::conditions ? u8"끄면 이 조건은 판정하지 않습니다" : u8"끄면 이 예외는 보호하지 않습니다"
+                ), { .length = luil::check_switch_width, .cross_length = luil::check_switch_height }
+            );
+            return row;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_text_field(luil::ui_element_kind kind, std::u8string owner, const luil::text::text_edit_state& edit, const std::optional<luil::text_composition_event>& composition
+            , luil::text_input_target target, std::u8string placeholder, std::u8string name, std::u8string error)
+        {
+            luil::text_input_config config {};
+            config.placeholder = std::move(placeholder);
+            config.invalid = error.empty() == false;
+            config.error = std::move(error);
+            const std::optional<luil::text_composition_event> mine { composition.has_value() && composition->target == target ? composition : std::nullopt };
+            auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind, std::move(owner) }, luil::make_text_input_view(edit, mine, target), std::move(config)) };
+            field->set_access_name(std::move(name));
+            return field;
+        }
+
+        // 칸 아래에 보일 패턴 오류다. 빈 패턴은 저장을 누른 뒤부터 보인다 — 새 항목을 만들자마자 오류로 맞지 않는다.
+        // 다른 오류는 치는 대로 보이고 고치는 대로 사라진다.
+        [[nodiscard]] std::u8string shown_pattern_error(const rules_editor_state& editor, const user_match_kind kind, const std::u8string& pattern, const bool exclusion)
+        {
+            if (pattern.empty() && editor.reveal_errors == false)
+                return {};
+            return pattern_error(kind, pattern, exclusion);
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_empty_form(const bool exclusions)
+        {
+            auto column { make_column(u8"rules-form-empty", 6.0f, luil::edge_insets::symmetric(form_padding_x, 0.0f)) };
+            column->add_flexible_gap();
+            column->add(make_label(u8"rules-form-empty-title", exclusions ? u8"아직 예외가 없습니다" : u8"아직 조건이 없습니다", 13.0f, luil::label_color_role::primary, luil::font_weight::semibold), 20.0f);
+            luil::label_config text {};
+            text.text = exclusions
+                ? u8"지우면 안 되는 폴더를 예외로 두면 어떤 규칙도 그 폴더를 후보로 내지 않습니다."
+                : u8"기본 규칙이 놓친 산출물을 조건으로 더하면 다음부터 자동으로 찾습니다.";
+            text.font_size = 12.0f;
+            text.wrap = true;
+            text.max_lines = 2;
+            text.color = luil::label_color_role::dim;
+            column->add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"rules-form-empty-text" }, std::move(text)), 36.0f);
+            auto row { make_row(u8"rules-form-empty-row", 0.0f) };
+            row->add_fit(make_text_button(u8"rules-form-empty-add", exclusions ? u8"예외 추가" : u8"조건 추가", luil::text_button_visual::accent, luil::codicons::icon_add
+                , luil::make_message_action(rules_add_intent { exclusions ? rules_tab::exclusions : rules_tab::conditions })
+            ));
+            row->add_flexible_gap();
+            column->add(std::move(row), field_height);
+            column->add_flexible_gap();
+            return column;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_rule_form(const app_state& state, const rules_editor_state& editor, const user_artifact_rule& rule, const std::u8string& scope)
+        {
+            column_builder form { make_column(u8"rules-form", 0.0f, luil::edge_insets::symmetric(form_padding_x, form_padding_y)) };
+            form.add(make_form_header(rule_display_name(rule), false, rule.id, rule.enabled, rules_tab::conditions), form_header_height);
+
+            form.gap(form_gap);
+            add_field(form, field_row(u8"rules-name", u8"이름"
+                , make_text_field(kind_rules_name, u8"rules-name", editor.name, editor.composition, target_rules_name, u8"비우면 패턴을 보입니다", u8"이름", {})
+                , field_height, nullptr
+            ));
+
+            form.gap(form_gap);
+            add_field(form, field_row(u8"rules-kind", u8"맞출 것", kind_choice(rule.kind), luil::choice_toggle_height, hint_label(u8"rules-kind-hint", kind_hint(rule.kind, false))));
+
+            // 패턴 칸: 오류는 칸이 아래 한 줄로 그린다(text_input_config::error). 오류가 없으면 주의·힌트 한 줄이다.
+            form.gap(form_gap);
+            const std::u8string error { shown_pattern_error(editor, rule.kind, rule.pattern, false) };
+            std::unique_ptr<luil::ui_element> hint {};
+            if (error.empty())
+            {
+                const std::u8string duplicate { duplicate_rule_of(editor.draft, rule.id) };
+                const rules_item_preview* const preview { item_preview(editor, rule.id) };
+                if (duplicate.empty() == false)
+                    hint = hint_label(u8"rules-pattern-hint", duplicate + u8"과 같은 조건입니다", true);
+                else if (pattern_matches_everything(rule.pattern) && preview != nullptr)
+                    hint = hint_label(u8"rules-pattern-hint", (rule.kind == user_match_kind::file_name ? u8"모든 파일이 맞습니다 — " : u8"모든 폴더가 맞습니다 — ") + format_count(preview->count) + u8"곳", true);
+                else
+                    hint = hint_label(u8"rules-pattern-hint", pattern_hint(rule.kind));
+            }
+            else if (needs_relative_link(rule.kind, rule.pattern))
+            {
+                hint = relative_link();
+            }
+            auto pattern { make_text_field(kind_rules_pattern, std::u8string { rules_pattern_owner }, editor.pattern, editor.composition, target_rules_pattern, pattern_placeholder(rule.kind), u8"패턴", error) };
+            const float pattern_height { field_height + (error.empty() ? 0.0f : luil::text_input_error_height) };
+            add_field(form, field_row(u8"rules-pattern", u8"패턴", std::move(pattern), pattern_height, std::move(hint)));
+
+            form.gap(form_gap);
+            add_field(form, scope_row(rule.workspace, scope, item_preview(editor, rule.id), state.workspace_path.empty() == false));
+
+            form.gap(form_gap);
+            form.add(std::make_unique<sub_header>(u8"rules-verdict-header", u8"잡힌 항목의 판정"), hint_height);
+
+            form.gap(form_gap);
+            luil::dropdown_config category {};
+            category.owner = u8"rules-category";
+            category.text = std::u8string { category_name(rule.category) };
+            // dropdown_element는 placeholder를 접근 이름으로 읽는다. 값이 늘 있어 화면에는 보이지 않는다.
+            category.placeholder = u8"분류";
+            category.open = editor.category_open;
+            category.set_open = [](const bool open) { return luil::make_app_action(rules_category_open_intent { open }); };
+            auto category_row { make_row(u8"rules-category-box", 0.0f) };
+            auto dropdown { std::make_unique<luil::dropdown_element>(std::move(category)) };
+            dropdown->set_access_name(u8"분류");
+            category_row->add(std::move(dropdown), { .length = category_width, .cross_length = luil::dropdown_height });
+            category_row->add_flexible_gap();
+            add_field(form, field_row(u8"rules-category", u8"분류", std::move(category_row), field_height, nullptr));
+
+            form.gap(form_gap);
+            luil::choice_group_config grade {};
+            grade.owner = u8"rules-grade";
+            grade.style = luil::choice_style::toggle;
+            grade.items = {
+                { .value = u8"C", .label = u8"확실 C" }
+                , { .value = u8"H", .label = u8"후보 H" }
+                , { .value = u8"M", .label = u8"검토 M" }
+            };
+            grade.selected = rule.grade == confidence::certain ? u8"C" : (rule.grade == confidence::medium ? u8"M" : u8"H");
+            grade.select = [](const std::u8string& value)
+            {
+                const confidence next { value == u8"C" ? confidence::certain : (value == u8"M" ? confidence::medium : confidence::high) };
+                return luil::make_app_action(rules_set_grade_intent { next });
+            };
+            grade.name = u8"등급";
+            auto grade_row { make_row(u8"rules-grade-box", 0.0f) };
+            grade_row->add_fit(std::make_unique<luil::choice_group_element>(std::move(grade)));
+            grade_row->add_flexible_gap();
+            add_field(form, field_row(u8"rules-grade", u8"등급", std::move(grade_row), luil::choice_toggle_height, nullptr));
+
+            form.gap(form_gap);
+            luil::choice_group_config cost {};
+            cost.owner = u8"rules-cost";
+            cost.style = luil::choice_style::toggle;
+            cost.items = {
+                { .value = u8"R0", .label = u8"즉시 R0" }
+                , { .value = u8"R1", .label = u8"재빌드 R1" }
+                , { .value = u8"R2", .label = u8"다시 받기 R2" }
+            };
+            cost.selected = rule.cost == regen_cost::r0_instant ? u8"R0" : (rule.cost == regen_cost::r2_redownload ? u8"R2" : u8"R1");
+            cost.select = [](const std::u8string& value)
+            {
+                const regen_cost next { value == u8"R0" ? regen_cost::r0_instant : (value == u8"R2" ? regen_cost::r2_redownload : regen_cost::r1_rebuild) };
+                return luil::make_app_action(rules_set_cost_intent { next });
+            };
+            cost.name = u8"재생성 비용";
+            auto cost_row { make_row(u8"rules-cost-box", 0.0f) };
+            cost_row->add_fit(std::make_unique<luil::choice_group_element>(std::move(cost)));
+            cost_row->add_flexible_gap();
+            add_field(form, field_row(u8"rules-cost", u8"비용", std::move(cost_row), luil::choice_toggle_height, nullptr));
+
+            form.gap(form_gap);
+            luil::check_config checked {};
+            checked.owner = u8"rules-default-checked";
+            checked.label = u8"처음부터 체크해 둡니다";
+            checked.checked = rule.default_checked;
+            checked.toggle = luil::make_message_action(rules_set_default_checked_intent { rule.default_checked == false });
+            // 비용을 R2로 고르면 힌트가 주의 색으로 바뀐다 — 설정 ▸ 판정이 켜져 있지 않으면 처음부터 체크되지 않는다.
+            const bool redownload { rule.cost == regen_cost::r2_redownload && state.settings.check_redownload_by_default == false };
+            add_field(form, field_row(u8"rules-default", u8"", std::make_unique<luil::check_element>(std::move(checked)), luil::check_row_height
+                , redownload
+                    ? hint_label(u8"rules-default-hint", u8"다시 받기(R2)는 설정 ▸ 판정에서 켜야 처음부터 체크됩니다.", true)
+                    : hint_label(u8"rules-default-hint", u8"다른 저장소 소속과 다시 받기(R2)는 설정 ▸ 판정을 따릅니다.")
+            ));
+            // 창이 낮으면(최소 960×600에서 대화상자 532) 폼이 본문보다 길다. 줄여 자르지 않고 흘린다(design.md "줄어든 본문은 흘린다").
+            // 넉넉하면 막대가 서지 않아 지금과 같다.
+            luil::scroll_area_config scroll {};
+            scroll.owner = u8"rules-form-scroll";
+            scroll.content_height = form.height() + form_padding_y * 2.0f;
+            scroll.scroll_offset = editor.form_scroll;
+            scroll.scroll = [](const float delta) { return luil::make_app_action(rules_scroll_intent { rules_scroll_target::form, delta }); };
+            scroll.scroll_to = [](const float offset) { return luil::make_app_action(rules_scroll_intent { rules_scroll_target::form, offset, true }); };
+            auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
+            area->set_content(form.take());
+            area->set_access_name(u8"조건 편집");
+            return area;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_exclusion_form(const app_state& state, const rules_editor_state& editor, const user_exclusion& exclusion, const std::u8string& scope)
+        {
+            auto form { make_column(u8"rules-form", 0.0f, luil::edge_insets::symmetric(form_padding_x, form_padding_y)) };
+            form->add(make_form_header(exclusion.pattern.empty() ? exclusion.id : exclusion.pattern, true, exclusion.id, exclusion.enabled, rules_tab::exclusions), form_header_height);
+
+            form->add_gap(form_gap);
+            add_field(*form, field_row(u8"rules-kind", u8"맞출 것", kind_choice(exclusion.kind), luil::choice_toggle_height, hint_label(u8"rules-kind-hint", kind_hint(exclusion.kind, true))));
+
+            form->add_gap(form_gap);
+            std::u8string error { shown_pattern_error(editor, exclusion.kind, exclusion.pattern, true) };
+            if (error.empty() && editor.folder_error_id == exclusion.id)
+                error = editor.folder_error;
+            auto pattern_box { make_row(u8"rules-pattern-box", 6.0f) };
+            const float pattern_height { field_height + (error.empty() ? 0.0f : luil::text_input_error_height) };
+            pattern_box->add_flexible(make_text_field(kind_rules_pattern, std::u8string { rules_pattern_owner }, editor.pattern, editor.composition, target_rules_pattern, pattern_placeholder(exclusion.kind), u8"패턴", error));
+            auto pick {
+                make_text_button(u8"rules-pick-folder", u8"폴더 고르기…", luil::text_button_visual::normal, luil::codicons::icon_folder_opened
+                    , luil::make_message_action(rules_pick_folder_intent { false }), state.workspace_path.empty() == false
+                )
+            };
+            pick->set_tooltip(state.workspace_path.empty() ? u8"작업 영역을 열면 폴더를 고를 수 있습니다" : u8"작업 영역 안의 폴더를 골라 상대 경로로 채웁니다");
+            auto pick_column { make_column(u8"rules-pick-column", 0.0f) };
+            pick_column->add(std::move(pick), field_height);
+            pick_column->add_flexible_gap();
+            pattern_box->add_fit(std::move(pick_column));
+            std::unique_ptr<luil::ui_element> pattern_hint_element {};
+            if (error.empty())
+                pattern_hint_element = hint_label(u8"rules-pattern-hint", pattern_hint(exclusion.kind));
+            else if (needs_relative_link(exclusion.kind, exclusion.pattern))
+                pattern_hint_element = relative_link();
+            add_field(*form, field_row(u8"rules-pattern", u8"패턴", std::move(pattern_box), pattern_height, std::move(pattern_hint_element)));
+
+            form->add_gap(form_gap);
+            add_field(*form, scope_row(exclusion.workspace, scope, item_preview(editor, exclusion.id), state.workspace_path.empty() == false));
+
+            form->add_gap(form_gap);
+            luil::text_area_config note {};
+            note.placeholder = u8"예: 손으로 받은 SDK";
+            const std::optional<luil::text_composition_event> mine { editor.composition.has_value() && editor.composition->target == target_rules_note ? editor.composition : std::nullopt };
+            auto area { std::make_unique<luil::text_area_element>(luil::ui_element_id { kind_rules_note, u8"rules-note" }, luil::make_text_input_view(editor.note, mine, target_rules_note), std::move(note)) };
+            area->set_access_name(u8"메모");
+            add_field(*form, field_row(u8"rules-note", u8"메모", std::move(area), note_height
+                , hint_label(u8"rules-note-hint", u8"왜 남기는지 적어 둡니다. 표의 보호 행과 판정 근거에 보입니다.")
+            ));
+
+            form->add_flexible_gap();
+            // 안내 상자: 보호(P)와 나눠 지우기.
+            auto box { make_row(u8"rules-protect-note", 8.0f, luil::edge_insets::symmetric(10.0f, 8.0f)) };
+            auto glyph_column { make_column(u8"rules-protect-glyph-column", 0.0f) };
+            glyph_column->add(std::make_unique<glyph_mark>(u8"rules-protect-glyph", luil::codicons::icon_shield, 16.0f
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
+            ), 18.0f);
+            glyph_column->add_flexible_gap();
+            box->add(std::move(glyph_column), 18.0f);
+            auto lines { make_column(u8"rules-protect-lines", 0.0f) };
+            lines->add(make_label(u8"rules-protect-line-1", u8"맞는 폴더와 그 아래는 모두 보호(P)가 되어 체크할 수 없습니다.", 11.0f, luil::label_color_role::dim), hint_height);
+            lines->add(make_label(u8"rules-protect-line-2", u8"이 폴더를 품은 후보는 통째로 지우지 않고, 예외를 남기고 나눠 지웁니다.", 11.0f, luil::label_color_role::dim), hint_height);
+            box->add_flexible(std::move(lines));
+            luil::panel_config frame {};
+            frame.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
+            frame.background = [](const luil::ui_color_palette& palette) { return palette.window_background; };
+            frame.corner_radius = 4.0f;
+            auto panel { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"rules-protect-panel" }, std::move(frame)) };
+            panel->set_content(std::move(box));
+            form->add(std::move(panel), hint_height * 2.0f + 16.0f);
+            return form;
+        }
+
+        // ── 미리 보기 열 ──────────────────────────────────────────────
+
+        [[nodiscard]] std::u8string summary_text(const rules_item_preview& item)
+        {
+            if (item.count == 0)
+                return u8"맞는 곳이 없습니다";
+            std::u8string head { u8"맞는 곳 " };
+            if (item.files == 0)
+                head = u8"맞는 폴더 ";
+            else if (item.directories == 0)
+                head = u8"맞는 파일 ";
+            return head + format_count(item.count) + u8"개 · " + format_bytes(item.bytes);
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_group_header(const std::u8string& owner, const rules_preview_group_view& group)
+        {
+            auto row { make_row(owner, 6.0f) };
+            row->add_fit(make_label(owner + u8"-title", group.title, 11.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+            row->add_fit(make_label(owner + u8"-count", format_count(group.count) + group.unit + u8" · " + format_bytes(group.bytes), 11.0f, luil::label_color_role::dim));
+            row->add_flexible_gap();
+            if (group.trailing.empty() == false)
+                row->add_fit(make_label(owner + u8"-trailing", group.trailing, 11.0f, luil::label_color_role::dim));
+            // 미리 보기 열은 window_background다. 패널 바탕을 비우면 surface_background가 되어 띠처럼 보이므로 열과 같은 바탕을 준다.
+            return bordered(owner + u8"-panel", std::move(row), { .top = false, .right = false, .bottom = true, .left = false }, true);
+        }
+
+        // 미리 보기 본문(묶음과 줄)이다. 쌓은 높이를 함께 돌려준다.
+        [[nodiscard]] std::pair<std::unique_ptr<luil::ui_element>, float> make_preview_groups(const rules_item_preview& item, const bool clickable)
+        {
+            column_builder body { make_column(u8"rules-preview-groups", 0.0f) };
+            for (std::size_t index { 0 }; index < item.groups.size(); ++index)
+            {
+                const rules_preview_group_view& group { item.groups[index] };
+                const std::u8string owner { u8"rules-preview-group-" + format_count(index) };
+                body.gap(index == 0 ? 8.0f : 12.0f);
+                body.add(make_group_header(owner, group), preview_group_height);
+                for (const rules_preview_row& row : group.rows)
+                    body.add(std::make_unique<preview_row_view>(row, clickable), preview_row_height);
+                if (group.count > group.rows.size())
+                    body.add(make_label(owner + u8"-more", format_count(group.count - group.rows.size()) + u8"곳 더", 11.0f, luil::label_color_role::dim), preview_row_height);
+            }
+            if (item.note.empty() == false)
+            {
+                body.gap(8.0f);
+                luil::label_config note {};
+                note.text = item.note;
+                note.font_size = 11.0f;
+                note.wrap = true;
+                note.max_lines = 2;
+                note.color = luil::label_color_role::dim;
+                body.add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"rules-preview-note" }, std::move(note)), hint_height * 2.0f);
+            }
+            const float height { body.height() };
+            return { body.take(), height };
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_preview_column(const app_state& state, const rules_editor_state& editor, const std::u8string& id, const std::u8string& workspace_scope)
+        {
+            const bool exclusions { editor.tab == rules_tab::exclusions };
+            const bool dirty { count_rule_changes(state.settings.user_rules, editor.draft) != 0 };
+            const bool item_dirty { rule_item_dirty(state.settings.user_rules, editor.draft, id) };
+            const bool computing { state.result != nullptr && state.stage == app_stage::main && editor.preview_revision != editor.draft_revision };
+            auto column { make_column(u8"rules-preview", 0.0f, luil::edge_insets::symmetric(preview_padding_x, preview_padding_y)) };
+
+            auto header { make_row(u8"rules-preview-header", 6.0f) };
+            header->add_fit(make_label(u8"rules-preview-title", u8"미리 보기", 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+            if (state.workspace_name.empty() == false)
+            {
+                header->add_fit(std::make_unique<pill_badge>(u8"rules-preview-workspace", state.workspace_name
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; }
+                    , secondary_color()
+                ));
+            }
+            header->add_flexible_gap();
+            if (computing)
+            {
+                header->add(std::make_unique<luil::spinner_element>(luil::ui_element_id { kind_mark, u8"rules-preview-spinner" }, luil::spinner_config { .name = u8"세는 중", .size = 12.0f })
+                    , { .length = 14.0f, .cross_length = 14.0f }
+                );
+            }
+            if (item_dirty || dirty)
+            {
+                auto badge {
+                    std::make_unique<pill_badge>(u8"rules-preview-draft", u8"저장 전"
+                        , [](const luil::ui_color_palette& palette, luil::color_theme) { return luil::with_alpha(palette.accent, 0.18f); }
+                        , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
+                    )
+                };
+                badge->set_tooltip(u8"저장하지 않은 규칙으로 센 결과입니다");
+                header->add_fit(std::move(badge));
+            }
+            else
+            {
+                header->add_fit(make_label(u8"rules-preview-saved", u8"저장됨", 11.0f, luil::label_color_role::dim));
+            }
+            column->add(std::move(header), 24.0f);
+
+            const rules_item_preview* const item { item_preview(editor, id) };
+            std::u8string message {};
+            if (state.result == nullptr && state.stage != app_stage::scanning)
+                message = u8"작업 영역을 열면 맞는 곳을 미리 봅니다.";
+            else if (state.stage == app_stage::scanning)
+                message = u8"스캔이 끝나면 셉니다.";
+            else if (item == nullptr)
+                message = u8"세는 중…";
+            else if (item->out_of_scope)
+                message = u8"이 작업 영역에는 쓰이지 않습니다 — 범위: " + workspace_scope;
+
+            if (message.empty() == false)
+            {
+                column->add_gap(6.0f);
+                luil::label_config text {};
+                text.text = std::move(message);
+                text.font_size = 12.0f;
+                text.wrap = true;
+                text.max_lines = 3;
+                text.color = luil::label_color_role::dim;
+                column->add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"rules-preview-message" }, std::move(text)), 54.0f);
+                column->add_flexible_gap();
+            }
+            else
+            {
+                column->add_gap(6.0f);
+                auto summary { make_label(u8"rules-preview-summary", summary_text(*item), 15.0f, luil::label_color_role::primary, luil::font_weight::semibold) };
+                column->add(std::move(summary), 22.0f);
+                if (exclusions == false && item->fraction >= 0.0)
+                {
+                    column->add_gap(8.0f);
+                    column->add(std::make_unique<ratio_bar>(u8"rules-preview-ratio", item->fraction), 6.0f);
+                }
+                // 저장한 것만 누를 수 있다. 사본의 줄은 아직 판정이 아니다.
+                auto [groups, content_height] { make_preview_groups(*item, dirty == false) };
+                luil::scroll_area_config scroll {};
+                scroll.owner = u8"rules-preview-scroll";
+                scroll.content_height = content_height;
+                scroll.scroll_offset = editor.preview_scroll;
+                scroll.scroll = [](const float delta) { return luil::make_app_action(rules_scroll_intent { rules_scroll_target::preview, delta }); };
+                scroll.scroll_to = [](const float offset) { return luil::make_app_action(rules_scroll_intent { rules_scroll_target::preview, offset, true }); };
+                auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
+                area->set_content(std::move(groups));
+                area->set_access_name(u8"미리 보기 묶음");
+                column->add_flexible(std::move(area));
+            }
+
+            column->add_gap(8.0f);
+            auto foot { make_row(u8"rules-preview-foot", 6.0f) };
+            foot->add(std::make_unique<glyph_mark>(u8"rules-preview-foot-glyph", luil::codicons::icon_info, 14.0f, secondary_color()), { .length = 14.0f, .cross_length = 16.0f });
+            luil::label_config foot_text {};
+            foot_text.text = dirty ? u8"칠 때마다 다시 셉니다. 저장하기 전에는 판정이 바뀌지 않습니다." : u8"줄을 누르면 대화상자를 닫고 크기 지도에서 그 폴더를 선택합니다.";
+            foot_text.font_size = 11.0f;
+            foot_text.wrap = true;
+            foot_text.max_lines = 2;
+            foot_text.color = luil::label_color_role::dim;
+            foot->add_flexible(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"rules-preview-foot-text" }, std::move(foot_text)));
+            column->add(std::move(foot), hint_height * 2.0f);
+            return bordered(u8"rules-preview-panel", std::move(column), { .top = false, .right = false, .bottom = false, .left = true }, true);
+        }
+
+        struct item_columns
+        {
+            float list { list_width };
+            float preview { preview_width };
+        };
+
+        // 대화상자 폭(논리 픽셀)에 맞춘 목록·미리 보기 열 폭이다. 폼 열이 form_min_width보다 좁아지면 미리 보기 열부터 줄인다 —
+        // 폼의 선택 묶음은 줄면 글이 잘려 읽을 수 없고, 미리 보기의 경로는 가운데를 줄여도 읽힌다.
+        [[nodiscard]] item_columns columns_for(const float width)
+        {
+            item_columns columns {};
+            float lack { form_min_width - (width - columns.list - columns.preview) };
+            if (lack > 0.0f)
+            {
+                const float cut { std::min(lack, columns.preview - preview_min_width) };
+                columns.preview -= cut;
+                lack -= cut;
+            }
+            if (lack > 0.0f)
+                columns.list -= std::min(lack, columns.list - list_min_width);
+            return columns;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_item_tab(const app_state& state, const rules_editor_state& editor, const std::u8string& scope, const float width)
+        {
+            const bool exclusions { editor.tab == rules_tab::exclusions };
+            const item_columns columns { columns_for(width) };
+            auto row { make_row(exclusions ? u8"rules-exclusions-tab" : u8"rules-conditions-tab", 0.0f) };
+            row->add(make_list_column(state, editor, exclusions, columns.list), columns.list);
+            if (exclusions)
+            {
+                const user_exclusion* const item { find_user_exclusion(editor.draft, editor.selected_exclusion) };
+                if (item == nullptr)
+                {
+                    row->add_flexible(make_empty_form(true));
+                    return row;
+                }
+                row->add_flexible(make_exclusion_form(state, editor, *item, scope));
+                row->add(make_preview_column(state, editor, item->id, item->workspace), columns.preview);
+                return row;
+            }
+            const user_artifact_rule* const item { find_user_rule(editor.draft, editor.selected_rule) };
+            if (item == nullptr)
+            {
+                row->add_flexible(make_empty_form(false));
+                return row;
+            }
+            row->add_flexible(make_rule_form(state, editor, *item, scope));
+            row->add(make_preview_column(state, editor, item->id, item->workspace), columns.preview);
+            return row;
+        }
+
+        // ── 기본 규칙 탭 ──────────────────────────────────────────────
+
+        [[nodiscard]] bool builtin_on(const rules_editor_state& editor, const std::u8string& id)
+        {
+            return can_disable_builtin_rule(id) == false
+                || std::ranges::find(editor.draft.disabled_rules, id) == editor.draft.disabled_rules.end();
+        }
+
+        [[nodiscard]] std::u8string builtin_caught(const app_state& state, const rules_editor_state& editor, const std::u8string& id)
+        {
+            if (builtin_on(editor, id) == false)
+                return u8"꺼짐";
+            if (state.result == nullptr || state.stage != app_stage::main || editor.preview == nullptr)
+                return u8"—";
+            const auto found { editor.preview->builtin.find(id) };
+            if (found == editor.preview->builtin.end() || found->second.count == 0)
+                return u8"없음";
+            return format_count(found->second.count) + u8"곳 · " + format_bytes(found->second.bytes);
+        }
+
+        [[nodiscard]] std::u8string fold(std::u8string_view text)
+        {
+            std::u8string folded { text };
+            for (char8_t& c : folded)
+            {
+                if (c >= u8'A' && c <= u8'Z')
+                    c = static_cast<char8_t>(c - u8'A' + u8'a');
+            }
+            return folded;
+        }
+
+        // 기본 규칙 표의 정렬이다. 같은 값이면 카탈로그(ID) 순서를 지킨다.
+        void sort_builtin_rows(std::vector<luil::virtual_list_item>& rows, const app_state& state, const rules_editor_state& editor)
+        {
+            const std::u8string& column { editor.builtin_sort };
+            if (column.empty())
+                return;
+            const std::vector<std::u8string>& ids { builtin_rule_ids() };
+            const auto catalog_index = [&ids](const std::u8string& id)
+            {
+                return static_cast<std::size_t>(std::ranges::find(ids, id) - ids.begin());
+            };
+            // "지금 잡은 것"은 잡은 크기로 센다. 끈 규칙과 연 곳이 없을 때는 0이다.
+            const auto caught_bytes = [&state, &editor](const std::u8string& id) -> std::uint64_t
+            {
+                if (builtin_on(editor, id) == false || state.result == nullptr || editor.preview == nullptr)
+                    return 0;
+                const auto found { editor.preview->builtin.find(id) };
+                return found == editor.preview->builtin.end() ? 0 : found->second.bytes;
+            };
+            const auto key_less = [&](const luil::virtual_list_item& left, const luil::virtual_list_item& right)
+            {
+                const artifact_rule* const a { find_rule(left.key) };
+                const artifact_rule* const b { find_rule(right.key) };
+                if (a == nullptr || b == nullptr)
+                    return false;
+                if (column == u8"id")
+                    return catalog_index(left.key) < catalog_index(right.key);
+                if (column == u8"name")
+                    return a->name < b->name;
+                if (column == u8"category")
+                    return category_name(a->category) < category_name(b->category);
+                if (column == u8"grade")
+                    return static_cast<int>(a->base_confidence) < static_cast<int>(b->base_confidence);
+                if (column == u8"caught")
+                    return caught_bytes(left.key) < caught_bytes(right.key);
+                return false;
+            };
+            std::ranges::stable_sort(rows, [&](const luil::virtual_list_item& left, const luil::virtual_list_item& right)
+            {
+                return editor.builtin_descending ? key_less(right, left) : key_less(left, right);
+            });
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_builtin_tab(const app_state& state, const rules_editor_state& editor, const float width)
+        {
+            auto column { make_column(u8"rules-builtin-tab", 0.0f) };
+            const std::vector<std::u8string>& ids { builtin_rule_ids() };
+            std::size_t on_count { 0 };
+            for (const std::u8string& id : ids)
+            {
+                if (builtin_on(editor, id))
+                    ++on_count;
+            }
+
+            auto toolbar { make_row(u8"rules-builtin-toolbar", 8.0f, luil::edge_insets::symmetric(12.0f, 0.0f)) };
+            luil::text_input_config search {};
+            search.placeholder = u8"ID·이름 찾기";
+            search.leading_glyph = luil::codicons::icon_search;
+            const std::optional<luil::text_composition_event> mine { editor.composition.has_value() && editor.composition->target == target_rules_search ? editor.composition : std::nullopt };
+            auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_rules_search, u8"rules-search" }, luil::make_text_input_view(editor.search, mine, target_rules_search), std::move(search)) };
+            field->set_access_name(u8"기본 규칙 찾기");
+            // 한 줄 칸은 Windows에서 Enter를 쓰지 않고 흘린다. 흘리면 대화상자의 Enter(저장)가 받아, 찾으려고 친 Enter가 사본 전체를
+            // 저장하고 닫는다. 칸이 삼킨다. Ctrl+Enter(저장)는 그대로 흘린다.
+            field->set_key_handler([](const luil::key_pressed_event& event) -> std::optional<std::vector<luil::input_action>>
+            {
+                if (event.key == luil::key_code::enter && event.control == false)
+                    return std::vector<luil::input_action> {};
+                return std::nullopt;
+            });
+            toolbar->add(std::move(field), { .length = search_width, .cross_length = search_height });
+            luil::choice_group_config filter {};
+            filter.owner = u8"rules-builtin-filter";
+            filter.style = luil::choice_style::toggle;
+            filter.items = {
+                { .value = u8"all", .label = u8"모두 " + format_count(ids.size()) }
+                , { .value = u8"on", .label = u8"켜짐 " + format_count(on_count) }
+                , { .value = u8"off", .label = u8"꺼짐 " + format_count(ids.size() - on_count) }
+            };
+            filter.selected = editor.builtin_filter;
+            filter.select = [](const std::u8string& value) { return luil::make_app_action(rules_builtin_filter_intent { value }); };
+            filter.name = u8"켜짐으로 거르기";
+            toolbar->add_fit(std::make_unique<luil::choice_group_element>(std::move(filter)));
+            // 안내 글은 남는 폭만 받는다. 좁은 창에서는 줄여 보이고(툴팁이 전체 글), "모두 켜기"가 대화상자 밖으로 밀리지 않는다.
+            toolbar->add_flexible(make_label(u8"rules-builtin-hint", u8"끈 규칙이 잡던 곳은 판정 없음이 되고, 산출물 조건이 대신 잡을 수 있습니다.", 11.0f, luil::label_color_role::dim));
+            auto enable_all {
+                make_text_button(u8"rules-enable-all", u8"모두 켜기", luil::text_button_visual::normal, luil::codicons::icon_discard
+                    , luil::make_message_action(rules_enable_all_builtin_intent {}), editor.draft.disabled_rules.empty() == false
+                )
+            };
+            enable_all->set_tooltip(u8"끈 기본 규칙을 모두 다시 켭니다");
+            toolbar->add_fit(std::move(enable_all));
+            column->add(std::move(toolbar), builtin_toolbar_height);
+
+            // 거르기: 찾기 글(ID·이름, 대소문자 무시)과 켜짐 칩.
+            const std::u8string query { fold(editor.search.text) };
+            auto rows { std::make_shared<std::vector<luil::virtual_list_item>>() };
+            for (const std::u8string& id : ids)
+            {
+                const artifact_rule* const rule { find_rule(id) };
+                if (rule == nullptr)
+                    continue;
+                const bool on { builtin_on(editor, id) };
+                if ((editor.builtin_filter == u8"on" && on == false) || (editor.builtin_filter == u8"off" && on))
+                    continue;
+                if (query.empty() == false
+                    && fold(id).find(query) == std::u8string::npos
+                    && fold(rule->name).find(query) == std::u8string::npos
+                    && fold(builtin_rule_description(id)).find(query) == std::u8string::npos)
+                    continue;
+                rows->push_back({ .key = id, .label = id + u8" " + std::u8string { rule->name } });
+            }
+            sort_builtin_rows(*rows, state, editor);
+
+            // 거르기로 남은 규칙이 없으면 빈 머리글 대신 왜 비었는지를 보인다.
+            if (rows->empty())
+            {
+                auto empty { make_column(u8"rules-builtin-empty", 4.0f, luil::edge_insets::symmetric(16.0f, 24.0f)) };
+                luil::label_config head {};
+                head.text = u8"맞는 기본 규칙이 없습니다";
+                head.font_size = 12.0f;
+                head.weight = luil::font_weight::semibold;
+                head.color = luil::label_color_role::primary;
+                head.align = luil::text_align::center;
+                empty->add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"rules-builtin-empty-title" }, std::move(head)), 18.0f);
+                luil::label_config body {};
+                body.text = query.empty() ? std::u8string { u8"고른 칩에 맞는 기본 규칙이 없습니다." } : u8"“" + editor.search.text + u8"”와 맞는 ID·이름·설명이 없습니다.";
+                body.font_size = 11.0f;
+                body.color = luil::label_color_role::dim;
+                body.align = luil::text_align::center;
+                empty->add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"rules-builtin-empty-text" }, std::move(body)), hint_height);
+                empty->add_flexible_gap();
+                column->add_flexible(bordered(u8"rules-builtin-table-panel", std::move(empty), { .top = true, .right = false, .bottom = false, .left = false }));
+                return column;
+            }
+
+            luil::table_config table {};
+            table.owner = std::u8string { rules_builtin_table_owner };
+            // 머리글을 눌러 ID·이름·분류·등급·지금 잡은 것으로 정렬한다. 처음은 카탈로그(ID) 순서다.
+            const auto sort_of = [&editor](const std::u8string_view key)
+            {
+                if (editor.builtin_sort != key)
+                    return luil::sort_direction::none;
+                return editor.builtin_descending ? luil::sort_direction::descending : luil::sort_direction::ascending;
+            };
+            // 설명 열은 남는 폭이다. table_column에는 늘어나는 폭이 없어 대화상자 폭에서 앞 열들과 흘림 막대를 뺀다.
+            constexpr float fixed_columns { 58.0f + 64.0f + 204.0f + 104.0f + 50.0f + 62.0f + 122.0f };
+            const float summary_width { std::max(160.0f, width - fixed_columns - 16.0f) };
+            table.columns = {
+                { .key = u8"on", .header = u8"켜짐", .width = 58.0f, .min_width = 58.0f, .resizable = false, .sortable = false }
+                , { .key = u8"id", .header = u8"ID", .width = 64.0f, .min_width = 64.0f, .sort = sort_of(u8"id"), .resizable = false }
+                , { .key = u8"name", .header = u8"이름", .width = 204.0f, .min_width = 120.0f, .sort = sort_of(u8"name"), .resizable = false }
+                , { .key = u8"category", .header = u8"분류", .width = 104.0f, .min_width = 80.0f, .sort = sort_of(u8"category"), .resizable = false }
+                , { .key = u8"grade", .header = u8"등급", .width = 50.0f, .min_width = 50.0f, .sort = sort_of(u8"grade"), .resizable = false }
+                , { .key = u8"cost", .header = u8"비용", .width = 62.0f, .min_width = 62.0f, .resizable = false, .sortable = false }
+                , { .key = u8"caught", .header = u8"지금 잡은 것", .width = 122.0f, .min_width = 100.0f, .sort = sort_of(u8"caught"), .resizable = false }
+                , { .key = u8"summary", .header = u8"설명", .width = summary_width, .min_width = 120.0f, .resizable = false, .sortable = false }
+            };
+            table.sort_request = [](const std::u8string& column) { return luil::make_app_action(rules_builtin_sort_intent { column }); };
+            luil::virtual_list_config& body { table.rows };
+            body.shared_items = rows;
+            body.row_height = builtin_row_height;
+            body.selected = editor.selected_builtin;
+            body.cursor = editor.selected_builtin;
+            body.scroll_offset = editor.builtin_scroll;
+            body.select = [](const std::u8string& key) { return luil::make_app_action(rules_select_intent { rules_tab::builtin, key }); };
+            body.move = [](const std::u8string& key) { return luil::make_app_action(rules_select_intent { rules_tab::builtin, key }); };
+            body.scroll = [](const float delta) { return luil::make_app_action(rules_scroll_intent { rules_scroll_target::builtin, delta }); };
+            body.scroll_to = [](const float offset) { return luil::make_app_action(rules_scroll_intent { rules_scroll_target::builtin, offset, true }); };
+
+            // 칸의 글과 켜짐은 frame마다 정해진다. 행 짓기가 여러 번 불려도 복사하지 않게 공유한다.
+            struct builtin_row_model
+            {
+                bool on { true };
+                bool locked { false };
+                std::u8string caught {};
+            };
+            auto models { std::make_shared<std::map<std::u8string, builtin_row_model>>() };
+            for (const luil::virtual_list_item& item : *rows)
+                (*models)[item.key] = { .on = builtin_on(editor, item.key), .locked = can_disable_builtin_rule(item.key) == false, .caught = builtin_caught(state, editor, item.key) };
+
+            table.cell_text = [models](const luil::virtual_list_item& item, std::size_t, const luil::table_column& column) -> std::u8string
+            {
+                const artifact_rule* const rule { find_rule(item.key) };
+                if (rule == nullptr)
+                    return {};
+                if (column.key == u8"category")
+                    return std::u8string { category_name(rule->category) };
+                if (column.key == u8"caught")
+                {
+                    const auto found { models->find(item.key) };
+                    return found != models->end() ? found->second.caught : std::u8string {};
+                }
+                if (column.key == u8"summary")
+                    return std::u8string { builtin_rule_description(item.key) };
+                return {};
+            };
+            const std::u8string table_owner { rules_builtin_table_owner };
+            table.build_cell = [models, table_owner](const luil::virtual_list_item& item, std::size_t, const luil::table_column& column, bool) -> std::unique_ptr<luil::ui_element>
+            {
+                const artifact_rule* const rule { find_rule(item.key) };
+                const auto found { models->find(item.key) };
+                if (rule == nullptr || found == models->end())
+                    return nullptr;
+                const builtin_row_model& model { found->second };
+                const std::u8string id { column.key + u8":" + item.key };
+                if (column.key == u8"on")
+                {
+                    auto cell { make_row(u8"rules-builtin-on:" + item.key, 0.0f) };
+                    cell->add_flexible_gap();
+                    if (model.locked)
+                    {
+                        auto lock { std::make_unique<glyph_mark>(u8"rules-builtin-lock:" + item.key, luil::codicons::icon_lock, 13.0f, secondary_color(), item.key + u8" 항상 켜짐") };
+                        lock->set_tooltip(std::u8string { lock_tip });
+                        lock->set_hit_opaque(true);
+                        cell->add(std::move(lock), { .length = 16.0f, .cross_length = 16.0f });
+                    }
+                    else
+                    {
+                        auto toggle {
+                            make_switch(u8"rules-builtin-enabled:" + item.key, item.key + u8" " + std::u8string { rule->name } + u8" 켜짐", model.on
+                                , luil::make_message_action(rules_set_enabled_intent { rules_tab::builtin, item.key, model.on == false })
+                            )
+                        };
+                        toggle->set_tab_stop(false);
+                        toggle->set_pointer_focus_target({ luil::ui_element_kind::virtual_list, table_owner });
+                        cell->add(std::move(toggle), { .length = luil::check_switch_width, .cross_length = luil::check_switch_height });
+                    }
+                    cell->add_flexible_gap();
+                    return cell;
+                }
+                if (column.key == u8"id")
+                    return std::make_unique<mono_text>(u8"rules-builtin-id:" + item.key, item.key, 11.0f, secondary_color());
+                if (column.key == u8"name")
+                {
+                    auto cell { make_row(u8"rules-builtin-name:" + item.key, 6.0f, luil::edge_insets::symmetric(6.0f, 0.0f)) };
+                    // colored_text는 칸 안쪽 여백을 스스로 두어 add_fit으로 재면 글이 잘린다. 줄 여백은 cell이 두고 글은 label이다.
+                    cell->add_fit(make_label(id, std::u8string { rule->name }, 12.0f, model.on ? luil::label_color_role::primary : luil::label_color_role::dim));
+                    if (builtin_rule_is_guess(item.key))
+                    {
+                        auto badge {
+                            std::make_unique<pill_badge>(u8"rules-builtin-guess:" + item.key, u8"짐작"
+                                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; }
+                                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
+                            )
+                        };
+                        badge->set_tooltip(std::u8string { guess_tip });
+                        cell->add_fit(std::move(badge));
+                    }
+                    cell->add_flexible_gap();
+                    return cell;
+                }
+                if (column.key == u8"grade")
+                {
+                    const confidence grade { rule->base_confidence };
+                    const bool on { model.on };
+                    return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, std::u8string { confidence_letter(grade) }, 12.0f, luil::text_align::center
+                        , [grade, on](const luil::ui_color_palette& palette, const luil::color_theme theme) { return on ? grade_color(grade, theme, palette) : palette.secondary_foreground; }
+                    );
+                }
+                if (column.key == u8"cost")
+                {
+                    const bool guard { rule->base_confidence == confidence::protected_ && rule->cost == regen_cost::r3_irreplaceable };
+                    const regen_cost cost { rule->cost };
+                    const bool on { model.on };
+                    // 보호 규칙은 지울 일이 없어 비용을 말하지 않는다(시안 "—").
+                    return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, guard ? std::u8string { u8"—" } : std::u8string { regen_cost_label(cost) }, 12.0f, luil::text_align::center
+                        , [cost, on, guard](const luil::ui_color_palette& palette, luil::color_theme) { return on && guard == false ? cost_color(cost, palette) : palette.secondary_foreground; }
+                    );
+                }
+                if (column.key == u8"category")
+                    return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, std::u8string { category_name(rule->category) }, 11.0f, luil::text_align::start, secondary_color());
+                if (column.key == u8"caught")
+                {
+                    // 잡은 곳이 있으면 본문 색, "없음"·"꺼짐"·"—"은 보조 색이다.
+                    const bool caught { model.on && model.caught != u8"없음" && model.caught != u8"—" };
+                    return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, model.caught, 12.0f, luil::text_align::start
+                        , [caught](const luil::ui_color_palette& palette, luil::color_theme) { return caught ? palette.primary_foreground : palette.secondary_foreground; }
+                    );
+                }
+                if (column.key == u8"summary")
+                {
+                    // 칸은 한 줄로 줄인다. 툴팁이 전체 글이다.
+                    auto cell { std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, std::u8string { builtin_rule_description(item.key) }, 11.0f, luil::text_align::start, secondary_color()) };
+                    cell->set_tooltip(std::u8string { builtin_rule_description(item.key) });
+                    return cell;
+                }
+                return nullptr;
+            };
+            auto element { std::make_unique<luil::table_element>(std::move(table)) };
+            element->set_access_name(u8"기본 규칙");
+            // 스위치가 있는 행은 고르고 Space를 눌러도 켜고 끈다. 보호(P) 규칙은 driver가 거른다.
+            const bool has_selection { editor.selected_builtin.empty() == false };
+            element->set_key_handler([has_selection](const luil::key_pressed_event& event) -> std::optional<std::vector<luil::input_action>>
+            {
+                if (event.key != luil::key_code::space || event.control || event.alt || event.shift || has_selection == false)
+                    return std::nullopt;
+                return std::vector<luil::input_action> { luil::make_app_action(rules_toggle_selected_intent { rules_tab::builtin }) };
+            });
+            column->add_flexible(bordered(u8"rules-builtin-table-panel", std::move(element), { .top = true, .right = false, .bottom = false, .left = false }));
+            return column;
+        }
+
+        // ── 꼬리 ──────────────────────────────────────────────
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_footer(const app_state& state, const rules_editor_state& editor)
+        {
+            const std::size_t changes { count_rule_changes(state.settings.user_rules, editor.draft) };
+            const std::size_t errors { count_pattern_errors(editor.draft, nullptr) };
+            auto row { make_row(u8"rules-footer", 8.0f, luil::edge_insets::symmetric(footer_padding_x, 12.0f)) };
+            const bool failed { editor.save_error.empty() == false };
+            row->add(std::make_unique<glyph_mark>(u8"rules-footer-glyph", failed ? luil::codicons::icon_error : luil::codicons::icon_info, 14.0f
+                    , [failed](const luil::ui_color_palette& palette, luil::color_theme) { return failed ? palette.error_accent : palette.secondary_foreground; }
+                ), { .length = 14.0f, .cross_length = 16.0f }
+            );
+            if (failed)
+            {
+                row->add_flexible(std::make_unique<colored_text>(luil::ui_element_id { kind_label, u8"rules-footer-status" }, editor.save_error, 11.0f, luil::text_align::start
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.error_accent; }
+                ));
+            }
+            else if (errors > 0)
+            {
+                // "고칠 곳이 N개 있습니다 — <이름>의 패턴". 누르면 그 항목으로 가고 빈 패턴 오류도 보인다(저장을 누른 것과 같다).
+                auto link {
+                    make_text_button(u8"rules-footer-status", rules_footer_text(state.settings.user_rules, editor.draft, editor.tab), luil::text_button_visual::link, 0
+                        , luil::make_message_action(rules_close_intent { rules_close::save })
+                    )
+                };
+                link->set_cursor(luil::ui_cursor::hand);
+                link->set_tooltip(u8"고칠 항목으로 갑니다");
+                row->add_fit(std::move(link));
+                row->add_flexible_gap();
+            }
+            else
+            {
+                row->add_flexible(make_label(u8"rules-footer-status", rules_footer_text(state.settings.user_rules, editor.draft, editor.tab), 11.0f, luil::label_color_role::dim));
+            }
+            auto cancel { make_text_button(u8"rules-cancel", u8"취소", luil::text_button_visual::normal, 0, luil::make_message_action(rules_close_intent { rules_close::cancel })) };
+            cancel->set_tooltip(u8"바꾼 내용을 버리고 닫습니다 (Esc)");
+            row->add_fit(std::move(cancel));
+            const bool can_save { changes > 0 && errors == 0 };
+            auto save { make_text_button(u8"rules-save", u8"저장", luil::text_button_visual::accent, 0, luil::make_message_action(rules_close_intent { rules_close::save }), can_save, true) };
+            if (changes == 0)
+                save->set_tooltip(u8"바꾼 내용이 없습니다");
+            else if (errors > 0)
+                save->set_tooltip(u8"패턴 오류를 고치면 저장할 수 있습니다");
+            else
+                save->set_tooltip(u8"바꾼 내용을 저장하고 다시 판정합니다 (Ctrl+Enter)");
+            row->add_fit(std::move(save));
+            return bordered(u8"rules-footer-panel", std::move(row), { .top = true, .right = false, .bottom = false, .left = false });
+        }
+
+        [[nodiscard]] std::u8string scope_hint_path(const app_state& state)
+        {
+            // driver의 scope_workspace와 같은 함수다. 힌트가 가리키는 곳과 저장되는 범위가 어긋나지 않는다.
+            return scope_workspace_path(state);
+        }
+    }
+
+    std::unique_ptr<luil::ui_element> build_rules_dialog(const app_state& state, const float width, const float height)
+    {
+        const rules_editor_state& editor { *state.rules };
+
+        luil::modal_host_config config {};
+        config.owner = std::u8string { rules_dialog_owner };
+        config.name = u8"규칙·예외 관리";
+        // 바깥 누름은 닫지 않는다 — 고친 사본을 실수로 잃는다. Esc·취소·닫기 단추만 닫는다(바꾼 것이 있으면 묻는다).
+        config.dismiss = luil::make_message_action(rules_close_intent { rules_close::cancel });
+        if (editor.tab == rules_tab::builtin)
+            config.focus_entry = { luil::ui_element_kind::virtual_list, std::u8string { rules_builtin_table_owner } };
+        else
+            config.focus_entry = { luil::ui_element_kind::virtual_list, std::u8string { editor.tab == rules_tab::exclusions ? rules_exclusion_list_owner : rules_list_owner } };
+        config.focus_return = { kind_button, u8"tool-rules" };
+        luil::panel_config surface {};
+        surface.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
+        surface.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
+        surface.corner_radius = 8.0f;
+        surface.shadow = 0.4f;
+        config.surface = std::move(surface);
+        config.content_width = std::min(dialog_width, std::max(0.0f, width - screen_margin * 2.0f));
+        config.content_height = std::min(dialog_height, std::max(0.0f, height - screen_margin * 2.0f));
+        config.edge_margin = screen_margin;
+
+        auto outer { make_column(u8"rules-outer", 0.0f) };
+        luil::dialog_caption_config caption {};
+        caption.owner = u8"rules-caption";
+        caption.title = u8"규칙·예외 관리";
+        caption.title_font_size = 13.0f;
+        caption.close = luil::make_message_action(rules_close_intent { rules_close::cancel });
+        caption.close_tooltip = u8"닫기";
+        const float caption_height { luil::dialog_caption_element::height_for(caption) };
+        outer->add(std::make_unique<luil::dialog_caption_element>(std::move(caption)), caption_height);
+        outer->add(make_tabs(editor, config.content_width), tabs_height + 1.0f);
+
+        const std::u8string scope { scope_hint_path(state) };
+        if (editor.tab == rules_tab::builtin)
+            outer->add_flexible(make_builtin_tab(state, editor, config.content_width));
+        else
+            outer->add_flexible(make_item_tab(state, editor, scope, config.content_width));
+        outer->add(make_footer(state, editor), footer_height);
+
+        // 대화상자 안의 키다. 칸·목록이 쓰지 않고 흘린 키가 여기로 온다.
+        //  - Ctrl+Enter 저장, Ctrl+Tab·Ctrl+Shift+Tab 탭 옮기기, Ctrl+N 더하기.
+        //  - 그 밖에 창 명령 표와 맞는 키(F5, Ctrl+A, Alt+↑, Delete …)는 여기서 삼킨다. 대화상자가 떠 있는 동안 창 단축키가
+        //    밖으로 새지 않는다. Esc는 흘려 modal_host가 닫기(dismiss)로 받는다.
+        const rules_tab tab { editor.tab };
+        outer->set_key_handler([tab](const luil::key_pressed_event& event) -> std::optional<std::vector<luil::input_action>>
+        {
+            if (event.key == luil::key_code::escape)
+                return std::nullopt;
+            // Enter는 기본 단추(저장)다. 메모 칸은 Enter를 줄 바꿈으로 먼저 쓰므로 거기서는 Ctrl+Enter만 여기 온다.
+            if (event.alt == false && event.shift == false && event.key == luil::key_code::enter)
+                return std::vector<luil::input_action> { luil::make_app_action(rules_close_intent { rules_close::save }) };
+            if (event.control && event.alt == false && event.key == luil::key_code::tab)
+                return std::vector<luil::input_action> { luil::make_app_action(rules_tab_intent { next_tab(tab, event.shift) }) };
+            if (event.control && event.alt == false && event.shift == false && event.key == luil::key_code::key_n && tab != rules_tab::builtin)
+                return std::vector<luil::input_action> { luil::make_app_action(rules_add_intent { tab }) };
+            if (luil::match_command(command_table(), event, luil::command_scope::window).has_value())
+                return std::vector<luil::input_action> {};
+            return std::nullopt;
+        });
+
+        auto host { std::make_unique<luil::modal_host_element>(std::move(config)) };
+        host->set_content(std::move(outer));
+        return host;
+    }
+
+    std::unique_ptr<luil::ui_element> build_rules_close_confirm(const app_state& state)
+    {
+        if (state.modal != modal_kind::rules || state.rules.has_value() == false || state.rules->confirm_close == false)
+            return nullptr;
+        const bool can_save { count_pattern_errors(state.rules->draft, nullptr) == 0 };
+        luil::message_box_config config {};
+        config.owner = u8"rules-confirm";
+        config.severity = luil::ui_severity::warning;
+        config.title = u8"바꾼 내용을 저장할까요?";
+        config.body = can_save
+            ? u8"저장하지 않은 변경 " + format_count(count_rule_changes(state.settings.user_rules, state.rules->draft)) + u8"개가 있습니다. 저장하면 다시 판정합니다."
+            : std::u8string { u8"패턴 오류가 있어 지금은 저장할 수 없습니다. 돌아가 고치거나 버리고 닫습니다." };
+        if (can_save)
+            config.buttons.push_back({ .key = u8"save", .text = u8"저장", .role = luil::message_box_role::accept });
+        config.buttons.push_back({ .key = u8"discard", .text = u8"저장 안 함", .role = luil::message_box_role::normal });
+        config.buttons.push_back({ .key = u8"keep", .text = u8"취소", .role = luil::message_box_role::reject });
+        config.result = [](const std::u8string_view key)
+        {
+            const rules_close close { key == u8"save" ? rules_close::save : (key == u8"discard" ? rules_close::discard : rules_close::keep) };
+            return luil::make_app_action(rules_close_intent { close });
+        };
+        config.outside_dismisses = false;
+        config.focus_return = { kind_button, u8"rules-cancel" };
+        return luil::make_message_box(std::move(config));
+    }
+
+    std::vector<luil::ui_popup> build_rules_popups(const app_state& state, const luil::ui_tree& tree, const float scale, const luil::rect_f client)
+    {
+        std::vector<luil::ui_popup> popups {};
+        if (state.modal != modal_kind::rules || state.rules.has_value() == false)
+            return popups;
+        const rules_editor_state& editor { *state.rules };
+        if (editor.category_open && editor.tab == rules_tab::conditions)
+        {
+            const luil::ui_element* const field { tree.find({ luil::ui_element_kind::dropdown, u8"rules-category" }) };
+            const user_artifact_rule* const rule { find_user_rule(editor.draft, editor.selected_rule) };
+            if (field != nullptr && rule != nullptr)
+            {
+                luil::menu_config menu {};
+                menu.owner = u8"rules-category-menu";
+                // design.md 조건 폼의 분류 목록과 그 순서다.
+                constexpr std::array<artifact_category, 9> categories {
+                    artifact_category::intermediate
+                    , artifact_category::final_output
+                    , artifact_category::build_tree
+                    , artifact_category::install_output
+                    , artifact_category::ide_cache
+                    , artifact_category::dependency_cache
+                    , artifact_category::generated_source
+                    , artifact_category::test_output
+                    , artifact_category::package
+                };
+                for (const artifact_category category : categories)
+                {
+                    luil::menu_item_config item {};
+                    item.key = format_count(static_cast<std::uint64_t>(category));
+                    item.label = std::u8string { category_name(category) };
+                    item.kind = luil::menu_item_kind::radio;
+                    item.checked = category == rule->category;
+                    menu.items.push_back(std::move(item));
+                }
+                menu.select = [](const std::u8string& key)
+                {
+                    const auto value { static_cast<artifact_category>(std::stoi(std::string { key.begin(), key.end() })) };
+                    return luil::make_app_action(rules_set_category_intent { value });
+                };
+                menu.default_key = format_count(static_cast<std::uint64_t>(rule->category));
+                luil::menu_popup_config popup {};
+                popup.id = u8"rules-category-popup";
+                popup.scale = scale;
+                popup.width = category_width;
+                popup.dismiss = [](luil::popup_dismiss_reason) { return luil::make_app_action(rules_category_open_intent { false }); };
+                popup.below = luil::field_popup_anchor { .field = field->bounds(), .limit = client };
+                popups.push_back(luil::make_menu_popup(std::move(menu), std::move(popup)));
+            }
+        }
+        if (editor.add_menu_open && editor.tab == rules_tab::exclusions)
+        {
+            const luil::ui_element* const field { tree.find({ luil::ui_element_kind::split_button, u8"rules-add-exclusion" }) };
+            if (field != nullptr)
+            {
+                luil::menu_config menu {};
+                menu.owner = u8"rules-add-menu";
+                luil::menu_item_config pick {};
+                pick.key = u8"pick";
+                pick.label = u8"폴더 고르기…";
+                pick.icon = luil::codicons::icon_folder_opened;
+                pick.enabled = state.workspace_path.empty() == false;
+                luil::menu_item_config pattern {};
+                pattern.key = u8"pattern";
+                pattern.label = u8"패턴 직접 입력";
+                pattern.icon = luil::codicons::icon_edit;
+                menu.items = { std::move(pick), std::move(pattern) };
+                menu.select = [](const std::u8string& key) { return luil::make_app_action(rules_add_menu_select_intent { key }); };
+                luil::menu_popup_config popup {};
+                popup.id = u8"rules-add-popup";
+                popup.scale = scale;
+                popup.dismiss = [](luil::popup_dismiss_reason) { return luil::make_app_action(rules_add_menu_intent { false }); };
+                popup.below = luil::field_popup_anchor { .field = field->bounds(), .limit = client };
+                popups.push_back(luil::make_menu_popup(std::move(menu), std::move(popup)));
+            }
+        }
+        return popups;
+    }
+}

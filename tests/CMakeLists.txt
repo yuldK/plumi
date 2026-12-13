@@ -7,7 +7,10 @@ wsc_add_source_filter(wsc_test_files "tests"
     delete_log_tests.cpp
     delete_plan_tests.cpp
     presentation_tests.cpp
+    quick_rule_tests.cpp
+    rules_dialog_tests.cpp
     scanner_tests.cpp
+    settings_dialog_tests.cpp
     settings_store_tests.cpp
     test_main.cpp
     test_support.h
