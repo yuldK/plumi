@@ -180,6 +180,49 @@ namespace wsc {
             return fixture;
         }
 
+        // 후보 안에 FetchContent 클론이 든 작은 작업 영역이다(검토 2 M). 클론의 .git은 자기 판정이 없고 바깥 후보를 가리킨다.
+        // root > build > vs2026(CM-01) > _deps > x-src > .git > objects > pack, x-src > src.cpp
+        [[nodiscard]] closed_fixture make_clone_fixture()
+        {
+            closed_fixture fixture {};
+            scan_result& result { fixture.result };
+            const auto add { [&result](const node_index parent, const char8_t* name, const bool directory, const std::uint64_t bytes)
+                {
+                    scan_node node {};
+                    node.parent = parent;
+                    node.name = name;
+                    node.flags = directory ? node_flag::directory : 0;
+                    node.allocated_bytes = bytes;
+                    node.logical_bytes = bytes;
+                    result.nodes.push_back(node);
+                    return static_cast<node_index>(result.nodes.size() - 1);
+                }
+            };
+            const node_index root { add(no_node, u8"root", true, 0) };
+            const node_index build { add(root, u8"build", true, 0) };
+            const node_index vs { add(build, u8"vs2026", true, 0) };
+            const node_index deps { add(vs, u8"_deps", true, 0) };
+            const node_index clone { add(deps, u8"x-src", true, 0) };
+            const node_index git { add(clone, u8".Git", true, 0) };
+            const node_index objects { add(git, u8"objects", true, 0) };
+            const node_index pack { add(objects, u8"pack", false, 500u << 20) };
+            const node_index source { add(clone, u8"src.cpp", false, 300u << 20) };
+            finish_tree(result);
+
+            classification& classes { fixture.classes };
+            classes.node_classes.assign(result.nodes.size(), display_class::other);
+            classes.node_verdicts.assign(result.nodes.size(), -1);
+            verdict artifact {};
+            artifact.node = vs;
+            artifact.rule_id = u8"CM-01";
+            artifact.grade = confidence::high;
+            artifact.cost = regen_cost::r1_rebuild;
+            classes.verdicts.push_back(artifact);
+            for (const node_index node : { vs, deps, clone, git, objects, pack, source })
+                classes.node_verdicts[node] = 0;
+            return fixture;
+        }
+
         // 키 처리기에 키 하나를 넣고 나온 앱 메시지를 돌려준다.
         template<typename intent_type>
         [[nodiscard]] const intent_type* press(const luil::ui_element& element, const luil::key_code key, std::vector<luil::input_action>& storage)
@@ -315,6 +358,49 @@ namespace wsc {
         WSC_CHECK(model->by_owner.contains(u8".git\\objects") == false);
         // 닫힌 칸도 들어갈 수 있는 폴더다(두 번 누르기·Enter·UIA 펼치기).
         WSC_CHECK(model->cells[model->by_owner.at(u8".git")].zoomable);
+
+        // fix(검토 2 M): 후보 안 FetchContent 클론의 .git도 자기 판정 없이 한 칸으로 닫는다. 그 안으로 확대하면 연다.
+        {
+            const closed_fixture clone { make_clone_fixture() };
+            const auto overview { build_treemap_model(clone.result, clone.classes, u8"", 1200.0f, 800.0f) };
+            const std::u8string git_key { u8"build\\vs2026\\_deps\\x-src\\.Git" };
+            WSC_CHECK(overview->by_owner.contains(u8"build\\vs2026\\_deps\\x-src\\src.cpp"));
+            WSC_CHECK(overview->by_owner.contains(git_key));
+            if (overview->by_owner.contains(git_key))
+                WSC_CHECK(overview->cells[overview->by_owner.at(git_key)].tile.is_group == false);
+            WSC_CHECK(overview->by_owner.contains(git_key + u8"\\objects") == false);
+            const auto zoomed { build_treemap_model(clone.result, clone.classes, git_key, 1200.0f, 800.0f) };
+            WSC_CHECK(zoomed->by_owner.contains(git_key + u8"\\objects"));
+        }
+
+        // fix(검토 2 B): 나눠 지우는 후보가 피해 가는 안쪽 폴더는 "포함"이 아니라 "지우지 않음"이다. 지울 단위 안은 그대로 "포함"이다.
+        {
+            closed_fixture clone { make_clone_fixture() };
+            verdict& candidate { clone.classes.verdicts.front() };
+            const node_index clone_folder { find_node_by_relative_path(clone.result, u8"build\\vs2026\\_deps\\x-src") };
+            const node_index source { find_node_by_relative_path(clone.result, u8"build\\vs2026\\_deps\\x-src\\src.cpp") };
+            const node_index deps { find_node_by_relative_path(clone.result, u8"build\\vs2026\\_deps") };
+            WSC_CHECK(candidate_leaves_behind(clone.result, candidate, clone_folder) == false);
+            candidate.unit = delete_unit_kind::split;
+            candidate.split_units = { source };
+            WSC_CHECK(candidate_leaves_behind(clone.result, candidate, clone_folder));
+            WSC_CHECK(candidate_leaves_behind(clone.result, candidate, deps));
+            WSC_CHECK(candidate_leaves_behind(clone.result, candidate, source) == false);
+            WSC_CHECK(candidate_leaves_behind(clone.result, candidate, candidate.node) == false);
+            const auto split_model { build_treemap_model(clone.result, clone.classes, u8"", 1200.0f, 800.0f) };
+            const std::u8string kept { u8"build\\vs2026\\_deps\\x-src" };
+            const std::u8string gone { kept + u8"\\src.cpp" };
+            WSC_CHECK(split_model->by_owner.contains(kept) && split_model->by_owner.contains(gone));
+            if (split_model->by_owner.contains(kept) && split_model->by_owner.contains(gone))
+            {
+                const treemap_cell& kept_cell { split_model->cells[split_model->by_owner.at(kept)] };
+                const treemap_cell& gone_cell { split_model->cells[split_model->by_owner.at(gone)] };
+                WSC_CHECK(kept_cell.tooltip_class.ends_with(u8" 안, 지우지 않음"));
+                WSC_CHECK(kept_cell.access_name.ends_with(u8"vs2026 안, 지우지 않음"));
+                WSC_CHECK(gone_cell.tooltip_class.ends_with(u8"에 포함"));
+                WSC_CHECK(gone_cell.access_name.ends_with(u8"vs2026에 포함"));
+            }
+        }
 
         // 검토 후보(M·A)는 개관에서 닫는다(MainV2의 video-benchmark). 그 후보로 확대하면 연다.
         for (const confidence grade : { confidence::medium, confidence::needs_ai })

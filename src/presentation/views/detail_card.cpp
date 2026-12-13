@@ -521,6 +521,8 @@ namespace wsc {
             const scan_result& result { *state.result };
             const scan_node& item { result.nodes[node] };
             const std::u8string& owner_name { result.nodes[owner.node].name };
+            const verdict* const candidate { enclosing_candidate(*state.classes, node) };
+            const bool split { candidate != nullptr && candidate->unit == delete_unit_kind::split };
             auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
             float height { padding_y * 2.0f };
 
@@ -538,7 +540,11 @@ namespace wsc {
                 check.toggle = luil::make_message_action(tile_check_intent { state.selected });
                 check.tooltip = check.checked
                     ? u8"후보 " + owner_name + u8"의 체크를 풉니다 (Space)"
-                    : u8"후보 " + owner_name + u8" 전체를 휴지통으로 보낼 목록에 넣습니다 (Space)"
+                    : owner.handwritten_suspect
+                    ? u8"수동 파일 의심 후보입니다 — 표에서 행을 보고 체크하세요 (Space: 그 행 보기)"
+                    : (split
+                        ? u8"후보 " + owner_name + std::u8string { object_particle(owner_name) } + u8" 나눠서 휴지통으로 보낼 목록에 넣습니다 (Space)"
+                        : u8"후보 " + owner_name + u8" 전체를 휴지통으로 보낼 목록에 넣습니다 (Space)")
                 ;
                 title->set_trailing(std::make_unique<luil::check_element>(std::move(check)), title_trailing_gap);
             }
@@ -557,10 +563,15 @@ namespace wsc {
             height += line_gap + numbers_height;
 
             // 후보가 체크할 수 없는 판정이면(나눠 지울 단위가 없다) "함께 정리됩니다"가 거짓이 된다. 체크 상자도 두지 않았다.
-            const std::u8string inner_line { owner.checkable
-                ? u8"산출물 후보 " + owner_name + u8" 안 — 후보와 함께 정리됩니다"
-                : u8"산출물 후보 " + owner_name + u8" 안 — 이 후보는 체크할 수 없습니다"
-            };
+            // 나눠 지우는 후보가 피해 가는 곳(열지 못한 폴더, 저장소·링크를 품은 조상)도 거짓이다 — 이 폴더는 남는다.
+            const bool left { split && candidate_leaves_behind(result, *candidate, node) };
+            std::u8string inner_line {};
+            if (owner.checkable == false)
+                inner_line = u8"산출물 후보 " + owner_name + u8" 안 — 이 후보는 체크할 수 없습니다";
+            else if (left)
+                inner_line = u8"산출물 후보 " + owner_name + u8" 안 — 이 폴더는 남습니다(나눠 지울 때 피해 갑니다)";
+            else
+                inner_line = u8"산출물 후보 " + owner_name + u8" 안 — 후보와 함께 정리됩니다";
             column->add(glyph_line(u8"detail-inner-row", u8"detail-inner-text", inner_line, luil::codicons::icon_info
                 , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
             ), hint_height);

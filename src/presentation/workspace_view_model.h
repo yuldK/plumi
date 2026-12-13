@@ -79,6 +79,10 @@ namespace wsc {
     //  - 보호 판정(서브모듈 경계·.git·예외 폴더) 안은 안쪽이 아니다 — 체크할 후보가 없다.
     //  - 판정 노드 자신과 루트(작업 영역 하나로 연 곳 자신의 판정)는 안쪽이 아니다.
     [[nodiscard]] const verdict* enclosing_candidate(const classification& classes, node_index node);
+    // 나눠 지우는 후보(split) 안의 노드가 지울 단위(split_units)에도, 그 안에도 들지 않는다 — 후보를 지워도 남는 곳이다.
+    //  - 열지 못한 폴더, 중첩 저장소·링크·예외, 그런 것을 품어 통째로 지울 수 없는 조상 폴더다.
+    //  - 통째로 지우는 후보(whole) 안은 늘 거짓이다.
+    [[nodiscard]] bool candidate_leaves_behind(const scan_result& result, const verdict& candidate, node_index node);
     // 위의 키판이다. 품은 후보의 표 행을 돌려준다(행이 없으면 nullptr). 크기 지도·상세 카드·표 선택·체크가 이 하나로 같은
     // 후보를 가리킨다 — 안쪽 칸을 누르면 표는 이 행을 고르고, Space·Ctrl+누르기는 이 행의 체크를 뒤집는다.
     [[nodiscard]] const artifact_row* enclosing_candidate_row(const app_state& state, std::u8string_view key);

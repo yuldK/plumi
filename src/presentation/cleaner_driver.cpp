@@ -2407,6 +2407,18 @@ namespace wsc {
     {
         if (keys.empty())
             return;
+        // 같은 행들의 알림이 아직 떠 있으면 새로 쌓지 않고 그 알림의 시각만 새로 한다. 같은 안쪽 칸을 거듭 눌러 알림이 세 장을
+        // 채우면 앞서 뜬 [되돌리기] 알림(규칙 저장·일괄 체크)이 밀려나 되돌리기까지 사라진다.
+        for (const held_back_reveal& reveal : state_.held_back_reveals)
+        {
+            if (reveal.keys != keys)
+                continue;
+            const auto shown { std::ranges::find_if(state_.toasts, [&reveal](const app_toast& item) { return item.id == reveal.toast; }) };
+            if (shown == state_.toasts.end())
+                continue;
+            shown->shown_at = std::chrono::steady_clock::now();
+            return;
+        }
         // 알림은 한 줄이다(높이 40). "한 행씩 확인하고 체크하세요"는 단추 [보기]가 대신한다 — 누르면 그 행들을 골라 보인다.
         const std::uint64_t toast { push_toast(held_back_toast_text(keys.size()), luil::ui_severity::warning, u8"보기", toast_action::reveal_held_back, toast_long) };
         state_.held_back_reveals.push_back({ .toast = toast, .keys = keys });

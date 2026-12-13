@@ -115,15 +115,19 @@ namespace wsc {
                 const std::u8string_view owner_name { result.nodes[candidate->node].name };
                 cell.inner = true;
                 cell.container = node_relative_path(result, candidate->node);
+                // 나눠 지우는 후보가 피해 가는 곳(열지 못한 폴더, 저장소·링크를 품은 조상)은 후보를 지워도 남는다. "포함"이라 하지 않는다.
+                const bool left { candidate_leaves_behind(result, *candidate, node) };
                 cell.tooltip_class = u8"산출물 안쪽 — " + std::u8string { owner_name } + u8"(" + std::u8string { grade_word(candidate->grade) } + u8"("
-                    + std::u8string { confidence_letter(candidate->grade) } + u8"))에 포함"
+                    + std::u8string { confidence_letter(candidate->grade) } + (left ? u8")) 안, 지우지 않음" : u8"))에 포함")
                 ;
                 if (item.is_directory())
                     cell.tooltip_note = u8"파일 " + format_count(item.file_count) + u8"개 · 폴더 " + format_count(item.directory_count) + u8"개";
                 else
                     cell.tooltip_note = u8"파일";
                 cell.tooltip = cell.name + u8" · " + cell.size_text;
-                cell.access_name = cell.name + u8" " + cell.size_text + u8", 산출물 안쪽, " + std::u8string { owner_name } + u8"에 포함";
+                cell.access_name = cell.name + u8" " + cell.size_text + u8", 산출물 안쪽, " + std::u8string { owner_name }
+                    + (left ? u8" 안, 지우지 않음" : u8"에 포함")
+                ;
                 return;
             }
             else if (value != nullptr)
@@ -179,13 +183,31 @@ namespace wsc {
         //  - 검토 후보(M·A)는 닫는다(MainV2의 video-benchmark는 빗금 한 칸). 사람이 열어 보고 정할 폴더라 안을 펼치면
         //    확실·후보 칸과 같은 무게로 읽힌다. 상세 카드·확대로 안을 본다.
         //  - 그 판정의 노드로, 또는 그 안으로 확대해 들어왔으면 닫지 않는다. 사용자가 일부러 들어온 곳의 안을 보려는 것이다.
-        //    더 안쪽에 따로 선 판정(산출물 안의 .git 등)은 그 노드가 확대 루트 아래에 있으므로 여전히 닫는다.
+        //    더 안쪽에 따로 선 판정은 그 노드가 확대 루트 아래에 있으므로 여전히 닫는다.
+        //  - 이름이 .git인 폴더는 판정과 무관하게 닫는다. 후보 안 FetchContent 클론의 .git은 자기 판정(PR-01)이 서지 않고 바깥
+        //    후보를 가리켜 위 규칙에 걸리지 않는다 — 그래도 안의 objects·pack은 사람이 고를 것이 아니다. 그 안으로 확대하면 연다.
         //  - 폴더 열기의 작업 영역 밖은 가장 바깥 칸 하나로 닫는다. 판정하지 않는 곳이라 안이 잡음이다. 그 안으로 확대하면 연다.
+        // ".git"을 대소문자 없이 견준다(NTFS는 대소문자를 가리지 않는다).
+        [[nodiscard]] bool is_git_folder_name(const std::u8string_view name) noexcept
+        {
+            constexpr std::u8string_view git { u8".git" };
+            if (name.size() != git.size())
+                return false;
+            for (std::size_t index { 0 }; index < git.size(); ++index)
+            {
+                const char8_t unit { name[index] >= u8'A' && name[index] <= u8'Z' ? static_cast<char8_t>(name[index] - u8'A' + u8'a') : name[index] };
+                if (unit != git[index])
+                    return false;
+            }
+            return true;
+        }
+
         class closed_rule
         {
         public:
             closed_rule(const scan_result& result, const classification& classes, node_index zoom, std::shared_ptr<const std::vector<std::int32_t>> slots)
-                : classes_ { classes }
+                : result_ { result }
+                , classes_ { classes }
                 , slots_ { std::move(slots) }
             {
                 // 확대 루트와 그 조상이다. 판정 노드가 이 안에 있으면 확대 루트가 그 판정 안에 있다는 뜻이다.
@@ -203,6 +225,11 @@ namespace wsc {
                     && (*slots_)[node] == workspace_slot_outside
                     && std::ranges::find(zoom_path_, node) == zoom_path_.end()
                     && zoom_inside_outside() == false)
+                    return true;
+                if (node < result_.nodes.size()
+                    && result_.nodes[node].is_directory()
+                    && is_git_folder_name(result_.nodes[node].name)
+                    && std::ranges::find(zoom_path_, node) == zoom_path_.end())
                     return true;
                 const verdict* const value { covering_verdict(classes_, node) };
                 if (value == nullptr
@@ -225,6 +252,7 @@ namespace wsc {
                 ;
             }
 
+            const scan_result& result_;
             const classification& classes_;
             std::shared_ptr<const std::vector<std::int32_t>> slots_ {};
             std::vector<node_index> zoom_path_ {};

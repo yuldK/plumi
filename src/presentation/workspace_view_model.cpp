@@ -245,6 +245,19 @@ namespace wsc {
         return &value;
     }
 
+    bool candidate_leaves_behind(const scan_result& result, const verdict& candidate, const node_index node)
+    {
+        if (candidate.unit != delete_unit_kind::split || node == candidate.node)
+            return false;
+        // 노드에서 후보 쪽으로 올라가며 지울 단위를 찾는다. 단위 자신이나 그 안이면 함께 지워진다.
+        for (node_index current { node }; current != no_node && current < result.nodes.size() && current != candidate.node; current = result.nodes[current].parent)
+        {
+            if (std::ranges::find(candidate.split_units, current) != candidate.split_units.end())
+                return false;
+        }
+        return true;
+    }
+
     const artifact_row* enclosing_candidate_row(const app_state& state, const std::u8string_view key)
     {
         if (state.result == nullptr || state.classes == nullptr || state.rows == nullptr || key.empty())

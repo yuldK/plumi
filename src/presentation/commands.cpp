@@ -864,8 +864,9 @@ namespace wsc {
                 return off(u8"선택한 항목은 체크할 수 없습니다");
             command_status status { on() };
             const bool checked { state.checked.contains(row->key) };
+            // 의심 후보의 안쪽에서는 체크하지 않고 [보기] 알림만 띄운다(한 행씩 표에서 확인). 이름도 그 동작을 말한다.
             if (row->key != state.selected && state.result != nullptr && row->node < state.result->nodes.size())
-                status.label = u8"후보 " + state.result->nodes[row->node].name + (checked ? u8" 체크 해제" : u8" 체크");
+                status.label = u8"후보 " + state.result->nodes[row->node].name + (checked ? u8" 체크 해제" : (row->handwritten_suspect ? u8" 체크 — 표에서 확인" : u8" 체크"));
             else if (checked)
                 status.label = u8"선택한 항목 체크 해제";
             return status;

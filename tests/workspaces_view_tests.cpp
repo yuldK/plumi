@@ -496,6 +496,17 @@ namespace wsc {
         WSC_CHECK(driver.state().table_selection.keys == std::vector<std::u8string> { u8"alpha\\out\\gen" });
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::check_selected } } });
         WSC_CHECK(driver.state().checked.contains(u8"alpha\\out\\gen") == false);
+        // fix(검토 2 K): 같은 행의 알림이 떠 있으면 새로 쌓지 않는다 — 거듭 눌러 [되돌리기] 알림을 밀어내지 않는다.
+        driver.handle(luil::app_message { tile_check_intent { inner } });
+        WSC_CHECK(driver.state().held_back_reveals.size() == reveals + 1);
+        WSC_CHECK(std::ranges::count_if(driver.state().toasts, [](const app_toast& toast) { return toast.action == toast_action::reveal_held_back; }) == 1);
+        // 명령 이름과 카드 체크 상자 툴팁이 실제 동작(체크하지 않고 표에서 확인)을 말한다.
+        WSC_CHECK(evaluate_command(driver.state(), command_ids::check_selected).label == u8"후보 gen 체크 — 표에서 확인");
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const box { frame->tree->find({ luil::ui_element_kind::check, u8"detail-check" }) };
+            WSC_CHECK(box != nullptr && box->tooltip().starts_with(u8"수동 파일 의심 후보입니다 — 표에서 행을 보고 체크하세요"));
+        }
 
         // 표·카드에서 후보 행을 직접 체크하는 한 행 체크는 그대로 된다(행을 보고 고른 것). 그 뒤 안쪽 칸의 Ctrl+누르기는 푼다.
         driver.handle(luil::app_message { toggle_check_intent { u8"alpha\\out\\gen" } });
