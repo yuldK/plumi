@@ -424,11 +424,17 @@ namespace wsc {
 
     bool exclusion_scope_locked(const app_state& state, const std::u8string_view workspace)
     {
-        return state.mode == open_mode::folder_of_workspaces
-            && workspace.empty() == false
-            && state.workspace_path.empty() == false
-            && same_path(to_wide(workspace), to_wide(state.workspace_path))
-            ;
+        if (workspace.empty()
+            || state.workspace_path.empty())
+            return false;
+        const std::wstring bound { to_wide(workspace) };
+        const std::wstring opened { to_wide(state.workspace_path) };
+        // 폴더 열기의 연 폴더 자신(그 안의 루트·품은 폴더를 고른 것)이면 묶여 있다. 작업 영역 하나로 연 곳의 바깥 폴더에 묶인
+        // 예외도 그렇다 — 폴더 열기에서 만든 루트 예외를 그 작업 영역만 따로 열고 보는 때다. 작업 영역 하나로 연 곳 자신에
+        // 묶인 것은 평범한 "이 작업 영역" 예외다.
+        if (same_path(bound, opened))
+            return state.mode == open_mode::folder_of_workspaces;
+        return is_path_under(opened, bound);
     }
 
     bool is_outside_workspaces(const app_state& state, const std::u8string_view node_key)

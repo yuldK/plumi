@@ -1430,6 +1430,44 @@ namespace wsc {
             WSC_CHECK(is_checked(driver, u8".vs") == false);
             const artifact_row* const row { find_row(driver.state(), u8".vs") };
             WSC_CHECK(row == nullptr || row->checkable == false);
+            // 작업 영역 하나로 연 이곳에서도 연 폴더(many)에 묶인 예외는 범위를 풀 수 없다. 풀면 바로 이 보호가 사라진다.
+            driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
+            const std::vector<user_exclusion>& kept { driver.state().settings.user_rules.exclusions };
+            WSC_CHECK(driver.state().rules.has_value() && kept.size() == 2);
+            if (driver.state().rules.has_value())
+            {
+                for (const user_exclusion& item : kept)
+                {
+                    driver.handle(luil::app_message { rules_select_intent { rules_tab::exclusions, item.id } });
+                    {
+                        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                        WSC_CHECK(frame->tree->find({ kind_button, u8"rules-scope-all" }) == nullptr);
+                    }
+                    driver.handle(luil::app_message { rules_set_scope_intent { false } });
+                    const user_exclusion* const draft { find_user_exclusion(driver.state().rules->draft, item.id) };
+                    WSC_CHECK(draft != nullptr && same_path(to_wide(draft->workspace), many.native()));
+                }
+                driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+            }
+            driver.stop_workers();
+        }
+
+        // (마) 작업 영역 하나로 연 곳 자신에 묶인 평범한 예외는 전처럼 범위를 바꿀 수 있다.
+        {
+            // 위 예외가 alpha를 통째로 지키니 빈 설정으로 연다.
+            cleaner_options plain { options };
+            plain.settings_path = (folder.path() / L"plain.json").native();
+            cleaner_driver driver { plain };
+            WSC_CHECK(open_and_wait(driver, many / L"alpha"));
+            driver.handle(luil::app_message { select_node_intent { u8".vs" } });
+            run(driver, command_ids::mark_exclusion);
+            WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->scope_locked == false);
+            if (driver.state().quick.has_value())
+            {
+                driver.handle(luil::app_message { quick_rule_scope_intent { false } });
+                WSC_CHECK(driver.state().quick->this_workspace == false);
+                driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
+            }
             driver.stop_workers();
         }
     }
