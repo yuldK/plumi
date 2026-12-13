@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -178,8 +180,9 @@ namespace wsc {
 
         [[nodiscard]] treemap_options flat_options()
         {
+            // 폴더 안을 그리지 않는 한 단계 배치다. 내용 칸 문턱을 무한으로 두어 어떤 폴더도 펼치지 않는다.
             treemap_options options {};
-            options.max_depth = 1;
+            options.group_min_area = std::numeric_limits<float>::infinity();
             options.gap = 0.0f;
             options.min_tile = 0.0f;
             return options;
@@ -302,9 +305,9 @@ WSC_TEST("treemap: zero-size children are skipped and bad input gives nothing")
     WSC_CHECK(layout_treemap(result, 999, bounds, flat_options()).empty());
     WSC_CHECK(layout_treemap(result, 0, layout_rect { 0.0f, 0.0f, 0.0f, 100.0f }, flat_options()).empty());
 
-    treemap_options no_depth { flat_options() };
-    no_depth.max_depth = 0;
-    WSC_CHECK(layout_treemap(result, 0, bounds, no_depth).empty());
+    treemap_options no_tiles { flat_options() };
+    no_tiles.max_tiles = 0;
+    WSC_CHECK(layout_treemap(result, 0, bounds, no_tiles).empty());
 }
 
 WSC_TEST("treemap: nested groups keep children inside parent content")
@@ -324,7 +327,8 @@ WSC_TEST("treemap: nested groups keep children inside parent content")
         {
             ++groups;
             WSC_CHECK(result.nodes[tile.node].is_directory());
-            WSC_CHECK(tile.rect.width >= options.min_group_size && tile.rect.height >= options.min_group_size);
+            WSC_CHECK(tile.content.width >= options.group_min_width && tile.content.height >= options.group_min_height);
+            WSC_CHECK(static_cast<double>(tile.content.width) * tile.content.height >= options.group_min_area - tolerance);
             WSC_CHECK(near(tile.content.y, static_cast<double>(tile.rect.y) + options.header_height));
         }
         else
@@ -335,7 +339,8 @@ WSC_TEST("treemap: nested groups keep children inside parent content")
             WSC_CHECK(tile.rect.width >= options.min_tile && tile.rect.height >= options.min_tile);
     }
     WSC_CHECK(groups > 4);
-    WSC_CHECK_EQ(2, max_seen);
+    // 폴더 세 단계 아래의 파일(depth 3)까지 칸이 넉넉해 끝까지 내려간다. 단계 수 제한이 없다.
+    WSC_CHECK_EQ(3, max_seen);
     check_structure(result, 0, bounds, tiles);
 
     // 같은 입력이면 같은 출력이다.
@@ -361,29 +366,76 @@ WSC_TEST("treemap: nested groups keep children inside parent content")
     check_structure(result, zoomed, bounds, inner);
 }
 
-WSC_TEST("treemap: max_depth is respected")
+WSC_TEST("treemap: depth has no fixed limit and stops by size")
 {
+    // 폴더 하나만 든 폴더를 40단계 쌓는다. 단계마다 헤더 띠(18)와 여백이 내용 칸을 줄이므로 크기가 깊이를 정한다.
     tree_builder builder {};
-    const scan_result& result { nested_tree(builder) };
-    const layout_rect bounds { 0.0f, 0.0f, 1600.0f, 1000.0f };
-
-    for (int depth { 1 }; depth <= 4; ++depth)
+    node_index parent { 0 };
+    for (int level { 0 }; level < 40; ++level)
     {
-        treemap_options options {};
-        options.max_depth = depth;
-        const std::vector<treemap_tile> tiles { layout_treemap(result, 0, bounds, options) };
-        int max_seen { 0 };
-        for (const treemap_tile& tile : tiles)
-        {
-            max_seen = std::max(max_seen, static_cast<int>(tile.depth));
-            WSC_CHECK(static_cast<int>(tile.depth) < depth);
-            if (static_cast<int>(tile.depth) + 1 == depth)
-                WSC_CHECK(!tile.is_group);
-        }
-        // 이 나무는 폴더가 세 단계, 파일까지 네 단계라 요청한 깊이를 끝까지 쓴다.
-        WSC_CHECK_EQ(depth - 1, max_seen);
-        check_structure(result, 0, bounds, tiles);
+        builder.add_file(parent, u8"side.bin", 1000);
+        parent = builder.add_directory(parent, u8"level" + std::u8string(static_cast<std::size_t>(level / 26 + 1), static_cast<char8_t>(u8'a' + level % 26)));
     }
+    builder.add_file(parent, u8"bottom.bin", 1000000);
+    const scan_result& result { builder.finish() };
+
+    const treemap_options options {};
+    const layout_rect tall { 0.0f, 0.0f, 300.0f, 500.0f };
+    const std::vector<treemap_tile> tiles { layout_treemap(result, 0, tall, options) };
+    int max_seen { 0 };
+    for (const treemap_tile& tile : tiles)
+    {
+        max_seen = std::max(max_seen, static_cast<int>(tile.depth));
+        // 폴더 칸은 내용 칸이 문턱을 넘을 때만 펼친다. 넘는데도 펼치지 않은 폴더는 없다(예산이 넉넉하다).
+        if (!tile.is_other
+            && result.nodes[tile.node].is_directory())
+        {
+            const layout_rect content {
+                tile.rect.x + options.gap
+                , tile.rect.y + options.header_height
+                , tile.rect.width - options.gap * 2.0f
+                , tile.rect.height - options.header_height - options.gap
+            };
+            const bool fits {
+                content.width >= options.group_min_width
+                && content.height >= options.group_min_height
+                && static_cast<double>(content.width) * content.height >= options.group_min_area
+            };
+            WSC_CHECK_EQ(fits, tile.is_group);
+        }
+    }
+    // 예전 상한(4단계)을 훌쩍 넘되 40단계 끝까지는 못 간다 — 500px 높이를 단계마다 헤더 18과 여백 2씩 깎아 먹는다.
+    WSC_CHECK(max_seen > 8);
+    WSC_CHECK(max_seen < 40);
+    check_structure(result, 0, tall, tiles);
+
+    // 같은 나무도 작은 영역에서는 얕게 멈춘다.
+    const layout_rect small { 0.0f, 0.0f, 120.0f, 120.0f };
+    const std::vector<treemap_tile> shallow { layout_treemap(result, 0, small, options) };
+    int shallow_seen { 0 };
+    for (const treemap_tile& tile : shallow)
+        shallow_seen = std::max(shallow_seen, static_cast<int>(tile.depth));
+    WSC_CHECK(shallow_seen < max_seen);
+    check_structure(result, 0, small, shallow);
+
+    // 확대하면 그 아래에서 다시 깊이 0부터 센다. 깊은 폴더로 들어가도 칸이 나온다.
+    node_index deep { 0 };
+    for (int level { 0 }; level < 30; ++level)
+    {
+        const scan_node& node { result.nodes[deep] };
+        for (std::uint32_t position { 0 }; position < node.child_count; ++position)
+        {
+            const node_index child { result.child(node, position) };
+            if (result.nodes[child].is_directory())
+            {
+                deep = child;
+                break;
+            }
+        }
+    }
+    const std::vector<treemap_tile> zoomed { layout_treemap(result, deep, tall, options) };
+    WSC_CHECK(zoomed.size() >= 2);
+    check_structure(result, deep, tall, zoomed);
 }
 
 WSC_TEST("treemap: small tiles fold into one other tile")
@@ -429,26 +481,72 @@ WSC_TEST("treemap: small tiles fold into one other tile")
     check_structure(result, 0, bounds, tiles);
 }
 
-WSC_TEST("treemap: max_tiles drops deep levels first")
+WSC_TEST("treemap: max_tiles drops the smallest tiles first and keeps every level")
 {
     tree_builder builder {};
     const scan_result& result { nested_tree(builder) };
     const layout_rect bounds { 0.0f, 0.0f, 1600.0f, 1000.0f };
 
-    treemap_options options {};
-    options.max_depth = 4;
+    const treemap_options options {};
     const std::vector<treemap_tile> full { layout_treemap(result, 0, bounds, options) };
-    WSC_CHECK(full.size() > 60);
+    WSC_CHECK(full.size() > 120);
 
-    // 깊이 3까지는 4 + 1 + 12 + 36 = 53칸이라 60에 맞추려면 맨 아래 단계(파일)만 빠진다.
-    options.max_tiles = 60;
-    const std::vector<treemap_tile> limited { layout_treemap(result, 0, bounds, options) };
-    WSC_CHECK(limited.size() <= options.max_tiles);
+    for (const std::size_t cap : { std::size_t { 120 }, std::size_t { 60 }, std::size_t { 20 } })
+    {
+        treemap_options limited_options {};
+        limited_options.max_tiles = cap;
+        const std::vector<treemap_tile> limited { layout_treemap(result, 0, bounds, limited_options) };
+        WSC_CHECK(limited.size() <= cap);
+        WSC_CHECK(limited.size() + 4 >= cap);
+        check_structure(result, 0, bounds, limited);
+
+        // 받은 칸(덜어내지 않은 실제 칸)은 덜어낸 칸보다 모두 넓다. 전체 배치에서 칸으로 섰지만 여기서 빠진 노드가
+        // 덜어낸 것이다. 넓이는 "+N"이 끼어 조금 바뀌므로 전체 배치의 넓이로 견준다.
+        std::set<node_index> shown {};
+        for (const treemap_tile& tile : limited)
+        {
+            if (!tile.is_other)
+                shown.insert(tile.node);
+        }
+        double smallest_shown { std::numeric_limits<double>::max() };
+        double largest_dropped { 0 };
+        for (const treemap_tile& tile : full)
+        {
+            if (tile.is_other)
+                continue;
+            if (shown.contains(tile.node))
+                smallest_shown = std::min(smallest_shown, area_of(tile.rect));
+            else
+                largest_dropped = std::max(largest_dropped, area_of(tile.rect));
+        }
+        // 덜어낸 칸의 크기는 "+N"이 지고 간다. 다시 배치한 모양 차이를 넉넉히 받아 준다.
+        WSC_CHECK(largest_dropped <= smallest_shown * 1.5);
+
+        // 폴더마다 칸 + "+N"의 바이트 합이 그 폴더 크기와 같다. 덜어낸 칸의 크기를 잃지 않는다.
+        std::vector<std::uint64_t> covered(result.nodes.size(), 0);
+        for (const treemap_tile& tile : limited)
+        {
+            if (tile.is_other)
+                covered[tile.node] += tile.other_bytes;
+            else
+                covered[result.nodes[tile.node].parent] += result.nodes[tile.node].allocated_bytes;
+        }
+        for (const treemap_tile& tile : limited)
+        {
+            if (tile.is_group)
+                WSC_CHECK_EQ(result.nodes[tile.node].allocated_bytes, covered[tile.node]);
+        }
+        WSC_CHECK_EQ(result.root().allocated_bytes, covered[0]);
+    }
+
+    // 60칸 예산이면 깊은 단계가 통째로 사라지지 않는다. 큰 폴더는 파일(depth 3)까지 내려가고, 작은 폴더는 덜 펼친다.
+    treemap_options sixty {};
+    sixty.max_tiles = 60;
+    const std::vector<treemap_tile> limited { layout_treemap(result, 0, bounds, sixty) };
     int max_seen { 0 };
     for (const treemap_tile& tile : limited)
         max_seen = std::max(max_seen, static_cast<int>(tile.depth));
-    WSC_CHECK_EQ(2, max_seen);
-    check_structure(result, 0, bounds, limited);
+    WSC_CHECK_EQ(3, max_seen);
 
     // 맨 위 단계만으로도 넘치면 맨 위 단계를 상한 안으로 접는다.
     tree_builder flat {};
@@ -467,6 +565,42 @@ WSC_TEST("treemap: max_tiles drops deep levels first")
         WSC_CHECK_EQ(std::uint64_t { 91 * 5000 }, folded.back().other_bytes);
     }
     check_structure(flat_result, 0, bounds, folded);
+}
+
+WSC_TEST("treemap: closed folders are not opened and cost no budget")
+{
+    tree_builder builder {};
+    const scan_result& result { nested_tree(builder) };
+    const layout_rect bounds { 0.0f, 0.0f, 1600.0f, 1000.0f };
+    // 가장 큰 맨 위 폴더를 닫는다. 그 안의 칸은 하나도 나오지 않고 그 칸은 그룹이 아니다.
+    const node_index biggest { result.child(result.root(), 0) };
+    treemap_options options {};
+    options.max_tiles = 60;
+    options.keep_closed = [biggest](const node_index node)
+    {
+        return node == biggest;
+    };
+    const std::vector<treemap_tile> tiles { layout_treemap(result, 0, bounds, options) };
+    bool seen { false };
+    for (const treemap_tile& tile : tiles)
+    {
+        if (tile.node == biggest && !tile.is_other)
+        {
+            seen = true;
+            WSC_CHECK(!tile.is_group);
+        }
+        if (!tile.is_other)
+            WSC_CHECK(result.nodes[tile.node].parent != biggest);
+    }
+    WSC_CHECK(seen);
+    // 닫은 폴더에 쓰지 않은 예산이 다른 폴더로 간다.
+    WSC_CHECK(tiles.size() + 4 >= options.max_tiles);
+    check_structure(result, 0, bounds, tiles);
+
+    // 닫은 폴더로 확대하면 확대 루트는 언제나 펼친다.
+    const std::vector<treemap_tile> inside { layout_treemap(result, biggest, bounds, options) };
+    WSC_CHECK(!inside.empty());
+    check_structure(result, biggest, bounds, inside);
 }
 
 WSC_TEST("format: bytes")

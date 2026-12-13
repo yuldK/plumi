@@ -2,6 +2,7 @@
 
 #include "domain/size_format.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -112,7 +113,7 @@ namespace wsc {
             cell.access_name = cell.name + u8", " + cell.size_text + u8", " + std::u8string { display_class_name(cell.kind) };
         }
 
-        void describe_other(treemap_cell& cell, const scan_result& result, const node_index parent)
+        void describe_other(treemap_cell& cell, const scan_result& result, const node_index parent, const node_index zoom)
         {
             const std::u8string parent_key { parent < result.nodes.size() ? node_relative_path(result, parent) : std::u8string {} };
             cell.key = parent_key;
@@ -120,48 +121,49 @@ namespace wsc {
             cell.name = u8"+" + format_count(cell.tile.other_count);
             cell.size_text = format_bytes(cell.tile.other_bytes);
             cell.kind = display_class::other;
-            cell.zoomable = parent != 0 && parent < result.nodes.size();
+            // 확대 루트 바로 아래의 "+N"은 들어갈 곳이 지금 자리다.
+            cell.zoomable = parent != zoom && parent < result.nodes.size();
             cell.tooltip = u8"작은 항목 " + format_count(cell.tile.other_count) + u8"개 · " + cell.size_text;
             cell.tooltip_class = u8"칸으로 그리기에 작은 항목을 묶었습니다";
             cell.tooltip_note = cell.zoomable ? u8"두 번 누르면 이 폴더로 확대합니다" : u8"폴더로 확대하면 따로 보입니다";
             cell.access_name = u8"작은 항목 " + format_count(cell.tile.other_count) + u8"개, " + cell.size_text + u8", 기타";
         }
 
-        // design.md의 "최대 3단계"는 확대 루트의 자식 아래로 세 번 더 들어가는 깊이다. Main 시안이 루트에서
-        // third_party › luil › third_party › skia-prep 네 줄의 칸을 그린다 — 그래야 가장 큰 후보(의존성 캐시)가 첫 화면에
-        // 보인다. 칸 수는 max_tiles(1,500)가 그대로 막는다.
-        [[nodiscard]] treemap_options layout_options() noexcept
-        {
-            treemap_options options {};
-            options.max_depth = 4;
-            return options;
-        }
-
-        // 이 노드의 안을 칸으로 펼치지 않는다(Main 시안).
+        // 이 노드의 안을 칸으로 펼치지 않는다(Main 시안). 개관의 잡음을 줄이는 규칙일 뿐이라 확대 루트에 따라 달라진다.
         //  - git 메타데이터(PR-01)는 통째로 한 칸이다. 안의 objects·modules는 사람이 고를 것이 아니다.
         //  - 산출물(보호가 아닌 판정) 안은 한 단계만 보인다(vs2026 › src). 그보다 깊은 칸은 지울 단위가 아니라 잡음이다.
         //    보호 판정(서브모듈 경계) 안은 그대로 펼친다 — 그 안에 따로 판정된 후보(skia-prep)가 있다.
-        [[nodiscard]] bool keeps_closed(const classification& classes, const node_index node)
+        //  - 그 판정의 노드로, 또는 그 안으로 확대해 들어왔으면 닫지 않는다. 사용자가 일부러 들어온 곳의 안을 보려는 것이다.
+        //    더 안쪽에 따로 선 판정(산출물 안의 .git 등)은 그 노드가 확대 루트 아래에 있으므로 여전히 닫는다.
+        class closed_rule
         {
-            const verdict* const value { covering_verdict(classes, node) };
-            if (value == nullptr)
-                return false;
-            if (value->node == node)
-                return value->rule_id == u8"PR-01";
-            return value->grade != confidence::protected_;
-        }
-
-        // 위쪽 어느 조상이 닫혀 있으면 이 칸은 그리지 않는다. 배치의 깊이가 4단계라 거슬러 오르는 길은 짧다.
-        [[nodiscard]] bool under_closed(const scan_result& result, const classification& classes, node_index node, const node_index zoom)
-        {
-            while (node != no_node && node < result.nodes.size() && node != zoom)
+        public:
+            closed_rule(const scan_result& result, const classification& classes, node_index zoom)
+                : classes_ { classes }
             {
-                if (keeps_closed(classes, node))
-                    return true;
-                node = result.nodes[node].parent;
+                // 확대 루트와 그 조상이다. 판정 노드가 이 안에 있으면 확대 루트가 그 판정 안에 있다는 뜻이다.
+                while (zoom != no_node && zoom < result.nodes.size())
+                {
+                    zoom_path_.push_back(zoom);
+                    zoom = result.nodes[zoom].parent;
+                }
             }
-            return false;
-        }
+
+            [[nodiscard]] bool operator()(const node_index node) const
+            {
+                const verdict* const value { covering_verdict(classes_, node) };
+                if (value == nullptr
+                    || std::ranges::find(zoom_path_, value->node) != zoom_path_.end())
+                    return false;
+                if (value->node == node)
+                    return value->rule_id == u8"PR-01";
+                return value->grade != confidence::protected_;
+            }
+
+        private:
+            const classification& classes_;
+            std::vector<node_index> zoom_path_ {};
+        };
 
         [[nodiscard]] bool same_size(const float left, const float right) noexcept
         {
@@ -192,27 +194,21 @@ namespace wsc {
         if (zoom == no_node)
             zoom = 0;
 
-        const std::vector<treemap_tile> tiles { layout_treemap(result, zoom, layout_rect { 0.0f, 0.0f, width, height }, layout_options()) };
+        // 단계 수로 멈추지 않는다. 칸 크기와 칸 수 상한(treemap_layout.h의 문턱)이 깊이를 정한다.
+        treemap_options options {};
+        options.keep_closed = closed_rule { result, classes, zoom };
+        const std::vector<treemap_tile> tiles { layout_treemap(result, zoom, layout_rect { 0.0f, 0.0f, width, height }, options) };
         model->cells.reserve(tiles.size());
         model->by_owner.reserve(tiles.size());
         for (const treemap_tile& tile : tiles)
         {
             if (tile.node >= result.nodes.size())
                 continue;
-            // "기타" 칸의 node는 부모라 부모부터, 보통 칸은 부모부터 거슬러 올라 닫힌 조상을 찾는다.
-            const node_index first_ancestor { tile.is_other ? tile.node : result.nodes[tile.node].parent };
-            if (under_closed(result, classes, first_ancestor, zoom))
-                continue;
 
             treemap_cell cell {};
             cell.tile = tile;
-            if (tile.is_other == false && tile.is_group && keeps_closed(classes, tile.node))
-            {
-                cell.tile.is_group = false;
-                cell.tile.content = cell.tile.rect;
-            }
             if (tile.is_other)
-                describe_other(cell, result, tile.node);
+                describe_other(cell, result, tile.node, zoom);
             else
                 describe_node(cell, result, classes, tile.node);
             // 같은 owner가 둘이면 hover·초점이 엉뚱한 칸에 붙는다. 배치가 같은 노드를 두 번 내는 일은 없지만 지켜 둔다.

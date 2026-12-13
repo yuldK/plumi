@@ -50,6 +50,10 @@ namespace wsc {
         constexpr float tooltip_width { 250.0f };
         constexpr float tooltip_line_height { 16.0f };
         constexpr std::chrono::milliseconds dwell_delay { 350 };
+        // 보조 기술에 칸을 공개하는 최소 크기다. 이름 글을 그리는 문턱(label_minimum_*)과 같게 두어, 눈에 이름이 보이는 칸과
+        // 화면 읽기가 읽는 칸이 같게 한다.
+        constexpr float access_minimum_width { label_minimum_width };
+        constexpr float access_minimum_height { label_minimum_height };
 
         [[nodiscard]] SkRect to_sk(const luil::rect_f& box) noexcept
         {
@@ -130,31 +134,67 @@ namespace wsc {
 
         // 칸 하나의 정체다. 그리지 않는다 — 그리기는 컨테이너가 한 번에 한다.
         // hover·툴팁·누름·우클릭·머무름과 보조 기술의 list_item을 맡는다.
+        //
+        // 칸이 1,500개까지 서고 frame마다 다시 지으므로 칸 하나의 짓기 비용이 곧 frame 비용이다. 그래서 글을 들고 있지 않고
+        // 공유 모델과 색인만 든다. 액션도 키 글을 복사해 두지 않고 (모델, 색인)만 잡아 std::function의 작은 버퍼에 들게 한다 —
+        // 메시지의 키는 누른 순간에만 복사한다. 모델을 공유 포인터로 잡는 것은 액션이 다른 thread에서, 다음 tree로 바뀐 뒤에
+        // 불릴 수 있어서다(luil app_message.h).
         class tile_element final : public luil::ui_element
         {
         public:
-            tile_element(const treemap_cell& cell, const bool selected, const bool rich_tooltip)
-                : ui_element({ kind_tile, cell.owner })
-                , name_ { cell.access_name }
-                , key_ { cell.key }
+            tile_element(
+                const std::shared_ptr<const treemap_model>& model
+                , const std::size_t index
+                , const bool selected
+                , const bool rich_tooltip
+                , const luil::ui_element_id& container
+            )
+                : ui_element({ kind_tile, model->cells[index].owner })
+                , model_ { model }
+                , index_ { index }
                 , selected_ { selected }
-                , zoomable_ { cell.zoomable }
             {
+                const treemap_cell& cell { model->cells[index] };
+                // 이름 글이 그려지는 칸만 보조 기술에 공개한다. 그보다 작은 칸은 눈에도 이름이 없는 무늬라, 수백 개를 목록에
+                // 늘어놓으면 화면 읽기가 읽을 수 없는 목록이 되고 frame마다의 접근 색인 비용만 는다. 그 칸들은 부모 폴더 칸이나
+                // "+N" 칸이 대신 서고, 그 폴더로 확대하면 크게 그려져 공개된다. 고른 칸은 크기와 상관없이 공개한다.
+                exposed_ = selected
+                    || (cell.tile.rect.width >= access_minimum_width && cell.tile.rect.height >= access_minimum_height)
+                ;
                 set_tooltip(cell.tooltip);
                 if (rich_tooltip)
                     set_tooltip_content(make_tile_tooltip(cell));
                 set_cursor(luil::ui_cursor::hand);
-                set_action(luil::ui_trigger::left_click, luil::make_message_action(select_node_intent { cell.key }));
-                set_action(luil::ui_trigger::double_click, luil::make_message_action(zoom_into_intent { cell.key }));
-                set_action(luil::ui_trigger::right_click, [key = cell.key](const luil::ui_action_context& context) -> std::vector<luil::input_action>
+                // 칸은 Tab의 자리가 아니다. 크기 지도 전체가 한 자리이고 그 안은 화살표가 고른 칸을 옮긴다. 눌러도 초점은
+                // 크기 지도로 가야 Enter(확대)·화살표가 크기 지도의 키 처리기로 간다 — 칸이 초점을 가지면 Enter가 칸의
+                // 누름(고르기)으로 먼저 실행된다(luil 실행 키 규칙).
+                set_tab_stop(false);
+                set_pointer_focus_target(container);
+                set_action(luil::ui_trigger::left_click, [model, index](const luil::ui_action_context&) -> std::vector<luil::input_action>
                     {
-                        return { luil::make_app_action(open_node_menu_intent { key, context.x, context.y }) };
+                        return { luil::make_app_action(select_node_intent { model->cells[index].key }) };
+                    }
+                );
+                set_action(luil::ui_trigger::double_click, [model, index](const luil::ui_action_context&) -> std::vector<luil::input_action>
+                    {
+                        return { luil::make_app_action(zoom_into_intent { model->cells[index].key }) };
+                    }
+                );
+                set_action(luil::ui_trigger::right_click, [model, index](const luil::ui_action_context& context) -> std::vector<luil::input_action>
+                    {
+                        return { luil::make_app_action(open_node_menu_intent { model->cells[index].key, context.x, context.y }) };
                     }
                 );
                 set_hover_dwell(luil::hover_dwell_target {
                     .delay = dwell_delay
-                    , .on_dwell = luil::make_message_action(tile_tooltip_intent { cell.owner, true })
-                    , .on_end = luil::make_message_action(tile_tooltip_intent { cell.owner, false })
+                    , .on_dwell = [model, index](const luil::ui_action_context&) -> std::vector<luil::input_action>
+                        {
+                            return { luil::make_app_action(tile_tooltip_intent { model->cells[index].owner, true }) };
+                        }
+                    , .on_end = [model, index](const luil::ui_action_context&) -> std::vector<luil::input_action>
+                        {
+                            return { luil::make_app_action(tile_tooltip_intent { model->cells[index].owner, false }) };
+                        }
                 });
             }
 
@@ -169,29 +209,74 @@ namespace wsc {
 
             [[nodiscard]] luil::access_info accessibility() const override
             {
-                luil::access_info info { .role = luil::access_role::list_item, .name = name_, .selected = selected_ };
+                if (exposed_ == false)
+                    return {};
+                const treemap_cell& cell { model_->cells[index_] };
+                luil::access_info info { .role = luil::access_role::list_item, .name = cell.access_name, .selected = selected_ };
                 // 들어갈 수 있는 폴더는 접힌 항목으로 알린다. 펼치기(UIA Expand)가 그 폴더로 확대한다 — 목록 항목은
                 // 고르기(SelectionItem)를 가져 Invoke가 서지 않으므로, 두 번 누르기와 같은 일을 하는 길이 이것이다.
-                if (zoomable_)
+                if (cell.zoomable)
                     info.expanded = false;
                 return info;
             }
 
             [[nodiscard]] std::optional<std::vector<luil::input_action>> access_actions(const luil::access_request& request) const override
             {
-                if (request.command == luil::access_command::expand && zoomable_)
-                    return std::vector<luil::input_action> { luil::make_app_action(zoom_into_intent { key_ }) };
+                const treemap_cell& cell { model_->cells[index_] };
+                if (request.command == luil::access_command::expand && cell.zoomable)
+                    return std::vector<luil::input_action> { luil::make_app_action(zoom_into_intent { cell.key }) };
                 if (request.command == luil::access_command::collapse)
                     return std::vector<luil::input_action> {};
                 return ui_element::access_actions(request);
             }
 
         private:
-            std::u8string name_ {};
-            std::u8string key_ {};
+            std::shared_ptr<const treemap_model> model_ {};
+            std::size_t index_ { 0 };
             bool selected_ { false };
-            bool zoomable_ { false };
+            bool exposed_ { false };
         };
+
+        // 화살표가 옮겨 갈 칸이다. 칸은 깊이 우선 전위 순서라 부모는 앞쪽의 한 단계 얕은 칸, 형제는 같은 깊이의 칸이다.
+        // "+N" 칸은 건너뛴다 — 그 칸을 고르면 부모 폴더가 골라져 화살표가 엉뚱한 자리로 튄다.
+        [[nodiscard]] std::optional<std::size_t> step_target(const treemap_model& model, const std::size_t from, const luil::key_code key)
+        {
+            const std::vector<treemap_cell>& cells { model.cells };
+            const std::uint16_t depth { cells[from].tile.depth };
+            switch (key)
+            {
+            case luil::key_code::arrow_up:
+                for (std::size_t index { from }; index > 0; --index)
+                {
+                    if (cells[index - 1].tile.depth + 1 == depth)
+                        return index - 1;
+                }
+                return std::nullopt;
+            case luil::key_code::arrow_down:
+                for (std::size_t index { from + 1 }; index < cells.size() && cells[index].tile.depth > depth; ++index)
+                {
+                    if (cells[index].tile.depth == depth + 1 && cells[index].tile.is_other == false)
+                        return index;
+                }
+                return std::nullopt;
+            case luil::key_code::arrow_left:
+                for (std::size_t index { from }; index > 0 && cells[index - 1].tile.depth >= depth; --index)
+                {
+                    if (cells[index - 1].tile.depth == depth && cells[index - 1].tile.is_other == false)
+                        return index - 1;
+                }
+                return std::nullopt;
+            case luil::key_code::arrow_right:
+                for (std::size_t index { from + 1 }; index < cells.size() && cells[index].tile.depth >= depth; ++index)
+                {
+                    if (cells[index].tile.depth == depth && cells[index].tile.is_other == false)
+                        return index;
+                }
+                return std::nullopt;
+            default:
+                return std::nullopt;
+            }
+        }
 
         // 사방에 점선을 긋는다(보호 칸). 모서리가 2라 둥근 길을 따르지 않고 곧은 변만 긋는다.
         void draw_dashed_rect(SkCanvas& canvas, const SkRect& box, const SkPaint& paint, const float scale)
@@ -279,8 +364,8 @@ namespace wsc {
     {
         set_hit_opaque(true);
         set_access_name(u8"크기 지도");
-        // 칸이 수천 개라 Tab이 칸마다 서면 빠져나갈 수 없다. 묶음 하나로 서고 안은 화살표로 돈다.
-        set_focus_group(luil::focus_axis::both);
+        // 크기 지도 전체가 Tab의 한 자리다. 칸이 수천 개라 Tab이 칸마다 서면 빠져나갈 수 없다. 안은 화살표로 돈다.
+        set_tab_stop(true);
         if (model_ == nullptr)
             return;
 
@@ -311,14 +396,42 @@ namespace wsc {
         tiles_.reserve(model_->cells.size());
         for (std::size_t index = 0; index < model_->cells.size(); ++index)
         {
-            const treemap_cell& cell { model_->cells[index] };
             const bool selected { selected_exact_ && selected_ == static_cast<std::ptrdiff_t>(index) };
-            auto tile { std::make_unique<tile_element>(cell, selected, cell.owner == view.tooltip_owner) };
+            auto tile { std::make_unique<tile_element>(model_, index, selected, model_->cells[index].owner == view.tooltip_owner, id()) };
             tiles_.push_back(tile.get());
             add_child(std::move(tile));
         }
-        if (selected_exact_)
-            set_focus_entry({ kind_tile, model_->cells[static_cast<std::size_t>(selected_)].owner });
+
+        // Enter는 고른 칸으로 확대하고(두 번 누르기와 같다), 화살표는 고른 칸을 옮긴다(위 = 부모, 아래 = 첫 자식,
+        // 좌우 = 형제). Backspace는 받지 않고 위로 흘려 작업 영역의 "상위 폴더로"가 받게 한다.
+        set_key_handler([model = model_, selected = selected_, selected_key = std::move(view.selected)](const luil::key_pressed_event& event)
+            -> std::optional<std::vector<luil::input_action>>
+            {
+                if (event.control || event.alt || event.shift || model->cells.empty())
+                    return std::nullopt;
+                if (event.key == luil::key_code::enter)
+                {
+                    // 고른 노드가 지금 크기 지도 밖이면(다른 가지) Enter가 엉뚱한 곳으로 뛰지 않게 받지 않는다.
+                    if (selected < 0)
+                        return std::nullopt;
+                    return std::vector<luil::input_action> { luil::make_app_action(zoom_into_intent { selected_key }) };
+                }
+                if (event.key != luil::key_code::arrow_up
+                    && event.key != luil::key_code::arrow_down
+                    && event.key != luil::key_code::arrow_left
+                    && event.key != luil::key_code::arrow_right)
+                    return std::nullopt;
+                // 고른 것이 없으면 첫 칸부터 고른다. 화살표는 크기 지도 안에서 끝나야 하므로 갈 곳이 없어도 삼킨다.
+                std::optional<std::size_t> target {};
+                if (selected < 0)
+                    target = 0;
+                else
+                    target = step_target(*model, static_cast<std::size_t>(selected), event.key);
+                if (target.has_value() == false)
+                    return std::vector<luil::input_action> {};
+                return std::vector<luil::input_action> { luil::make_app_action(select_node_intent { model->cells[*target].key }) };
+            }
+        );
     }
 
     void treemap_element::arrange(const luil::arrange_context& context)

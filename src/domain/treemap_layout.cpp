@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
+#include <queue>
+#include <unordered_map>
 
 namespace wsc {
     namespace {
@@ -12,15 +15,6 @@ namespace wsc {
             double y { 0 };
             double width { 0 };
             double height { 0 };
-        };
-
-        struct layout_context
-        {
-            const scan_result& result;
-            const treemap_options& options;
-            // 이번 시도에서 그릴 단계 수다. 칸 수가 넘치면 하나씩 줄여 다시 배치한다.
-            int depth_limit { 1 };
-            std::vector<treemap_tile>& tiles;
         };
 
         [[nodiscard]] box to_box(const layout_rect& rect)
@@ -168,18 +162,33 @@ namespace wsc {
                 || rect.height < min_tile;
         }
 
-        void layout_children(layout_context& context, const node_index parent, const box& area, const std::uint8_t depth)
+        // 한 폴더의 자식 배치다. kids는 크기가 있는 자식 전부이고, 앞의 keep개가 칸, 나머지는 cells[keep]의 "+N"이다.
+        struct child_layout
         {
-            const scan_result& result { context.result };
-            const treemap_options& options { context.options };
-            const scan_node& parent_node { result.nodes[parent] };
+            std::vector<node_index> kids {};
+            std::size_t keep { 0 };
+            std::vector<box> cells {};
+            std::uint64_t other_bytes { 0 };
+        };
+
+        // 폴더 하나의 자식을 area에 배치한다. cap은 칸으로 둘 자식 수의 상한이고, 넘는 자식은 "+N"으로 묶는다.
+        [[nodiscard]] child_layout arrange_children(
+            const scan_result& result
+            , const treemap_options& options
+            , const node_index parent
+            , const box& area
+            , const std::size_t cap
+        )
+        {
+            child_layout layout {};
             if (area.width <= 0.0
                 || area.height <= 0.0)
-                return;
+                return layout;
 
             // 자식 구간은 scan_model이 할당 크기 내림차순·이름순으로 정렬해 둔다. 그 순서를 그대로 써야
             // 같은 스캔이면 같은 배치가 나오고, 아래 "앞에서부터 k개" 묶기도 작은 것부터 접힌다.
-            std::vector<node_index> kids {};
+            const scan_node& parent_node { result.nodes[parent] };
+            std::vector<node_index>& kids { layout.kids };
             kids.reserve(parent_node.child_count);
             double total_bytes { 0 };
             for (std::uint32_t position { 0 }; position < parent_node.child_count; ++position)
@@ -193,7 +202,7 @@ namespace wsc {
                 total_bytes += static_cast<double>(bytes);
             }
             if (kids.empty())
-                return;
+                return layout;
 
             const double scale { area.width * area.height / total_bytes };
             const double half_gap { std::max(static_cast<double>(options.gap), 0.0) / 2.0 };
@@ -208,38 +217,34 @@ namespace wsc {
                 && static_cast<double>(result.nodes[kids[keep]].allocated_bytes) * scale >= area_floor)
                 ++keep;
 
-            // 칸 수 상한은 맨 위 단계에만 직접 건다. 더 깊은 단계는 layout_treemap이 단계 수를 줄여 맞춘다.
-            if (depth == 0
-                && kids.size() > options.max_tiles)
-                keep = std::min(keep, options.max_tiles - 1);
+            if (kids.size() > cap)
+                keep = std::min(keep, cap);
 
-            // "기타"는 언제나 맨 끝에 두고 같은 행 배치에 참여시켜 면적을 차지하게 한다.
+            // "+N"은 언제나 맨 끝에 두고 같은 행 배치에 참여시켜 면적을 차지하게 한다.
             // 묶은 뒤 다시 배치하면 앞 칸의 모양도 바뀌므로, 모든 실제 칸이 min_tile을 넘을 때까지 되풀이한다.
             // keep은 줄기만 하므로 반드시 끝난다.
             std::vector<double> areas {};
-            std::vector<box> cells {};
-            std::uint64_t other_bytes { 0 };
             while (true)
             {
                 areas.clear();
-                other_bytes = 0;
+                layout.other_bytes = 0;
                 for (std::size_t index { 0 }; index < kids.size(); ++index)
                 {
                     const std::uint64_t bytes { result.nodes[kids[index]].allocated_bytes };
                     if (index < keep)
                         areas.push_back(static_cast<double>(bytes) * scale);
                     else
-                        other_bytes += bytes;
+                        layout.other_bytes += bytes;
                 }
                 if (keep < kids.size())
-                    areas.push_back(static_cast<double>(other_bytes) * scale);
+                    areas.push_back(static_cast<double>(layout.other_bytes) * scale);
 
-                squarify(areas, area, cells);
+                squarify(areas, area, layout.cells);
 
                 std::size_t first_small { keep };
                 for (std::size_t index { 0 }; index < keep; ++index)
                 {
-                    if (too_small(inset(cells[index], half_gap), min_tile))
+                    if (too_small(inset(layout.cells[index], half_gap), min_tile))
                     {
                         first_small = index;
                         break;
@@ -250,63 +255,209 @@ namespace wsc {
 
                 keep = first_small;
             }
+            layout.keep = keep;
+            return layout;
+        }
 
-            const double header { std::max(static_cast<double>(options.header_height), 0.0) };
-            const double group_floor { static_cast<double>(options.min_group_size) };
-            const double content_inset { half_gap * 2.0 };
-            for (std::size_t index { 0 }; index < keep; ++index)
+        // 칸 예산을 나누고 칸을 내는 일을 맡는다.
+        //
+        // 칸 예산은 넓은 칸부터 받는다(배치 칸 넓이가 큰 것부터 꺼내는 우선순위 큐). 자식 칸은 언제나 부모 칸보다 좁으므로
+        // 꺼내는 차례가 곧 넓이 내림차순이고, 예산이 끝나 남은 것은 모두 받은 것보다 작은 칸이다 — "가장 작은 칸부터 덜어낸다".
+        // 한 부모 안에서는 넓이가 바이트에 비례하므로 받은 자식이 언제나 크기순 앞부분이라, 덜어낸 꼬리를 "+N"으로 묶을 수 있다.
+        class planner
+        {
+        public:
+            planner(const scan_result& result, const treemap_options& options)
+                : result_ { result }
+                , options_ { options }
+                , half_gap_ { std::max(static_cast<double>(options.gap), 0.0) / 2.0 }
+                , min_tile_ { std::max(static_cast<double>(options.min_tile), 0.0) }
+                , header_ { std::max(static_cast<double>(options.header_height), 0.0) }
             {
-                const node_index child { kids[index] };
-                const scan_node& child_node { result.nodes[child] };
-                const box rect { inset(cells[index], half_gap) };
-                const box content {
-                    rect.x + content_inset
-                    , rect.y + header
-                    , rect.width - content_inset * 2.0
-                    , rect.height - header - content_inset
-                };
-
-                const bool group {
-                    depth + 1 < context.depth_limit
-                    && child_node.is_directory()
-                    && rect.width >= group_floor
-                    && rect.height >= group_floor
-                    && content.width > 0.0
-                    && content.height > 0.0
-                    && has_sized_child(result, child_node)
-                };
-
-                treemap_tile tile {};
-                tile.node = child;
-                tile.rect = to_rect(rect);
-                tile.content = group ? to_rect(content) : tile.rect;
-                tile.depth = depth;
-                tile.is_group = group;
-                context.tiles.push_back(tile);
-
-                // 전위 순서로 곧바로 내려가 그리기 순서(부모가 앞)를 따로 정렬하지 않아도 되게 한다.
-                if (group)
-                    layout_children(context, child, content, static_cast<std::uint8_t>(depth + 1));
             }
 
-            if (keep < kids.size())
+            // 칸 예산(budget, "+N" 칸 포함)을 나눈다. 폴더마다 몇 개의 자식을 칸으로 둘지 정한다.
+            void plan(const node_index zoom_root, const box& bounds, const std::size_t budget)
             {
-                const box rect { inset(cells[keep], half_gap) };
-                // "기타" 자체가 min_tile보다 작으면 그리지 않는다. 그 자리는 몇 px의 빈칸으로 남는다.
-                if (!too_small(rect, min_tile))
+                groups_.clear();
+                zoom_root_ = zoom_root;
+                std::priority_queue<candidate, std::vector<candidate>, candidate_order> queue {};
+                std::uint64_t order { 0 };
+                const auto open = [&](const node_index parent, const box& area, const std::uint16_t depth)
                 {
-                    treemap_tile tile {};
-                    tile.node = parent;
-                    tile.rect = to_rect(rect);
-                    tile.content = tile.rect;
-                    tile.depth = depth;
-                    tile.is_other = true;
-                    tile.other_count = static_cast<std::uint32_t>(kids.size() - keep);
-                    tile.other_bytes = other_bytes;
-                    context.tiles.push_back(tile);
+                    const child_layout layout { arrange_children(result_, options_, parent, area, std::numeric_limits<std::size_t>::max()) };
+                    groups_[parent] = group_state { .total = layout.kids.size(), .taken = 0 };
+                    for (std::size_t index { 0 }; index < layout.keep; ++index)
+                    {
+                        const box& cell { layout.cells[index] };
+                        queue.push(candidate {
+                            .area = cell.width * cell.height
+                            , .order = order++
+                            , .node = layout.kids[index]
+                            , .parent = parent
+                            , .rect = inset(cell, half_gap_)
+                            , .depth = depth
+                        });
+                    }
+                };
+
+                open(zoom_root, bounds, 0);
+                std::vector<candidate> taken {};
+                while (queue.empty() == false
+                    && taken.size() < budget)
+                {
+                    const candidate next { queue.top() };
+                    queue.pop();
+                    ++groups_[next.parent].taken;
+                    taken.push_back(next);
+                    if (const std::optional<box> content { open_content(next.node, next.rect, next.depth) }; content.has_value())
+                        open(next.node, *content, static_cast<std::uint16_t>(next.depth + 1));
+                }
+
+                // 덜어낸 자식이 있는 폴더마다 "+N" 칸이 하나 는다. 그 칸까지 예산 안에 들도록 가장 작은 칸부터 더 덜어낸다.
+                // 받은 차례가 넓이 내림차순이라 맨 끝은 언제나 자식을 받지 않은 칸이다 — 폴더를 덜어내도 그 안이 남지 않는다.
+                std::size_t others { 0 };
+                for (const auto& [node, state] : groups_)
+                {
+                    if (has_other(node, state))
+                        ++others;
+                }
+                while (taken.empty() == false
+                    && taken.size() + others > budget)
+                {
+                    const candidate last { taken.back() };
+                    taken.pop_back();
+                    group_state& state { groups_[last.parent] };
+                    const bool before { has_other(last.parent, state) };
+                    --state.taken;
+                    const bool after { has_other(last.parent, state) };
+                    if (before != after)
+                        others = after ? others + 1 : others - 1;
                 }
             }
-        }
+
+            // 전위 순서로 칸을 낸다. 부모가 자식보다 앞에 있어 그리기 순서를 따로 정렬하지 않아도 된다.
+            void emit(const node_index parent, const box& area, const std::uint16_t depth, std::vector<treemap_tile>& tiles) const
+            {
+                const auto found { groups_.find(parent) };
+                const std::size_t cap { found != groups_.end() ? found->second.taken : 0 };
+                const child_layout layout { arrange_children(result_, options_, parent, area, cap) };
+                for (std::size_t index { 0 }; index < layout.keep; ++index)
+                {
+                    const node_index child { layout.kids[index] };
+                    const box rect { inset(layout.cells[index], half_gap_) };
+                    // 예산을 받은 폴더만 펼친다. 다시 배치해 모양이 조금 바뀌었으면 문턱을 다시 본다.
+                    std::optional<box> content {};
+                    if (const auto state { groups_.find(child) }; state != groups_.end() && state->second.taken > 0)
+                        content = open_content(child, rect, depth);
+
+                    treemap_tile tile {};
+                    tile.node = child;
+                    tile.rect = to_rect(rect);
+                    tile.content = content.has_value() ? to_rect(*content) : tile.rect;
+                    tile.depth = depth;
+                    tile.is_group = content.has_value();
+                    tiles.push_back(tile);
+                    if (content.has_value())
+                        emit(child, *content, static_cast<std::uint16_t>(depth + 1), tiles);
+                }
+
+                if (layout.keep < layout.kids.size())
+                {
+                    const box rect { inset(layout.cells[layout.keep], half_gap_) };
+                    // "+N" 자체가 min_tile보다 작으면 그리지 않는다. 그 자리는 몇 px의 빈칸으로 남는다.
+                    if (!too_small(rect, min_tile_))
+                    {
+                        treemap_tile tile {};
+                        tile.node = parent;
+                        tile.rect = to_rect(rect);
+                        tile.content = tile.rect;
+                        tile.depth = depth;
+                        tile.is_other = true;
+                        tile.other_count = static_cast<std::uint32_t>(layout.kids.size() - layout.keep);
+                        tile.other_bytes = layout.other_bytes;
+                        tiles.push_back(tile);
+                    }
+                }
+            }
+
+        private:
+            struct candidate
+            {
+                // 배치 칸(gap을 빼기 전)의 넓이다. 한 부모 안에서 바이트에 비례해야 받은 자식이 크기순 앞부분이 된다.
+                double area { 0 };
+                // 넓이가 같으면 먼저 들어온 것(부모, 같은 부모면 큰 자식)이 먼저다. 같은 입력에서 같은 배치가 나오게 한다.
+                std::uint64_t order { 0 };
+                node_index node { no_node };
+                node_index parent { no_node };
+                box rect {};
+                std::uint16_t depth { 0 };
+            };
+
+            struct candidate_order
+            {
+                [[nodiscard]] bool operator()(const candidate& left, const candidate& right) const noexcept
+                {
+                    if (left.area != right.area)
+                        return left.area < right.area;
+                    return left.order > right.order;
+                }
+            };
+
+            struct group_state
+            {
+                // 크기가 있는 자식 수와 그중 칸 예산을 받은 수다.
+                std::size_t total { 0 };
+                std::size_t taken { 0 };
+            };
+
+            // 이 폴더 아래에 "+N" 칸이 서는가. 예산을 하나도 못 받은 폴더는 펼치지 않으므로 서지 않는다 —
+            // 확대 루트만은 언제나 펼쳐져 있어 자식이 모두 덜어져도 "+N" 하나로 자리를 채운다.
+            [[nodiscard]] bool has_other(const node_index node, const group_state& state) const noexcept
+            {
+                if (state.taken == 0)
+                    return node == zoom_root_ && state.total > 0;
+                return state.taken < state.total;
+            }
+
+            // 이 폴더 안을 그릴 수 있으면 내용 칸(헤더 띠와 여백을 뺀 자리)을 돌려준다.
+            [[nodiscard]] std::optional<box> open_content(const node_index node, const box& rect, const std::uint16_t depth) const
+            {
+                const scan_node& item { result_.nodes[node] };
+                if (item.is_directory() == false
+                    || depth + 1 >= std::numeric_limits<std::uint16_t>::max())
+                    return std::nullopt;
+
+                const double content_inset { half_gap_ * 2.0 };
+                const box content {
+                    rect.x + content_inset
+                    , rect.y + header_
+                    , rect.width - content_inset * 2.0
+                    , rect.height - header_ - content_inset
+                };
+
+                if (content.width <= 0.0
+                    || content.height <= 0.0
+                    || content.width < static_cast<double>(options_.group_min_width)
+                    || content.height < static_cast<double>(options_.group_min_height)
+                    || content.width * content.height < static_cast<double>(options_.group_min_area))
+                    return std::nullopt;
+
+                // 비싼 검사는 크기 문턱을 넘은 칸에만 한다.
+                if (has_sized_child(result_, item) == false
+                    || (options_.keep_closed != nullptr && options_.keep_closed(node)))
+                    return std::nullopt;
+                return content;
+            }
+
+            const scan_result& result_;
+            const treemap_options& options_;
+            double half_gap_ { 0 };
+            double min_tile_ { 0 };
+            double header_ { 0 };
+            node_index zoom_root_ { no_node };
+            std::unordered_map<node_index, group_state> groups_ {};
+        };
     }
 
     std::vector<treemap_tile> layout_treemap(
@@ -320,24 +471,23 @@ namespace wsc {
         if (zoom_root >= result.nodes.size()
             || !(bounds.width > 0.0f)
             || !(bounds.height > 0.0f)
-            || options.max_depth < 1
             || options.max_tiles == 0)
             return tiles;
 
-        // depth는 uint8_t라 256단계를 넘지 못한다. 실제로는 3 안팎이다.
-        int depth_limit { std::min(options.max_depth, static_cast<int>(std::numeric_limits<std::uint8_t>::max()) + 1) };
+        // 예산을 나눌 때의 배치와 칸을 낼 때의 배치는 "+N" 칸이 끼는 만큼 모양이 조금 다르다. 그 차이로 "+N"이 더 서서
+        // 상한을 넘으면 넘친 만큼 예산을 줄여 다시 나눈다. 예산이 1이면 확대 루트 아래 칸 하나와 "+N" 하나라 반드시 끝난다.
+        planner layout { result, options };
+        std::size_t budget { options.max_tiles };
         while (true)
         {
             tiles.clear();
-            layout_context context { result, options, depth_limit, tiles };
-            layout_children(context, zoom_root, to_box(bounds), 0);
-
-            // 칸 수가 넘치면 가장 깊은 단계부터 그리지 않는다. 한 단계만 남으면 layout_children이 상한 안으로 접는다.
+            layout.plan(zoom_root, to_box(bounds), budget);
+            layout.emit(zoom_root, to_box(bounds), 0, tiles);
             if (tiles.size() <= options.max_tiles
-                || depth_limit <= 1)
+                || budget <= 1)
                 break;
 
-            --depth_limit;
+            budget -= std::min(budget - 1, tiles.size() - options.max_tiles);
         }
         return tiles;
     }
