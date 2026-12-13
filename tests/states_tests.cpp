@@ -546,9 +546,12 @@ namespace wsc {
         WSC_CHECK(driver.state().modal == modal_kind::none);
         WSC_CHECK(driver.state().scan_errors.has_value() == false);
 
-        // 닫은 막대는 같은 결과의 다시 스캔에서 다시 서지 않는다. 다른 곳을 열면 다시 선다.
+        // 닫은 막대는 닫힌 채다. 다시 스캔하면 새 결과가 막대를 다시 정한다(다시 판정만으로는 되살리지 않는다).
         driver.handle(luil::app_message { dismiss_notice_intent { u8"not-cmake" } });
         WSC_CHECK(notice_of(driver.state(), u8"not-cmake") == nullptr);
+        run(driver, command_ids::rescan);
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.result != nullptr; }));
+        WSC_CHECK(notice_of(driver.state(), u8"not-cmake") != nullptr);
         driver.stop_workers();
     }
 
