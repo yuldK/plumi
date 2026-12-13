@@ -870,7 +870,11 @@ namespace wsc {
         WSC_CHECK(frame->tree->find({ kind_tile, inner_key }) != nullptr);
         WSC_CHECK(frame->tree->find({ kind_tile, u8".vs\\v17\\ipch\\AutoPCH" }) != nullptr);
         if (const luil::ui_element* const tile { frame->tree->find({ kind_tile, inner_key }) }; tile != nullptr)
-            WSC_CHECK(tile->accessibility().name == u8"ipch " + format_bytes(node_bytes(*driver.state().result, inner_key)) + u8", 산출물 안쪽, .vs에 포함");
+        {
+            // 품은 후보(.vs)가 체크돼 있으면 안쪽 칸도 그것을 말한다.
+            const std::u8string tail { driver.state().checked.contains(u8".vs") ? u8", 후보 체크됨" : u8"" };
+            WSC_CHECK(tile->accessibility().name == u8"ipch " + format_bytes(node_bytes(*driver.state().result, inner_key)) + u8", 산출물 안쪽, .vs에 포함" + tail);
+        }
 
         // 누르기: 그 안쪽 폴더를 고르고, 표는 그것을 품은 후보 행을 고른다.
         cleaner_policy policy {};

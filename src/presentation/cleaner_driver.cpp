@@ -326,6 +326,27 @@ namespace wsc {
             return ids;
         }
 
+        // 메시지 하나(또는 tick의 작업 결과)를 처리한 뒤 대화상자가 열리고 닫힌 것을 보고 초점을 정한다(design.md 대화상자 공통).
+        //  - 떴으면 닫을 때 돌아갈 자리를 적고, 모두 닫혔으면 그 자리로 초점을 청한다.
+        //  - 대화상자에서 대화상자로 옮겨 가면(설정 ▸ 관리…, 도움말의 링크, 빠른 지정의 자세히 편집…) 처음 연 자리를 잇는다.
+        //  - 닫는 길이 따로 초점을 청했으면(도움말 → 명령 찾기 칸, 휴지통 이동 → 결과 카드) 그 요청이 이긴다.
+        //  - handle과 tick이 함께 쓴다. 작업 결과(삭제 끝, 다시 스캔 끝에 닫히는 빠른 지정)는 tick이 먼저 비울 수 있다.
+        void settle_dialog_focus(app_state& state, const modal_kind modal_before, const std::uint64_t focus_before, const message_origin& origin)
+        {
+            if (modal_before == modal_kind::none && state.modal != modal_kind::none)
+            {
+                state.dialog_return = make_dialog_return(origin, state.last_pane, state.modal);
+            }
+            else if (modal_before != modal_kind::none && state.modal == modal_kind::none)
+            {
+                if (state.focus_revision == focus_before && state.dialog_return.empty() == false)
+                {
+                    state.focus_target = u8"dialog-return";
+                    ++state.focus_revision;
+                }
+            }
+        }
+
         // 초점이 든 F6 영역 이름이다. 영역 밖이면 빈 글이다(메뉴 막대 줄·탐색 막대).
         [[nodiscard]] std::u8string pane_of(const luil::ui_tree& tree, const luil::ui_element_id& focused)
         {
@@ -354,7 +375,7 @@ namespace wsc {
     cleaner_driver::cleaner_driver(cleaner_options options)
         : options_ { std::move(options) }
         , scanner_ { [this](luil::app_message message) { relay_.post(std::move(message)); } }
-        , deleter_ { [this](luil::app_message message) { relay_.post(std::move(message)); } }
+        , deleter_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.mover }
         , previewer_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.preview_reader }
         , drive_reader_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.drive_reader }
     {
@@ -412,21 +433,7 @@ namespace wsc {
         // 작업 결과가 먼저다. 깨우기 메시지든 사용자 입력이든 큐에 쌓인 결과를 도착 순서대로 꺼낸다.
         relay_.drain([this](luil::app_message drained) { dispatch(std::move(drained)); });
         dispatch(std::move(message));
-        // 대화상자가 떴으면 닫을 때 돌아갈 자리를 적고, 모두 닫혔으면 그 자리로 초점을 청한다(design.md 대화상자 공통).
-        //  - 대화상자에서 대화상자로 옮겨 가면(설정 ▸ 관리…, 도움말의 링크, 빠른 지정의 자세히 편집…) 처음 연 자리를 잇는다.
-        //  - 닫는 길이 따로 초점을 청했으면(도움말 → 명령 찾기 칸) 그 요청이 이긴다.
-        if (modal_before == modal_kind::none && state_.modal != modal_kind::none)
-        {
-            state_.dialog_return = make_dialog_return(origin, state_.last_pane, state_.modal);
-        }
-        else if (modal_before != modal_kind::none && state_.modal == modal_kind::none)
-        {
-            if (state_.focus_revision == focus_before && state_.dialog_return.empty() == false)
-            {
-                state_.focus_target = u8"dialog-return";
-                ++state_.focus_revision;
-            }
-        }
+        settle_dialog_focus(state_, modal_before, focus_before, origin);
         if (origin.pane.empty() == false)
             state_.last_pane = origin.pane;
         else if (picked.empty() == false)
@@ -2017,6 +2024,8 @@ namespace wsc {
         // 알림은 결과가 올 때 새로 짓는다. 다시 스캔을 취소하면 앞 결과의 알림이 그대로 맞다.
         // "스캔을 마쳤습니다"는 다시 스캔 명령만 켠다(begin_scan 뒤에). 그 스캔이 끝나기 전에 다른 곳을 열면 여기서 내린다.
         announce_scan_ = false;
+        // 앞 스캔 끝에 청하려던 초점은 버린다. 이 스캔을 시작한 길이 필요하면 시작한 뒤 다시 적는다.
+        focus_after_scan_.clear();
         // 새 스캔이다. 기본 체크를 바꾸기 전 체크와 견줄 것이 없다.
         judgment_pending_.reset();
         // 열지 못한 폴더 목록은 앞 결과의 것이다. 새 스캔이 시작되면 맞지 않으므로 닫는다(대화상자가 떠 있는 동안 명령은 꺼져
@@ -2042,6 +2051,7 @@ namespace wsc {
         scanner_.cancel();
         scan_generation_ = 0;
         carry_ = check_carry::defaults;
+        focus_after_scan_.clear();
         if (state_.result != nullptr)
         {
             state_.stage = app_stage::main;
@@ -2074,6 +2084,12 @@ namespace wsc {
         const bool announce { std::exchange(announce_scan_, false) };
         if (finished.cancelled)
             return;
+        // 스캔 동안 꺼졌던 자리(결과 카드 단추·크기 지도)로 초점을 청한다. 실패해도 앞 결과가 서면 같은 자리가 있다.
+        if (std::u8string target { std::exchange(focus_after_scan_, {}) }; target.empty() == false && state_.modal == modal_kind::none)
+        {
+            state_.focus_target = std::move(target);
+            ++state_.focus_revision;
+        }
 
         if (finished.error.empty() == false || finished.result == nullptr || finished.classes == nullptr)
         {
@@ -2672,6 +2688,10 @@ namespace wsc {
             return;
         state_.delete_result = make_result_view(*state_.result, *finished.report, state_.workspace_path);
         state_.result_scroll = 0.0f;
+        // 결과 카드의 첫 동작으로 초점을 옮긴다. 연 자리(휴지통으로 이동)는 옮긴 행의 체크가 풀려 대개 꺼진다. 결과 요약은 정보
+        // 막대(경고 역할 — live region)가 읽는다. 다시 스캔하는 동안 단추가 꺼지면 스캔이 끝날 때 다시 청한다(아래).
+        state_.focus_target = u8"result";
+        ++state_.focus_revision;
         // 옮긴 행의 체크를 푼다. 다시 스캔하지 않으면 결과 화면이 떠 있는 동안 요약 막대가 옮긴 크기를 그대로 세고, "휴지통으로
         // 이동"이 이미 옮긴 행으로 확인 창을 다시 열었다(확인 목록·합계가 디스크와 어긋난다). 되돌리기 사본에서도 뺀다 —
         // [되돌리기]가 옮긴 행을 다시 체크하지 않게 한다. 다시 스캔하면 행이 사라지므로 이어 가기 사본(carried_)을 뜨기 전에 한다.
@@ -2697,6 +2717,7 @@ namespace wsc {
             carried_manual_ = state_.manual_checks;
             state_.delete_result->rescanned = true;
             begin_scan();
+            focus_after_scan_ = u8"result";
         }
     }
 
@@ -2707,6 +2728,10 @@ namespace wsc {
         const bool rescanned { state_.delete_result->rescanned };
         state_.delete_result.reset();
         state_.result_scroll = 0.0f;
+        // 닫은 단추가 사라진다. 초점은 크기 지도로 간다 — 옮긴 뒤 무엇이 남았는지 보는 자리다. 다시 스캔하면 스캔 중에는 크기
+        // 지도가 없으므로 스캔이 끝날 때 청한다.
+        state_.focus_target = u8"pane-treemap";
+        ++state_.focus_revision;
         // 다시 스캔하지 않고 끝냈으면 지금 화면은 옮기기 전 그대로다. 닫으면서 다시 스캔한다(spec S5 "닫기 → 재스캔").
         // "다시 스캔" 단추는 이미 다시 스캔했어도 한 번 더 한다 — 건너뛴 까닭(링크·마커 등)을 손으로 고친 뒤 누르는 단추다.
         if ((rescanned == false || force_rescan) && state_.workspace_path.empty() == false)
@@ -2715,6 +2740,7 @@ namespace wsc {
             carried_checked_ = state_.checked;
             carried_manual_ = state_.manual_checks;
             begin_scan();
+            focus_after_scan_ = u8"pane-treemap";
         }
     }
 
@@ -3910,6 +3936,22 @@ namespace wsc {
             }
             else if (state_.focus_target == u8"quick-pattern" && state_.quick.has_value())
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_pattern, std::u8string { quick_pattern_owner } } };
+            else if (state_.focus_target == u8"result" && state_.modal == modal_kind::none)
+            {
+                // 결과 카드의 첫 동작(다시 스캔 → 닫기)이다. 둘 다 꺼졌으면(다시 스캔 중) 메인 화면의 자리 차례로 간다.
+                std::vector<luil::ui_element_id> ids { { kind_button, u8"result-rescan" }, { kind_button, u8"result-close" } };
+                for (const luil::ui_element_id& id : dialog_defaults(modal_kind::none))
+                    ids.push_back(id);
+                for (const luil::ui_element_id& id : ids)
+                {
+                    const luil::ui_element* const element { frame->tree->find(id) };
+                    if (element != nullptr && element->focusable() && focusable(*frame->tree, id))
+                    {
+                        frame->focus = luil::focus_request { .id = state_.focus_revision, .target = id };
+                        break;
+                    }
+                }
+            }
             else if (state_.focus_target == u8"dialog-return" && state_.modal == modal_kind::none)
             {
                 // 닫힌 뒤의 tree에서 초점을 받을 수 있는 첫 자리다. 연 자리가 사라졌거나 꺼졌으면 다음 자리로 간다.
@@ -5463,7 +5505,11 @@ namespace wsc {
 
     void cleaner_driver::tick(const std::chrono::steady_clock::time_point now)
     {
+        const modal_kind modal_before { state_.modal };
+        const std::uint64_t focus_before { state_.focus_revision };
         relay_.drain([this](luil::app_message drained) { dispatch(std::move(drained)); });
+        // 작업 결과가 대화상자를 닫았으면(삭제 끝, 다시 스캔 끝의 빠른 지정) handle에서와 같이 초점을 돌린다. 연 자리는 없다.
+        settle_dialog_focus(state_, modal_before, focus_before, {});
         if (state_.stage == app_stage::scanning)
             update_progress(now);
         if (state_.modal == modal_kind::deleting)

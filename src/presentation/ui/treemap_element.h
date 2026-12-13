@@ -30,12 +30,18 @@
 #include <vector>
 
 namespace wsc {
+    // `treemap_view::checked`의 값이다. 산출물 안쪽 칸은 자기 체크가 없어 품은 후보의 체크를 따로 적는다.
+    inline constexpr std::uint8_t treemap_unchecked { 0 };
+    inline constexpr std::uint8_t treemap_checked { 1 };
+    inline constexpr std::uint8_t treemap_container_checked { 2 };
+
     struct treemap_view
     {
         std::shared_ptr<const treemap_model> model {};
         // 고른 노드의 키다. 그 칸에 바깥 2px accent 테를 두른다.
         std::u8string selected {};
-        // 칸마다 체크(삭제 대상)인지다. model->cells와 같은 길이이고, 체크한 칸은 오른쪽 위에 check 글리프를 둔다.
+        // 칸마다 체크(삭제 대상)인지다(`treemap_checked` 등). model->cells와 같은 길이이고, 체크한 칸은 오른쪽 위에 check 글리프를
+        // 둔다. 품은 후보가 체크된 안쪽 칸(`treemap_container_checked`)은 글리프 없이 툴팁·접근 이름만 말한다.
         std::vector<std::uint8_t> checked {};
         // 머무름이 찬 칸의 owner다. 그 칸만 여러 줄 툴팁을 단다.
         std::u8string tooltip_owner {};
@@ -67,6 +73,8 @@ namespace wsc {
         // 고른 칸이다. 고른 노드가 칸으로 그려지지 않으면(더 깊거나 묶였으면) 그것을 품은 가장 깊은 칸이고 exact가 거짓이다.
         std::ptrdiff_t selected_ { -1 };
         bool selected_exact_ { false };
+        // 고른 노드의 키다(칸으로 그려지지 않았어도 그 노드다). Shift+F10의 메뉴가 이 노드를 가리킨다.
+        std::u8string selected_key_ {};
         // 배치한 칸 사각형이다(물리 픽셀). 칸 자식과 같은 순서다.
         std::vector<luil::rect_f> rects_ {};
         std::vector<const luil::ui_element*> tiles_ {};

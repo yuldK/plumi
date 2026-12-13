@@ -26,6 +26,16 @@
 
 namespace wsc {
     namespace {
+        // 칸의 체크 상태(`treemap_view::checked`)를 말하는 꼬리다. 자기 체크면 "체크됨", 품은 후보의 체크면 "후보 체크됨"이다.
+        [[nodiscard]] std::u8string checked_suffix(const std::uint8_t checked, const std::u8string_view separator)
+        {
+            if (checked == treemap_checked)
+                return std::u8string { separator } + u8"체크됨";
+            if (checked == treemap_container_checked)
+                return std::u8string { separator } + u8"후보 체크됨";
+            return {};
+        }
+
         // 칸 그림의 치수다(논리 픽셀, docs/design.md 트리맵).
         constexpr float tile_corner { 2.0f };
         constexpr float label_font_size { 11.0f };
@@ -141,11 +151,11 @@ namespace wsc {
 
         // 툴팁 3줄: "이름 · 크기" / "분류(등급) · 비용 · 체크됨" / "규칙 ID 근거 첫 줄"(design.md 크기 지도 "툴팁 3줄").
         // 체크는 배치 캐시의 키가 아니라서 둘째 줄 끝은 frame에서 붙인다.
-        [[nodiscard]] luil::tooltip_config make_tile_tooltip(const treemap_cell& cell, const std::u8string& suffix, const bool checked)
+        [[nodiscard]] luil::tooltip_config make_tile_tooltip(const treemap_cell& cell, const std::u8string& suffix, const std::uint8_t checked)
         {
             std::vector<std::u8string> lines {};
             if (cell.tooltip_class.empty() == false)
-                lines.push_back(checked ? cell.tooltip_class + u8" · 체크됨" : cell.tooltip_class);
+                lines.push_back(cell.tooltip_class + std::u8string { checked_suffix(checked, u8" · ") });
             if (cell.tooltip_note.empty() == false)
                 lines.push_back(cell.tooltip_note + suffix);
             auto content { std::make_unique<tooltip_lines>(cell.name, cell.size_text, std::move(lines)) };
@@ -182,7 +192,7 @@ namespace wsc {
                 , const bool selected
                 , const bool rich_tooltip
                 , const std::u8string& tooltip_suffix
-                , const bool checked
+                , const std::uint8_t checked
                 , const luil::ui_element_id& container
             )
                 : ui_element({ kind_tile, model->cells[index].owner })
@@ -265,7 +275,9 @@ namespace wsc {
                 const treemap_cell& cell { model_->cells[index_] };
                 // 체크한 칸은 이름 끝에 "체크됨"을 붙인다("vs2026 4.2 GB, 확실(C), 체크됨"). 칸은 체크 상자가 아니라 목록 항목이라
                 // 토글 상태로는 알릴 수 없다 — 이름이 그 상태를 말한다.
-                luil::access_info info { .role = luil::access_role::list_item, .name = checked_ ? cell.access_name + u8", 체크됨" : cell.access_name, .selected = selected_ };
+                //  - 산출물 안쪽 칸은 자기 체크가 없고 품은 후보의 체크를 말한다(", 후보 체크됨"). 확대해 후보 칸이 루트가 되면 그 칸이
+                //    그려지지 않아, 안쪽 칸에서 Space로 무엇이 뒤집혔는지 들을 곳이 여기뿐이다.
+                luil::access_info info { .role = luil::access_role::list_item, .name = cell.access_name + std::u8string { checked_suffix(checked_, u8", ") }, .selected = selected_ };
                 // 들어갈 수 있는 폴더는 접힌 항목으로 알린다. 펼치기(UIA Expand)가 그 폴더로 확대한다 — 목록 항목은
                 // 고르기(SelectionItem)를 가져 Invoke가 서지 않으므로, 두 번 누르기와 같은 일을 하는 길이 이것이다.
                 if (cell.zoomable)
@@ -287,7 +299,7 @@ namespace wsc {
             std::shared_ptr<const treemap_model> model_ {};
             std::size_t index_ { 0 };
             bool selected_ { false };
-            bool checked_ { false };
+            std::uint8_t checked_ { treemap_unchecked };
             bool exposed_ { false };
         };
 
@@ -460,11 +472,12 @@ namespace wsc {
         for (std::size_t index = 0; index < model_->cells.size(); ++index)
         {
             const bool selected { selected_exact_ && selected_ == static_cast<std::ptrdiff_t>(index) };
-            auto tile { std::make_unique<tile_element>(model_, index, selected, model_->cells[index].owner == view.tooltip_owner, view.tooltip_suffix, checked_[index] != 0, id()) };
+            auto tile { std::make_unique<tile_element>(model_, index, selected, model_->cells[index].owner == view.tooltip_owner, view.tooltip_suffix, checked_[index], id()) };
             tiles_.push_back(tile.get());
             add_child(std::move(tile));
         }
 
+        selected_key_ = view.selected;
         // Enter는 고른 칸으로 확대하고(두 번 누르기와 같다), 화살표는 고른 칸을 옮긴다(위 = 부모, 아래 = 첫 자식,
         // 좌우 = 형제). Backspace는 받지 않고 위로 흘려 작업 영역의 "상위 폴더로"가 받게 한다.
         set_key_handler([model = model_, selected = selected_, selected_key = std::move(view.selected)](const luil::key_pressed_event& event)
@@ -511,6 +524,18 @@ namespace wsc {
             const luil::rect_f box { context.slot.x + rect.x * scale, context.slot.y + rect.y * scale, rect.width * scale, rect.height * scale };
             rects_.push_back(box);
             children()[index]->arrange(context.for_child(box));
+        }
+        // 키보드의 우클릭 메뉴(Shift+F10)다. luil은 초점의 조상에서 우클릭 동작을 찾는데, 초점은 크기 지도 전체에 있고 동작은
+        // 칸에만 있어 닿지 않았다. 고른 노드의 메뉴를 그 칸 가운데에 연다(칸을 우클릭한 것과 같다). 고른 것이 없으면 열지 않는다.
+        //  - 칸 자리는 배치에서야 알므로 여기서 단다. 포인터 우클릭은 언제나 칸이 먼저 받는다(hit_test).
+        if (selected_ >= 0 && static_cast<std::size_t>(selected_) < rects_.size())
+        {
+            const luil::rect_f box { rects_[static_cast<std::size_t>(selected_)] };
+            set_action(luil::ui_trigger::right_click, [key = selected_key_, x = box.x + box.width / 2.0f, y = box.y + box.height / 2.0f](const luil::ui_action_context&) -> std::vector<luil::input_action>
+                {
+                    return { luil::make_app_action(open_node_menu_intent { key, x, y }) };
+                }
+            );
         }
     }
 
@@ -607,7 +632,8 @@ namespace wsc {
             }
 
             const bool protected_tile { cell.kind == display_class::protected_ && cell.inner == false };
-            const bool checked { index < checked_.size() && checked_[index] != 0 };
+            // 체크 글리프는 칸 자신의 체크에만 둔다. 품은 후보가 체크된 안쪽 칸은 툴팁·접근 이름이 말한다.
+            const bool checked { index < checked_.size() && checked_[index] == treemap_checked };
             // 체크 표시는 칸 폭이 이름 + 30 이상일 때만 둔다. 그보다 좁으면 툴팁 둘째 줄의 "체크됨"과 표가 말한다.
             const float name_width { checked ? luil::measure_text(cell.name, bold_font) : 0.0f };
             const bool check_mark { checked && icons

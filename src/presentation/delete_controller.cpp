@@ -28,8 +28,9 @@ namespace wsc {
         }
     }
 
-    delete_controller::delete_controller(post_function post)
+    delete_controller::delete_controller(post_function post, mover_function mover)
         : post_ { std::move(post) }
+        , mover_ { std::move(mover) }
         , progress_ { std::make_shared<delete_progress>() }
     {
     }
@@ -47,7 +48,7 @@ namespace wsc {
         progress_->set_total(plan != nullptr ? static_cast<std::uint32_t>(plan->items.size()) : 0);
 
         const std::uint64_t generation { generation_ };
-        worker_ = std::jthread { [post = post_, progress = progress_, generation, mode, plan = std::move(plan), root = std::move(workspace_root), logs = std::move(log_directory)](const std::stop_token stop)
+        worker_ = std::jthread { [post = post_, mover = mover_, progress = progress_, generation, mode, plan = std::move(plan), root = std::move(workspace_root), logs = std::move(log_directory)](const std::stop_token stop)
             {
                 delete_finished_intent finished {};
                 finished.generation = generation;
@@ -60,7 +61,10 @@ namespace wsc {
                         finished.log_error = log_error;
                     try
                     {
-                        finished.report = std::make_shared<const std::vector<delete_report_item>>(recycle_items(plan->items, root, *progress, stop));
+                        finished.report = std::make_shared<const std::vector<delete_report_item>>(mover != nullptr
+                            ? mover(plan->items, root, *progress, stop)
+                            : recycle_items(plan->items, root, *progress, stop)
+                        );
                     }
                     catch (const std::exception&)
                     {

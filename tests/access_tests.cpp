@@ -8,10 +8,12 @@
 #include "presentation/path_text.h"
 #include "presentation/rules_editor.h"
 #include "presentation/workspace_view_model.h"
+#include "presentation/views/result_card.h"
 #include "presentation/views/rules_dialog.h"
 
 #include "domain/size_format.h"
 
+#include "luil/ui/accessibility.h"
 #include "luil/ui/dialog_elements.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/ui_tree.h"
@@ -869,6 +871,154 @@ namespace wsc {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             const auto* const name { dynamic_cast<const luil::text_input_element*>(frame->tree->find({ kind_quick_name, u8"quick-name" })) };
             WSC_CHECK(name != nullptr && name->config().placeholder == u8"비워 두면 패턴이 이름이 됩니다");
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 휴지통 이동이 끝나면 초점은 결과 카드로, 결과 요약은 경고로 읽히고, 닫으면 크기 지도로 간다")
+    {
+        const access_scratch folder { L"wsc-fix-result-focus" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        // 파일을 건드리지 않는 가짜 옮기기다. 계획(확인 목록)은 그대로 짓고 결과만 "옮김"으로 돌려준다.
+        options.mover = [](const std::vector<delete_item>& items, const std::wstring&, delete_progress&, std::stop_token) -> std::vector<delete_report_item>
+        {
+            std::vector<delete_report_item> report {};
+            for (const delete_item& item : items)
+                report.push_back({ .item = item, .outcome = delete_outcome::recycled });
+            return report;
+        };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        const luil::ui_element_id treemap { kind_treemap, u8"treemap" };
+        const luil::ui_element_id result_close { kind_button, u8"result-close" };
+        const auto recycle = [&driver]
+        {
+            if (driver.state().checked.empty())
+                run(driver, command_ids::check_all);
+            WSC_CHECK(driver.state().checked.empty() == false);
+            WSC_CHECK(click(driver, { kind_button, u8"summary-trash" }));
+            WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+            WSC_CHECK(driver.state().modal == modal_kind::deleting);
+        };
+        // 결과 요약(정보 막대)이 경고 역할로 서서 live region으로 읽힌다.
+        const auto summary_is_live = [&driver]
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const bar { frame->tree->find({ luil::ui_element_kind::info_bar, u8"notice-" + std::u8string { result_notice_key } }) };
+            if (bar == nullptr)
+                return false;
+            const luil::access_info info { luil::access_info_of(*bar) };
+            return info.live != luil::access_live::off && info.name.find(u8"휴지통으로 옮겼습니다") != std::u8string::npos;
+        };
+
+        // (가) 다시 스캔이 켜져 있다(기본). 결과는 tick이 먼저 비운다(handle을 거치지 않는다).
+        recycle();
+        for (int round { 0 }; round < 500 && driver.state().modal == modal_kind::deleting; ++round)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds { 10 });
+            driver.tick(std::chrono::steady_clock::now());
+        }
+        WSC_CHECK(driver.state().modal == modal_kind::none && driver.state().delete_result.has_value());
+        // 다시 스캔하는 동안 결과 카드 단추는 꺼진다. 초점 요청은 꺼진 휴지통 단추가 아니라 받을 수 있는 자리다.
+        {
+            const luil::ui_element_id during { requested_focus(driver) };
+            WSC_CHECK(during.owner.empty() == false && during != luil::ui_element_id(kind_button, u8"summary-trash"));
+        }
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        // 스캔이 끝나면 결과 카드의 "닫기"로 간다.
+        WSC_CHECK(requested_focus(driver) == result_close);
+        WSC_CHECK(summary_is_live());
+        // 닫으면(이미 다시 스캔했다) 크기 지도로 간다.
+        driver.handle(luil::app_message { close_result_intent {} });
+        WSC_CHECK(driver.state().delete_result.has_value() == false);
+        WSC_CHECK(requested_focus(driver) == treemap);
+
+        // (나) 다시 스캔을 끈다. 결과는 handle이 비운다. 결과 카드가 서면 곧바로 "닫기"이고, 닫으면 다시 스캔한 뒤 크기 지도다.
+        run(driver, command_ids::settings);
+        WSC_CHECK(driver.state().modal == modal_kind::settings);
+        driver.handle(luil::app_message { settings_switch_intent { settings_switch::rescan_after_delete, false } });
+        press_at(driver, std::nullopt, luil::key_code::escape);
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+        recycle();
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.modal == modal_kind::none && state.delete_result.has_value(); }));
+        WSC_CHECK(driver.state().stage == app_stage::main);
+        WSC_CHECK(requested_focus(driver) == result_close);
+        WSC_CHECK(summary_is_live());
+        driver.handle(luil::app_message { close_result_intent {} });
+        WSC_CHECK(driver.state().stage == app_stage::scanning);
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        WSC_CHECK(requested_focus(driver) == treemap);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 크기 지도에서 Shift+F10은 고른 칸의 우클릭 메뉴를 열고, 안쪽 칸은 품은 후보의 체크를 말한다")
+    {
+        const access_scratch folder { L"wsc-fix-map-menu" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        put_file(root / L"out" / L"gen" / L"deep" / L"more.bin", std::string(5000, 'm'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        const luil::ui_element_id treemap { kind_treemap, u8"treemap" };
+
+        driver.handle(luil::app_message { select_node_intent { u8".vs" } });
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            static_cast<void>(controller.process(luil::access_focus_event { treemap, {}, {} }));
+            luil::key_pressed_event event {};
+            event.key = luil::key_code::f10;
+            event.shift = true;
+            deliver(driver, controller.process(event));
+        }
+        WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == u8".vs");
+        // 메뉴는 그 칸 위에 선다.
+        if (driver.state().menu.has_value())
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const tile { frame->tree->find({ kind_tile, u8".vs" }) };
+            WSC_CHECK(tile == nullptr || tile->bounds().contains(driver.state().menu->x, driver.state().menu->y));
+        }
+        driver.handle(luil::app_message { close_node_menu_intent {} });
+
+        // 후보 out\gen을 체크하고 그 안으로 확대하면 안쪽 칸 이름이 후보의 체크를 말한다. 풀면 사라진다.
+        const auto inner_name = [&driver]() -> std::u8string
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::access_snapshot snapshot { luil::make_access_snapshot(*frame->tree) };
+            for (const luil::access_snapshot_entry& entry : snapshot.entries)
+            {
+                if (entry.id.kind == kind_tile && entry.info.name.starts_with(u8"deep"))
+                    return entry.info.name;
+            }
+            return {};
+        };
+        const bool candidate { driver.state().rows != nullptr && std::ranges::any_of(*driver.state().rows, [](const artifact_row& row) { return row.key == u8"out\\gen" && row.checkable; }) };
+        WSC_CHECK(candidate);
+        if (candidate)
+        {
+            if (driver.state().checked.contains(u8"out\\gen") == false)
+                driver.handle(luil::app_message { tile_check_intent { u8"out\\gen" } });
+            WSC_CHECK(driver.state().checked.contains(u8"out\\gen"));
+            driver.handle(luil::app_message { zoom_into_intent { u8"out\\gen" } });
+            const std::u8string checked_name { inner_name() };
+            WSC_CHECK(checked_name.ends_with(u8", 후보 체크됨"));
+            driver.handle(luil::app_message { tile_check_intent { u8"out\\gen" } });
+            WSC_CHECK(driver.state().checked.contains(u8"out\\gen") == false);
+            const std::u8string unchecked_name { inner_name() };
+            WSC_CHECK(unchecked_name.empty() == false && unchecked_name.find(u8"체크됨") == std::u8string::npos);
         }
         driver.stop_workers();
     }

@@ -15,16 +15,21 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace wsc {
     class delete_controller
     {
     public:
         using post_function = std::function<void(luil::app_message)>;
+        // 항목을 옮기는 함수다(`recycle_items`와 같은 서명). 비면 실제 휴지통으로 옮긴다. 테스트가 파일을 건드리지 않는 가짜를
+        // 끼운다 — 계획(삭제 확인·`delete_skip_reason`)과 결과 처리는 그대로 지나고 옮기기만 바뀐다.
+        using mover_function = std::function<std::vector<delete_report_item>(const std::vector<delete_item>& items, const std::wstring& workspace_root, delete_progress& progress, std::stop_token stop)>;
 
-        explicit delete_controller(post_function post);
+        explicit delete_controller(post_function post, mover_function mover = {});
         delete_controller(const delete_controller&) = delete;
         delete_controller(delete_controller&&) = delete;
         delete_controller& operator=(const delete_controller&) = delete;
@@ -46,6 +51,7 @@ namespace wsc {
 
     private:
         post_function post_ {};
+        mover_function mover_ {};
         std::uint64_t generation_ { 0 };
         std::shared_ptr<delete_progress> progress_ {};
         // 맨 끝에 둔다 — 소멸할 때 먼저 멈추고 join한 뒤 위의 멤버가 사라진다.

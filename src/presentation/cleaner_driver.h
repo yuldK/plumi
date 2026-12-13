@@ -66,6 +66,8 @@ namespace wsc {
         // 네트워크·이동식 드라이브와 사용량 90% 경계를 실제 드라이브 없이 본다.
         drive_space_controller::reader_function drive_reader {};
         std::function<bool(const std::wstring& path)> fixed_drive {};
+        // 휴지통으로 옮기기다. 비면 실제 휴지통이다. 테스트가 파일을 건드리지 않는 가짜를 끼운다(delete_controller::mover_function).
+        delete_controller::mover_function mover {};
     };
 
     class cleaner_driver final : public luil::logic_driver
@@ -362,6 +364,9 @@ namespace wsc {
         settings_switch judgment_last_ { settings_switch::check_medium_by_default };
         // 다시 스캔을 청했다. 결과가 오면 "스캔을 마쳤습니다 — N초"를 띄운다(다시 판정만 한 것은 알리지 않는다).
         bool announce_scan_ { false };
+        // 스캔이 끝나면 초점을 청할 자리다(`state_.focus_target`의 이름). 휴지통 이동 뒤 결과 카드의 단추와, 결과 카드를 닫은 뒤의
+        // 크기 지도는 그 다시 스캔 동안 꺼지거나 없어서 그 자리에서 청할 수 없다. 새 스캔·스캔 취소가 지운다.
+        std::u8string focus_after_scan_ {};
         // 분할 손잡이의 두 번 누르기를 가른다. luil 손잡이는 끌기 대상이라 누름이 클릭(두 번 누르기)이 되지 않고 끝(finish)만 온다.
         //  - panel_moved_: 이번 누름에서 폭이 움직인 양의 합이다(논리 픽셀). 몇 px 안쪽이면 누르기로 센다.
         //  - last_panel_click_: 앞선 누르기의 끝 시각이다.

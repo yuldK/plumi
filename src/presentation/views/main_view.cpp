@@ -535,8 +535,12 @@ namespace wsc {
             for (std::size_t index = 0; index < model->cells.size(); ++index)
             {
                 const treemap_cell& cell { model->cells[index] };
-                if (cell.tile.is_other == false && state.checked.contains(cell.key))
-                    view.checked[index] = 1;
+                if (cell.tile.is_other)
+                    continue;
+                if (state.checked.contains(cell.key))
+                    view.checked[index] = treemap_checked;
+                else if (cell.container.empty() == false && state.checked.contains(cell.container))
+                    view.checked[index] = treemap_container_checked;
             }
             view.model = std::move(model);
             slot->add_flexible(std::make_unique<treemap_element>(std::move(view)));
