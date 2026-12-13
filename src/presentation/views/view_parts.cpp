@@ -858,8 +858,7 @@ namespace wsc {
 
     std::optional<luil::size_f> colored_text::preferred_size(const luil::measure_context& context, const float) const
     {
-        // draw가 양옆에 칸 여백을 두므로 그 몫까지 묻는다(빼면 add_fit으로 담은 글이 여백에 먹혀 보이지 않는다).
-        return luil::size_f { context.text_width(text_, size_, luil::font_style { weight_, luil::font_slant::upright }) + luil::table_cell_padding * 2.0f, size_ + 6.0f };
+        return luil::size_f { context.text_width(text_, size_, luil::font_style { weight_, luil::font_slant::upright }), size_ + 6.0f };
     }
 
     void colored_text::draw(luil::draw_context& context, const luil::interaction_snapshot&) const

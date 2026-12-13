@@ -6,6 +6,7 @@
 #include "presentation/element_kinds.h"
 #include "presentation/help_content.h"
 #include "presentation/intents.h"
+#include "presentation/path_text.h"
 #include "presentation/views/help_dialog.h"
 
 #include "luil/ui/commands.h"
@@ -312,17 +313,24 @@ namespace wsc {
             WSC_CHECK(frame->tree->find({ luil::ui_element_kind::scroll_area, u8"help-judgment" }) != nullptr);
         }
 
-        // 떠 있을 때 다시 열면 탭만 옮긴다(찾기 글은 그대로). 메뉴 막대는 모달 아래에서 꺼지므로 메뉴 명령은 받지 않고,
-        // 대화상자 안의 길(F1 · 링크)이 open_help_intent · help_tab_intent로 온다.
+        // 떠 있을 때 다른 메뉴 항목은 탭만 옮긴다(찾기 글은 그대로). 도움말 세 명령은 도움말 위에서 켜져 있다.
         driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_help_search, .command = luil::text::text_edit_command::insert, .text = u8"체크" } } });
-        WSC_CHECK(evaluate_command(driver.state(), command_ids::about).enabled == false);
+        WSC_CHECK(evaluate_command(driver.state(), command_ids::about).enabled);
+        WSC_CHECK(evaluate_command(driver.state(), command_ids::settings).enabled == false);
         run(driver, command_ids::about);
-        WSC_CHECK(driver.state().modal == modal_kind::help && tab_of(driver) == help_tab::judgment);
-        driver.handle(luil::app_message { open_help_intent { help_tab::about, {} } });
         WSC_CHECK(driver.state().modal == modal_kind::help && tab_of(driver) == help_tab::about);
         WSC_CHECK(driver.state().help->search.text == u8"체크");
-        driver.handle(luil::app_message { open_help_intent { help_tab::shortcuts, {} } });
+        WSC_CHECK(driver.state().focus_target == u8"help-tab");
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(frame->focus.has_value() && frame->focus->target == luil::ui_element_id(luil::ui_element_kind::tab, u8"about"));
+        }
+        // 링크(open_help_intent)도 같은 길이다.
+        driver.handle(luil::app_message { open_help_intent { help_tab::judgment, {} } });
+        WSC_CHECK(tab_of(driver) == help_tab::judgment);
+        run(driver, command_ids::shortcuts);
         WSC_CHECK(tab_of(driver) == help_tab::shortcuts);
+        WSC_CHECK(driver.state().help->search.text == u8"체크");
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             const luil::ui_element* const host { frame->tree->find({ luil::ui_element_kind::modal_host, u8"help" }) };
@@ -447,6 +455,11 @@ namespace wsc {
         // Ctrl+Tab은 다음 탭, Ctrl+Shift+Tab은 앞 탭이다(끝에서 돈다).
         static_cast<void>(key(luil::key_code::tab, true));
         WSC_CHECK(tab_of(driver) == help_tab::judgment);
+        // 찾기 칸이 사라졌다. 초점은 고른 탭으로 간다.
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(frame->focus.has_value() && frame->focus->target == luil::ui_element_id(luil::ui_element_kind::tab, u8"judgment"));
+        }
         controller.set_tree(driver.make_frame()->tree);
         static_cast<void>(key(luil::key_code::tab, true, true));
         WSC_CHECK(tab_of(driver) == help_tab::shortcuts);
@@ -479,6 +492,81 @@ namespace wsc {
         WSC_CHECK(focus_search());
         static_cast<void>(key(luil::key_code::escape));
         WSC_CHECK(driver.state().modal == modal_kind::none && driver.state().help.has_value() == false);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("help: Tab walks the tab bar, the body and then the close button, and the about buttons keep help open")
+    {
+        const help_scratch folder { L"wsc-help-tab-order" };
+        cleaner_options options { options_in(folder) };
+        std::vector<std::u8string> revealed {};
+        std::vector<std::u8string> opened {};
+        std::vector<std::u8string> copied {};
+        options.shell.reveal = [&revealed](const std::u8string& path) { revealed.push_back(path); return true; };
+        options.shell.open_folder = [&opened](const std::u8string& path) { opened.push_back(path); return true; };
+        options.shell.copy = [&copied](const std::u8string& text) { copied.push_back(text); return true; };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+
+        // 초점을 고른 탭에 두고 Tab으로 한 바퀴 돌며 초점이 선 자리를 모은다.
+        const auto walk = [&driver](const std::u8string_view tab_key)
+        {
+            std::vector<luil::ui_element_id> order {};
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            const luil::ui_element* const tab { frame->tree->find({ luil::ui_element_kind::tab, std::u8string { tab_key } }) };
+            if (tab == nullptr)
+                return order;
+            static_cast<void>(controller.process(luil::access_focus_event { .target = tab->id() }));
+            order.push_back(controller.snapshot().focused);
+            for (int step { 0 }; step < 40; ++step)
+            {
+                luil::key_pressed_event event {};
+                event.key = luil::key_code::tab;
+                static_cast<void>(controller.process(event));
+                const luil::ui_element_id focused { controller.snapshot().focused };
+                if (focused == order.front())
+                    break;
+                order.push_back(focused);
+            }
+            return order;
+        };
+        const auto index_of = [](const std::vector<luil::ui_element_id>& order, const luil::ui_element_id& id) -> std::ptrdiff_t
+        {
+            const auto found { std::ranges::find(order, id) };
+            return found == order.end() ? -1 : found - order.begin();
+        };
+
+        // 정보: 판정 방식 보기 → 위치 열기 → 경로 복사 → 로그 폴더 열기 → 닫기(design.md). 꺼진 고지 단추는 건너뛴다.
+        run(driver, command_ids::about);
+        const std::vector<luil::ui_element_id> about { walk(u8"about") };
+        const std::ptrdiff_t judgment { index_of(about, { kind_button, u8"help-about-judgment" }) };
+        const std::ptrdiff_t location { index_of(about, { kind_button, u8"help-about-settings-open" }) };
+        const std::ptrdiff_t copy { index_of(about, { kind_button, u8"help-about-settings-copy" }) };
+        const std::ptrdiff_t logs { index_of(about, { kind_button, u8"help-about-logs" }) };
+        const std::ptrdiff_t close { index_of(about, { kind_button, u8"help-close" }) };
+        WSC_CHECK(judgment > 0 && judgment < location && location < copy && copy < logs && logs < close);
+        WSC_CHECK(index_of(about, { kind_button, u8"help-about-notices" }) == -1);
+
+        // 단축키: 탭 → 찾기 칸 → 닫기. luil은 칸 안의 지우기 단추와 흘리는 창의 막대를 Tab 자리로 두지 않는다.
+        run(driver, command_ids::shortcuts);
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_help_search, .command = luil::text::text_edit_command::insert, .text = u8"체크" } } });
+        const std::vector<luil::ui_element_id> keys { walk(u8"shortcuts") };
+        const std::ptrdiff_t search { index_of(keys, { kind_help_search, u8"help-keys-search" }) };
+        WSC_CHECK(search == 1 && index_of(keys, { kind_button, u8"help-close" }) == 2);
+
+        // 위치 열기 · 경로 복사 · 로그 폴더 열기는 도움말을 닫지 않고 셸로 간다(설정의 같은 단추와 같은 intent).
+        run(driver, command_ids::about);
+        WSC_CHECK(click(driver, { kind_button, u8"help-about-settings-open" }));
+        // 아직 저장한 적이 없으면 폴더를 열고, 저장했으면 그 파일을 고른 채로 연다(설정과 같다).
+        WSC_CHECK(revealed.size() + opened.size() == 1);
+        WSC_CHECK((revealed.empty() == false && revealed.front() == to_utf8(options.settings_path)) || (opened.empty() == false && opened.front() == to_utf8(folder.path().native())));
+        WSC_CHECK(click(driver, { kind_button, u8"help-about-settings-copy" }));
+        WSC_CHECK(copied.size() == 1 && copied.front() == to_utf8(options.settings_path));
+        WSC_CHECK(click(driver, { kind_button, u8"help-about-logs" }));
+        WSC_CHECK(driver.state().modal == modal_kind::help && tab_of(driver) == help_tab::about);
         driver.stop_workers();
     }
 

@@ -770,6 +770,9 @@ namespace wsc {
     command_status evaluate_command(const app_state& state, const std::u8string_view id)
     {
         namespace ids = command_ids;
+        // 도움말이 떠 있으면 도움말 세 명령은 켜 둔다. 다시 고르면 대화상자를 닫지 않고 그 탭으로 옮긴다(design.md "도움말").
+        if (state.modal == modal_kind::help && (id == ids::shortcuts || id == ids::judgment || id == ids::about))
+            return on();
         // 모달이 떠 있으면 모달의 키만 받는다. 메뉴 막대도 꺼진다.
         if (state.modal != modal_kind::none)
             return off(u8"대화상자를 닫으면 켜집니다");

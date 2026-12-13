@@ -2389,6 +2389,12 @@ namespace wsc {
             state_.help->return_to = std::move(return_to);
             state_.modal = modal_kind::help;
         }
+        else if (state_.help->tab != tab)
+        {
+            // 떠 있으면 탭만 옮긴다. 초점이 사라질 요소에 있었을 수 있어 고른 탭에 둔다(처음 열 때는 modal_host의 focus_entry).
+            state_.focus_target = u8"help-tab";
+            ++state_.focus_revision;
+        }
         state_.help->tab = tab;
     }
 
@@ -2426,6 +2432,12 @@ namespace wsc {
             {
                 state_.help->tab = help_tab::shortcuts;
                 state_.focus_target = u8"help-search";
+                ++state_.focus_revision;
+            }
+            else
+            {
+                // 탭을 옮기면 초점이 서 있던 요소(찾기 칸·정보의 링크)가 사라질 수 있다. 고른 탭에 초점을 둔다(탭 줄의 보통 동작).
+                state_.focus_target = u8"help-tab";
                 ++state_.focus_revision;
             }
             if (tab->select_all)
@@ -3374,6 +3386,12 @@ namespace wsc {
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_note, std::u8string { quick_note_owner } } };
             else if (state_.focus_target == u8"help-search" && state_.modal == modal_kind::help && state_.help.has_value())
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_help_search, std::u8string { help_search_owner } } };
+            else if (state_.focus_target == u8"help-tab" && state_.modal == modal_kind::help && state_.help.has_value())
+            {
+                const help_tab tab { state_.help->tab };
+                const std::u8string key { tab == help_tab::judgment ? u8"judgment" : (tab == help_tab::about ? u8"about" : u8"shortcuts") };
+                frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { luil::ui_element_kind::tab, key } };
+            }
             else if (state_.focus_target == u8"quick-pattern" && state_.quick.has_value())
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_pattern, std::u8string { quick_pattern_owner } } };
             else if (const std::optional<luil::ui_element_id> pane { pane_focus_id(state_.focus_target) }; pane.has_value() && state_.modal == modal_kind::none)

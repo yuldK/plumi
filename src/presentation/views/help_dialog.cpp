@@ -15,6 +15,7 @@
 #include "luil/ui/panel_element.h"
 #include "luil/ui/scroll_area_element.h"
 #include "luil/ui/tab_bar_element.h"
+#include "luil/ui/table_element.h"
 #include "luil/ui/text_block.h"
 
 #include <algorithm>
@@ -502,12 +503,15 @@ namespace wsc {
             else
                 line->add_gap(swatch_column);
 
-            // 글자 칸(colored_text)은 양옆에 칸 여백 8을 둔다. 그 여백이 "확실"과 "C" 사이의 띄움이다.
+            // 글자 칸(colored_text)은 표 칸이라 양옆에 칸 여백 8을 두고 그린다. add_fit은 글 폭만 물어 여백에 글이 먹히므로
+            // 여백까지 센 폭으로 담는다(rules_dialog의 같은 주의). 왼쪽 여백이 "확실"과 "C" 사이의 띄움이다.
             auto name { make_row(row.owner + u8"-name", 0.0f) };
             name->add_fit(make_label(row.owner + u8"-name-text", row.name, 12.0f));
             if (row.letter.empty() == false)
             {
-                name->add_fit(std::make_unique<colored_text>(luil::ui_element_id { kind_label, row.owner + u8"-letter" }, row.letter, 12.0f, luil::text_align::start, row.letter_color, luil::font_weight::bold));
+                const luil::measure_context measure {};
+                const float letter_width { measure.text_width(row.letter, 12.0f, luil::font_style { luil::font_weight::bold, luil::font_slant::upright }) + luil::table_cell_padding * 2.0f };
+                name->add(std::make_unique<colored_text>(luil::ui_element_id { kind_label, row.owner + u8"-letter" }, row.letter, 12.0f, luil::text_align::start, row.letter_color, luil::font_weight::bold), std::ceil(letter_width));
             }
             name->add_flexible_gap();
             line->add(std::move(name), name_column);
