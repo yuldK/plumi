@@ -1,0 +1,88 @@
+#pragma once
+
+// 휴지통 이동 결과를 JSONL 파일에 남긴다. 로컬 전용이고 밖(외부 서버·AI)으로 보내지 않는다.
+//
+// 위치: 설정 파일과 같은 폴더의 `logs\delete-YYYYMMDD.jsonl`이다. 설정 경로를 받아 폴더를 정하므로
+// `--settings=`·WSC_SETTINGS_PATH로 설정을 옮기면 로그도 따라간다(테스트·자동 검증이 사용자 폴더를 건드리지 않는다).
+// 파일 이름의 날짜는 UTC다. 줄 안의 시각과 같은 기준이어야 하루치 파일에 그 날짜 줄만 모인다.
+//
+// 한 줄이 삭제 실행 한 번이다. 줄은 `\n`까지 WriteFile 한 번으로 덧붙이고 바로 디스크로 내린다
+// (중간에 앱이 죽어도 앞 줄은 온전하다). 줄 형식(키 순서 그대로):
+//
+//   {"version":1,
+//    "time":"2026-12-13T05:12:30.123Z",           // UTC ISO 8601, 밀리초까지
+//    "workspace":"S:\\Lusain\\cyella",             // 연 폴더(절대 경로, UTF-8)
+//    "mode":"workspace" | "folder_of_workspaces",
+//    "items":[{"path":"…", "bytes":123, "rule_id":"CM-01",
+//              "result":"moved" | "permanent" | "failed" | "skipped" | "cancelled",
+//              "hresult":0, "win32_error":0, "message":"…"}],
+//    "totals":{"items":N, "bytes":B,
+//              "moved":n, "moved_bytes":b, "permanent":n, "permanent_bytes":b,
+//              "failed":n, "skipped":n, "cancelled":n}}
+//
+// result는 delete_outcome과 일대일이다(recycled → moved, permanent_fallback → permanent,
+// skipped_revalidation → skipped). 화면 이름(delete_outcome_name)은 바뀔 수 있어 로그에는 고정 ASCII 이름을 쓴다.
+// 취소는 재검증 실패와 원인이 달라 skipped에 섞지 않는다.
+
+#include "domain/artifact_model.h"
+#include "domain/delete_plan.h"
+
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace wsc {
+    struct delete_log_item
+    {
+        // 절대 경로다(UTF-8, `\\?\` 접두 없이).
+        std::u8string path {};
+        // 계획 때의 할당 크기다.
+        std::uint64_t bytes { 0 };
+        std::u8string rule_id {};
+        delete_outcome outcome { delete_outcome::failed };
+        std::int32_t hresult { 0 };
+        std::uint32_t win32_error { 0 };
+        std::u8string message {};
+    };
+
+    struct delete_log_entry
+    {
+        // 실행을 마친 때다. 기본값(epoch)이면 append_delete_log가 지금 시각으로 채운다.
+        std::chrono::system_clock::time_point time {};
+        // 연 폴더다. folder_of_workspaces면 찾은 작업 영역이 아니라 연 폴더 자신이다.
+        std::u8string workspace {};
+        open_mode mode { open_mode::workspace };
+        std::vector<delete_log_item> items {};
+    };
+
+    // 로그의 result 이름이다("moved", "permanent", "failed", "skipped", "cancelled").
+    [[nodiscard]] std::u8string_view delete_log_result_name(delete_outcome value) noexcept;
+
+    // recycle_items의 결과를 로그 한 줄로 옮긴다. 화면 쪽이 매핑을 다시 짜지 않게 둔다.
+    [[nodiscard]] delete_log_entry make_delete_log_entry(
+        std::wstring_view workspace_root
+        , open_mode mode
+        , const std::vector<delete_report_item>& report
+        , std::chrono::system_clock::time_point time = std::chrono::system_clock::now()
+    );
+
+    // 로그 폴더다. settings_path의 폴더 아래 `logs`다. settings_path가 비면 빈 값이다.
+    [[nodiscard]] std::wstring delete_log_directory(const std::wstring& settings_path);
+
+    // time의 날짜(UTC)에 해당하는 로그 파일 경로다. "로그 열기"가 이 파일이나 directory를 연다.
+    [[nodiscard]] std::wstring delete_log_file_path(const std::wstring& directory, std::chrono::system_clock::time_point time);
+
+    // 한 줄의 JSON이다(끝 `\n` 없이). entry.time을 그대로 쓴다.
+    [[nodiscard]] std::string delete_log_line(const delete_log_entry& entry);
+
+    // 폴더가 없으면 만들고 그날 파일 끝에 한 줄을 붙인다. 실패하면 false이고 error에 이유(합니다체)를 적는다.
+    // file_path가 있으면 쓴(쓰려던) 파일 경로를 돌려준다.
+    [[nodiscard]] bool append_delete_log(
+        const std::wstring& directory
+        , const delete_log_entry& entry
+        , std::u8string* error = nullptr
+        , std::wstring* file_path = nullptr
+    );
+}

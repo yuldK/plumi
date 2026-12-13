@@ -58,8 +58,10 @@ wsc_add_source_filter(wsc_lib_files "application"
     application/saved_settings.cpp
     application/saved_settings.h)
 
-# infrastructure: 파일 시스템 열거와 휴지통이다. Win32만 쓰고 luil은 모른다.
+# infrastructure: 파일 시스템 열거, 휴지통, 설정 파일, 삭제 기록이다. 화면은 모르고, 설정 파일은 luil의 원자적 쓰기와 JSON만 빌린다.
 wsc_add_source_filter(wsc_lib_files "infrastructure/win32"
+    infrastructure/win32/delete_log.cpp
+    infrastructure/win32/delete_log.h
     infrastructure/win32/drive_kind.cpp
     infrastructure/win32/drive_kind.h
     infrastructure/win32/marker_file_reader.cpp

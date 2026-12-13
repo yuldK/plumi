@@ -4,6 +4,7 @@ set(wsc_test_files)
 wsc_add_source_filter(wsc_test_files "tests"
     classifier_test_tree.h
     classifier_tests.cpp
+    delete_log_tests.cpp
     delete_plan_tests.cpp
     presentation_tests.cpp
     scanner_tests.cpp
