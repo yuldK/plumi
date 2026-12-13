@@ -283,6 +283,18 @@ namespace wsc {
         return next;
     }
 
+    std::u8string quick_rule_broad_warning(const quick_rule_state& quick)
+    {
+        if (quick.kind != quick_rule_kind::artifact || quick.choice != quick_rule_choice::custom || quick_rule_error(quick).empty() == false)
+            return {};
+        if (quick.preview == nullptr || quick.preview_revision != quick.revision)
+            return {};
+        const auto found { quick.preview->items.find(quick.item_id) };
+        if (found == quick.preview->items.end())
+            return {};
+        return broad_pattern_warning(quick.custom_kind, quick.pattern.text, found->second);
+    }
+
     quick_rule_preview_line quick_rule_preview_text(const quick_rule_state& quick)
     {
         quick_rule_preview_line line {};

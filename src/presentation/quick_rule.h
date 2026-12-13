@@ -168,6 +168,9 @@ namespace wsc {
     };
 
     [[nodiscard]] quick_rule_preview_line quick_rule_preview_text(const quick_rule_state& quick);
+    // 직접 입력 패턴이 거의 모든 곳에 맞으면 그 주의 글이다(규칙·예외 관리 패턴 칸과 같은 문턱·글, broad_pattern_warning).
+    // 지금 글로 센 미리 보기가 올 때까지는 빈 글이다 — "N곳"은 작업 스레드가 센다.
+    [[nodiscard]] std::u8string quick_rule_broad_warning(const quick_rule_state& quick);
 
     // 예외 대화상자의 안내 상자다. 판정 없는 대상이면 nullopt다.
     struct quick_rule_notice

@@ -169,13 +169,20 @@ namespace wsc {
             };
         }
 
-        // 글을 한꺼번에 넣는 편집이다 — 붙여 넣기(insert)와 통째 바꾸기(replace_all: UIA 값 쓰기, IME 확정).
-        //  - 한 글자 insert도 여기 들지만 한 글자는 절대 경로가 될 수 없어 바꿈이 일어나지 않는다.
+        // 글을 한꺼번에 넣는 편집이다 — 두 글자 이상을 한 번에 넣는 insert(붙여 넣기)와 통째 바꾸기(replace_all: UIA 값 쓰기,
+        // IME 확정)다.
+        //  - 한 글자씩 치는 insert는 들지 않는다. "C:\ws\o"까지 손으로 치는 중에 칸이 "o"로 바뀌고 캐럿이 뛰면 안 된다.
         [[nodiscard]] bool pastes_text(const luil::text_edit_request& request) noexcept
         {
-            return request.command == luil::text::text_edit_command::insert
-                || request.command == luil::text::text_edit_command::replace_all
-                ;
+            if (request.command == luil::text::text_edit_command::replace_all)
+                return true;
+            if (request.command != luil::text::text_edit_command::insert)
+                return false;
+            // UTF-8 이어지는 바이트(10xxxxxx)를 빼고 센 글자 수다.
+            const std::size_t characters {
+                static_cast<std::size_t>(std::ranges::count_if(request.text, [](const char8_t unit) { return (unit & 0xC0) != 0x80; }))
+            };
+            return characters > 1;
         }
 
         [[nodiscard]] bool focusable(const luil::ui_tree& tree, const luil::ui_element_id& id)
@@ -4875,10 +4882,9 @@ namespace wsc {
         const std::optional<std::u8string> relative { relative_under(editor.pattern.text, root) };
         if (relative.has_value() == false)
             return;
-        editor.pattern = {};
-        editor.pattern.text = *relative;
-        editor.pattern.caret = relative->size();
-        editor.pattern.anchor = relative->size();
+        // 되돌리기 한 덩어리로 바꾼다(text_edit_replace_all). Ctrl+Z 한 번이면 붙여 넣은 절대 경로로, 한 번 더면 붙이기 전으로 간다.
+        // 상태를 새로 지으면 칸의 되돌리기 기록이 통째로 사라진다.
+        luil::text::text_edit_replace_all(editor.pattern, *relative, relative->size());
         // 붙여 넣은 것은 한 폴더의 경로다. 범위를 그 기준 작업 영역으로 묶는다 — "모든 작업 영역"에 두면 다른 작업 영역의 같은
         // 상대 경로까지 후보가 되고 새 조건의 기본값(처음부터 체크)으로 저장과 함께 체크된다.
         if (rule.workspace.empty())
@@ -5380,10 +5386,8 @@ namespace wsc {
             {
                 if (const std::optional<std::u8string> relative { relative_under(quick.pattern.text, quick.workspace) }; relative.has_value())
                 {
-                    quick.pattern = {};
-                    quick.pattern.text = *relative;
-                    quick.pattern.caret = relative->size();
-                    quick.pattern.anchor = relative->size();
+                    // 되돌리기 한 덩어리로 바꾼다 — Ctrl+Z로 붙여 넣은 절대 경로, 그 앞 글로 차례로 돌아간다(규칙·예외 관리와 같다).
+                    luil::text::text_edit_replace_all(quick.pattern, *relative, relative->size());
                     // 한 폴더의 경로였다. 범위를 그 작업 영역으로 묶는다(규칙·예외 관리의 붙여 넣기와 같다). 밖 폴더 대상은
                     // "이 작업 영역"이 어디에도 맞지 않아 묶지 않는다(quick_rule_outside).
                     if (quick_rule_outside(quick) == false && quick.this_workspace == false)

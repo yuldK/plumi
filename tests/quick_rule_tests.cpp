@@ -1309,4 +1309,53 @@ namespace wsc {
         WSC_CHECK((posted == std::vector<std::uint64_t> { 2 }));
         WSC_CHECK((posted_items == std::vector<std::size_t> { 1 }));
     }
+
+    WSC_TEST("fix: 빠른 지정 직접 입력이 거의 모든 곳에 맞으면 센 뒤에 규칙 창과 같은 글로 경고한다")
+    {
+        const quick_scratch folder { L"wsc-fix-quick-broad" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, workspace));
+        driver.handle(luil::app_message { select_node_intent { u8"tools\\gen-out" } });
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::mark_artifact }, true } });
+        WSC_CHECK(driver.state().quick.has_value());
+        if (driver.state().quick.has_value() == false)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const auto hint = [&driver]() -> std::u8string
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const label { frame->tree->find({ kind_label, u8"quick-pattern-hint" }) };
+            return label == nullptr ? std::u8string {} : label->accessibility().name;
+        };
+        driver.handle(luil::app_message { quick_rule_choice_intent { quick_rule_choice::custom } });
+        driver.handle(luil::app_message { quick_rule_kind_intent { user_match_kind::folder_name } });
+        // "*"는 빠른 지정이 받지 않는다(오류). "?*"처럼 사실상 모두에 맞는 패턴은 받고 센 수로 경고한다.
+        type_into(driver, target_quick_pattern, u8"?*");
+        WSC_CHECK(quick_rule_error(*driver.state().quick).empty());
+        // 세기 전에는 경고가 없다(옛 수로 경고하지 않는다).
+        WSC_CHECK(hint().empty());
+        WSC_CHECK(settle(driver, quick_preview_ready));
+        const std::u8string broad { hint() };
+        WSC_CHECK(broad.starts_with(u8"모든 폴더가 맞습니다 — ") || broad.starts_with(u8"폴더 대부분이 맞습니다 — "));
+        // 같은 문턱·같은 글이다(규칙 창이 쓰는 broad_pattern_warning).
+        if (quick_preview_ready(driver.state()))
+        {
+            const quick_rule_state& quick { *driver.state().quick };
+            const auto found { quick.preview->items.find(quick.item_id) };
+            WSC_CHECK(found != quick.preview->items.end() && broad == broad_pattern_warning(quick.custom_kind, u8"?*", found->second));
+        }
+        // 좁은 패턴으로 고치면 다시 센 뒤에도 경고가 없다. 다시 세기 전에도 옛 경고가 남지 않는다.
+        type_into(driver, target_quick_pattern, u8"gen-out");
+        WSC_CHECK(hint().empty());
+        WSC_CHECK(settle(driver, quick_preview_ready));
+        WSC_CHECK(hint().empty());
+        driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
+        driver.stop_workers();
+    }
 }

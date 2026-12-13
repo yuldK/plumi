@@ -307,6 +307,15 @@ namespace wsc {
             pattern->set_enabled(custom);
             line->add_flexible(std::move(pattern));
             body.add(std::move(line), field_height + (error.empty() ? 0.0f : luil::text_input_error_height));
+            // 거의 모든 곳에 맞는 패턴이면 칸 아래에 주의 한 줄을 둔다(규칙·예외 관리와 같은 문턱). 저장은 막지 않는다.
+            if (const std::u8string broad { quick_rule_broad_warning(quick) }; broad.empty() == false)
+            {
+                body.gap(hint_gap);
+                auto hint_row { make_row(u8"quick-pattern-hint-row", 0.0f) };
+                hint_row->add_gap(option_indent + kind_width);
+                hint_row->add_flexible(hint_label(u8"quick-pattern-hint", broad, true));
+                body.add(std::move(hint_row), hint_height);
+            }
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_toggles(std::u8string owner, std::u8string name, std::vector<luil::choice_item> items, std::u8string selected, std::function<luil::input_action(const std::u8string&)> select, const bool fill)

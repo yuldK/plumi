@@ -279,10 +279,19 @@ namespace wsc {
     // 미리 보기가 센 맞는 곳이 같은 종류의 곳 전체의 절반을 넘는다(5곳 이상 가운데). 패턴 글자가 아니라 실제 개수로 본다 —
     // "*"뿐인 패턴만이 아니라 "?*"·"*.*"·"**"처럼 사실상 모두에 맞는 패턴도 경고한다(design.md 패턴 검사).
     [[nodiscard]] bool pattern_matches_most(const rules_item_preview& item) noexcept;
+    // 넓은 패턴의 주의 글이다. 넓지 않으면 빈 글이다. 규칙·예외 관리의 패턴 칸과 빠른 지정 직접 입력이 같은 문턱·같은 글을 쓴다.
+    //  - 모두 맞으면 "모든 폴더가 맞습니다 — 120곳", 절반을 넘으면 "폴더 대부분이 맞습니다 — 130곳 가운데 80곳"이다.
+    //  - 저장은 막지 않고 "고칠 곳"에도 세지 않는다 — 일부러 넓게 잡을 수도 있다. item은 지금 글로 센 미리 보기여야 한다.
+    [[nodiscard]] std::u8string broad_pattern_warning(user_match_kind kind, std::u8string_view pattern, const rules_item_preview& item);
     // 붙여 넣은 절대 경로가 root(범위 작업 영역 루트) 아래면 그 기준 상대 경로다. 아니면 없다(그대로 둔다).
     [[nodiscard]] std::optional<std::u8string> relative_under(std::u8string_view pattern, std::u8string_view root);
     // 오류가 있는 항목 수다. first가 있으면 첫 항목의 ID를 넣는다(꼬리 글 링크·저장 누름이 그 항목으로 간다).
-    [[nodiscard]] std::size_t count_pattern_errors(const user_rule_set& draft, std::u8string* first);
+    //  - skip이 있으면 그 id의 오류는 세지 않는다(아직 칸에 보이지 않는 고른 항목의 오류, rules_unshown_error_id).
+    [[nodiscard]] std::size_t count_pattern_errors(const user_rule_set& draft, std::u8string* first, std::u8string_view skip = {});
+    // 고른 항목의 패턴 오류가 아직 칸에 보이지 않으면 그 id다. 아니면 빈 값이다.
+    //  - 치는 동안 새로 생긴 형식 오류(칸을 떠나기 전), 저장을 누르기 전의 빈 패턴이다.
+    //  - 꼬리 "고칠 곳"과 저장 꺼짐도 칸과 같은 때 선다 — 칸에는 없는 오류로 꼬리가 깜박이지 않는다. 저장을 누르면 모두 드러난다.
+    [[nodiscard]] std::u8string rules_unshown_error_id(const rules_editor_state& editor);
 
     // 조건의 보일 이름이다. 이름이 비면 패턴, 패턴도 비면 id다.
     [[nodiscard]] std::u8string rule_display_name(const user_artifact_rule& rule);
@@ -291,7 +300,7 @@ namespace wsc {
     // 목적격 조사("을"/"를")다. 끝 글자의 받침으로 고른다("US-3을", "설치 위치를").
     [[nodiscard]] std::u8string_view object_particle(std::u8string_view word) noexcept;
 
-    [[nodiscard]] std::u8string rules_footer_text(const user_rule_set& saved, const user_rule_set& draft, rules_tab tab);
+    [[nodiscard]] std::u8string rules_footer_text(const user_rule_set& saved, const user_rule_set& draft, rules_tab tab, std::u8string_view skip = {});
 
     // 사본에 더할 새 조건·예외의 ID다. 사본·저장본·방금 지운 항목 가운데 가장 큰 번호의 다음이다.
     //  - 지운 뒤 더하고 그 지우기를 되돌려도 같은 ID가 둘 서지 않는다.

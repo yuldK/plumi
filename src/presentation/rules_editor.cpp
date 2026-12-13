@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <initializer_list>
 #include <iterator>
 #include <unordered_set>
@@ -645,6 +646,17 @@ namespace wsc {
             ;
     }
 
+    std::u8string broad_pattern_warning(const user_match_kind kind, const std::u8string_view pattern, const rules_item_preview& item)
+    {
+        if (pattern_matches_most(item) == false && (pattern_matches_everything(pattern) == false || item.reach == 0))
+            return {};
+        const std::u8string_view noun { kind == user_match_kind::file_name ? u8"파일" : (kind == user_match_kind::relative_path ? u8"항목" : u8"폴더") };
+        const std::u8string_view subject { kind == user_match_kind::file_name ? u8"파일이" : (kind == user_match_kind::relative_path ? u8"항목이" : u8"폴더가") };
+        if (item.reach >= item.population)
+            return u8"모든 " + std::u8string { subject } + u8" 맞습니다 — " + format_count(item.reach) + u8"곳";
+        return std::u8string { noun } + u8" 대부분이 맞습니다 — " + format_count(item.population) + u8"곳 가운데 " + format_count(item.reach) + u8"곳";
+    }
+
     std::optional<std::u8string> relative_under(const std::u8string_view pattern, const std::u8string_view root)
     {
         // 앞뒤 공백·따옴표는 탐색기 "경로 복사"가 붙인다("C:\ws\out\gen"). 떼고 본다.
@@ -653,12 +665,29 @@ namespace wsc {
             text.remove_prefix(1);
         while (text.empty() == false && (text.back() == u8' ' || text.back() == u8'"'))
             text.remove_suffix(1);
-        if (root.empty() || text.size() < 3 || text[1] != u8':')
+        if (root.empty() || text.size() < 3)
             return std::nullopt;
-        std::wstring base { to_wide(root) };
-        while (base.empty() == false && (base.back() == L'\\' || base.back() == L'/'))
+        // 드라이브 경로("C:\…"), UNC("\\server\share\…"), 긴 경로 접두("\\?\C:\…", "\\?\UNC\server\…")를 받는다.
+        // "."·".." 마디는 접은 뒤 견준다 — "C:\ws\sub\..\out"이 "sub\..\out"(오류)이 되거나 "C:\ws\.\out"이
+        // ".\out"(아무것에도 맞지 않음)이 되지 않게 한다.
+        const auto plain = [](std::wstring value)
+        {
+            std::ranges::replace(value, L'/', L'\\');
+            if (value.starts_with(L"\\\\?\\UNC\\"))
+                value = L"\\\\" + value.substr(8);
+            else if (value.starts_with(L"\\\\?\\"))
+                value = value.substr(4);
+            return value;
+        };
+        std::wstring path { plain(to_wide(text)) };
+        const bool drive { path.size() >= 3 && path[1] == L':' && path[2] == L'\\' };
+        const bool unc { path.starts_with(L"\\\\") && path.size() > 2 && path[2] != L'\\' };
+        if (drive == false && unc == false)
+            return std::nullopt;
+        path = std::filesystem::path { path }.lexically_normal().native();
+        std::wstring base { std::filesystem::path { plain(to_wide(root)) }.lexically_normal().native() };
+        while (base.empty() == false && base.back() == L'\\')
             base.pop_back();
-        const std::wstring path { to_wide(text) };
         if (path.size() <= base.size() + 1 || is_path_under(path, base) == false)
             return std::nullopt;
         std::wstring rest { path.substr(base.size()) };
@@ -687,12 +716,12 @@ namespace wsc {
         return {};
     }
 
-    std::size_t count_pattern_errors(const user_rule_set& draft, std::u8string* const first)
+    std::size_t count_pattern_errors(const user_rule_set& draft, std::u8string* const first, const std::u8string_view skip)
     {
         std::size_t count { 0 };
         for (const user_artifact_rule& rule : draft.rules)
         {
-            if (pattern_error(rule.kind, rule.pattern, false).empty())
+            if ((skip.empty() == false && rule.id == skip) || pattern_error(rule.kind, rule.pattern, false).empty())
                 continue;
             if (count == 0 && first != nullptr)
                 *first = rule.id;
@@ -700,13 +729,48 @@ namespace wsc {
         }
         for (const user_exclusion& exclusion : draft.exclusions)
         {
-            if (pattern_error(exclusion.kind, exclusion.pattern, true).empty())
+            if ((skip.empty() == false && exclusion.id == skip) || pattern_error(exclusion.kind, exclusion.pattern, true).empty())
                 continue;
             if (count == 0 && first != nullptr)
                 *first = exclusion.id;
             ++count;
         }
         return count;
+    }
+
+    std::u8string rules_unshown_error_id(const rules_editor_state& editor)
+    {
+        std::u8string_view id {};
+        user_match_kind kind { user_match_kind::folder_name };
+        std::u8string_view pattern {};
+        bool exclusion { false };
+        if (editor.tab == rules_tab::conditions)
+        {
+            const user_artifact_rule* const rule { find_user_rule(editor.draft, editor.selected_rule) };
+            if (rule == nullptr)
+                return {};
+            id = rule->id;
+            kind = rule->kind;
+            pattern = rule->pattern;
+        }
+        else if (editor.tab == rules_tab::exclusions)
+        {
+            const auto found { std::ranges::find(editor.draft.exclusions, editor.selected_exclusion, &user_exclusion::id) };
+            if (found == editor.draft.exclusions.end())
+                return {};
+            id = found->id;
+            kind = found->kind;
+            pattern = found->pattern;
+            exclusion = true;
+        }
+        else
+        {
+            return {};
+        }
+        const bool hidden { pattern.empty() ? editor.reveal_errors == false : editor.pattern_checked == false };
+        if (hidden == false || pattern_error(kind, pattern, exclusion).empty())
+            return {};
+        return std::u8string { id };
     }
 
     std::u8string rule_display_name(const user_artifact_rule& rule)
@@ -755,7 +819,7 @@ namespace wsc {
         return (code - 0xAC00u) % 28u == 0 ? u8"를" : u8"을";
     }
 
-    std::u8string rules_footer_text(const user_rule_set& saved, const user_rule_set& draft, const rules_tab tab)
+    std::u8string rules_footer_text(const user_rule_set& saved, const user_rule_set& draft, const rules_tab tab, const std::u8string_view skip)
     {
         const std::u8string_view lock_suffix { u8" 보호(P) 규칙은 끌 수 없습니다." };
         const auto finish = [tab, lock_suffix](std::u8string text)
@@ -766,7 +830,7 @@ namespace wsc {
         };
 
         std::u8string first {};
-        if (const std::size_t errors { count_pattern_errors(draft, &first) }; errors > 0)
+        if (const std::size_t errors { count_pattern_errors(draft, &first, skip) }; errors > 0)
         {
             // 조건은 이름(없으면 ID)으로, 예외는 이름이 없어 ID로 말한다.
             const user_artifact_rule* const rule { find_user_rule(draft, first) };

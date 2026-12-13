@@ -709,6 +709,14 @@ namespace wsc {
         WSC_CHECK(relative_under(u8"D:\\other\\out", u8"C:\\ws").has_value() == false);
         WSC_CHECK(relative_under(u8"out\\gen", u8"C:\\ws").has_value() == false);
         WSC_CHECK(relative_under(u8"C:\\ws\\out", u8"").has_value() == false);
+        // fix(검토 2 L): UNC·긴 경로 접두를 받고, "."·".." 마디를 접은 뒤 견준다.
+        WSC_CHECK(relative_under(u8"\\\\server\\share\\ws\\out", u8"\\\\server\\share\\ws") == std::optional<std::u8string> { u8"out" });
+        WSC_CHECK(relative_under(u8"\\\\?\\C:\\ws\\out\\gen", u8"C:\\ws") == std::optional<std::u8string> { u8"out\\gen" });
+        WSC_CHECK(relative_under(u8"\\\\?\\UNC\\server\\share\\ws\\out", u8"\\\\server\\share\\ws") == std::optional<std::u8string> { u8"out" });
+        WSC_CHECK(relative_under(u8"C:\\ws\\sub\\..\\out", u8"C:\\ws") == std::optional<std::u8string> { u8"out" });
+        WSC_CHECK(relative_under(u8"C:\\ws\\.\\out", u8"C:\\ws") == std::optional<std::u8string> { u8"out" });
+        WSC_CHECK(relative_under(u8"C:\\ws\\..\\other\\out", u8"C:\\ws").has_value() == false);
+        WSC_CHECK(relative_under(u8"\\\\server\\share\\other", u8"C:\\ws").has_value() == false);
 
         const access_scratch folder { L"wsc-access-paste" };
         const std::filesystem::path root { folder.path() / L"ws" };
@@ -727,6 +735,15 @@ namespace wsc {
         driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = absolute } } });
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text == u8"out\\gen");
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.rules.back().pattern == u8"out\\gen");
+        // fix(검토 2 I): 바꿈은 되돌리기 한 덩어리다. Ctrl+Z 한 번이면 붙여 넣은 절대 경로로, 한 번 더면 빈 칸으로 간다.
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::undo } } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text == absolute);
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::undo } } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text.empty());
+        // 한 글자씩 치는 동안은 바꾸지 않는다 — 친 글 그대로다.
+        for (const char8_t unit : absolute)
+            driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = std::u8string { unit } } } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text == absolute);
         // 폴더 이름 칸에는 바꾸지 않는다(이름 칸의 \ 오류가 그대로 선다).
         driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
         driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = absolute } } });
@@ -809,11 +826,25 @@ namespace wsc {
             const auto* const name { dynamic_cast<const luil::text_input_element*>(frame->tree->find({ kind_rules_name, u8"rules-name" })) };
             WSC_CHECK(name != nullptr && name->config().placeholder == u8"비워 두면 패턴이 이름이 됩니다");
         }
-        // 새 빈 항목: 빈 패턴 오류는 아직 없다.
+        // 꼬리 글과 저장 단추 켜짐이다(fix 검토 2 D: 칸에 보이지 않는 오류로 꼬리가 "고칠 곳"을 말하거나 저장이 꺼지지 않는다).
+        const auto footer = [&driver]
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const status { frame->tree->find({ kind_label, u8"rules-footer-status" }) };
+            const luil::ui_element* const link { frame->tree->find({ kind_button, u8"rules-footer-status" }) };
+            const luil::ui_element* const save { frame->tree->find({ kind_button, u8"rules-save" }) };
+            const luil::ui_element* const shown { status != nullptr ? status : link };
+            return std::pair { shown == nullptr ? std::u8string {} : shown->accessibility().name, save != nullptr && luil::access_info_of(*save).enabled };
+        };
+        // 새 빈 항목: 빈 패턴 오류는 아직 없다. 꼬리도 "고칠 곳"을 말하지 않고 저장은 켜져 있다(누르면 드러난다).
         WSC_CHECK(shown_error().empty());
-        // 치는 동안 생긴 형식 오류는 칸을 떠날 때 보인다.
+        WSC_CHECK(footer().first.find(u8"고칠 곳") == std::u8string::npos);
+        WSC_CHECK(footer().second);
+        // 치는 동안 생긴 형식 오류는 칸을 떠날 때 보인다. 꼬리·저장도 그때까지 그대로다.
         type(u8"..");
         WSC_CHECK(shown_error().empty());
+        WSC_CHECK(footer().first.find(u8"고칠 곳") == std::u8string::npos);
+        WSC_CHECK(footer().second);
         {
             // 칸에서 이름 칸으로 초점을 옮기면 칸이 떠남을 알린다.
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
@@ -833,6 +864,9 @@ namespace wsc {
             deliver(driver, actions);
         }
         WSC_CHECK(shown_error() == u8"..은 쓸 수 없습니다");
+        // 칸에 보이면 꼬리도 "고칠 곳"을 말하고 저장이 꺼진다.
+        WSC_CHECK(footer().first.find(u8"고칠 곳이 1개 있습니다") != std::u8string::npos);
+        WSC_CHECK(footer().second == false);
         // 보이는 오류는 고치는 동안 따라 바뀌고(다른 오류), 맞는 순간 사라진다. 사라진 뒤 새로 생긴 오류는 다시 떠날 때까지 기다린다.
         type(u8"..\\o");
         WSC_CHECK(shown_error() == u8"이름에는 \\ 를 쓸 수 없습니다");
@@ -858,8 +892,9 @@ namespace wsc {
             if ((text.starts_with(u8"모든 폴더가") || text.starts_with(u8"폴더 대부분이")) == false)
                 std::printf("  hint for %s: %s\n", reinterpret_cast<const char*>(std::u8string { pattern }.c_str()), reinterpret_cast<const char*>(text.c_str()));
         }
-        // 좁은 패턴은 경고하지 않는다.
+        // 좁은 패턴은 경고하지 않는다. 고친 직후 다시 세기 전에도 옛 수로 경고하지 않는다(검토 2 E).
         type(u8"out");
+        WSC_CHECK(hint().find(u8"맞습니다 — ") == std::u8string::npos);
         WSC_CHECK(settle(driver, rules_preview_ready));
         WSC_CHECK(hint().find(u8"맞습니다 — ") == std::u8string::npos);
         driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
