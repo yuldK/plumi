@@ -8,6 +8,7 @@
 
 #include "domain/artifact_model.h"
 #include "domain/scan_model.h"
+#include "domain/user_rules.h"
 
 #include <functional>
 #include <optional>
@@ -31,6 +32,10 @@ namespace wsc {
         bool check_medium_by_default { false };
         // R2(다시 받기)가 든 후보를 처음부터 체크해 둔다.
         bool check_redownload_by_default { false };
+        // 사용자 조건·예외·끈 내장 규칙이다. 우선순위는 domain/user_rules.h 머리 주석이 기준이다. 비면 내장 규칙만 쓴다.
+        user_rule_set user_rules {};
+        // 열기 방식이다. folder_of_workspaces면 루트 아래 작업 영역을 찾아 각자를 루트로 판정한다.
+        open_mode mode { open_mode::workspace };
     };
 
     // 판정을 만든다. read_file이 비어 있으면 모든 마커를 읽지 못한 것으로 본다.

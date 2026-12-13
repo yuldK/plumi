@@ -1,0 +1,40 @@
+#pragma once
+
+// 앱 설정을 JSON 파일로 읽고 쓴다.
+//
+// 위치는 %LOCALAPPDATA%\workspace-cleaner\settings.json이다. 실행 인자 `--settings=<경로>`나 환경 변수
+// WSC_SETTINGS_PATH가 있으면 그 경로를 쓴다. 자동 검증(UIA)과 테스트는 반드시 scratchpad 아래 경로를 넘겨
+// 사용자의 실제 설정(최근 목록, 사용자 조건·예외)을 건드리지 않는다.
+//
+// 쓰기는 원자적이다(임시 파일에 쓰고 바꿔 끼운다). 읽기는 모르는 키를 무시하고, 값이 틀린 키는 기본값으로 둔다.
+// 파일이 통째로 깨졌으면 기본 설정으로 시작하되 깨진 파일은 덮어쓰기 전에 `settings.json.bad`로 옮겨 둔다.
+
+#include "application/saved_settings.h"
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace wsc {
+    struct settings_load_result
+    {
+        saved_settings settings {};
+        // 파일이 있었다.
+        bool found { false };
+        // 읽고 해석했다. 거짓이면 settings는 기본값이고 error에 이유가 있다.
+        bool ok { true };
+        std::u8string error {};
+    };
+
+    // 설정 파일 경로를 정한다. override_path가 비지 않았으면 그것, 아니면 WSC_SETTINGS_PATH, 아니면 기본 위치다.
+    [[nodiscard]] std::wstring resolve_settings_path(std::wstring_view override_path);
+
+    [[nodiscard]] settings_load_result load_settings(const std::wstring& path);
+
+    // 원자적으로 쓴다. 폴더가 없으면 만든다. 실패하면 false이고 error에 이유를 적는다.
+    [[nodiscard]] bool save_settings(const std::wstring& path, const saved_settings& settings, std::u8string* error = nullptr);
+
+    // JSON 문자열과 오간다. 테스트와 내보내기에 쓴다.
+    [[nodiscard]] std::string settings_to_json(const saved_settings& settings);
+    [[nodiscard]] std::optional<saved_settings> settings_from_json(std::string_view json, std::u8string* error = nullptr);
+}

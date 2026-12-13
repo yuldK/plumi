@@ -223,7 +223,7 @@ namespace wsc {
                 const artifact_rule* const rule { find_rule(value.rule_id) };
                 WSC_CHECK(rule != nullptr);
                 if (rule != nullptr)
-                    WSC_CHECK(rule->id.data() == value.rule_id.data());
+                    WSC_CHECK(rule->id == value.rule_id);
                 WSC_CHECK(!value.evidence.empty());
                 if (value.grade == confidence::protected_)
                     WSC_CHECK(!value.default_checked);

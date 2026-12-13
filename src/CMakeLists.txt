@@ -36,7 +36,9 @@ wsc_add_source_filter(wsc_lib_files "domain/rules"
     domain/classifier.cpp
     domain/classifier.h
     domain/cmake_cache.cpp
-    domain/cmake_cache.h)
+    domain/cmake_cache.h
+    domain/user_rules.cpp
+    domain/user_rules.h)
 
 wsc_add_source_filter(wsc_lib_files "domain/delete"
     domain/delete_plan.cpp
@@ -52,7 +54,9 @@ wsc_add_source_filter(wsc_lib_files "domain/view"
 wsc_add_source_filter(wsc_lib_files "application"
     application/artifact_advisor.h
     application/null_advisor.cpp
-    application/null_advisor.h)
+    application/null_advisor.h
+    application/saved_settings.cpp
+    application/saved_settings.h)
 
 # infrastructure: 파일 시스템 열거와 휴지통이다. Win32만 쓰고 luil은 모른다.
 wsc_add_source_filter(wsc_lib_files "infrastructure/win32"
@@ -62,6 +66,8 @@ wsc_add_source_filter(wsc_lib_files "infrastructure/win32"
     infrastructure/win32/marker_file_reader.h
     infrastructure/win32/recycle_bin.cpp
     infrastructure/win32/recycle_bin.h
+    infrastructure/win32/settings_store.cpp
+    infrastructure/win32/settings_store.h
     infrastructure/win32/workspace_scanner.cpp
     infrastructure/win32/workspace_scanner.h)
 

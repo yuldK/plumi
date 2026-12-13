@@ -82,8 +82,9 @@ namespace wsc {
     struct verdict
     {
         node_index node { no_node };
-        // 최종 결정 규칙의 ID다(정적 카탈로그의 문자열을 가리킨다).
-        std::u8string_view rule_id {};
+        // 최종 결정 규칙의 ID다. 내장 규칙(CM-01 …)이거나 사용자 조건·예외(US-…, EX-…)다.
+        //  - 사용자 조건은 설정이 바뀌면 사라질 수 있어 카탈로그를 가리키지 않고 값을 들고 있다.
+        std::u8string rule_id {};
         artifact_category category { artifact_category::unknown };
         confidence grade { confidence::needs_ai };
         regen_cost cost { regen_cost::r1_rebuild };
@@ -101,6 +102,31 @@ namespace wsc {
         std::u8string expected_marker {};
     };
 
+    // 폴더를 어떻게 열었는지다.
+    enum class open_mode : std::uint8_t
+    {
+        // 연 폴더 하나가 작업 영역이다(v0.1의 방식).
+        workspace,
+        // 연 폴더 아래의 작업 영역들을 찾아 각자를 루트로 판정한다(S8, "특정 폴더 선택").
+        //  - 연 폴더 자신은 작업 영역이 아니다. 찾은 작업 영역 안의 중첩 저장소는 그 작업 영역의 경계로 남는다.
+        folder_of_workspaces,
+    };
+
+    // 찾은 작업 영역의 종류다. 여럿이 맞으면 위에 있는 것을 고른다.
+    enum class workspace_kind : std::uint8_t
+    {
+        cmake,          // 바로 아래에 CMakeLists.txt가 있다
+        visual_studio,  // 바로 아래에 *.sln·*.slnx가 있다
+        repository,     // 바로 아래에 .git(폴더 또는 파일)만 있다
+    };
+
+    struct discovered_workspace
+    {
+        node_index node { no_node };
+        workspace_kind kind { workspace_kind::repository };
+        bool has_git { false };
+    };
+
     struct classification
     {
         // 후보와 보호 판정 전부다. 표의 행이 된다. 할당 크기 내림차순이다.
@@ -110,9 +136,14 @@ namespace wsc {
         // 노드마다 자기를 덮는 verdict의 인덱스다(없으면 -1). 트리맵 hover·클릭에서 판정을 찾는 데 쓴다.
         std::vector<std::int32_t> node_verdicts {};
         // 작업 영역 루트에 CMakeLists.txt가 있었는지다. 없으면 정보 막대로 알린다.
+        //  - folder_of_workspaces에서는 찾은 작업 영역 중 하나라도 CMake면 참이다.
         bool root_is_cmake_project { false };
         // 인소스 빌드(루트에 CMakeCache.txt)를 감지했다.
         bool in_source_build { false };
+        // 판정할 때의 열기 방식이다.
+        open_mode mode { open_mode::workspace };
+        // folder_of_workspaces에서 찾은 작업 영역이다. 할당 크기 내림차순이다. workspace 방식에서는 비어 있다.
+        std::vector<discovered_workspace> workspaces {};
     };
 
     // 정적 카탈로그에서 규칙을 찾는다. 없으면 nullptr이다.
