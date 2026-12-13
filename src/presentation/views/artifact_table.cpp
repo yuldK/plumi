@@ -630,7 +630,7 @@ namespace wsc {
         // 분류 거르기 단추다. 분류 강조로 거르는 중이면 채운 글리프를 accent로 그린다(design.md 표 머리 막대).
         const bool filtering { state.highlight != 0 };
         auto filter { std::make_unique<tool_button>(std::u8string { filter_button_owner }, filtering ? luil::codicons::icon_filter_filled : luil::codicons::icon_filter
-            , u8"분류 거르기", filtering ? u8"분류로 거르는 중입니다 — 눌러서 바꾸기" : u8"분류로 거르기", luil::make_message_action(filter_menu_intent { state.filter_menu_open == false })
+            , u8"분류 거르기", filtering ? u8"분류로 거르는 중입니다 — 눌러서 바꾸기" : u8"분류 거르기", luil::make_message_action(filter_menu_intent { state.filter_menu_open == false })
             , true, std::nullopt, filtering
         )
         };

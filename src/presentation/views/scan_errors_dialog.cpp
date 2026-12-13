@@ -202,7 +202,8 @@ namespace wsc {
         caption.title = u8"열지 못한 폴더 " + format_count(count) + u8"개";
         caption.title_font_size = 13.0f;
         caption.close = luil::make_message_action(close_scan_errors_intent {});
-        caption.close_tooltip = u8"닫기 (Esc)";
+        // 머리 닫기 단추는 툴팁이 곧 접근 이름이다(luil dialog_caption). 이름은 동작만 말하고, Esc는 꼬리 "닫기"의 툴팁이 알린다.
+        caption.close_tooltip = u8"닫기";
         const float caption_height { luil::dialog_caption_element::height_for(caption) };
 
         // 높이는 줄 수를 따르되(많아야 8줄) 창 안에 든다.

@@ -219,13 +219,17 @@ namespace wsc {
             auto row { make_row(owner + u8"-row", 4.0f) };
             auto box { std::make_unique<luil::check_element>(std::move(check)) };
             box->set_access_name(std::move(name));
+            // 글은 상자의 누르는 자리를 넓힐 뿐이다. 상자가 꺼져 있으면 글도 누를 수 없다 — 상자 밖으로 새 체크 길을 내지 않는다.
+            const bool enabled { box->enabled() };
             row->add(std::move(box), { .length = luil::check_box_size, .cross_length = luil::check_row_height });
             auto text { make_label(owner + u8"-label", u8"체크", 12.0f) };
-            text->set_hit_opaque(true);
-            text->set_cursor(luil::ui_cursor::hand);
             text->set_tooltip(tooltip);
-            if (toggle != nullptr)
+            if (toggle != nullptr && enabled)
+            {
+                text->set_hit_opaque(true);
+                text->set_cursor(luil::ui_cursor::hand);
                 text->set_action(luil::ui_trigger::left_click, toggle);
+            }
             row->add_fit(std::move(text));
             return row;
         }

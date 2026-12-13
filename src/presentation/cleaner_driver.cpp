@@ -168,6 +168,15 @@ namespace wsc {
             };
         }
 
+        // 글을 한꺼번에 넣는 편집이다 — 붙여 넣기(insert)와 통째 바꾸기(replace_all: UIA 값 쓰기, IME 확정).
+        //  - 한 글자 insert도 여기 들지만 한 글자는 절대 경로가 될 수 없어 바꿈이 일어나지 않는다.
+        [[nodiscard]] bool pastes_text(const luil::text_edit_request& request) noexcept
+        {
+            return request.command == luil::text::text_edit_command::insert
+                || request.command == luil::text::text_edit_command::replace_all
+                ;
+        }
+
         [[nodiscard]] bool focusable(const luil::ui_tree& tree, const luil::ui_element_id& id)
         {
             if (id.owner.empty())
@@ -4052,6 +4061,12 @@ namespace wsc {
                 if (rule->kind != kind->kind)
                 {
                     rule->kind = kind->kind;
+                    // 폴더 이름 칸에 붙여 넣은 절대 경로를 "상대 경로로 바꾸기"로 옮기면 그때 작업 영역 기준으로 바꾼다(붙여 넣기와 같은 규칙).
+                    if (rule->kind == user_match_kind::relative_path)
+                    {
+                        relativize_rules_pattern(*rule);
+                        rule->pattern = state_.rules->pattern.text;
+                    }
                     rules_changed();
                 }
             }
@@ -4722,6 +4737,22 @@ namespace wsc {
         rules_changed();
     }
 
+    void cleaner_driver::relativize_rules_pattern(const user_artifact_rule& rule)
+    {
+        // 범위가 비었으면(모든 작업 영역) 지금 범위로 정해지는 작업 영역 루트를 쓴다. "전체"를 보고 있으면 바꾸지 않는다.
+        if (state_.rules.has_value() == false)
+            return;
+        rules_editor_state& editor { *state_.rules };
+        const std::u8string root { rule.workspace.empty() ? scope_workspace_path(state_) : rule.workspace };
+        const std::optional<std::u8string> relative { relative_under(editor.pattern.text, root) };
+        if (relative.has_value() == false)
+            return;
+        editor.pattern = {};
+        editor.pattern.text = *relative;
+        editor.pattern.caret = relative->size();
+        editor.pattern.anchor = relative->size();
+    }
+
     void cleaner_driver::edit_rules_text(const luil::text_edit_request& request)
     {
         if (state_.modal != modal_kind::rules || state_.rules.has_value() == false)
@@ -4754,17 +4785,9 @@ namespace wsc {
                 // 범위 작업 영역 아래의 절대 경로를 붙여 넣으면 그 기준 상대 경로로 바꿔 넣는다(design.md 패턴 검사 표).
                 //  - 조건의 상대 경로 칸만이다. 예외는 절대 경로 하나를 보호할 수 있어 그대로 둔다.
                 //  - 범위가 비었으면(모든 작업 영역) 지금 범위로 정해지는 작업 영역 루트를 쓴다. "전체"를 보고 있으면 바꾸지 않는다.
-                if (request.command == luil::text::text_edit_command::insert && rule->kind == user_match_kind::relative_path)
-                {
-                    const std::u8string root { rule->workspace.empty() ? scope_workspace_path(state_) : rule->workspace };
-                    if (const std::optional<std::u8string> relative { relative_under(editor.pattern.text, root) }; relative.has_value())
-                    {
-                        editor.pattern = {};
-                        editor.pattern.text = *relative;
-                        editor.pattern.caret = relative->size();
-                        editor.pattern.anchor = relative->size();
-                    }
-                }
+                //  - 붙여 넣기(insert)와 통째 바꾸기(replace_all — UIA 값 쓰기·IME 확정)에서만 본다. 한 글자씩 치는 중에는 바꾸지 않는다.
+                if (pastes_text(request) && rule->kind == user_match_kind::relative_path)
+                    relativize_rules_pattern(*rule);
                 if (pattern_error(rule->kind, editor.pattern.text, false).empty())
                     editor.pattern_checked = false;
                 if (rule->pattern != editor.pattern.text)
@@ -5214,7 +5237,7 @@ namespace wsc {
             const std::u8string before { quick.pattern.text };
             luil::apply_text_edit(quick.pattern, request);
             // 산출물 조건의 상대 경로 칸에 작업 영역 아래 절대 경로를 붙여 넣으면 상대 경로로 바꿔 넣는다(규칙·예외 관리와 같다).
-            if (request.command == luil::text::text_edit_command::insert && quick.kind == quick_rule_kind::artifact && quick_rule_match_kind(quick) == user_match_kind::relative_path)
+            if (pastes_text(request) && quick.kind == quick_rule_kind::artifact && quick_rule_match_kind(quick) == user_match_kind::relative_path)
             {
                 if (const std::optional<std::u8string> relative { relative_under(quick.pattern.text, quick.workspace) }; relative.has_value())
                 {

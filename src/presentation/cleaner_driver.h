@@ -257,6 +257,8 @@ namespace wsc {
         // "이 작업 영역"이 가리킬 루트다. 폴더 열기면 고른 노드를 품은 찾은 작업 영역이다.
         [[nodiscard]] std::u8string scope_workspace() const;
         void edit_rules_text(const luil::text_edit_request& request);
+        // 패턴 칸의 글이 조건 범위 작업 영역 아래 절대 경로면 그 기준 상대 경로로 바꾼다. 조건(rule.pattern)에 옮기는 것은 부르는 쪽이다.
+        void relativize_rules_pattern(const user_artifact_rule& rule);
         // 명령 찾기를 연다. query가 있으면 그 글로 채워 연다(도움말 빈 상태의 "명령 찾기에서 찾기").
         void open_palette(std::u8string_view query = {});
         void edit_text(const luil::text_edit_request& request);

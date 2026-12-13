@@ -96,7 +96,13 @@ namespace wsc {
     std::u8string row_access_name(const artifact_row& row, const std::u8string_view workspace_name)
     {
         const bool relative { workspace_name.empty() == false && row.workspace.empty() == false };
-        std::u8string name { relative ? row.workspace_label : row.key };
+        // 묶음 표에서는 작업 영역 기준 경로다. workspace_label은 보호 행에서 "경로 — 이유"라 키에서 잘라 쓴다(이유는 아래에서 한 번만 읽는다).
+        std::u8string name { row.key };
+        if (relative)
+            name = row.key.size() > row.workspace.size() && row.key.starts_with(row.workspace) && row.key[row.workspace.size()] == u8'\\'
+                ? row.key.substr(row.workspace.size() + 1)
+                : row.workspace_label
+                ;
         name += u8", " + format_bytes(row.bytes) + u8", 등급 " + std::u8string { confidence_letter(row.grade) };
         // 보호 행의 label은 "경로 — 보호 이유"다(row_label). 비용은 지울 수 없는 행에 뜻이 없어 이유를 대신 읽는다.
         constexpr std::u8string_view separator { u8" — " };

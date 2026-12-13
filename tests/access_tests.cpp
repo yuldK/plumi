@@ -297,7 +297,17 @@ namespace wsc {
             float height { 0.0f };
             bool inside_window { true };
             std::u8string outside {};
+            // 머리 닫기 단추의 접근 이름이다(툴팁이 곧 이름이다). 단축키를 넣지 않는다.
+            std::vector<std::u8string> close_names {};
         };
+
+        void collect_close_names(const luil::ui_element& element, std::vector<std::u8string>& names)
+        {
+            if (element.id().kind == luil::ui_element_kind::dialog_caption_close)
+                names.push_back(element.accessibility().name);
+            for (const std::unique_ptr<luil::ui_element>& child : element.children())
+                collect_close_names(*child, names);
+        }
 
         // 떠 있는 모달마다 판이 창의 대화상자 자리(caption 아래) 안에 있고, 그 안의 컨트롤이 판 밖으로 나가지 않는지 본다.
         [[nodiscard]] dialog_fit check_dialogs(cleaner_driver& driver, const float width, const float height, const float scale)
@@ -319,6 +329,7 @@ namespace wsc {
                 if (surface.x < -0.5f || surface.y < 36.0f * scale - 0.5f || surface.x + surface.width > width * scale + 0.5f || surface.y + surface.height > height * scale + 0.5f)
                     fit.inside_window = false;
                 collect_outside(*host->children().back(), surface, fit.outside);
+                collect_close_names(*host->children().back(), fit.close_names);
             }
             return fit;
         }
@@ -326,6 +337,28 @@ namespace wsc {
 
     WSC_TEST("access: tiles, table rows and check boxes name their state, regions and icon buttons name their action")
     {
+        // 묶음 표의 행: 작업 영역 기준 경로 + 끝에 작업 영역 이름. 보호 행은 이유를 한 번만 읽는다(묶음 이름표는 "경로 — 이유"다).
+        {
+            artifact_row row {};
+            row.key = u8"ws-a\\build\\vs2026";
+            row.label = row.key;
+            row.workspace = u8"ws-a";
+            row.workspace_label = u8"build\\vs2026";
+            row.bytes = 1024;
+            row.grade = confidence::certain;
+            row.cost = regen_cost::r1_rebuild;
+            row.rule_id = u8"CM-01";
+            WSC_CHECK(row_access_name(row) == u8"ws-a\\build\\vs2026, 1.0 KB, 등급 C, 비용 R1, 규칙 CM-01");
+            WSC_CHECK(row_access_name(row, u8"ws-a") == u8"build\\vs2026, 1.0 KB, 등급 C, 비용 R1, 규칙 CM-01, ws-a");
+            artifact_row guarded { row };
+            guarded.key = u8"ws-a\\.git";
+            guarded.label = u8"ws-a\\.git — git 메타데이터";
+            guarded.workspace_label = u8".git — git 메타데이터";
+            guarded.grade = confidence::protected_;
+            guarded.rule_id = u8"PR-01";
+            WSC_CHECK(row_access_name(guarded, u8"ws-a") == u8".git, 1.0 KB, 등급 P, git 메타데이터, 규칙 PR-01, ws-a");
+        }
+
         const access_scratch folder { L"wsc-access-names" };
         const std::filesystem::path root { folder.path() / L"ws" };
         make_workspace(root);
@@ -487,6 +520,8 @@ namespace wsc {
                     WSC_CHECK(fit.hosts >= 1);
                     WSC_CHECK(fit.inside_window);
                     WSC_CHECK(fit.outside.empty());
+                    for (const std::u8string& close : fit.close_names)
+                        WSC_CHECK(close == u8"닫기");
                     // 크기 = min(기본, 창 폭 − 32) × min(기본, 창 높이 − 36 − 2·여백)
                     WSC_CHECK(fit.width <= logical_width - 32.0f + 0.5f);
                     WSC_CHECK(fit.height <= logical_height - 36.0f - margin * 2.0f + 0.5f);
@@ -694,6 +729,16 @@ namespace wsc {
         driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
         driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = absolute } } });
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text == absolute);
+        // 그 자리의 "상대 경로로 바꾸기"(같은 intent)를 누르면 그때 작업 영역 기준으로 바뀐다 — 다음 오류로 넘기지 않는다.
+        driver.handle(luil::app_message { rules_set_kind_intent { user_match_kind::relative_path } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text == u8"out\\gen");
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.rules.back().pattern == u8"out\\gen");
+        WSC_CHECK(driver.state().rules.has_value() && pattern_error(user_match_kind::relative_path, driver.state().rules->pattern.text, false).empty());
+        // 통째 바꾸기(UIA 값 쓰기·IME 확정이 쓰는 replace_all)도 붙여 넣기와 같다.
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+        driver.handle(luil::app_message { rules_set_kind_intent { user_match_kind::relative_path } });
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::replace_all, .offset = absolute.size(), .text = absolute } } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text == u8"out\\gen");
         driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
 
         // 빠른 지정의 직접 입력(상대 경로)도 같다.
