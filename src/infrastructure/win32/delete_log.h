@@ -21,12 +21,16 @@
 //    결과 줄:
 //    "items":[{"path":"…", "bytes":123, "rule_id":"CM-01",
 //              "result":"moved" | "permanent" | "failed" | "skipped" | "cancelled",
-//              "hresult":0, "win32_error":0, "message":"…"}],
+//              "hresult":0, "win32_error":0, "message":"…",
+//              "reason":"" | "missing" | "new_child" | …,   // 건너뛴 까닭(delete_skip_reason_key), 아니면 빈 값
+//              "detail":"…"}],                       // 까닭의 덧붙임(new_child면 새 이름). 비면 쓰지 않는다
 //    "totals":{"items":N, "bytes":B,
 //              "moved":n, "moved_bytes":b, "permanent":n, "permanent_bytes":b,
 //              "failed":n, "skipped":n, "cancelled":n}}
 //
 // "event"가 없는 줄(이 키를 더하기 전의 기록)은 결과 줄이다. 읽는 쪽은 없으면 "result"로 본다.
+// "reason"이 없는 줄(이 키를 더하기 전의 기록)도 읽는다. 건너뛴 항목이면 까닭을 "그 밖"(other)으로, 아니면 none으로 본다.
+// 읽기는 parse_delete_log_line 하나가 맡는다. 판(version)은 1 그대로다 — 키를 더했을 뿐 있던 키의 뜻은 같다.
 //
 // result는 delete_outcome과 일대일이다(recycled → moved, permanent_fallback → permanent,
 // skipped_revalidation → skipped). 화면 이름(delete_outcome_name)은 바뀔 수 있어 로그에는 고정 ASCII 이름을 쓴다.
@@ -37,6 +41,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +58,9 @@ namespace wsc {
         std::int32_t hresult { 0 };
         std::uint32_t win32_error { 0 };
         std::u8string message {};
+        // 건너뛴 까닭과 덧붙임이다(결과 줄만).
+        delete_skip_reason reason { delete_skip_reason::none };
+        std::u8string detail {};
     };
 
     // 줄의 종류다. 계획 줄은 항목의 경로·크기·규칙만 쓰고 결과 칸을 쓰지 않는다.
@@ -103,6 +111,10 @@ namespace wsc {
 
     // 한 줄의 JSON이다(끝 `\n` 없이). entry.time을 그대로 쓴다.
     [[nodiscard]] std::string delete_log_line(const delete_log_entry& entry);
+
+    // 한 줄을 되읽는다. JSON이 아니거나 items가 배열이 아니면 nullopt다. 모르는 키는 무시하고, 없는 키는 기본값이다
+    // (event → result, reason → 위 규칙). result 이름을 모르면 failed다. time은 읽지 못하면 epoch다.
+    [[nodiscard]] std::optional<delete_log_entry> parse_delete_log_line(std::string_view line);
 
     // 폴더가 없으면 만들고 그날 파일 끝에 한 줄을 붙인다. 실패하면 false이고 error에 이유(합니다체)를 적는다.
     // file_path가 있으면 쓴(쓰려던) 파일 경로를 돌려준다.

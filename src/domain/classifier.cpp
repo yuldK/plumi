@@ -127,6 +127,19 @@ namespace wsc {
                 ;
         }
 
+        [[nodiscard]] bool has_solution_file(const scan_result& result, const node_index index)
+        {
+            const scan_node& parent { result.nodes[index] };
+            for (std::uint32_t position { 0 }; position < parent.child_count; ++position)
+            {
+                const scan_node& value { result.nodes[result.child(parent, position)] };
+                if (!value.is_directory()
+                    && (ends_with_ascii_nocase(value.name, u8".sln") || ends_with_ascii_nocase(value.name, u8".slnx")))
+                    return true;
+            }
+            return false;
+        }
+
         [[nodiscard]] bool starts_with_ascii_nocase(const std::u8string_view text, const std::u8string_view prefix) noexcept
         {
             return text.size() >= prefix.size()
@@ -478,7 +491,83 @@ namespace wsc {
                 return output;
             }
 
+            // 미리 보기: options에 든 사용자 조건(또는 예외) 하나가 맞는 노드를 모은다. 판정과 같은 범위(작업 영역별 anchor,
+            // 폴더 열기의 작업 영역 찾기)와 같은 맞춤 함수(matching_user_rule·matching_exclusion)를 탄다. 판정은 맞은 곳에서
+            // 멈추지만 여기서는 안쪽도 본다 — 같은 조건의 후보 안쪽 맞춤은 group_rule_preview가 따로 가른다.
+            [[nodiscard]] std::vector<node_index> collect_matches(const bool exclusion)
+            {
+                std::vector<node_index> found {};
+                if (result_.nodes.empty())
+                    return found;
+
+                if (options_.mode == open_mode::workspace)
+                {
+                    begin_scope(0);
+                    collect_scope_matches(0, {}, exclusion, found);
+                }
+                else
+                {
+                    // 판정과 같은 길로 작업 영역을 찾는다. 이 걸음이 세우는 보호 판정(drafts_)은 쓰지 않고 버린다.
+                    std::vector<discovered_workspace> workspaces {};
+                    std::vector<node_index> skipped {};
+                    walk_outside_workspaces(workspaces, skipped);
+                    if (exclusion)
+                    {
+                        // 예외는 작업 영역 밖(연 폴더 기준)에도 걸린다. 작업 영역 루트까지는 여기서 보고 그 안은 아래에서 본다.
+                        std::unordered_set<node_index> roots {};
+                        for (const discovered_workspace& workspace : workspaces)
+                            roots.insert(workspace.node);
+                        begin_scope(0);
+                        collect_scope_matches(0, roots, true, found);
+                    }
+                    for (const discovered_workspace& workspace : workspaces)
+                    {
+                        begin_scope(workspace.node);
+                        collect_scope_matches(workspace.node, {}, exclusion, found);
+                    }
+                }
+                std::sort(found.begin(), found.end());
+                found.erase(std::unique(found.begin(), found.end()), found.end());
+                return found;
+            }
+
         private:
+            // root 아래를 걸으며 맞춰 본다. .git·재분석 지점 안으로는 판정도 내려가지 않으므로 그 자신만 본다.
+            void collect_scope_matches(
+                const node_index root
+                , const std::unordered_set<node_index>& stop_at
+                , const bool exclusion
+                , std::vector<node_index>& found
+            ) const
+            {
+                std::vector<node_index> pending {};
+                const scan_node& top { node_at(root) };
+                for (std::uint32_t position { top.child_count }; position > 0; --position)
+                    pending.push_back(result_.child(top, position - 1));
+
+                while (!pending.empty())
+                {
+                    const node_index index { pending.back() };
+                    pending.pop_back();
+                    const bool hit {
+                        exclusion
+                            ? matching_exclusion(index) != nullptr
+                            : matching_user_rule(index) != nullptr
+                    };
+                    if (hit)
+                        found.push_back(index);
+
+                    const scan_node& current { node_at(index) };
+                    if (!current.is_directory()
+                        || current.has(node_flag::reparse_point)
+                        || name_is(index, u8".git")
+                        || stop_at.contains(index))
+                        continue;
+                    for (std::uint32_t position { current.child_count }; position > 0; --position)
+                        pending.push_back(result_.child(current, position - 1));
+                }
+            }
+
             // 작업 영역 하나를 그것만 연 것처럼 판정한다. 루트는 판정 대상이 아니고(PR-07), 그 안의 .git은 경계가 아니다.
             // 인소스 빌드(루트에 CMakeCache.txt)였으면 true다.
             bool classify_workspace(const node_index root)
@@ -694,27 +783,10 @@ namespace wsc {
                 }
             }
 
-            [[nodiscard]] bool has_solution_file(const node_index index) const
-            {
-                bool found { false };
-                for_each_child(index, [&](const node_index child)
-                {
-                    const scan_node& value { node_at(child) };
-                    if (!value.is_directory()
-                        && (ends_with_ascii_nocase(value.name, u8".sln") || ends_with_ascii_nocase(value.name, u8".slnx")))
-                        found = true;
-                });
-                return found;
-            }
-
-            // 바로 아래에 .git(폴더나 파일)·CMakeLists.txt·*.sln·*.slnx가 있으면 작업 영역이다.
+            // 작업 영역 찾기와 열기 방식 바로잡기(effective_open_mode)가 같은 판단을 쓴다(classifier.h).
             [[nodiscard]] bool is_workspace_root(const node_index index) const
             {
-                const scan_node& value { node_at(index) };
-                return value.has(node_flag::has_git_marker)
-                    || value.has(node_flag::has_cmake_lists)
-                    || has_solution_file(index)
-                    ;
+                return wsc::is_workspace_root(result_, index);
             }
 
             [[nodiscard]] discovered_workspace describe_workspace(const node_index index) const
@@ -724,7 +796,7 @@ namespace wsc {
                 value.has_git = node_at(index).has(node_flag::has_git_marker);
                 if (node_at(index).has(node_flag::has_cmake_lists))
                     value.kind = workspace_kind::cmake;
-                else if (has_solution_file(index))
+                else if (has_solution_file(result_, index))
                     value.kind = workspace_kind::visual_studio;
                 else
                     value.kind = workspace_kind::repository;
@@ -1314,7 +1386,10 @@ namespace wsc {
                 const std::u8string& label { rule.name.empty() ? rule.pattern : rule.name };
                 value.evidence.push_back(u8"산출물 조건 · " + label + u8" · " + std::u8string { user_match_kind_name(rule.kind) } + u8" = " + rule.pattern);
                 if (const artifact_rule* const builtin { yielded.empty() ? nullptr : find_rule(yielded) }; builtin != nullptr)
+                {
                     value.evidence.push_back(u8"기본 규칙 " + std::u8string { builtin->id } + u8"(" + std::u8string { builtin->name } + u8")의 짐작보다 산출물 조건이 앞섭니다");
+                    value.yielded_rule_id = std::u8string { builtin->id };
+                }
                 add_candidate(std::move(value), boundary, false, &rule);
             }
 
@@ -1835,6 +1910,10 @@ namespace wsc {
                     handwritten = apply_handwritten_check(value, is_build_tree, user != nullptr);
                 if (apply_deep_handwritten_check(value, suspicious, user != nullptr))
                     handwritten = true;
+                // 다른 저장소 강등보다 먼저 정한다. 그 강등은 수동 파일 때문이 아니므로 표시 여부를 바꾸지 않는다(artifact_model.h).
+                value.handwritten_suspect = handwritten
+                    && (user != nullptr || value.grade != confidence::certain)
+                    ;
 
                 const bool in_other_repository { boundary != no_node };
                 if (in_other_repository)
@@ -2061,6 +2140,8 @@ namespace wsc {
                     if (names.size() > handwritten_name_limit)
                         line.append(u8" …");
                 }
+                for (std::size_t position { 0 }; position < names.size() && value.handwritten_names.size() < handwritten_name_limit; ++position)
+                    value.handwritten_names.push_back(std::u8string { names[position] });
                 value.evidence.push_back(std::move(line));
                 value.grade = user ? stronger(value.grade, confidence::medium) : demote_once(value.grade);
                 return true;
@@ -2139,6 +2220,11 @@ namespace wsc {
                     if (suspicious.size() > handwritten_name_limit)
                         line.append(u8" …");
                 }
+                if (settings_folder
+                    && value.handwritten_names.size() < handwritten_name_limit)
+                    value.handwritten_names.push_back(std::u8string { name_of(value.node) });
+                for (std::size_t position { 0 }; position < suspicious.size() && value.handwritten_names.size() < handwritten_name_limit; ++position)
+                    value.handwritten_names.push_back(relative_path(value.node, suspicious[position]));
                 value.evidence.push_back(std::move(line));
                 value.grade = user ? stronger(value.grade, confidence::medium) : demote_once(value.grade);
                 return true;
@@ -2217,6 +2303,9 @@ namespace wsc {
                                 value.unit = delete_unit_kind::none;
                                 value.split_units.clear();
                                 value.default_checked = false;
+                                // 보호 판정은 후보가 아니다. 짐작 양보·수동 파일 표시는 후보에만 뜻이 있다.
+                                value.handwritten_suspect = false;
+                                value.yielded_rule_id.clear();
                                 value.evidence.push_back(reason);
                             }
                             protected_already = true;
@@ -2331,5 +2420,88 @@ namespace wsc {
     classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file)
     {
         return classifier_run { result, options, read_file }.run();
+    }
+
+    bool is_workspace_root(const scan_result& result, const node_index index)
+    {
+        if (index >= result.nodes.size())
+            return false;
+        const scan_node& value { result.nodes[index] };
+        return value.has(node_flag::has_git_marker)
+            || value.has(node_flag::has_cmake_lists)
+            || has_solution_file(result, index)
+            ;
+    }
+
+    open_mode effective_open_mode(const scan_result& result, const open_mode requested)
+    {
+        if (requested == open_mode::folder_of_workspaces
+            && result.nodes.empty() == false
+            && is_workspace_root(result, 0))
+            return open_mode::workspace;
+        return requested;
+    }
+
+    std::vector<node_index> user_rule_matches(const scan_result& result, const user_artifact_rule& rule, const open_mode mode)
+    {
+        classify_options options {};
+        options.mode = mode;
+        options.user_rules.rules.push_back(rule);
+        return classifier_run { result, options, read_text_file {} }.collect_matches(false);
+    }
+
+    std::vector<node_index> user_exclusion_matches(const scan_result& result, const user_exclusion& exclusion, const open_mode mode)
+    {
+        classify_options options {};
+        options.mode = mode;
+        options.user_rules.exclusions.push_back(exclusion);
+        return classifier_run { result, options, read_text_file {} }.collect_matches(true);
+    }
+
+    std::vector<rule_preview_entry> group_rule_preview(
+        const classification& draft
+        , const std::u8string_view rule_id
+        , const std::vector<node_index>& matched
+    )
+    {
+        std::vector<rule_preview_entry> entries {};
+        entries.reserve(matched.size());
+        for (const node_index node : matched)
+        {
+            rule_preview_entry entry {};
+            entry.node = node;
+            const std::int32_t slot { node < draft.node_verdicts.size() ? draft.node_verdicts[node] : -1 };
+            if (slot < 0
+                || static_cast<std::size_t>(slot) >= draft.verdicts.size())
+            {
+                entry.group = rule_preview_group::not_judged;
+                entries.push_back(std::move(entry));
+                continue;
+            }
+
+            const verdict& value { draft.verdicts[static_cast<std::size_t>(slot)] };
+            entry.verdict_index = static_cast<std::size_t>(slot);
+            entry.inside = value.node != node;
+            if (value.rule_id == rule_id)
+            {
+                if (entry.inside)
+                    entry.group = rule_preview_group::inside_own_candidate;
+                else if (value.yielded_rule_id.empty())
+                    entry.group = rule_preview_group::new_candidate;
+                else
+                {
+                    entry.group = rule_preview_group::replaces_guess;
+                    entry.rule_id = value.yielded_rule_id;
+                }
+                entry.default_checked = value.default_checked;
+            }
+            else
+            {
+                entry.group = rule_preview_group::other_rule_first;
+                entry.rule_id = value.rule_id;
+            }
+            entries.push_back(std::move(entry));
+        }
+        return entries;
     }
 }

@@ -315,7 +315,6 @@ namespace wsc {
                 if (entry == nullptr || has_result(state) == false)
                     return off(std::u8string { no_result_reason });
                 std::size_t count { 0 };
-                std::size_t checked { 0 };
                 std::uint64_t bytes { 0 };
                 for (const artifact_row& row : *state.rows)
                 {
@@ -323,11 +322,10 @@ namespace wsc {
                         continue;
                     ++count;
                     bytes += row.bytes;
-                    if (state.checked.contains(row.key))
-                        ++checked;
                 }
                 command_status status { when(count > 0, u8"그 분류의 후보가 없습니다") };
-                status.checked = count > 0 && checked == count;
+                // 수동 파일 의심 행은 묶음이 체크하지 않으므로 "모두 체크됨"에 세지 않는다(class_fully_checked).
+                status.checked = count > 0 && class_fully_checked(state, entry->kind);
                 status.detail = format_count(count) + u8"개 · " + format_bytes(bytes);
                 return status;
             }

@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -307,6 +308,79 @@ namespace wsc {
 
             WSC_CHECK(second.value("event", std::string {}) == "result");
             WSC_CHECK(second.at("totals").value("moved", 0) == 2);
+        }
+
+        WSC_TEST("delete log: skipped items carry a reason name and old lines without it still read")
+        {
+            delete_report_item skipped {};
+            skipped.item.path = L"C:\\ws\\proj\\build\\other";
+            skipped.item.allocated_bytes = 300;
+            skipped.item.rule_id = u8"CM-06";
+            skipped.outcome = delete_outcome::skipped_revalidation;
+            skipped.message = u8"스캔 뒤 새로 생긴 항목(new.txt)이 있습니다.";
+            skipped.skip_reason = delete_skip_reason::new_child;
+            skipped.skip_detail = L"new.txt";
+            delete_report_item moved {};
+            moved.item.path = L"C:\\ws\\proj\\.vs";
+            moved.item.allocated_bytes = 900;
+            moved.item.rule_id = u8"VS-03";
+            moved.outcome = delete_outcome::recycled;
+            const delete_log_entry entry { make_delete_log_entry(L"C:\\ws\\proj", open_mode::workspace, { skipped, moved }) };
+            WSC_CHECK(entry.items.size() == 2 && entry.items[0].reason == delete_skip_reason::new_child && entry.items[0].detail == u8"new.txt");
+
+            const std::string line { delete_log_line(entry) };
+            const json parsed { json::parse(line) };
+            WSC_CHECK(parsed.at("version").get<int>() == 1);
+            WSC_CHECK(parsed.at("items").at(0).value("reason", std::string { "?" }) == "new_child");
+            WSC_CHECK(parsed.at("items").at(0).value("detail", std::string {}) == "new.txt");
+            WSC_CHECK(parsed.at("items").at(1).value("reason", std::string { "?" }).empty());
+            WSC_CHECK(parsed.at("items").at(1).contains("detail") == false);
+
+            // 쓴 줄을 그대로 되읽는다.
+            const std::optional<delete_log_entry> round { parse_delete_log_line(line) };
+            WSC_CHECK(round.has_value());
+            if (round.has_value())
+            {
+                WSC_CHECK(round->event == delete_log_event::result);
+                WSC_CHECK(round->workspace == u8"C:\\ws\\proj");
+                // 줄은 밀리초까지 쓴다.
+                WSC_CHECK(round->time == std::chrono::floor<std::chrono::milliseconds>(entry.time));
+                WSC_CHECK(round->items.size() == 2);
+                if (round->items.size() == 2)
+                {
+                    WSC_CHECK(round->items[0].outcome == delete_outcome::skipped_revalidation);
+                    WSC_CHECK(round->items[0].reason == delete_skip_reason::new_child);
+                    WSC_CHECK(round->items[0].detail == u8"new.txt");
+                    WSC_CHECK(round->items[0].message == skipped.message);
+                    WSC_CHECK(round->items[1].outcome == delete_outcome::recycled);
+                    WSC_CHECK(round->items[1].reason == delete_skip_reason::none);
+                }
+            }
+
+            // 까닭 키를 더하기 전의 줄(event도 없다)이다. 건너뛴 항목은 까닭을 모르는 other, 나머지는 none이다.
+            const std::string old_line {
+                R"({"version":1,"time":"2026-12-01T03:04:05.006Z","workspace":"C:\\ws\\old","mode":"folder_of_workspaces",)"
+                R"("items":[{"path":"C:\\ws\\old\\a","bytes":10,"rule_id":"US-1","result":"skipped","hresult":0,"win32_error":0,"message":"m"},)"
+                R"({"path":"C:\\ws\\old\\b","bytes":20,"rule_id":"VS-03","result":"moved","hresult":0,"win32_error":0,"message":""}],)"
+                R"("totals":{"items":2,"bytes":30}})"
+            };
+            const std::optional<delete_log_entry> old { parse_delete_log_line(old_line) };
+            WSC_CHECK(old.has_value());
+            if (old.has_value())
+            {
+                WSC_CHECK(old->event == delete_log_event::result);
+                WSC_CHECK(old->mode == open_mode::folder_of_workspaces);
+                WSC_CHECK(old->items.size() == 2);
+                if (old->items.size() == 2)
+                {
+                    WSC_CHECK(old->items[0].outcome == delete_outcome::skipped_revalidation);
+                    WSC_CHECK(old->items[0].reason == delete_skip_reason::other);
+                    WSC_CHECK(old->items[1].reason == delete_skip_reason::none);
+                    WSC_CHECK(old->items[1].bytes == 20);
+                }
+            }
+            WSC_CHECK(parse_delete_log_line("not json").has_value() == false);
+            WSC_CHECK(parse_delete_log_line(R"({"version":1})").has_value() == false);
         }
     }
 }

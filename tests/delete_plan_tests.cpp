@@ -528,3 +528,91 @@ WSC_TEST("delete_plan: 폴더 열기의 작업 영역 루트는 지우지 않고
     const delete_plan guarded { make_delete_plan(scan, classes, { classes.verdicts.size() - 2, classes.verdicts.size() - 1 }) };
     WSC_CHECK(guarded.items.empty());
 }
+
+WSC_TEST("delete_plan: 바로 아래 이름 대조는 산출물 조건과 짐작 판정(CM-06·CM-07)에만 한다")
+{
+    using namespace wsc;
+    using namespace wsc::classifier_test;
+
+    // 이름 규칙(.vs·x64\Debug·__pycache__)은 도구가 늘 새 파일을 쓰는 자리라 대조하면 거의 늘 건너뛰었다(실측).
+    WSC_CHECK(needs_child_check(u8"US-1"));
+    WSC_CHECK(needs_child_check(u8"US-12"));
+    WSC_CHECK(needs_child_check(u8"CM-06"));
+    WSC_CHECK(needs_child_check(u8"CM-07"));
+    WSC_CHECK(!needs_child_check(u8"VS-03"));
+    WSC_CHECK(!needs_child_check(u8"VS-07"));
+    WSC_CHECK(!needs_child_check(u8"VS-08"));
+    WSC_CHECK(!needs_child_check(u8"OT-09"));
+    WSC_CHECK(!needs_child_check(u8"CM-01"));
+    WSC_CHECK(!needs_child_check(u8""));
+
+    tree_builder tree { L"C:\\ws\\proj" };
+    const node_index vs { tree.directory(0, u8".vs") };
+    tree.file(vs, u8"Browse.VC.db", 900);
+    const node_index debug { tree.directory(tree.directory(0, u8"x64"), u8"Debug", node_flag::has_msbuild_marker) };
+    tree.file(debug, u8"app.exe", 800);
+    const node_index build { tree.directory(0, u8"build") };
+    const node_index other { tree.directory(build, u8"other") };
+    tree.file(other, u8"data.bin", 300);
+    const scan_result scan { tree.build() };
+    const classification classes { classify(scan, {}, read_text_file {}) };
+    std::vector<std::size_t> all {};
+    for (std::size_t index { 0 }; index < classes.verdicts.size(); ++index)
+        all.push_back(index);
+    const delete_plan plan { make_delete_plan(scan, classes, all) };
+    std::size_t seen { 0 };
+    for (const delete_item& item : plan.items)
+    {
+        // 종류 검사는 모든 항목에 그대로다.
+        WSC_CHECK(item.expected_kind == delete_item_kind::directory);
+        if (item.node == vs || item.node == debug)
+        {
+            ++seen;
+            WSC_CHECK(!item.verify_children);
+            WSC_CHECK(!find_unexpected_child(item, { L"new.txt" }).has_value());
+        }
+        else if (item.node == other)
+        {
+            ++seen;
+            WSC_CHECK(item.rule_id == u8"CM-06");
+            WSC_CHECK(item.verify_children);
+            WSC_CHECK(find_unexpected_child(item, { L"data.bin", L"new.txt" }) == std::optional<std::wstring> { L"new.txt" });
+        }
+    }
+    WSC_CHECK_EQ(std::size_t { 3 }, seen);
+}
+
+WSC_TEST("delete_plan: 건너뛴 까닭의 이름은 왕복하고, 다시 스캔으로 풀리는 까닭만 참이다")
+{
+    using namespace wsc;
+    constexpr delete_skip_reason all[] {
+        delete_skip_reason::missing
+        , delete_skip_reason::reparse_point
+        , delete_skip_reason::outside_workspace
+        , delete_skip_reason::marker_missing
+        , delete_skip_reason::git_appeared
+        , delete_skip_reason::kind_changed
+        , delete_skip_reason::new_child
+        , delete_skip_reason::other
+    };
+    for (const delete_skip_reason value : all)
+    {
+        WSC_CHECK(delete_skip_reason_key(value).empty() == false);
+        WSC_CHECK(parse_delete_skip_reason(delete_skip_reason_key(value)) == value);
+    }
+    WSC_CHECK(delete_skip_reason_key(delete_skip_reason::none).empty());
+    WSC_CHECK(parse_delete_skip_reason("") == delete_skip_reason::none);
+    // 새 판이 더한 이름을 옛 판이 읽으면 "그 밖"이다.
+    WSC_CHECK(parse_delete_skip_reason("future_reason") == delete_skip_reason::other);
+    WSC_CHECK(delete_skip_reason_key(delete_skip_reason::new_child) == "new_child");
+
+    WSC_CHECK(rescan_resolves(delete_skip_reason::missing));
+    WSC_CHECK(rescan_resolves(delete_skip_reason::reparse_point));
+    WSC_CHECK(rescan_resolves(delete_skip_reason::marker_missing));
+    WSC_CHECK(rescan_resolves(delete_skip_reason::git_appeared));
+    WSC_CHECK(rescan_resolves(delete_skip_reason::kind_changed));
+    WSC_CHECK(rescan_resolves(delete_skip_reason::new_child));
+    WSC_CHECK(!rescan_resolves(delete_skip_reason::outside_workspace));
+    WSC_CHECK(!rescan_resolves(delete_skip_reason::other));
+    WSC_CHECK(!rescan_resolves(delete_skip_reason::none));
+}

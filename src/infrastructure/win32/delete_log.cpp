@@ -186,6 +186,8 @@ namespace wsc {
                 , .hresult = source.hresult
                 , .win32_error = source.win32_error
                 , .message = source.message
+                , .reason = source.skip_reason
+                , .detail = to_utf8(source.skip_detail)
             });
         }
         return entry;
@@ -283,6 +285,9 @@ namespace wsc {
             row["hresult"] = item.hresult;
             row["win32_error"] = item.win32_error;
             row["message"] = plain(item.message);
+            row["reason"] = std::string { delete_skip_reason_key(item.reason) };
+            if (item.detail.empty() == false)
+                row["detail"] = plain(item.detail);
             items.push_back(std::move(row));
         }
 
@@ -310,6 +315,95 @@ namespace wsc {
         line["totals"] = std::move(totals);
         // 들여쓰기 없이 한 줄로 쓴다. 깨진 UTF-8(파일 시스템의 짝 없는 서로게이트 등)은 던지지 않고 U+FFFD로 바꾼다.
         return line.dump(-1, ' ', false, json::error_handler_t::replace);
+    }
+
+    std::optional<delete_log_entry> parse_delete_log_line(const std::string_view line)
+    {
+        const json value { json::parse(line, nullptr, false) };
+        if (value.is_discarded()
+            || value.is_object() == false)
+            return std::nullopt;
+        const auto text_of = [](const json& object, const char* const key) -> std::string
+        {
+            const auto found { object.find(key) };
+            return found != object.end() && found->is_string() ? found->get<std::string>() : std::string {};
+        };
+        const auto number_of = [](const json& object, const char* const key) -> std::int64_t
+        {
+            const auto found { object.find(key) };
+            return found != object.end() && found->is_number_integer() ? found->get<std::int64_t>() : 0;
+        };
+
+        const auto items { value.find("items") };
+        if (items == value.end()
+            || items->is_array() == false)
+            return std::nullopt;
+
+        delete_log_entry entry {};
+        entry.event = text_of(value, "event") == "plan" ? delete_log_event::plan : delete_log_event::result;
+        entry.workspace = ascii(text_of(value, "workspace"));
+        entry.mode = text_of(value, "mode") == "folder_of_workspaces" ? open_mode::folder_of_workspaces : open_mode::workspace;
+        {
+            int year { 0 };
+            unsigned month { 0 };
+            unsigned day { 0 };
+            int hour { 0 };
+            int minute { 0 };
+            int second { 0 };
+            int millisecond { 0 };
+            const std::string time { text_of(value, "time") };
+            if (sscanf_s(time.c_str(), "%d-%u-%uT%d:%d:%d.%dZ", &year, &month, &day, &hour, &minute, &second, &millisecond) == 7)
+            {
+                const std::chrono::year_month_day date { std::chrono::year { year }, std::chrono::month { month }, std::chrono::day { day } };
+                if (date.ok())
+                {
+                    entry.time = std::chrono::sys_days { date }
+                        + std::chrono::hours { hour }
+                        + std::chrono::minutes { minute }
+                        + std::chrono::seconds { second }
+                        + std::chrono::milliseconds { millisecond }
+                        ;
+                }
+            }
+        }
+
+        for (const json& row : *items)
+        {
+            if (row.is_object() == false)
+                continue;
+            delete_log_item item {};
+            item.path = ascii(text_of(row, "path"));
+            item.bytes = static_cast<std::uint64_t>(number_of(row, "bytes"));
+            item.rule_id = ascii(text_of(row, "rule_id"));
+            if (entry.event == delete_log_event::result)
+            {
+                const std::string result { text_of(row, "result") };
+                constexpr delete_outcome outcomes[] {
+                    delete_outcome::recycled
+                    , delete_outcome::permanent_fallback
+                    , delete_outcome::failed
+                    , delete_outcome::skipped_revalidation
+                    , delete_outcome::cancelled
+                };
+                item.outcome = delete_outcome::failed;
+                for (const delete_outcome outcome : outcomes)
+                {
+                    if (plain(delete_log_result_name(outcome)) == result)
+                        item.outcome = outcome;
+                }
+                item.hresult = static_cast<std::int32_t>(number_of(row, "hresult"));
+                item.win32_error = static_cast<std::uint32_t>(number_of(row, "win32_error"));
+                item.message = ascii(text_of(row, "message"));
+                item.detail = ascii(text_of(row, "detail"));
+                // 옛 줄에는 까닭이 없다. 건너뛴 항목이면 까닭을 모른다는 뜻의 other로 둔다.
+                if (row.contains("reason"))
+                    item.reason = parse_delete_skip_reason(text_of(row, "reason"));
+                else if (item.outcome == delete_outcome::skipped_revalidation)
+                    item.reason = delete_skip_reason::other;
+            }
+            entry.items.push_back(std::move(item));
+        }
+        return entry;
     }
 
     bool append_delete_log(

@@ -76,13 +76,13 @@ namespace wsc {
             return note;
         }
 
-        void describe_node(treemap_cell& cell, const scan_result& result, const classification& classes, const node_index node)
+        void describe_node(treemap_cell& cell, const scan_result& result, const classification& classes, const node_index node, const treemap_measure measure)
         {
             const scan_node& item { result.nodes[node] };
             cell.key = node_relative_path(result, node);
             cell.owner = cell.key;
             cell.name = item.name;
-            cell.size_text = format_bytes(item.allocated_bytes);
+            cell.size_text = format_bytes(treemap_bytes(item, measure));
             cell.kind = node < classes.node_classes.size() ? classes.node_classes[node] : display_class::other;
             cell.zoomable = item.is_directory() && item.has(node_flag::reparse_point) == false && item.child_count > 0;
 
@@ -182,6 +182,7 @@ namespace wsc {
         , const std::u8string_view zoom_key
         , const float width
         , const float height
+        , const treemap_measure measure
     )
     {
         auto model { std::make_shared<treemap_model>() };
@@ -197,6 +198,7 @@ namespace wsc {
         // 단계 수로 멈추지 않는다. 칸 크기와 칸 수 상한(treemap_layout.h의 문턱)이 깊이를 정한다.
         treemap_options options {};
         options.keep_closed = closed_rule { result, classes, zoom };
+        options.measure = measure;
         const std::vector<treemap_tile> tiles { layout_treemap(result, zoom, layout_rect { 0.0f, 0.0f, width, height }, options) };
         model->cells.reserve(tiles.size());
         model->by_owner.reserve(tiles.size());
@@ -210,7 +212,7 @@ namespace wsc {
             if (tile.is_other)
                 describe_other(cell, result, tile.node, zoom);
             else
-                describe_node(cell, result, classes, tile.node);
+                describe_node(cell, result, classes, tile.node, measure);
             // 같은 owner가 둘이면 hover·초점이 엉뚱한 칸에 붙는다. 배치가 같은 노드를 두 번 내는 일은 없지만 지켜 둔다.
             if (model->by_owner.contains(cell.owner))
                 continue;
@@ -226,6 +228,7 @@ namespace wsc {
         , const std::u8string& zoom_key
         , const float width
         , const float height
+        , const treemap_measure measure
     )
     {
         if (result == nullptr || classes == nullptr)
@@ -235,15 +238,17 @@ namespace wsc {
             && classes_ == classes
             && zoom_key_ == zoom_key
             && same_size(width_, width)
-            && same_size(height_, height))
+            && same_size(height_, height)
+            && measure_ == measure)
             return model_;
 
-        model_ = build_treemap_model(*result, *classes, zoom_key, width, height);
+        model_ = build_treemap_model(*result, *classes, zoom_key, width, height, measure);
         result_ = result;
         classes_ = classes;
         zoom_key_ = zoom_key;
         width_ = width;
         height_ = height;
+        measure_ = measure;
         return model_;
     }
 

@@ -2,6 +2,7 @@
 
 #include "domain/size_format.h"
 #include "presentation/intents.h"
+#include "presentation/views/delete_dialogs.h"
 #include "presentation/views/view_parts.h"
 
 #include "luil/generated/codicons.h"
@@ -60,6 +61,10 @@ namespace wsc {
         [[nodiscard]] std::u8string outcome_text(const result_row& row)
         {
             std::u8string text { delete_outcome_name(row.outcome) };
+            // 건너뛴 항목은 까닭(종류)을 먼저 짧게 보인다. 글(message)은 그 뒤의 설명이다.
+            if (row.outcome == delete_outcome::skipped_revalidation
+                && row.skip_reason != delete_skip_reason::none)
+                text += u8" · " + skip_reason_text(row.skip_reason, row.skip_detail);
             // 이동·취소는 이름으로 충분하다. 나머지는 왜 그렇게 되었는지를 붙인다.
             if (row.outcome != delete_outcome::recycled && row.outcome != delete_outcome::cancelled && row.message.empty() == false)
                 text += u8" — " + row.message;
@@ -179,12 +184,28 @@ namespace wsc {
         );
         note->add_flexible(make_label(u8"result-permanent", std::move(permanent), 11.0f, luil::label_color_role::dim));
         column->add(std::move(note), note_height);
+        // 단추 둘 옆에서는 이 문장이 잘리므로(패널 너비 420) 제 줄에 둔다.
+        if (result.rescan_resolvable_count > 0)
+        {
+            column->add(make_label(u8"result-rescan-hint", u8"건너뛴 " + format_count(result.rescan_resolvable_count) + u8"개는 다시 스캔하면 다시 고를 수 있습니다.", 11.0f, luil::label_color_role::dim)
+                , note_height
+            );
+        }
 
         auto footer { make_row(u8"result-footer", 8.0f) };
-        footer->add_flexible(make_label(u8"result-footer-hint"
-            , result.rescanned ? std::u8string { u8"작업 영역을 다시 스캔했습니다." } : std::u8string { u8"닫으면 작업 영역을 다시 스캔합니다." }
-            , 11.0f, luil::label_color_role::dim
-        ));
+        std::u8string hint { result.rescanned ? std::u8string { u8"작업 영역을 다시 스캔했습니다." } : std::u8string { u8"닫으면 작업 영역을 다시 스캔합니다." } };
+        if (result.rescan_resolvable_count > 0)
+            hint = result.rescanned ? std::u8string { u8"다시 스캔했습니다." } : std::u8string { u8"닫으면 다시 스캔합니다." };
+        footer->add_flexible(make_label(u8"result-footer-hint", std::move(hint), 11.0f, luil::label_color_role::dim));
+        // 다시 스캔하면 풀릴 까닭(새 항목·종류 바뀜·마커·링크 등)으로 건너뛴 것이 있을 때만 선다. 이미 다시 스캔했어도 누를 수 있다 —
+        // 까닭을 손으로 고친 뒤(링크를 걷어 내는 등) 다시 보는 단추다.
+        if (result.rescan_resolvable_count > 0)
+        {
+            footer->add_fit(make_text_button(u8"result-rescan", u8"다시 스캔", luil::text_button_visual::normal, luil::codicons::icon_refresh
+                , luil::make_message_action(rescan_from_result_intent {})
+                , state.stage != app_stage::scanning
+            ));
+        }
         footer->add_fit(make_text_button(u8"result-close", u8"닫기", luil::text_button_visual::accent, 0
             , luil::make_message_action(close_result_intent {})
             , state.stage != app_stage::scanning

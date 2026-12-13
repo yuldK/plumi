@@ -64,6 +64,8 @@ namespace wsc {
         std::u8string rule_id {};
         // 보호(P)·삭제 단위 없음은 체크할 수 없다.
         bool checkable { false };
+        // 수동 파일 의심 표시(verdict::handwritten_suspect)다. 묶음 체크(모두·분류별·반전)가 새로 체크하지 않는다 — 한 행씩만 체크한다.
+        bool handwritten_suspect { false };
     };
 
     // 요약 막대와 범례의 수치다. 스캔이 끝나거나 체크가 바뀔 때만 다시 센다.
@@ -149,6 +151,14 @@ namespace wsc {
         regen_cost cost { regen_cost::r1_rebuild };
     };
 
+    // 확인 대화상자의 수동 파일 의심 묶음 한 줄이다. 판정 하나가 한 줄이다(나눠 지우는 단위가 여럿이어도).
+    struct confirm_suspect
+    {
+        std::u8string path {};
+        // 의심한 이름이다(verdict::handwritten_names, 최대 5개).
+        std::vector<std::u8string> names {};
+    };
+
     // S3 확인 대화상자의 내용이다. 대화상자를 열 때 계획을 한 번 짓고, "휴지통으로 이동"은 바로 이 계획을 실행한다 —
     // 확인하는 사이에 체크가 바뀌어도 사용자가 본 목록과 지우는 목록이 어긋나지 않는다.
     struct delete_confirm_view
@@ -159,6 +169,17 @@ namespace wsc {
         std::vector<std::u8string> warnings {};
         // 끝나면 다시 스캔한다.
         bool rescan_after { true };
+        // 계획에 든 수동 파일 의심 판정이다. 비어 있지 않으면 대화상자 맨 위에 경고 묶음을 세우고 "목록을 확인했습니다"를 켜야
+        // "휴지통으로 이동"이 켜진다.
+        std::vector<confirm_suspect> suspects {};
+        bool acknowledged { false };
+
+        // 실행해도 되는가. 단추의 켜짐과 driver의 confirm_delete가 함께 본다(UIA Invoke·키로 intent가 바로 와도 막는다).
+        [[nodiscard]] bool can_confirm() const noexcept
+        {
+            return suspects.empty()
+                || acknowledged;
+        }
     };
 
     // S4 진행이다. tick(100ms)마다 삭제 스레드의 원자 카운터에서 옮긴다.
@@ -177,6 +198,9 @@ namespace wsc {
         std::uint64_t bytes { 0 };
         delete_outcome outcome { delete_outcome::failed };
         std::u8string message {};
+        // 건너뛴 까닭이다. 화면은 글(message)이 아니라 이 값으로 가른다.
+        delete_skip_reason skip_reason { delete_skip_reason::none };
+        std::u8string skip_detail {};
     };
 
     struct delete_result_view
@@ -190,6 +214,8 @@ namespace wsc {
         std::u8string workspace_path {};
         // 결과가 온 뒤 다시 스캔했는가. 아니면 "닫기"가 다시 스캔한다.
         bool rescanned { false };
+        // 다시 스캔하면 풀릴 수 있는 까닭(rescan_resolves)으로 건너뛴 항목 수다. 0이 아니면 결과 카드가 "다시 스캔" 단추를 보인다.
+        std::size_t rescan_resolvable_count { 0 };
     };
 
     // 트리맵 칸·표 행의 우클릭 메뉴다. 좌표는 논리 픽셀이다.

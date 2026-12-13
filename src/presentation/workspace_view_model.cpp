@@ -63,6 +63,7 @@ namespace wsc {
             row.cost = value.contains_redownload && value.cost < regen_cost::r2_redownload ? regen_cost::r2_redownload : value.cost;
             row.kind = display_class_of(value);
             row.checkable = value.grade != confidence::protected_ && value.unit != delete_unit_kind::none;
+            row.handwritten_suspect = row.checkable && value.handwritten_suspect;
             if (row.checkable == false && under_protected(result, classes, value.node))
                 continue;
             rows.push_back(std::move(row));
@@ -281,10 +282,12 @@ namespace wsc {
                 && old_row->verdict_index < before.verdicts.size())
             {
                 const verdict& then { before.verdicts[old_row->verdict_index] };
+                // 수동 파일 표시가 새로 섰으면 판정이 바뀐 것으로 본다. 손으로 체크해 두었어도 새 표시를 본 뒤 다시 고르게 한다.
                 same = then.node == now.node
                     && then.rule_id == now.rule_id
                     && then.unit == now.unit
-                    && then.split_units == now.split_units;
+                    && then.split_units == now.split_units
+                    && then.handwritten_suspect == now.handwritten_suspect;
             }
             if (same && manual.contains(row.key))
             {
@@ -297,5 +300,87 @@ namespace wsc {
                 carried.checked.insert(row.key);
         }
         return carried;
+    }
+
+    bulk_check_result apply_bulk_check(
+        const app_state& state
+        , const bulk_check_kind kind
+        , const std::optional<display_class> only_class
+        , const bool uncheck_class
+    )
+    {
+        bulk_check_result output {};
+        output.checked = state.checked;
+        if (state.rows == nullptr)
+            return output;
+        for (const artifact_row& row : *state.rows)
+        {
+            if (row.checkable == false)
+                continue;
+            if (kind == bulk_check_kind::check_class)
+            {
+                // 분류별 체크는 메뉴의 개수·크기와 같은 행(그 분류 전부)을 본다.
+                if (only_class.has_value() == false || row.kind != *only_class)
+                    continue;
+            }
+            else if (row_visible(state, row) == false)
+            {
+                // 걸러서 보이는 행에만 한다. 숨은 행을 몰래 체크하면 휴지통으로 갈 것을 사용자가 보지 못한다.
+                continue;
+            }
+
+            const bool was_checked { output.checked.contains(row.key) };
+            bool want { was_checked };
+            switch (kind)
+            {
+            case bulk_check_kind::check_all:
+                want = true;
+                break;
+            case bulk_check_kind::invert:
+                want = was_checked == false;
+                break;
+            case bulk_check_kind::check_class:
+                want = uncheck_class == false;
+                break;
+            }
+            // 수동 파일 의심 행은 묶음으로 새로 체크하지 않는다. 해제는 한다(덜 지우는 쪽).
+            if (want
+                && was_checked == false
+                && row.handwritten_suspect)
+            {
+                ++output.held_back;
+                continue;
+            }
+            if (want == was_checked)
+            {
+                // 바뀌지 않은 행도 묶음이 다룬 행이다(지금 값을 손으로 고른 값으로 남긴다).
+                output.touched.push_back(row.key);
+                continue;
+            }
+            output.touched.push_back(row.key);
+            if (want)
+                output.checked.insert(row.key);
+            else
+                output.checked.erase(row.key);
+        }
+        return output;
+    }
+
+    bool class_fully_checked(const app_state& state, const display_class kind)
+    {
+        if (state.rows == nullptr)
+            return false;
+        bool any_checked { false };
+        for (const artifact_row& row : *state.rows)
+        {
+            if (row.checkable == false || row.kind != kind)
+                continue;
+            const bool checked { state.checked.contains(row.key) };
+            any_checked = any_checked || checked;
+            // 묶음이 체크할 수 있는 행이 하나라도 비어 있으면 아직 "모두"가 아니다. 의심 행은 묶음이 체크하지 않으므로 세지 않는다.
+            if (row.handwritten_suspect == false && checked == false)
+                return false;
+        }
+        return any_checked;
     }
 }

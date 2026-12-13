@@ -37,6 +37,7 @@ namespace wsc {
         constexpr std::chrono::milliseconds toast_short { 3000 };
         constexpr std::chrono::milliseconds toast_with_action { 6000 };
         constexpr std::chrono::milliseconds toast_long { 8000 };
+        constexpr std::u8string_view folder_is_workspace_toast { u8"이 폴더는 작업 영역입니다 — 작업 영역 하나로 열었습니다" };
         constexpr std::size_t toast_limit { 3 };
         // 확대 기록의 길이다. 끝없이 쌓지 않는다.
         constexpr std::size_t zoom_history_limit { 50 };
@@ -84,26 +85,6 @@ namespace wsc {
                 });
             }
             return notices;
-        }
-
-        // 논리 크기로 바꾼 결과다. 트리맵 배치(domain/treemap_layout)는 할당 크기만 보므로, 크기 칸을 논리 크기로 갈아 끼우고
-        // 자식 구간을 그 크기 내림차순으로 다시 늘어놓는다(배치가 그 순서를 쓴다). 같은 크기 안의 차례는 앞 차례(이름순)를 지킨다.
-        [[nodiscard]] std::shared_ptr<const scan_result> make_logical_view(const scan_result& source)
-        {
-            auto view { std::make_shared<scan_result>(source) };
-            for (scan_node& node : view->nodes)
-                node.allocated_bytes = node.logical_bytes;
-            for (const scan_node& node : view->nodes)
-            {
-                if (node.child_count < 2)
-                    continue;
-                const auto first { view->child_indices.begin() + node.first_child };
-                std::stable_sort(first, first + node.child_count, [&view](const node_index left, const node_index right)
-                {
-                    return view->nodes[left].allocated_bytes > view->nodes[right].allocated_bytes;
-                });
-            }
-            return view;
         }
 
         [[nodiscard]] bool folder_exists(const std::wstring& path)
@@ -470,7 +451,7 @@ namespace wsc {
         if (const auto* const dismiss { message.get<dismiss_notice_intent>() }; dismiss != nullptr)
         {
             if (dismiss->key == result_notice_key)
-                close_result();
+                close_result(false);
             else
                 dismiss_notice(dismiss->key);
             return;
@@ -491,6 +472,12 @@ namespace wsc {
                 state_.confirm->rescan_after = state_.confirm->rescan_after == false;
             return;
         }
+        if (message.get<toggle_confirm_acknowledged_intent>() != nullptr)
+        {
+            if (state_.confirm.has_value() && state_.confirm->suspects.empty() == false)
+                state_.confirm->acknowledged = state_.confirm->acknowledged == false;
+            return;
+        }
         if (message.get<cancel_delete_intent>() != nullptr)
         {
             if (state_.modal != modal_kind::deleting || delete_generation_ == 0)
@@ -501,7 +488,12 @@ namespace wsc {
         }
         if (message.get<close_result_intent>() != nullptr)
         {
-            close_result();
+            close_result(false);
+            return;
+        }
+        if (message.get<rescan_from_result_intent>() != nullptr)
+        {
+            close_result(true);
             return;
         }
         if (message.get<settings_intent>() != nullptr)
@@ -644,20 +636,10 @@ namespace wsc {
         }
         if (id == ids::check_all || id == ids::invert_checks)
         {
-            // 걸러서 보이는 행에만 한다. 숨은 행을 몰래 체크하면 휴지통으로 갈 것을 사용자가 보지 못한다.
-            std::set<std::u8string> checked { state_.checked };
-            std::vector<std::u8string> touched {};
-            for (const artifact_row& row : *state_.rows)
-            {
-                if (row.checkable == false || row_visible(state_, row) == false)
-                    continue;
-                touched.push_back(row.key);
-                if (id == ids::check_all || checked.contains(row.key) == false)
-                    checked.insert(row.key);
-                else
-                    checked.erase(row.key);
-            }
-            set_checks(std::move(checked), touched);
+            // 보이는 행에만 하고, 수동 파일 의심 행은 새로 체크하지 않는다(apply_bulk_check).
+            bulk_check_result bulk { apply_bulk_check(state_, id == ids::check_all ? bulk_check_kind::check_all : bulk_check_kind::invert) };
+            set_checks(std::move(bulk.checked), bulk.touched);
+            notify_held_back(bulk.held_back);
             return;
         }
         if (id == ids::uncheck_all)
@@ -671,20 +653,12 @@ namespace wsc {
         {
             const command_status status { evaluate_command(state_, id) };
             const std::optional<display_class> kind { command_class(id) };
-            std::set<std::u8string> checked { state_.checked };
-            std::vector<std::u8string> touched {};
-            for (const artifact_row& row : *state_.rows)
-            {
-                if (row.checkable == false || kind.has_value() == false || row.kind != *kind)
-                    continue;
-                touched.push_back(row.key);
-                // 모두 체크돼 있으면 해제하고, 아니면 모두 체크한다(메뉴의 체크 표시와 같은 뜻).
-                if (status.checked)
-                    checked.erase(row.key);
-                else
-                    checked.insert(row.key);
-            }
-            set_checks(std::move(checked), touched);
+            if (kind.has_value() == false)
+                return;
+            // 모두 체크돼 있으면 해제하고, 아니면 모두 체크한다(메뉴의 체크 표시와 같은 뜻 — class_fully_checked).
+            bulk_check_result bulk { apply_bulk_check(state_, bulk_check_kind::check_class, kind, status.checked) };
+            set_checks(std::move(bulk.checked), bulk.touched);
+            notify_held_back(bulk.held_back);
             return;
         }
         if (id == ids::reset_checks)
@@ -1005,8 +979,8 @@ namespace wsc {
         scan_started_ = std::chrono::steady_clock::now();
         state_.menu.reset();
         state_.tooltip_tile.clear();
-        pending_revision_ = options_revision_;
-        scan_generation_ = scanner_.start(to_wide(state_.workspace_path), current_classify_options());
+        pending_options_ = current_classify_options();
+        scan_generation_ = scanner_.start(to_wide(state_.workspace_path), pending_options_);
         state_.progress.threads = scanner_.thread_count();
     }
 
@@ -1034,13 +1008,12 @@ namespace wsc {
 
     void cleaner_driver::reclassify()
     {
-        options_revision_ += 1;
-        // 스캔 중이면 그 스캔이 끝난 뒤 finish_scan이 번호가 다른 것을 보고 다시 판정한다.
+        // 스캔 중이면 그 스캔이 끝난 뒤 finish_scan이 들고 간 옵션과 지금 옵션이 다른 것을 보고 다시 판정한다.
         if (state_.stage != app_stage::main || state_.result == nullptr)
             return;
         carry_ = check_carry::verdict_policy;
-        pending_revision_ = options_revision_;
-        scan_generation_ = scanner_.reclassify(state_.result, current_classify_options());
+        pending_options_ = current_classify_options();
+        scan_generation_ = scanner_.reclassify(state_.result, pending_options_);
     }
 
     void cleaner_driver::finish_scan(const scan_finished_intent& finished)
@@ -1076,6 +1049,25 @@ namespace wsc {
             return;
         }
 
+        // 폴더 열기로 연 곳 자신이 작업 영역이었다(effective_open_mode). 이 한 곳에서 열기 방식·최근 기록·알림을 맞춘다.
+        // 방식을 가장 먼저 바꾼다 — 아래의 첫 행 고르기, 최근 크기 갱신, 옵션 비교가 모두 state_.mode를 본다.
+        // 다시 스캔·다시 판정은 이미 바뀐 방식으로 돌므로 알림이 다시 뜨지 않는다.
+        pending_options_.mode = finished.classes->mode;
+        if (finished.classes->mode != state_.mode)
+        {
+            state_.mode = finished.classes->mode;
+            if (const recent_workspace* const found { find_recent(state_.settings, state_.workspace_path) }; found != nullptr && found->mode != state_.mode)
+            {
+                // 열 때 폴더 열기로 적어 둔 항목이다. 다음에 최근 목록에서 열면 작업 영역 하나로 열도록 고친다.
+                recent_workspace entry { *found };
+                entry.mode = state_.mode;
+                entry.workspace_count = 0;
+                touch_recent(state_.settings, entry);
+                persist();
+            }
+            push_toast(std::u8string { folder_is_workspace_toast }, luil::ui_severity::info, {}, toast_action::none, toast_long);
+        }
+
         const bool same_result { state_.result == finished.result };
         const auto rows { std::make_shared<const std::vector<artifact_row>>(build_artifact_rows(*finished.result, *finished.classes, state_.settings.basis)) };
 
@@ -1104,13 +1096,23 @@ namespace wsc {
         }
         else if (carry_ == check_carry::keep_keys)
         {
-            // 다시 스캔이면 사용자가 고른 것을 되살린다. 사라졌거나 이제 체크할 수 없는 행은 뺀다.
+            // 다시 스캔이면 사용자가 고른 것을 되살린다. 사라졌거나 이제 체크할 수 없는 행은 뺀다. 이번 스캔에서 수동 파일 의심이
+            // 새로 선 행도 뺀다 — 체크했을 때는 없던 경고라 사용자가 보지 못한 채 휴지통으로 가면 안 된다.
+            const std::shared_ptr<const std::vector<artifact_row>> before_rows { state_.rows };
             state_.checked.clear();
             state_.manual_checks.clear();
             for (const std::u8string& key : carried_checked_)
             {
-                if (const artifact_row* const row { find_row(*rows, key) }; row != nullptr && row->checkable)
-                    state_.checked.insert(key);
+                const artifact_row* const row { find_row(*rows, key) };
+                if (row == nullptr || row->checkable == false)
+                    continue;
+                if (row->handwritten_suspect)
+                {
+                    const artifact_row* const old_row { before_rows != nullptr ? find_row(*before_rows, key) : nullptr };
+                    if (old_row == nullptr || old_row->handwritten_suspect == false)
+                        continue;
+                }
+                state_.checked.insert(key);
             }
             for (const std::u8string& key : carried_manual_)
             {
@@ -1154,12 +1156,12 @@ namespace wsc {
         // 시작 화면 최근 목록의 "마지막 크기"와 산출물 막대다. 다시 판정만 해도 산출물 크기가 바뀌므로 매번 맞춘다.
         update_recent_sizes();
 
-        // 스캔·판정하는 사이 판정 옵션이 바뀌었으면 새 옵션으로 다시 판정한다.
-        if (pending_revision_ != options_revision_)
+        // 스캔·판정하는 사이 판정 옵션이 바뀌었으면 새 옵션으로 다시 판정한다. 값으로 견준다(classify_options::operator==).
+        if (pending_options_ != current_classify_options())
         {
             carry_ = check_carry::verdict_policy;
-            pending_revision_ = options_revision_;
-            scan_generation_ = scanner_.reclassify(state_.result, current_classify_options());
+            pending_options_ = current_classify_options();
+            scan_generation_ = scanner_.reclassify(state_.result, pending_options_);
         }
     }
 
@@ -1200,6 +1202,15 @@ namespace wsc {
         if (checked.erase(row->key) == 0)
             checked.insert(row->key);
         set_checks(std::move(checked), { row->key });
+    }
+
+    void cleaner_driver::notify_held_back(const std::size_t count)
+    {
+        if (count == 0)
+            return;
+        push_toast(u8"손으로 쓴 파일이 의심되는 항목 " + format_count(count) + u8"개는 체크하지 않았습니다 — 한 행씩 확인하고 체크하세요"
+            , luil::ui_severity::warning, {}, toast_action::none, toast_long
+        );
     }
 
     void cleaner_driver::set_checks(std::set<std::u8string> checked, const std::vector<std::u8string>& touched)
@@ -1305,6 +1316,9 @@ namespace wsc {
             state_.modal = modal_kind::none;
             return;
         }
+        // 수동 파일 의심 묶음이 있으면 "목록을 확인했습니다"가 켜져야 한다. 단추가 꺼져 있어도 UIA Invoke·키로 intent가 바로 올 수 있다.
+        if (state_.confirm->can_confirm() == false)
+            return;
         // 대화상자를 열 때 지은 계획을 그대로 실행한다. 사용자가 본 목록이 곧 지우는 목록이다.
         std::shared_ptr<const delete_plan> plan { state_.confirm->plan };
         rescan_after_delete_ = state_.confirm->rescan_after;
@@ -1349,7 +1363,7 @@ namespace wsc {
         }
     }
 
-    void cleaner_driver::close_result()
+    void cleaner_driver::close_result(const bool force_rescan)
     {
         if (state_.delete_result.has_value() == false || state_.stage == app_stage::scanning || state_.modal != modal_kind::none)
             return;
@@ -1357,7 +1371,8 @@ namespace wsc {
         state_.delete_result.reset();
         state_.result_scroll = 0.0f;
         // 다시 스캔하지 않고 끝냈으면 지금 화면은 옮기기 전 그대로다. 닫으면서 다시 스캔한다(spec S5 "닫기 → 재스캔").
-        if (rescanned == false && state_.workspace_path.empty() == false)
+        // "다시 스캔" 단추는 이미 다시 스캔했어도 한 번 더 한다 — 건너뛴 까닭(링크·마커 등)을 손으로 고친 뒤 누르는 단추다.
+        if ((rescanned == false || force_rescan) && state_.workspace_path.empty() == false)
         {
             carry_ = check_carry::keep_keys;
             carried_checked_ = state_.checked;
@@ -1573,18 +1588,6 @@ namespace wsc {
         refresh_totals();
     }
 
-    std::shared_ptr<const scan_result> cleaner_driver::basis_result()
-    {
-        if (state_.settings.basis == size_basis::allocated || state_.result == nullptr)
-            return state_.result;
-        if (basis_source_ != state_.result || basis_view_ == nullptr)
-        {
-            basis_source_ = state_.result;
-            basis_view_ = make_logical_view(*state_.result);
-        }
-        return basis_view_;
-    }
-
     void cleaner_driver::update_progress(const std::chrono::steady_clock::time_point now)
     {
         const scan_progress_snapshot snapshot { scanner_.snapshot() };
@@ -1638,7 +1641,9 @@ namespace wsc {
             if (state_.stage == app_stage::main && state_.result != nullptr)
             {
                 const luil::size_f area { treemap_area_size(state_, width / scale, body_height / scale, scale) };
-                treemap = treemap_.get(basis_result(), state_.classes, state_.zoom, area.width, area.height);
+                // 크기 기준은 배치 옵션으로 넘긴다. 결과를 논리 크기로 고쳐 쓴 사본을 따로 들지 않는다.
+                const treemap_measure measure { state_.settings.basis == size_basis::logical ? treemap_measure::logical : treemap_measure::allocated };
+                treemap = treemap_.get(state_.result, state_.classes, state_.zoom, area.width, area.height, measure);
             }
             body = build_workspace_view(state_, width / scale, scale, std::move(treemap));
         }

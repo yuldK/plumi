@@ -15,9 +15,11 @@
 #include "presentation/treemap_model.h"
 #include "presentation/ui/treemap_element.h"
 #include "presentation/views/artifact_table.h"
+#include "presentation/views/delete_dialogs.h"
 #include "presentation/views/detail_card.h"
 #include "presentation/views/main_view.h"
 #include "presentation/views/node_menu.h"
+#include "presentation/views/result_card.h"
 #include "presentation/views/welcome_view.h"
 #include "presentation/workspace_view_model.h"
 
@@ -36,6 +38,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <process.h>
@@ -1714,5 +1717,333 @@ namespace wsc {
         state.settings.hide_protected_rows = true;
         const std::vector<std::u8string> hidden { keys() };
         WSC_CHECK(std::ranges::find(hidden, std::u8string { u8".git" }) == hidden.end());
+    }
+    namespace {
+        // 수동 파일 의심 행 둘(x64\Debug의 main.cpp, 산출물 조건 gen 아래 notes.md)과 의심 없는 행(.vs)을 둔 손 트리다.
+        [[nodiscard]] app_state suspect_state()
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index vs { tree.directory(0, u8".vs") };
+            tree.file(vs, u8"Browse.VC.db", 9000);
+            const node_index debug { tree.directory(tree.directory(0, u8"x64"), u8"Debug", node_flag::has_msbuild_marker | node_flag::has_handwritten_file) };
+            tree.file(debug, u8"main.cpp", 100);
+            tree.file(debug, u8"app.exe", 7000);
+            const node_index gen { tree.directory(0, u8"gen") };
+            tree.file(gen, u8"out.bin", 5000);
+            tree.file(tree.directory(gen, u8"sub"), u8"notes.md", 10);
+            const node_index pycache { tree.directory(0, u8"__pycache__") };
+            tree.file(pycache, u8"a.pyc", 300);
+            const auto result { std::make_shared<const scan_result>(tree.build()) };
+            user_rule_set rules {};
+            rules.rules.push_back(quick_user_rule(u8"US-1", user_match_kind::folder_name, u8"gen", confidence::high, true));
+            const auto classes { std::make_shared<const classification>(classify(*result, rules_options(rules), read_text_file {})) };
+            app_state state { judged_state(result, classes) };
+            state.checked = default_checked_keys(*state.rows, *classes);
+            return state;
+        }
+
+        [[nodiscard]] std::set<std::u8string> keys(std::initializer_list<std::u8string_view> list)
+        {
+            std::set<std::u8string> output {};
+            for (const std::u8string_view key : list)
+                output.insert(std::u8string { key });
+            return output;
+        }
+
+        // 지은 요소 트리에서 단추를 찾는다.
+        [[nodiscard]] std::optional<bool> button_enabled(std::unique_ptr<luil::ui_element> element, const std::u8string_view owner, const float width, const float height)
+        {
+            if (element == nullptr)
+                return std::nullopt;
+            const luil::ui_tree arranged { luil::make_arranged_tree(std::move(element), { 0.0f, 0.0f, width, height }, 1.0f) };
+            const luil::ui_element* const button { arranged.find(luil::ui_element_id { kind_button, std::u8string { owner } }) };
+            if (button == nullptr)
+                return std::nullopt;
+            return button->enabled();
+        }
+    }
+
+    WSC_TEST("presentation: bulk checks never newly check hand-written suspect rows, but uncheck them")
+    {
+        app_state state { suspect_state() };
+        const artifact_row* const debug { find_row(*state.rows, u8"x64\\Debug") };
+        const artifact_row* const gen { find_row(*state.rows, u8"gen") };
+        const artifact_row* const vs { find_row(*state.rows, u8".vs") };
+        WSC_CHECK(debug != nullptr && debug->handwritten_suspect && debug->kind == display_class::review);
+        WSC_CHECK(gen != nullptr && gen->handwritten_suspect && gen->kind == display_class::review);
+        WSC_CHECK(vs != nullptr && vs->handwritten_suspect == false);
+        // 기본 체크(= 기본 체크로 되돌리기)는 의심 행을 고르지 않는다.
+        WSC_CHECK(state.checked == keys({ u8".vs", u8"__pycache__" }));
+
+        // 모두 체크: 의심 행 둘을 건너뛰고 센다.
+        state.checked.clear();
+        const bulk_check_result all { apply_bulk_check(state, bulk_check_kind::check_all) };
+        WSC_CHECK(all.checked == keys({ u8".vs", u8"__pycache__" }));
+        WSC_CHECK_EQ(std::size_t { 2 }, all.held_back);
+        WSC_CHECK(std::ranges::find(all.touched, std::u8string { u8"gen" }) == all.touched.end());
+
+        // 반전: 비어 있으면 의심 행은 체크하지 않고, 손으로 체크해 둔 의심 행은 해제한다.
+        const bulk_check_result invert_empty { apply_bulk_check(state, bulk_check_kind::invert) };
+        WSC_CHECK(invert_empty.checked == keys({ u8".vs", u8"__pycache__" }));
+        WSC_CHECK_EQ(std::size_t { 2 }, invert_empty.held_back);
+        state.checked = keys({ u8".vs", u8"gen" });
+        const bulk_check_result invert_some { apply_bulk_check(state, bulk_check_kind::invert) };
+        WSC_CHECK(invert_some.checked == keys({ u8"__pycache__" }));
+        WSC_CHECK_EQ(std::size_t { 1 }, invert_some.held_back);
+
+        // 분류별(검토 = 의심 행 둘뿐): 체크는 아무것도 하지 않는다. 손으로 하나 체크해 두면 메뉴는 "모두 체크됨"이라 해제로 일한다.
+        state.checked.clear();
+        WSC_CHECK(class_fully_checked(state, display_class::review) == false);
+        const std::u8string review_id { std::u8string { command_ids::check_class_prefix } + u8"review" };
+        WSC_CHECK(evaluate_command(state, review_id).enabled);
+        WSC_CHECK(evaluate_command(state, review_id).checked == false);
+        const bulk_check_result review { apply_bulk_check(state, bulk_check_kind::check_class, display_class::review, false) };
+        WSC_CHECK(review.checked.empty());
+        WSC_CHECK_EQ(std::size_t { 2 }, review.held_back);
+        state.checked = keys({ u8"gen" });
+        WSC_CHECK(class_fully_checked(state, display_class::review));
+        WSC_CHECK(evaluate_command(state, review_id).checked);
+        const bulk_check_result review_off { apply_bulk_check(state, bulk_check_kind::check_class, display_class::review, true) };
+        WSC_CHECK(review_off.checked.empty());
+        WSC_CHECK_EQ(std::size_t { 0 }, review_off.held_back);
+
+        // 후보 분류(.vs·__pycache__)는 의심 행이 없어 그대로다.
+        state.checked.clear();
+        const bulk_check_result candidates { apply_bulk_check(state, bulk_check_kind::check_class, display_class::candidate, false) };
+        WSC_CHECK(candidates.held_back == 0);
+        for (const std::u8string& key : candidates.checked)
+            WSC_CHECK(find_row(*state.rows, key) != nullptr && find_row(*state.rows, key)->handwritten_suspect == false);
+
+        // 걸러서 숨은 행은 모두 체크·반전이 건드리지 않는다.
+        state.checked.clear();
+        state.search.text = u8"vs";
+        const bulk_check_result filtered { apply_bulk_check(state, bulk_check_kind::check_all) };
+        WSC_CHECK(filtered.checked == keys({ u8".vs" }));
+        WSC_CHECK_EQ(std::size_t { 0 }, filtered.held_back);
+    }
+
+    WSC_TEST("presentation: the confirm dialog lists suspect rows and keeps recycle off until the list is acknowledged")
+    {
+        app_state state { suspect_state() };
+        std::vector<std::size_t> checked_verdicts {};
+        for (const artifact_row& row : *state.rows)
+        {
+            if (row.key == u8".vs" || row.key == u8"gen")
+                checked_verdicts.push_back(row.verdict_index);
+        }
+        auto plan { std::make_shared<const delete_plan>(make_delete_plan(*state.result, *state.classes, checked_verdicts)) };
+        WSC_CHECK_EQ(std::size_t { 2 }, plan->items.size());
+        state.confirm = make_confirm_view(*state.result, *state.classes, plan);
+        state.modal = modal_kind::confirm_delete;
+        WSC_CHECK_EQ(std::size_t { 1 }, state.confirm->suspects.size());
+        if (state.confirm->suspects.empty() == false)
+        {
+            WSC_CHECK(state.confirm->suspects.front().path == u8"gen");
+            WSC_CHECK(state.confirm->suspects.front().names == std::vector<std::u8string> { u8"sub\\notes.md" });
+        }
+        WSC_CHECK(state.confirm->can_confirm() == false);
+        // 창 최소(960×600)에서도 단추가 대화상자 안에 선다.
+        WSC_CHECK(button_enabled(build_confirm_dialog(state, 960.0f, 540.0f), u8"confirm-recycle", 960.0f, 540.0f) == std::optional<bool> { false });
+        WSC_CHECK(button_enabled(build_confirm_dialog(state, 960.0f, 540.0f), u8"confirm-cancel", 960.0f, 540.0f) == std::optional<bool> { true });
+        state.confirm->acknowledged = true;
+        WSC_CHECK(state.confirm->can_confirm());
+        WSC_CHECK(button_enabled(build_confirm_dialog(state, 960.0f, 540.0f), u8"confirm-recycle", 960.0f, 540.0f) == std::optional<bool> { true });
+
+        // 의심 행이 없는 계획에는 묶음도 확인 칸도 없고 단추는 처음부터 켜진다.
+        const artifact_row* const vs { find_row(*state.rows, u8".vs") };
+        auto plain_plan { std::make_shared<const delete_plan>(make_delete_plan(*state.result, *state.classes, { vs != nullptr ? vs->verdict_index : 0 })) };
+        state.confirm = make_confirm_view(*state.result, *state.classes, plain_plan);
+        WSC_CHECK(state.confirm->suspects.empty() && state.confirm->can_confirm());
+        WSC_CHECK(button_enabled(build_confirm_dialog(state, 1280.0f, 760.0f), u8"confirm-recycle", 1280.0f, 760.0f) == std::optional<bool> { true });
+    }
+
+    WSC_TEST("presentation: the result card names the skip reason and offers a rescan only for reasons a rescan resolves")
+    {
+        app_state state { suspect_state() };
+        const auto item_for = [&state](const std::u8string_view key)
+        {
+            delete_item item {};
+            item.node = find_node_by_relative_path(*state.result, key);
+            item.path = L"C:\\ws\\proj\\" + std::wstring { key.begin(), key.end() };
+            item.allocated_bytes = 100;
+            return item;
+        };
+        delete_report_item moved {};
+        moved.item = item_for(u8".vs");
+        moved.outcome = delete_outcome::recycled;
+        delete_report_item fresh {};
+        fresh.item = item_for(u8"gen");
+        fresh.outcome = delete_outcome::skipped_revalidation;
+        fresh.message = u8"스캔 뒤 새로 생긴 항목(new.txt)이 있습니다.";
+        fresh.skip_reason = delete_skip_reason::new_child;
+        fresh.skip_detail = L"new.txt";
+        delete_report_item outside {};
+        outside.item = item_for(u8"__pycache__");
+        outside.outcome = delete_outcome::skipped_revalidation;
+        outside.message = u8"작업 영역 밖의 경로입니다.";
+        outside.skip_reason = delete_skip_reason::outside_workspace;
+
+        const delete_result_view view { make_result_view(*state.result, { moved, fresh, outside }, u8"C:\\ws\\proj") };
+        WSC_CHECK_EQ(std::size_t { 1 }, view.rescan_resolvable_count);
+        WSC_CHECK_EQ(std::size_t { 2 }, view.skipped_count);
+        bool found { false };
+        for (const result_row& row : view.rows)
+        {
+            if (row.path == u8"gen")
+            {
+                found = true;
+                WSC_CHECK(row.skip_reason == delete_skip_reason::new_child && row.skip_detail == u8"new.txt");
+            }
+        }
+        WSC_CHECK(found);
+        WSC_CHECK(skip_reason_text(delete_skip_reason::new_child, u8"new.txt") == u8"새 항목이 생김(new.txt)");
+        WSC_CHECK(skip_reason_text(delete_skip_reason::none, u8"").empty());
+
+        state.delete_result = view;
+        WSC_CHECK(button_enabled(build_result_card(state), u8"result-rescan", 420.0f, 360.0f) == std::optional<bool> { true });
+        WSC_CHECK(button_enabled(build_result_card(state), u8"result-close", 420.0f, 360.0f).has_value());
+        // 다시 스캔으로 풀리지 않는 까닭뿐이면 단추가 없다.
+        state.delete_result = make_result_view(*state.result, { moved, outside }, u8"C:\\ws\\proj");
+        WSC_CHECK(button_enabled(build_result_card(state), u8"result-rescan", 420.0f, 360.0f).has_value() == false);
+    }
+
+    WSC_TEST("driver: bulk commands hold back suspect rows, one row still checks, and recycle waits for the acknowledgement")
+    {
+        const scratch_folder folder { L"wsc-driver-suspects" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        write_file(workspace / L"CMakeLists.txt", "project(ws)");
+        write_file(workspace / L".vs" / L"Browse.VC.db", std::string(9000, 'v'));
+        write_file(workspace / L"gen" / L"out.bin", std::string(5000, 'g'));
+        write_file(workspace / L"gen" / L"sub" / L"notes.md", "notes");
+        write_file(workspace / L"x64" / L"Debug" / L"app.tlog" / L"x.tlog", "t");
+        write_file(workspace / L"x64" / L"Debug" / L"app.exe", std::string(7000, 'e'));
+        write_file(workspace / L"x64" / L"Debug" / L"main.cpp", "int main() {}");
+        saved_settings seed {};
+        seed.user_rules.rules.push_back(quick_user_rule(u8"US-1", user_match_kind::folder_name, u8"gen", confidence::high, true));
+        const std::wstring settings_path { (folder.path() / L"settings.json").native() };
+        WSC_CHECK(save_settings(settings_path, seed));
+        cleaner_options options {};
+        options.settings_path = settings_path;
+        cleaner_driver driver { options };
+        const auto run = [&driver](const std::u8string_view id) { driver.handle(luil::app_message { run_command_intent { std::u8string { id } } }); };
+
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        if (driver.state().rows == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        WSC_CHECK(driver.state().checked == keys({ u8".vs" }));
+
+        run(command_ids::uncheck_all);
+        run(command_ids::check_all);
+        WSC_CHECK(driver.state().checked == keys({ u8".vs" }));
+        WSC_CHECK(driver.state().toasts.empty() == false && has_text(driver.state().toasts.back().text, u8"2개는 체크하지 않았습니다"));
+        run(command_ids::uncheck_all);
+        run(command_ids::invert_checks);
+        WSC_CHECK(driver.state().checked == keys({ u8".vs" }));
+        run(command_ids::uncheck_all);
+        run(std::u8string { command_ids::check_class_prefix } + u8"review");
+        WSC_CHECK(driver.state().checked.empty());
+        run(command_ids::reset_checks);
+        WSC_CHECK(driver.state().checked == keys({ u8".vs" }));
+
+        // 한 행씩은 체크할 수 있다.
+        driver.handle(luil::app_message { select_node_intent { u8"gen" } });
+        run(command_ids::check_selected);
+        WSC_CHECK(driver.state().checked == keys({ u8".vs", u8"gen" }));
+
+        // 확인 대화상자: 확인 칸이 꺼져 있으면 실행 intent가 와도 지우지 않는다.
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+        WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->suspects.size() == 1);
+        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+        WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+        WSC_CHECK(driver.state().confirm.has_value());
+        driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
+        WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->can_confirm());
+        driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
+        WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->can_confirm() == false);
+        // 테스트는 실제로 지우지 않는다(임시 폴더는 scratchpad 밖일 수 있다). 취소로 닫는다.
+        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+
+        // 다시 스캔: 체크해 둔 행에 의심이 새로 서면 그 체크는 되살리지 않는다. 전부터 의심이던 행(gen)의 손 체크는 남는다.
+        WSC_CHECK(driver.state().checked.contains(u8".vs"));
+        write_file(workspace / L".vs" / L"notes.md", "now hand-written");
+        run(command_ids::rescan);
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        const artifact_row* const vs_row { driver.state().rows != nullptr ? find_row(*driver.state().rows, u8".vs") : nullptr };
+        WSC_CHECK(vs_row != nullptr && vs_row->handwritten_suspect);
+        WSC_CHECK(driver.state().checked == keys({ u8"gen" }));
+        driver.stop_workers();
+    }
+
+    WSC_TEST("driver: opening a folder that is itself a workspace opens it as one workspace, once, with the toast")
+    {
+        const scratch_folder folder { L"wsc-driver-f4a" };
+        const std::filesystem::path root { folder.path() / L"f4a" };
+        write_file(root / L".git" / L"HEAD", "ref: refs/heads/main");
+        write_file(root / L"CMakeLists.txt", "project(f4a)");
+        write_file(root / L"src" / L"main.cpp", "int main() {}");
+        const std::filesystem::path luil { root / L"third_party" / L"luil" };
+        write_file(luil / L".git", "gitdir: ../../.git/modules/luil");
+        write_file(luil / L"CMakeLists.txt", "project(luil)");
+        write_file(luil / L"src" / L"l.cpp", "int l;");
+        const std::filesystem::path x { luil / L"build" / L"x" };
+        // CMakeCache.txt는 앞으로 빗금을 쓴다.
+        std::string luil_slash { reinterpret_cast<const char*>(to_utf8(luil.native()).c_str()) };
+        std::replace(luil_slash.begin(), luil_slash.end(), '\\', '/');
+        write_file(x / L"CMakeCache.txt", "CMAKE_HOME_DIRECTORY:INTERNAL=" + luil_slash + "\r\nCMAKE_CACHEFILE_DIR:INTERNAL=" + luil_slash + "/build/x\r\n");
+        write_file(x / L"CMakeFiles" / L"cmake.check_cache", "x");
+        write_file(x / L"bin" / L"app.exe", std::string(6000, 'a'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+
+        const std::u8string root_path { to_utf8(root.native()) };
+        driver.handle(luil::app_message { open_workspace_intent { root_path, open_mode::folder_of_workspaces } });
+        WSC_CHECK(driver.state().mode == open_mode::folder_of_workspaces);
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        WSC_CHECK(driver.state().mode == open_mode::workspace);
+        WSC_CHECK(driver.state().classes != nullptr && driver.state().classes->mode == open_mode::workspace);
+        const auto toast_count = [&driver]()
+        {
+            std::size_t count { 0 };
+            for (const app_toast& toast : driver.state().toasts)
+                count += toast.text == u8"이 폴더는 작업 영역입니다 — 작업 영역 하나로 열었습니다" ? 1 : 0;
+            return count;
+        };
+        WSC_CHECK_EQ(std::size_t { 1 }, toast_count());
+        // 최근 기록과 저장한 설정이 실제로 쓴 방식을 든다.
+        const recent_workspace* const recent { find_recent(driver.state().settings, root_path) };
+        WSC_CHECK(recent != nullptr && recent->mode == open_mode::workspace && recent->workspace_count == 0);
+        const saved_settings stored { load_settings(options.settings_path).settings };
+        const recent_workspace* const saved { find_recent(stored, root_path) };
+        WSC_CHECK(saved != nullptr && saved->mode == open_mode::workspace);
+        WSC_CHECK(saved != nullptr && saved->total_bytes > 0);
+        WSC_CHECK_EQ(std::size_t { 1 }, driver.state().settings.recents.size());
+
+        // build\x는 다른 저장소(luil) 소속 H이고 체크되지 않는다.
+        const verdict* const tree { own_verdict(driver.state(), u8"third_party\\luil\\build\\x") };
+        WSC_CHECK(tree != nullptr && tree->rule_id == u8"CM-01" && tree->grade == confidence::high);
+        WSC_CHECK(tree != nullptr && std::ranges::any_of(tree->evidence, [](const std::u8string& line) { return line.starts_with(u8"다른 저장소 소속"); }));
+        WSC_CHECK(driver.state().checked.contains(u8"third_party\\luil\\build\\x") == false);
+        // 작업 영역 하나로 열었으니 첫 산출물 행을 고른다.
+        WSC_CHECK(driver.state().selected.empty() == false);
+
+        // 다시 스캔·다시 판정은 바뀐 방식으로 돌아 알림이 다시 뜨지 않는다.
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::rescan } } });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        WSC_CHECK(driver.state().mode == open_mode::workspace);
+        WSC_CHECK_EQ(std::size_t { 1 }, toast_count());
+        // 최근 목록으로 다시 열면 작업 영역 방식이다.
+        driver.handle(luil::app_message { open_recent_intent { root_path } });
+        WSC_CHECK(driver.state().mode == open_mode::workspace);
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        WSC_CHECK_EQ(std::size_t { 1 }, toast_count());
+        driver.stop_workers();
     }
 }

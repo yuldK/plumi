@@ -9,7 +9,9 @@
 
 #include "luil/ui/virtual_list_element.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -73,4 +75,38 @@ namespace wsc {
         , const std::vector<artifact_row>& after_rows
         , const classification& after
     );
+
+    // 묶음 체크 명령이다(편집 ▸ 모두 체크 · 체크 반전 · 분류별 체크).
+    enum class bulk_check_kind : std::uint8_t
+    {
+        check_all,
+        invert,
+        check_class,
+    };
+
+    struct bulk_check_result
+    {
+        std::set<std::u8string> checked {};
+        // 묶음이 다룬 행이다. 화면은 이 행들을 손으로 바꾼 행(manual_checks)으로 적는다. 건너뛴 의심 행은 들지 않는다.
+        std::vector<std::u8string> touched {};
+        // 체크하려 했지만 수동 파일 의심(artifact_row::handwritten_suspect)이라 건너뛴 행 수다. 0이 아니면 화면이 알린다.
+        std::size_t held_back { 0 };
+    };
+
+    // 묶음 체크를 계산한다. 순수 함수다.
+    //  - 모두 체크·반전은 지금 표에 보이는 체크 가능 행만, 분류별 체크는 그 분류의 체크 가능 행 전부를 다룬다.
+    //  - 수동 파일 의심 행은 새로 체크하지 않는다(held_back). 이미 체크된 의심 행은 반전·분류별 해제가 해제한다.
+    //    한 행씩 체크(Space·클릭·"선택한 항목 체크")는 막지 않는다.
+    //  - 기본 체크로 되돌리기는 여기를 거치지 않는다. 의심 행은 기본 체크가 늘 꺼져 있다(분류기 decide_*_default_checked).
+    //  - uncheck_class는 분류별 체크에서 그 분류를 해제할 때 참이다(class_fully_checked가 참일 때 메뉴가 해제로 일한다).
+    [[nodiscard]] bulk_check_result apply_bulk_check(
+        const app_state& state
+        , bulk_check_kind kind
+        , std::optional<display_class> only_class = std::nullopt
+        , bool uncheck_class = false
+    );
+
+    // 분류별 체크 메뉴의 체크 표시다. 그 분류에서 묶음이 체크할 수 있는 행(의심 행 제외)이 모두 체크돼 있고 체크된 행이
+    // 하나라도 있으면 참이다. 의심 행을 세면 묶음이 끝내 그 행을 체크하지 않아 늘 거짓이 되고, 메뉴가 해제로 일하지 못한다.
+    [[nodiscard]] bool class_fully_checked(const app_state& state, display_class kind);
 }

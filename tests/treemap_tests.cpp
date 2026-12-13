@@ -603,6 +603,72 @@ WSC_TEST("treemap: closed folders are not opened and cost no budget")
     check_structure(result, biggest, bounds, inside);
 }
 
+WSC_TEST("treemap: the logical measure lays out like a copy re-sorted by logical size")
+{
+    using namespace wsc;
+    tree_builder tree {};
+    std::uint64_t seed { 7 };
+    const auto next = [&seed]()
+    {
+        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+        return seed >> 33;
+    };
+    for (int group { 0 }; group < 12; ++group)
+    {
+        const node_index folder { tree.add_directory(0, u8"g" + std::u8string(static_cast<std::size_t>(group % 5 + 1), u8'x')) };
+        for (int file { 0 }; file < 30; ++file)
+        {
+            const node_index leaf { tree.add_file(folder, u8"f" + std::u8string(static_cast<std::size_t>(file % 7 + 1), u8'y'), 1000 + next() % 90000) };
+            // 압축·희소 파일처럼 논리 크기가 할당 크기와 순서가 다르다.
+            tree.result.nodes[leaf].logical_bytes = 500 + next() % 120000;
+        }
+    }
+    const scan_result& result { tree.finish() };
+
+    // 옛 우회(cleaner_driver의 make_logical_view)를 기준으로 남겨 둔다: 크기 칸을 논리 크기로 갈아 끼우고 자식 구간을
+    // 그 크기로 안정 정렬한 사본이다.
+    scan_result copy { result };
+    for (scan_node& node : copy.nodes)
+        node.allocated_bytes = node.logical_bytes;
+    for (const scan_node& node : copy.nodes)
+    {
+        if (node.child_count < 2)
+            continue;
+        const auto first { copy.child_indices.begin() + node.first_child };
+        std::stable_sort(first, first + node.child_count, [&copy](const node_index left, const node_index right)
+        {
+            return copy.nodes[left].allocated_bytes > copy.nodes[right].allocated_bytes;
+        });
+    }
+
+    const layout_rect bounds { 0.0f, 0.0f, 900.0f, 600.0f };
+    treemap_options reference_options {};
+    reference_options.max_tiles = 200;
+    const std::vector<treemap_tile> expected { layout_treemap(copy, 0, bounds, reference_options) };
+    treemap_options logical { reference_options };
+    logical.measure = treemap_measure::logical;
+    const std::vector<treemap_tile> actual { layout_treemap(result, 0, bounds, logical) };
+    WSC_CHECK(expected.empty() == false);
+    WSC_CHECK_EQ(expected.size(), actual.size());
+    for (std::size_t index { 0 }; index < expected.size() && index < actual.size(); ++index)
+    {
+        WSC_CHECK_EQ(expected[index].node, actual[index].node);
+        WSC_CHECK(expected[index].rect.x == actual[index].rect.x && expected[index].rect.y == actual[index].rect.y);
+        WSC_CHECK(expected[index].rect.width == actual[index].rect.width && expected[index].rect.height == actual[index].rect.height);
+        WSC_CHECK(expected[index].is_group == actual[index].is_group);
+        WSC_CHECK(expected[index].is_other == actual[index].is_other);
+        WSC_CHECK_EQ(expected[index].other_bytes, actual[index].other_bytes);
+        WSC_CHECK_EQ(expected[index].depth, actual[index].depth);
+    }
+    // 할당 크기 배치와는 다르다(정말로 다른 기준을 탔다).
+    const std::vector<treemap_tile> allocated { layout_treemap(result, 0, bounds, reference_options) };
+    bool differs { allocated.size() != actual.size() };
+    for (std::size_t index { 0 }; differs == false && index < actual.size(); ++index)
+        differs = allocated[index].node != actual[index].node || allocated[index].rect.width != actual[index].rect.width;
+    WSC_CHECK(differs);
+    WSC_CHECK_EQ(result.nodes[1].logical_bytes, treemap_bytes(result.nodes[1], treemap_measure::logical));
+    WSC_CHECK_EQ(result.nodes[1].allocated_bytes, treemap_bytes(result.nodes[1], treemap_measure::allocated));
+}
 WSC_TEST("format: bytes")
 {
     WSC_CHECK(format_bytes(0) == u8"0 B");

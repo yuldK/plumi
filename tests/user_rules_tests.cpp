@@ -841,5 +841,43 @@ namespace wsc {
                 WSC_CHECK(value != nullptr && value->rule_id == u8"EX-1");
             }
         }
+
+        WSC_TEST("규칙 묶음 비교: 값이 같으면 같고, 순서·메모·켜짐이 달라도 다르다")
+        {
+            user_rule_set a {};
+            a.rules.push_back(make_rule(u8"US-1", user_match_kind::folder_name, u8"gen"));
+            a.rules.push_back(make_rule(u8"US-2", user_match_kind::file_name, u8"*.pdb"));
+            user_exclusion exclusion {};
+            exclusion.id = u8"EX-1";
+            exclusion.pattern = u8"keep";
+            a.exclusions.push_back(exclusion);
+            a.disabled_rules.push_back(u8"OT-09");
+            user_rule_set b { a };
+            WSC_CHECK(a == b);
+
+            // 같은 곳에 맞는 조건은 위에 있는 것이 이기므로 순서도 값이다.
+            std::swap(b.rules[0], b.rules[1]);
+            WSC_CHECK(a != b);
+            b = a;
+            b.exclusions[0].note = u8"손으로 받은 SDK";
+            WSC_CHECK(a != b);
+            b = a;
+            b.rules[1].enabled = false;
+            WSC_CHECK(a != b);
+            b = a;
+            b.disabled_rules.clear();
+            WSC_CHECK(a != b);
+
+            // 판정 옵션도 값으로 견준다(다시 판정할지를 정한다).
+            classify_options left {};
+            left.user_rules = a;
+            classify_options right { left };
+            WSC_CHECK(left == right);
+            right.mode = open_mode::folder_of_workspaces;
+            WSC_CHECK(left != right);
+            right = left;
+            right.check_medium_by_default = true;
+            WSC_CHECK(left != right);
+        }
     }
 }

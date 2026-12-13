@@ -100,6 +100,17 @@ namespace wsc {
         bool default_checked { false };
         // CMake 빌드 트리면 그 안의 CMakeCache.txt 상대 경로다. 삭제 직전 재검증에 쓴다.
         std::u8string expected_marker {};
+        // 수동 파일 의심 때문에 등급이 내려갔거나 기본 체크에서 빠진 후보다. 화면의 묶음 체크(모두·분류별·반전)는 이 행을
+        // 새로 체크하지 않고, 삭제 확인 상자는 경고 묶음과 "목록을 확인했습니다"를 요구한다. 근거 글을 읽지 않으려고 따로 둔다.
+        //  - 서는 선: 수동 파일 의심이 걸렸고 (산출물 조건 후보이거나, 다른 저장소 강등 전 등급이 C가 아니다).
+        //  - CMake 마커로 확인한 빌드 트리(C, CM-01·CM-05)는 의심이 걸려도 등급·기본 체크를 지키고 이름만 보이므로 세우지 않는다.
+        //    그 트리가 다른 저장소 소속으로 H가 되어도 마찬가지다 — 내린 이유가 수동 파일이 아니다.
+        //  - 보호로 바뀐 판정(PR-07)에서는 지운다.
+        bool handwritten_suspect { false };
+        // 수동 파일 의심으로 찾은 이름이다(후보 기준 상대 경로, 최대 5개). handwritten_suspect와 상관없이 의심이 걸리면 채운다.
+        std::vector<std::u8string> handwritten_names {};
+        // 사용자 산출물 조건에 자리를 내준 짐작 판정의 ID다(CM-06·CM-07, 아니면 빈 값). rule_id는 US-…다.
+        std::u8string yielded_rule_id {};
     };
 
     // 폴더를 어떻게 열었는지다.

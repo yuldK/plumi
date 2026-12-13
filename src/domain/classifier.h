@@ -10,10 +10,13 @@
 #include "domain/scan_model.h"
 #include "domain/user_rules.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace wsc {
     // 경로가 같은지 본다. `/`와 `\`를 같게, 대소문자를 무시하고, 끝 구분자와 `\\?\` 접두를 무시한다.
@@ -36,8 +39,75 @@ namespace wsc {
         user_rule_set user_rules {};
         // 열기 방식이다. folder_of_workspaces면 루트 아래 작업 영역을 찾아 각자를 루트로 판정한다.
         open_mode mode { open_mode::workspace };
+
+        // 같은 스캔에 같은 값이면 같은 판정이 나온다. 다시 판정할지를 이 비교로 정한다.
+        [[nodiscard]] bool operator==(const classify_options&) const = default;
     };
 
     // 판정을 만든다. read_file이 비어 있으면 모든 마커를 읽지 못한 것으로 본다.
+    //  - 작업 스레드에서 불러도 된다: 전역·정적 가변 상태가 없고(정적인 것은 constexpr 표와 규칙 카탈로그뿐이다),
+    //    result·options를 읽기만 하며 상태는 호출마다 새로 만드는 판정기 안에만 있다. 같은 const scan_result를 여러
+    //    스레드가 함께 넘겨도 된다. read_file은 부른 스레드에서 돈다 — 넘기는 쪽이 그 스레드에서 써도 되는 함수를 준다.
+    //  - 아래 미리 보기·열기 방식 함수도 같은 조건이다.
     [[nodiscard]] classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file);
+
+    // 노드 바로 아래에 .git(폴더나 파일)·CMakeLists.txt·*.sln·*.slnx가 있으면 작업 영역 루트다.
+    // 폴더 열기의 작업 영역 찾기와 effective_open_mode가 이 한 함수를 쓴다.
+    [[nodiscard]] bool is_workspace_root(const scan_result& result, node_index index);
+
+    // 실제로 쓸 열기 방식이다. 폴더 열기(folder_of_workspaces)로 연 폴더 자신이 작업 영역 루트면 작업 영역 하나로 연다
+    // (그 안의 중첩 저장소가 경계가 되어 "다른 저장소 소속"이 바르게 선다). 그 밖에는 요청한 방식 그대로다.
+    // 스캔과 판정 사이에서 부르고, 화면은 classification.mode로 바뀐 것을 안다.
+    [[nodiscard]] open_mode effective_open_mode(const scan_result& result, open_mode requested);
+
+    // 사용자 조건 하나가 맞는 노드다(노드 번호 오름차순). 판정과 같은 맞춤 코드·같은 범위를 탄다:
+    //  - 범위(workspace)가 지금 판정 범위에 맞지 않으면 맞지 않는다. 꺼진 조건은 아무것도 맞지 않는다.
+    //  - 작업 영역 루트(anchor) 자신은 맞지 않는다. 폴더 열기면 찾은 작업 영역마다 그 루트가 anchor다.
+    //  - 판정은 맞은 곳에서 멈추지만 여기서는 안쪽 맞춤도 돌려준다. .git·재분석 지점 안은 보지 않는다.
+    //  - 프로젝트 정의·설정 파일처럼 판정이 맞춰 보기 전에 거르는 곳도 맞는 곳으로 돌려준다(묶음은 not_judged).
+    [[nodiscard]] std::vector<node_index> user_rule_matches(const scan_result& result, const user_artifact_rule& rule, open_mode mode);
+
+    // 사용자 예외 하나가 맞는 노드다. 판정의 matching_exclusion(범위를 넓힌 맞춤·연 폴더 기준·절대 경로)을 그대로 탄다.
+    // 폴더 열기면 작업 영역 밖(연 폴더 기준)도 본다.
+    [[nodiscard]] std::vector<node_index> user_exclusion_matches(const scan_result& result, const user_exclusion& exclusion, open_mode mode);
+
+    // 산출물 조건 미리 보기의 묶음이다(design.md "v0.2 화면 명세 ▸ 산출물 조건 탭").
+    enum class rule_preview_group : std::uint8_t
+    {
+        // 이 조건이 그 노드의 판정이 되고, 기본 규칙의 짐작을 이긴 것이 아니다. "새로 후보가 됩니다".
+        new_candidate,
+        // 이 조건이 짐작 판정(CM-06·CM-07)을 이겼다. "짐작 판정을 대신합니다". rule_id가 대신한 판정이다.
+        replaces_guess,
+        // 다른 판정이 이 노드나 그 조상을 먼저 잡았다. "다른 규칙이 먼저입니다". rule_id가 먼저 잡은 판정이고,
+        // inside면 그 판정의 후보 안이다("CM-01 안"), 아니면 같은 노드다("VS-08", "US-1 먼저", "예외 EX-1", "보호 PR-02").
+        other_rule_first,
+        // 같은 조건이 잡은 후보의 안쪽이다. 바깥 행에 이미 들어 있어 따로 세지 않는다(크기를 두 번 더하지 않는다).
+        inside_own_candidate,
+        // 맞았지만 판정이 없다. 판정이 맞춰 보기 전에 거른 곳(프로젝트 정의·설정 파일, 설정 폴더 안 파일)과
+        // 경계(PR-02) 안처럼 자기만 칠하는 판정의 아래다. 지울 대상이 되지 않는다.
+        not_judged,
+    };
+
+    struct rule_preview_entry
+    {
+        node_index node { no_node };
+        rule_preview_group group { rule_preview_group::not_judged };
+        // replaces_guess면 대신한 짐작 판정(CM-06·CM-07), other_rule_first면 먼저 잡은 판정의 ID다.
+        std::u8string rule_id {};
+        // other_rule_first에서 다른 후보의 안쪽인지다.
+        bool inside { false };
+        // new_candidate·replaces_guess·inside_own_candidate면 그 판정의 처음 체크다.
+        bool default_checked { false };
+        // 노드를 덮는 판정의 인덱스다(not_judged면 no_verdict).
+        static constexpr std::size_t no_verdict { static_cast<std::size_t>(-1) };
+        std::size_t verdict_index { no_verdict };
+    };
+
+    // 사본(draft) 규칙으로 만든 판정과 그 조건의 맞는 노드(user_rule_matches)를 견줘 묶는다. 순수 함수다.
+    // matched와 같은 순서로 돌려준다.
+    [[nodiscard]] std::vector<rule_preview_entry> group_rule_preview(
+        const classification& draft
+        , std::u8string_view rule_id
+        , const std::vector<node_index>& matched
+    );
 }

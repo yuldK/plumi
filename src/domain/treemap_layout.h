@@ -33,6 +33,18 @@ namespace wsc {
     //    v0.2 실측(1,332칸, 칸 요소 짓기 + tree 색인·배치)은 frame당 Release 2.3ms, Debug 32ms다.
     inline constexpr std::size_t treemap_max_tiles { 1500 };
 
+    // 칸 넓이로 쓸 크기다. 화면의 크기 기준(할당·논리)과 같은 값을 넘긴다.
+    enum class treemap_measure : std::uint8_t
+    {
+        // 디스크에서 차지하는 크기(allocated_bytes)다. 스캔이 자식 구간을 이 크기순으로 정렬해 둔다.
+        allocated,
+        // 파일 내용의 크기(logical_bytes)다. 자식 구간 순서가 이 크기순이 아니므로 폴더마다 다시 정렬해 쓴다.
+        logical,
+    };
+
+    // 노드의 크기를 measure로 읽는다.
+    [[nodiscard]] std::uint64_t treemap_bytes(const scan_node& node, treemap_measure measure) noexcept;
+
     struct layout_rect
     {
         float x { 0 };
@@ -74,9 +86,12 @@ namespace wsc {
         // 참을 돌려준 폴더는 안을 그리지 않고 한 칸으로 둔다(개관의 .git·산출물 안쪽). 비어 있으면 모두 펼친다.
         // 배치가 칸 예산을 쓰기 전에 걸러야 닫을 칸 안에 예산을 버리지 않는다.
         std::function<bool(node_index)> keep_closed {};
+        // 칸 넓이로 쓸 크기다. 논리 크기면 한 폴더의 자식을 그 크기 내림차순으로 다시 늘어놓는다(같은 크기 안은 스캔의 차례).
+        // 결과(scan_result)를 고쳐 쓴 사본을 만들지 않는다 — 판·캐시의 정체가 스캔 결과 하나로 남는다.
+        treemap_measure measure { treemap_measure::allocated };
     };
 
-    // zoom_root의 자식들을 bounds에 배치한다(depth 0). 크기는 할당 크기(allocated_bytes)이고 0인 자식은 건너뛴다.
+    // zoom_root의 자식들을 bounds에 배치한다(depth 0). 크기는 options.measure이고 0인 자식은 건너뛴다. other_bytes도 그 크기다.
     // 결과는 그리기 순서다 — 깊이 우선 전위 순서라 부모가 자식보다 앞에 있고, 한 부모의 자식은 크기 내림차순으로 나오며
     // 그 부모의 "+N" 칸이 있으면 형제 중 맨 끝이다.
     // 확대 루트가 없거나, 자식 크기 합이 0이거나, bounds가 비었거나, max_tiles가 0이면 빈 벡터다.

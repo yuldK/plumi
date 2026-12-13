@@ -68,7 +68,11 @@ namespace wsc {
                     }
                     else
                     {
-                        auto classes { std::make_shared<classification>(classify(*result, options, make_marker_file_reader())) };
+                        // 폴더 열기로 연 곳 자신이 작업 영역이면 작업 영역 하나로 판정한다. driver는 classes->mode로 알고
+                        // 열기 방식·최근 기록·알림을 한 곳(finish_scan)에서 맞춘다.
+                        classify_options effective { options };
+                        effective.mode = effective_open_mode(*result, options.mode);
+                        auto classes { std::make_shared<classification>(classify(*result, effective, make_marker_file_reader())) };
                         finished.cancelled = stop.stop_requested();
                         finished.result = std::move(result);
                         finished.classes = std::move(classes);
@@ -106,7 +110,9 @@ namespace wsc {
                     }
                     else
                     {
-                        auto classes { std::make_shared<classification>(classify(*result, options, make_marker_file_reader())) };
+                        classify_options effective { options };
+                        effective.mode = effective_open_mode(*result, options.mode);
+                        auto classes { std::make_shared<classification>(classify(*result, effective, make_marker_file_reader())) };
                         finished.cancelled = stop.stop_requested();
                         finished.result = result;
                         finished.classes = std::move(classes);

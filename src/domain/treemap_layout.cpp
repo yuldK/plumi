@@ -146,11 +146,11 @@ namespace wsc {
                 place_row(areas, row_begin, areas.size(), row_sum, rect, true, cells);
         }
 
-        [[nodiscard]] bool has_sized_child(const scan_result& result, const scan_node& node)
+        [[nodiscard]] bool has_sized_child(const scan_result& result, const scan_node& node, const treemap_measure measure)
         {
             for (std::uint32_t position { 0 }; position < node.child_count; ++position)
             {
-                if (result.nodes[result.child(node, position)].allocated_bytes > 0)
+                if (treemap_bytes(result.nodes[result.child(node, position)], measure) > 0)
                     return true;
             }
             return false;
@@ -187,6 +187,12 @@ namespace wsc {
 
             // 자식 구간은 scan_model이 할당 크기 내림차순·이름순으로 정렬해 둔다. 그 순서를 그대로 써야
             // 같은 스캔이면 같은 배치가 나오고, 아래 "앞에서부터 k개" 묶기도 작은 것부터 접힌다.
+            // 논리 크기면 그 크기로 다시 늘어놓는다. 안정 정렬이라 같은 크기 안은 스캔의 차례(할당 크기·이름순)를 지킨다.
+            const treemap_measure measure { options.measure };
+            const auto bytes_of = [&result, measure](const node_index node)
+            {
+                return treemap_bytes(result.nodes[node], measure);
+            };
             const scan_node& parent_node { result.nodes[parent] };
             std::vector<node_index>& kids { layout.kids };
             kids.reserve(parent_node.child_count);
@@ -194,7 +200,7 @@ namespace wsc {
             for (std::uint32_t position { 0 }; position < parent_node.child_count; ++position)
             {
                 const node_index child { result.child(parent_node, position) };
-                const std::uint64_t bytes { result.nodes[child].allocated_bytes };
+                const std::uint64_t bytes { bytes_of(child) };
                 if (bytes == 0)
                     continue;
 
@@ -203,6 +209,13 @@ namespace wsc {
             }
             if (kids.empty())
                 return layout;
+            if (measure != treemap_measure::allocated)
+            {
+                std::stable_sort(kids.begin(), kids.end(), [&bytes_of](const node_index left, const node_index right)
+                {
+                    return bytes_of(left) > bytes_of(right);
+                });
+            }
 
             const double scale { area.width * area.height / total_bytes };
             const double half_gap { std::max(static_cast<double>(options.gap), 0.0) / 2.0 };
@@ -214,7 +227,7 @@ namespace wsc {
             const double area_floor { cell_side_floor * cell_side_floor };
             std::size_t keep { 0 };
             while (keep < kids.size()
-                && static_cast<double>(result.nodes[kids[keep]].allocated_bytes) * scale >= area_floor)
+                && static_cast<double>(bytes_of(kids[keep])) * scale >= area_floor)
                 ++keep;
 
             if (kids.size() > cap)
@@ -230,7 +243,7 @@ namespace wsc {
                 layout.other_bytes = 0;
                 for (std::size_t index { 0 }; index < kids.size(); ++index)
                 {
-                    const std::uint64_t bytes { result.nodes[kids[index]].allocated_bytes };
+                    const std::uint64_t bytes { bytes_of(kids[index]) };
                     if (index < keep)
                         areas.push_back(static_cast<double>(bytes) * scale);
                     else
@@ -444,7 +457,7 @@ namespace wsc {
                     return std::nullopt;
 
                 // 비싼 검사는 크기 문턱을 넘은 칸에만 한다.
-                if (has_sized_child(result_, item) == false
+                if (has_sized_child(result_, item, options_.measure) == false
                     || (options_.keep_closed != nullptr && options_.keep_closed(node)))
                     return std::nullopt;
                 return content;
@@ -458,6 +471,11 @@ namespace wsc {
             node_index zoom_root_ { no_node };
             std::unordered_map<node_index, group_state> groups_ {};
         };
+    }
+
+    std::uint64_t treemap_bytes(const scan_node& node, const treemap_measure measure) noexcept
+    {
+        return measure == treemap_measure::logical ? node.logical_bytes : node.allocated_bytes;
     }
 
     std::vector<treemap_tile> layout_treemap(

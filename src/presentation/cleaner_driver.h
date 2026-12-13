@@ -116,11 +116,13 @@ namespace wsc {
         void request_delete();
         void confirm_delete(const confirm_delete_intent& confirm);
         void finish_delete(const delete_finished_intent& finished);
-        void close_result();
+        void close_result(bool force_rescan);
         void set_zoom(const std::u8string& key);
         void zoom_into(const std::u8string& key);
         void toggle_check(const std::u8string& key);
         void set_checks(std::set<std::u8string> checked, const std::vector<std::u8string>& touched);
+        // 묶음 체크가 수동 파일 의심 행을 건너뛰었으면 알린다.
+        void notify_held_back(std::size_t count);
         void toggle_builtin_group(std::u8string_view key);
         void undo_builtin_rules(std::uint64_t toast);
         void close_settings(bool save);
@@ -141,8 +143,6 @@ namespace wsc {
         [[nodiscard]] std::u8string absolute_path(const std::u8string& key) const;
         // 모달이 떠 있거나 스캔 중이면 작업 영역을 바꾸는 조작을 받지 않는다.
         [[nodiscard]] bool workspace_locked() const noexcept;
-        // 크기 기준이 논리 크기면 그 크기로 바꾼 결과다(트리맵이 쓴다). 할당 크기면 결과 그대로다.
-        [[nodiscard]] std::shared_ptr<const scan_result> basis_result();
 
         cleaner_options options_ {};
         app_state state_ {};
@@ -156,18 +156,15 @@ namespace wsc {
         std::set<std::u8string> carried_manual_ {};
         // 되돌리기가 되살릴 체크다. 있으면 판정 결과가 온 뒤 정책 대신 이것을 쓴다.
         std::optional<rules_undo> restore_checks_ {};
-        // 판정 옵션의 번호다. 옵션(기본 체크·사용자 규칙)이 바뀔 때마다 늘고, 스캔·판정이 시작할 때의 값을 들고 간다.
-        // 결과가 왔을 때 둘이 다르면 그 사이 옵션이 바뀐 것이라 새 옵션으로 다시 판정한다.
-        std::uint64_t options_revision_ { 0 };
-        std::uint64_t pending_revision_ { 0 };
+        // 지금 스캔·판정이 들고 간 판정 옵션이다. 결과가 왔을 때 지금 옵션과 값이 다르면 그 사이 옵션(기본 체크·사용자 규칙)이
+        // 바뀐 것이라 새 옵션으로 다시 판정한다. 열기 방식은 결과가 정한 실제 방식(classification::mode)으로 맞춘 뒤 견준다.
+        classify_options pending_options_ {};
         // 지금 삭제의 번호다. 0이면 기다리는 삭제가 없다.
         std::uint64_t delete_generation_ { 0 };
         // 확인 대화상자의 "끝나면 다시 스캔"이다. 실행을 누를 때 옮겨 둔다.
         bool rescan_after_delete_ { true };
         // frame마다 칸 배치를 다시 하지 않는다. 결과·판정·확대·크기가 같으면 지난 모델을 쓴다.
         treemap_cache treemap_ {};
-        std::shared_ptr<const scan_result> basis_source_ {};
-        std::shared_ptr<const scan_result> basis_view_ {};
         std::uint64_t dialog_revision_ { 0 };
         // 띄운 폴더 대화상자가 어느 방식의 열기인가다. 결과(`file_dialog_result`)는 경로만 싣는다.
         open_mode dialog_mode_ { open_mode::workspace };

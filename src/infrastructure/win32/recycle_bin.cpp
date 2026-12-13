@@ -532,9 +532,17 @@ namespace wsc {
             report.message = with_code(text, hresult);
         }
 
-        void set_skipped(delete_report_item& report, const std::u8string_view text, const DWORD error = ERROR_SUCCESS)
+        void set_skipped(
+            delete_report_item& report
+            , const delete_skip_reason reason
+            , const std::u8string_view text
+            , const DWORD error = ERROR_SUCCESS
+            , std::wstring detail = {}
+        )
         {
             report.outcome = delete_outcome::skipped_revalidation;
+            report.skip_reason = reason;
+            report.skip_detail = std::move(detail);
             report.win32_error = error;
             if (error != ERROR_SUCCESS)
                 report.hresult = static_cast<std::int32_t>(HRESULT_FROM_WIN32(error));
@@ -713,22 +721,22 @@ namespace wsc {
                 || path.starts_with(LR"(\\?\)")
                 || has_bad_component(path))
             {
-                set_skipped(report, u8"경로 형식이 올바르지 않습니다.");
+                set_skipped(report, delete_skip_reason::other, u8"경로 형식이 올바르지 않습니다.");
                 return false;
             }
             if (equals_ignore_case(path, context.lexical_root))
             {
-                set_skipped(report, u8"작업 영역 루트 자신은 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::other, u8"작업 영역 루트 자신은 지우지 않습니다.");
                 return false;
             }
             if (!is_strictly_under(path, context.lexical_root))
             {
-                set_skipped(report, u8"작업 영역 밖의 경로입니다.");
+                set_skipped(report, delete_skip_reason::outside_workspace, u8"작업 영역 밖의 경로입니다.");
                 return false;
             }
             if (has_git_component(relative_part(path, context.lexical_root)))
             {
-                set_skipped(report, u8"Git 메타데이터는 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::other, u8"Git 메타데이터는 지우지 않습니다.");
                 return false;
             }
 
@@ -737,41 +745,41 @@ namespace wsc {
             {
                 const DWORD error { GetLastError() };
                 const bool missing { error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND };
-                set_skipped(report, missing ? u8"대상이 더 이상 없습니다." : u8"대상의 속성을 읽지 못했습니다.", error);
+                set_skipped(report, missing ? delete_skip_reason::missing : delete_skip_reason::other, missing ? u8"대상이 더 이상 없습니다." : u8"대상의 속성을 읽지 못했습니다.", error);
                 return false;
             }
             if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
             {
-                set_skipped(report, u8"재분석 지점(정션·링크)은 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::reparse_point, u8"재분석 지점(정션·링크)은 지우지 않습니다.");
                 return false;
             }
 
             const final_path_result resolved { read_final_path(path, false) };
             if (!resolved.path)
             {
-                set_skipped(report, u8"대상을 열어 실제 경로를 확인하지 못했습니다.", resolved.error);
+                set_skipped(report, delete_skip_reason::other, u8"대상을 열어 실제 경로를 확인하지 못했습니다.", resolved.error);
                 return false;
             }
             if ((resolved.attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
             {
-                set_skipped(report, u8"재분석 지점(정션·링크)은 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::reparse_point, u8"재분석 지점(정션·링크)은 지우지 않습니다.");
                 return false;
             }
             if (!is_strictly_under(*resolved.path, context.final_root))
             {
-                set_skipped(report, u8"실제 경로가 작업 영역 밖입니다.");
+                set_skipped(report, delete_skip_reason::outside_workspace, u8"실제 경로가 작업 영역 밖입니다.");
                 return false;
             }
             // 중간 폴더가 정션으로 바뀌면 실제 경로는 루트 아래여도 계획과 다른 곳을 가리킨다.
             if (!equals_ignore_case(relative_part(*resolved.path, context.final_root), relative_part(path, context.lexical_root)))
             {
-                set_skipped(report, u8"실제 경로가 계획한 경로와 다릅니다. 중간 경로가 바뀌었을 수 있습니다.");
+                set_skipped(report, delete_skip_reason::reparse_point, u8"실제 경로가 계획한 경로와 다릅니다. 중간 경로가 바뀌었을 수 있습니다.");
                 return false;
             }
             if (!context.profile.empty()
                 && is_same_or_under(context.profile, *resolved.path))
             {
-                set_skipped(report, u8"사용자 프로필 폴더는 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::other, u8"사용자 프로필 폴더는 지우지 않습니다.");
                 return false;
             }
 
@@ -781,14 +789,14 @@ namespace wsc {
                 const std::wstring_view marker { report.item.expected_marker };
                 const std::size_t slash { marker.find_last_of(L'\\') };
                 const std::wstring_view name { slash == std::wstring_view::npos ? marker : marker.substr(slash + 1) };
-                set_skipped(report, u8"재검증 마커(" + to_utf8(name) + u8")가 없습니다. 빌드 트리가 바뀌었을 수 있습니다.");
+                set_skipped(report, delete_skip_reason::marker_missing, u8"재검증 마커(" + to_utf8(name) + u8")가 없습니다. 빌드 트리가 바뀌었을 수 있습니다.");
                 return false;
             }
 
             if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0
                 && path_exists(path + L"\\.git"))
             {
-                set_skipped(report, u8"바로 아래에 .git이 있습니다. 다른 저장소일 수 있어 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::git_appeared, u8"바로 아래에 .git이 있습니다. 다른 저장소일 수 있어 지우지 않습니다.");
                 return false;
             }
 
@@ -798,7 +806,7 @@ namespace wsc {
             if (report.item.expected_kind != delete_item_kind::unknown
                 && directory != (report.item.expected_kind == delete_item_kind::directory))
             {
-                set_skipped(report, u8"스캔 뒤 폴더·파일 종류가 바뀌었습니다. 다시 스캔하세요.");
+                set_skipped(report, delete_skip_reason::kind_changed, u8"스캔 뒤 폴더·파일 종류가 바뀌었습니다. 다시 스캔하세요.");
                 return false;
             }
             if (report.item.verify_children)
@@ -806,12 +814,12 @@ namespace wsc {
                 const std::optional<std::vector<std::wstring>> children { list_children(path) };
                 if (!children)
                 {
-                    set_skipped(report, u8"폴더 안을 다시 읽지 못했습니다.");
+                    set_skipped(report, delete_skip_reason::other, u8"폴더 안을 다시 읽지 못했습니다.");
                     return false;
                 }
                 if (const std::optional<std::wstring> added { find_unexpected_child(report.item, *children) }; added)
                 {
-                    set_skipped(report, u8"스캔 뒤 새로 생긴 항목(" + to_utf8(*added) + u8")이 있습니다. 다른 내용으로 바뀌었을 수 있어 지우지 않습니다. 다시 스캔하세요.");
+                    set_skipped(report, delete_skip_reason::new_child, u8"스캔 뒤 새로 생긴 항목(" + to_utf8(*added) + u8")이 있습니다. 다른 내용으로 바뀌었을 수 있어 지우지 않습니다. 다시 스캔하세요.", ERROR_SUCCESS, *added);
                     return false;
                 }
             }
@@ -874,11 +882,11 @@ namespace wsc {
             }
             else if (!root_ready)
             {
-                set_skipped(report, u8"작업 영역 루트를 열어 실제 경로를 확인하지 못했습니다.", root_error);
+                set_skipped(report, delete_skip_reason::other, u8"작업 영역 루트를 열어 실제 경로를 확인하지 못했습니다.", root_error);
             }
             else if (!fixed_drive)
             {
-                set_skipped(report, u8"고정 드라이브가 아니라 지우지 않습니다(이동식·네트워크 드라이브).");
+                set_skipped(report, delete_skip_reason::other, u8"고정 드라이브가 아니라 지우지 않습니다(이동식·네트워크 드라이브).");
             }
             else if (revalidate(report, context))
             {

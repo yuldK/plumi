@@ -190,6 +190,11 @@ namespace wsc {
     {
     };
 
+    // 확인 대화상자의 "목록을 확인했습니다" 칸이다(수동 파일 의심 묶음이 있을 때만 선다).
+    struct toggle_confirm_acknowledged_intent
+    {
+    };
+
     // S4 "남은 항목 취소".
     struct cancel_delete_intent
     {
@@ -206,6 +211,11 @@ namespace wsc {
 
     // S5 결과 카드의 "닫기", 결과 정보 막대의 닫기.
     struct close_result_intent
+    {
+    };
+
+    // S5 결과 카드의 "다시 스캔"이다. 카드를 닫고 늘 다시 스캔한다(이미 다시 스캔했어도).
+    struct rescan_from_result_intent
     {
     };
 

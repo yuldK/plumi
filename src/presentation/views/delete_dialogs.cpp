@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 namespace wsc {
     namespace {
@@ -96,7 +97,7 @@ namespace wsc {
             return [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; };
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_plan_table(const delete_confirm_view& confirm, float& height)
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_plan_table(const delete_confirm_view& confirm, const std::size_t max_rows, float& height)
         {
             auto column { make_column(u8"confirm-table-column", 0.0f, luil::edge_insets::symmetric(2.0f, 2.0f)) };
             height = 4.0f;
@@ -116,7 +117,7 @@ namespace wsc {
             column->add(std::move(header_frame), table_header_height);
             height += table_header_height;
 
-            const std::size_t count { std::min(shown_rows, confirm.rows.size()) };
+            const std::size_t count { std::min(max_rows, confirm.rows.size()) };
             for (std::size_t index = 0; index < count; ++index)
             {
                 const confirm_row& row { confirm.rows[index] };
@@ -155,6 +156,103 @@ namespace wsc {
             return panel;
         }
 
+        // 줄바꿈 글의 높이다. 확인 대화상자는 흘리지 않고 높이를 미리 세어 단추가 잘리지 않게 한다.
+        [[nodiscard]] float wrapped_height(const std::u8string& text, const float font_size, const float width, const std::size_t max_lines, const float minimum)
+        {
+            luil::label_config probe {};
+            probe.text = text;
+            probe.font_size = font_size;
+            probe.wrap = true;
+            probe.max_lines = max_lines;
+            const luil::measure_context measure {};
+            return std::max(minimum, luil::label_element::measure_wrap(probe, measure, width).height + 2.0f);
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_wrapped_label(std::u8string owner, std::u8string text, const float font_size, const luil::label_color_role role, const luil::font_weight weight, const std::size_t max_lines)
+        {
+            luil::label_config config {};
+            config.text = std::move(text);
+            config.font_size = font_size;
+            config.color = role;
+            config.weight = weight;
+            config.wrap = true;
+            config.max_lines = max_lines;
+            auto label { std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, std::move(owner) }, std::move(config)) };
+            label->set_hit_opaque(false);
+            return label;
+        }
+
+        // 수동 파일 의심 묶음이다. 맨 위에 서서 무엇이 왜 위험한지 먼저 읽히게 한다. 줄은 판정 하나에 하나이고 셋까지 보인다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_suspect_group(const delete_confirm_view& confirm, const float width, float& height)
+        {
+            constexpr float inset_x { 10.0f };
+            constexpr float inset_y { 8.0f };
+            constexpr float line_gap { 2.0f };
+            constexpr std::size_t shown_suspects { 3 };
+            constexpr std::size_t shown_names { 3 };
+            const float text_width { std::max(0.0f, width - inset_x * 2.0f - 22.0f) };
+
+            auto column { make_column(u8"confirm-suspects-column", line_gap, luil::edge_insets::symmetric(inset_x, inset_y)) };
+            height = inset_y * 2.0f;
+            const auto add = [&](std::unique_ptr<luil::ui_element> element, const float length)
+            {
+                if (height > inset_y * 2.0f)
+                    height += line_gap;
+                height += length;
+                column->add(std::move(element), length);
+            };
+
+            const std::u8string heading { u8"손으로 쓴 파일이 의심되는 항목 " + format_count(confirm.suspects.size()) + u8"개 — 소스가 들어 있을 수 있습니다" };
+            const float heading_height { wrapped_height(heading, 12.0f, text_width, 2, 18.0f) };
+            auto head { make_row(u8"confirm-suspects-head", 6.0f) };
+            head->set_hit_opaque(false);
+            head->add(std::make_unique<glyph_mark>(u8"confirm-suspects-glyph", luil::codicons::icon_warning, 14.0f
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
+                ), { .length = 16.0f, .cross_length = 16.0f }
+            );
+            head->add(make_wrapped_label(u8"confirm-suspects-title", heading, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold, 2), { .weight = 1.0f, .minimum = 0.0f });
+            add(std::move(head), heading_height);
+
+            const std::size_t count { std::min(shown_suspects, confirm.suspects.size()) };
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                const confirm_suspect& suspect { confirm.suspects[index] };
+                std::u8string text { suspect.path };
+                if (suspect.names.empty() == false)
+                {
+                    text += u8" — ";
+                    for (std::size_t name = 0; name < suspect.names.size() && name < shown_names; ++name)
+                    {
+                        if (name > 0)
+                            text += u8", ";
+                        text += suspect.names[name];
+                    }
+                    if (suspect.names.size() > shown_names)
+                        text += u8" …";
+                }
+                auto line { make_row(u8"confirm-suspect-" + format_count(index) + u8"-row", 0.0f, luil::edge_insets { .left = 22.0f }) };
+                line->set_hit_opaque(false);
+                line->add_flexible(make_label(u8"confirm-suspect-" + format_count(index), std::move(text), 12.0f, luil::label_color_role::primary));
+                add(std::move(line), 18.0f);
+            }
+            if (confirm.suspects.size() > count)
+            {
+                auto more { make_row(u8"confirm-suspect-more-row", 0.0f, luil::edge_insets { .left = 22.0f }) };
+                more->set_hit_opaque(false);
+                more->add_flexible(make_label(u8"confirm-suspect-more", u8"외 " + format_count(confirm.suspects.size() - count) + u8"개", 11.0f, luil::label_color_role::dim));
+                add(std::move(more), 16.0f);
+            }
+
+            luil::panel_config frame {};
+            frame.background = [](const luil::ui_color_palette& palette) { return luil::with_alpha(palette.warning_accent, 0.12f); };
+            frame.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
+            frame.corner_radius = 4.0f;
+            auto panel { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"confirm-suspects" }, std::move(frame)) };
+            panel->set_content(std::move(column));
+            panel->set_access_name(heading);
+            return panel;
+        }
+
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_warning(const std::u8string& text, const std::size_t index)
         {
             const std::u8string owner { u8"confirm-warning-" + format_count(index) };
@@ -185,6 +283,7 @@ namespace wsc {
 
         bool visual_studio { false };
         std::vector<std::u8string> redownload_names {};
+        std::vector<const verdict*> suspect_verdicts {};
         for (const delete_item& item : plan->items)
         {
             confirm_row row {};
@@ -198,6 +297,10 @@ namespace wsc {
                     redownload_names.push_back(item.node < result.nodes.size() ? result.nodes[item.node].name : row.path);
                 if (value->rule_id.starts_with(u8"VS-"))
                     visual_studio = true;
+                // 나눠 지우는 판정은 항목이 여럿이다. 경고 묶음은 판정 하나를 한 줄로 보인다.
+                if (value->handwritten_suspect
+                    && std::ranges::find(suspect_verdicts, value) == suspect_verdicts.end())
+                    suspect_verdicts.push_back(value);
                 for (const std::u8string& line : value->evidence)
                 {
                     if (line.find(u8"Visual Studio") != std::u8string::npos)
@@ -207,6 +310,13 @@ namespace wsc {
             view.rows.push_back(std::move(row));
         }
         std::ranges::stable_sort(view.rows, [](const confirm_row& left, const confirm_row& right) { return left.bytes > right.bytes; });
+        for (const verdict* const value : suspect_verdicts)
+        {
+            confirm_suspect suspect {};
+            suspect.path = value->node < result.nodes.size() ? node_relative_path(result, value->node) : std::u8string {};
+            suspect.names = value->handwritten_names;
+            view.suspects.push_back(std::move(suspect));
+        }
 
         if (plan->redownload_count > 0)
         {
@@ -233,6 +343,32 @@ namespace wsc {
         return view;
     }
 
+    std::u8string skip_reason_text(const delete_skip_reason reason, const std::u8string_view detail)
+    {
+        switch (reason)
+        {
+        case delete_skip_reason::none:
+            return {};
+        case delete_skip_reason::missing:
+            return u8"이미 없음";
+        case delete_skip_reason::reparse_point:
+            return u8"링크로 바뀜";
+        case delete_skip_reason::outside_workspace:
+            return u8"작업 영역 밖";
+        case delete_skip_reason::marker_missing:
+            return u8"마커가 사라짐";
+        case delete_skip_reason::git_appeared:
+            return u8".git이 생김";
+        case delete_skip_reason::kind_changed:
+            return u8"폴더·파일 종류가 바뀜";
+        case delete_skip_reason::new_child:
+            return detail.empty() ? std::u8string { u8"새 항목이 생김" } : u8"새 항목이 생김(" + std::u8string { detail } + u8")";
+        case delete_skip_reason::other:
+            break;
+        }
+        return u8"그 밖의 이유";
+    }
+
     delete_result_view make_result_view(const scan_result& result, const std::vector<delete_report_item>& report, std::u8string workspace_path)
     {
         delete_result_view view {};
@@ -244,6 +380,11 @@ namespace wsc {
             row.bytes = entry.item.allocated_bytes;
             row.outcome = entry.outcome;
             row.message = entry.message;
+            row.skip_reason = entry.skip_reason;
+            row.skip_detail = to_utf8(entry.skip_detail);
+            if (entry.outcome == delete_outcome::skipped_revalidation
+                && rescan_resolves(entry.skip_reason))
+                ++view.rescan_resolvable_count;
             switch (entry.outcome)
             {
             case delete_outcome::recycled:
@@ -306,54 +447,58 @@ namespace wsc {
         config.content_width = std::min(confirm_width, std::max(0.0f, width - screen_margin * 2.0f));
         config.edge_margin = screen_margin;
 
-        auto column { make_column(u8"confirm-column", dialog_spacing, luil::edge_insets::all(dialog_padding)) };
-        float content_height { dialog_padding * 2.0f };
-        const auto add = [&](std::unique_ptr<luil::ui_element> element, const float length)
+        // 칸을 먼저 다 짓고 높이를 센 뒤 항목 표의 줄 수를 정한다. 대화상자는 흘리지 않으므로(높이를 창에 맞춰 자른다)
+        // 창이 낮으면 표를 줄여 경고와 단추를 지킨다. 표는 적어도 한 줄은 보인다.
+        struct part
         {
-            if (content_height > dialog_padding * 2.0f)
-                content_height += dialog_spacing;
-            content_height += length;
-            column->add(std::move(element), length);
+            std::unique_ptr<luil::ui_element> element {};
+            float length { 0.0f };
         };
+        const float inner_width { config.content_width - dialog_padding * 2.0f };
+        std::vector<part> head {};
+        std::vector<part> tail {};
 
-        add(make_title(u8"confirm-title", u8"휴지통으로 이동", luil::codicons::icon_warning
+        head.push_back({ make_title(u8"confirm-title", u8"휴지통으로 이동", luil::codicons::icon_warning
                 , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
             ), title_height
-        );
-        add(make_label(u8"confirm-summary"
+        });
+        if (confirm.suspects.empty() == false)
+        {
+            float suspects_height { 0.0f };
+            auto suspects { make_suspect_group(confirm, inner_width, suspects_height) };
+            head.push_back({ std::move(suspects), suspects_height });
+            luil::check_config acknowledge {};
+            acknowledge.owner = u8"confirm-acknowledge";
+            acknowledge.label = u8"목록을 확인했습니다";
+            acknowledge.checked = confirm.acknowledged;
+            acknowledge.toggle = luil::make_message_action(toggle_confirm_acknowledged_intent {});
+            head.push_back({ std::make_unique<luil::check_element>(std::move(acknowledge)), luil::check_row_height });
+        }
+        head.push_back({ make_label(u8"confirm-summary"
                 , format_count(confirm.plan->items.size()) + u8"개 항목, " + format_bytes(confirm.plan->total_bytes) + u8"를 휴지통으로 옮깁니다."
                 , 13.0f
             ), 20.0f
-        );
-        float table_height { 0.0f };
-        auto table { make_plan_table(confirm, table_height) };
-        add(std::move(table), table_height);
+        });
 
         auto warnings { make_column(u8"confirm-warnings", 4.0f) };
         float warnings_height { 0.0f };
-        const float text_width { config.content_width - dialog_padding * 2.0f - 22.0f };
-        const luil::measure_context measure {};
+        const float text_width { inner_width - 22.0f };
         for (std::size_t index = 0; index < confirm.warnings.size(); ++index)
         {
-            luil::label_config probe {};
-            probe.text = confirm.warnings[index];
-            probe.font_size = 12.0f;
-            probe.wrap = true;
-            probe.max_lines = 3;
-            const float line_height { std::max(18.0f, luil::label_element::measure_wrap(probe, measure, text_width).height + 2.0f) };
+            const float line_height { wrapped_height(confirm.warnings[index], 12.0f, text_width, 3, 18.0f) };
             if (warnings_height > 0.0f)
                 warnings_height += 4.0f;
             warnings_height += line_height;
             warnings->add(make_warning(confirm.warnings[index], index), line_height);
         }
-        add(std::move(warnings), warnings_height);
+        tail.push_back({ std::move(warnings), warnings_height });
 
         luil::check_config check {};
         check.owner = u8"confirm-rescan";
         check.label = u8"끝나면 다시 스캔";
         check.checked = confirm.rescan_after;
         check.toggle = luil::make_message_action(toggle_rescan_after_intent {});
-        add(std::make_unique<luil::check_element>(std::move(check)), luil::check_row_height);
+        tail.push_back({ std::make_unique<luil::check_element>(std::move(check)), luil::check_row_height });
 
         auto buttons { make_row(u8"confirm-buttons", 8.0f) };
         buttons->add_flexible_gap();
@@ -364,11 +509,40 @@ namespace wsc {
             , true
         ));
         // 실행 단추는 요약 막대의 "휴지통으로 이동…"과 이름이 거의 같다. owner를 따로 지어 자동화가 헷갈리지 않게 한다.
+        // 수동 파일 의심 묶음이 있으면 "목록을 확인했습니다"를 켜야 켜진다(driver도 같은 값으로 한 번 더 막는다).
         buttons->add_fit(make_text_button(u8"confirm-recycle", u8"휴지통으로 이동", luil::text_button_visual::danger, luil::codicons::icon_trash
             , luil::make_message_action(confirm_delete_intent { std::u8string { confirm_delete_key } })
+            , confirm.can_confirm()
         ));
-        add(std::move(buttons), buttons_height);
+        tail.push_back({ std::move(buttons), buttons_height });
 
+        const float available { std::max(0.0f, height - screen_margin * 2.0f) };
+        float fixed { dialog_padding * 2.0f + dialog_spacing * static_cast<float>(head.size() + tail.size()) };
+        for (const part& item : head)
+            fixed += item.length;
+        for (const part& item : tail)
+            fixed += item.length;
+        // 표의 머리와 테(4)와 "외 N개" 줄을 뺀 자리에 들어가는 줄 수다.
+        const float table_room { available - fixed - 4.0f - table_header_height - table_row_height };
+        const std::size_t fit_rows { table_room > 0.0f ? static_cast<std::size_t>(table_room / table_row_height) : 0 };
+        const std::size_t max_rows { std::clamp<std::size_t>(fit_rows, 1, shown_rows) };
+        float table_height { 0.0f };
+        auto table { make_plan_table(confirm, max_rows, table_height) };
+
+        auto column { make_column(u8"confirm-column", dialog_spacing, luil::edge_insets::all(dialog_padding)) };
+        float content_height { dialog_padding * 2.0f };
+        const auto add = [&](std::unique_ptr<luil::ui_element> element, const float length)
+        {
+            if (content_height > dialog_padding * 2.0f)
+                content_height += dialog_spacing;
+            content_height += length;
+            column->add(std::move(element), length);
+        };
+        for (part& item : head)
+            add(std::move(item.element), item.length);
+        add(std::move(table), table_height);
+        for (part& item : tail)
+            add(std::move(item.element), item.length);
         config.content_height = std::min(content_height, std::max(0.0f, height - screen_margin * 2.0f));
         auto host { std::make_unique<luil::modal_host_element>(std::move(config)) };
         host->set_content(std::move(column));

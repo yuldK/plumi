@@ -51,6 +51,9 @@ namespace wsc {
         bool default_checked { false };
         // 비면 모든 작업 영역에 쓴다. 아니면 이 절대 경로(작업 영역 루트)에서만 쓴다.
         std::u8string workspace {};
+
+        // 값이 모두 같으면 같은 조건이다. 설정이 바뀌었는지(다시 판정할지)를 이 비교로 정한다.
+        [[nodiscard]] bool operator==(const user_artifact_rule&) const = default;
     };
 
     struct user_exclusion
@@ -66,6 +69,9 @@ namespace wsc {
         std::u8string workspace {};
         // 사람이 남기는 메모다("손으로 받은 SDK" 같은 것).
         std::u8string note {};
+
+        // 메모도 비교에 든다. 판정 근거에 보이기 때문이다.
+        [[nodiscard]] bool operator==(const user_exclusion&) const = default;
     };
 
     struct user_rule_set
@@ -81,6 +87,9 @@ namespace wsc {
                 && exclusions.empty()
                 && disabled_rules.empty();
         }
+
+        // 순서도 비교에 든다. 같은 곳에 맞는 조건 가운데 위에 있는 것이 이기므로 순서만 바뀌어도 판정이 달라질 수 있다.
+        [[nodiscard]] bool operator==(const user_rule_set&) const = default;
     };
 
     // 패턴이 글과 맞는지 본다. 위 user_match_kind의 문법이다. path_mode가 거짓이면 `**`도 `*`처럼 읽는다.

@@ -57,15 +57,17 @@ namespace wsc {
     [[nodiscard]] std::u8string treemap_other_owner(std::u8string_view parent_key);
 
     // 트리맵 영역 크기(논리 픽셀)로 칸을 짓는다. zoom_key가 없는 노드면 루트로 본다.
+    // measure는 칸 넓이와 칸 글의 크기가 함께 따르는 크기 기준이다(화면의 크기 기준).
     [[nodiscard]] std::shared_ptr<const treemap_model> build_treemap_model(
         const scan_result& result
         , const classification& classes
         , std::u8string_view zoom_key
         , float width
         , float height
+        , treemap_measure measure = treemap_measure::allocated
     );
 
-    // (스캔 판, 확대 노드, 크기)가 같으면 앞서 지은 모델을 그대로 돌려준다. logic thread에서만 부른다.
+    // (스캔 판, 판정, 확대 노드, 크기, 크기 기준)이 같으면 앞서 지은 모델을 그대로 돌려준다. logic thread에서만 부른다.
     class treemap_cache
     {
     public:
@@ -75,6 +77,7 @@ namespace wsc {
             , const std::u8string& zoom_key
             , float width
             , float height
+            , treemap_measure measure = treemap_measure::allocated
         );
 
         void clear() noexcept;
@@ -86,6 +89,7 @@ namespace wsc {
         std::u8string zoom_key_ {};
         float width_ { 0.0f };
         float height_ { 0.0f };
+        treemap_measure measure_ { treemap_measure::allocated };
         std::shared_ptr<const treemap_model> model_ {};
     };
 }

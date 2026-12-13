@@ -12,6 +12,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -1037,6 +1038,344 @@ namespace wsc {
             WSC_CHECK(find_verdict(without, install) == nullptr);
             // 끄면 컨테이너 하위 규칙(CM-06)이 그 자리를 이어 받는다.
             WSC_CHECK(find_verdict(without, stage) != nullptr && find_verdict(without, stage)->rule_id == u8"CM-06");
+        }
+        WSC_TEST("수동 파일 표시: 강등·기본 해제된 후보에만 서고, 마커로 확인한 C는 다른 저장소여도 서지 않는다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index debug { tree.directory(0, u8"Debug", node_flag::has_msbuild_marker | node_flag::has_handwritten_file) };
+            tree.file(debug, u8"main.cpp", 100);
+            tree.file(debug, u8"app.exe", 3000);
+            const node_index tree_root { tree.directory(0, u8"cmake-out", cmake_tree_flags | node_flag::has_handwritten_file) };
+            tree.file(tree_root, u8"config.h", 10);
+            tree.file(tree_root, u8"x.obj", 5000);
+            // 다른 저장소(lib) 안의 빌드 트리가 최상위에 .cpp를 품었다. C → 다른 저장소 소속 H지만 수동 파일 때문이 아니다.
+            const node_index lib { tree.directory(0, u8"lib", node_flag::has_git_marker | node_flag::has_cmake_lists) };
+            const node_index lib_out { tree.directory(lib, u8"out", cmake_tree_flags | node_flag::has_handwritten_file) };
+            tree.file(lib_out, u8"probe.cpp", 10);
+            tree.file(lib_out, u8"x.obj", 4000);
+            // 산출물 조건 후보 깊은 곳의 문서다. 조건 후보는 의심이 걸리면 늘 표시한다.
+            const node_index gen { tree.directory(0, u8"gen") };
+            tree.file(gen, u8"out.bin", 2000);
+            tree.file(tree.directory(gen, u8"sub"), u8"notes.md", 10);
+            // 의심이 없는 후보다.
+            const node_index vs { tree.directory(0, u8".vs") };
+            tree.file(vs, u8"Browse.VC.db", 900);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\cmake-out\\CMakeCache.txt", make_cache("C:/ws/proj", "C:/ws/proj/cmake-out"));
+            files.add(L"C:\\ws\\proj\\lib\\out\\CMakeCache.txt", make_cache("C:/ws/proj/lib", "C:/ws/proj/lib/out"));
+            classify_options options {};
+            user_artifact_rule rule {};
+            rule.id = u8"US-1";
+            rule.kind = user_match_kind::folder_name;
+            rule.pattern = u8"gen";
+            rule.grade = confidence::high;
+            rule.default_checked = true;
+            options.user_rules.rules.push_back(rule);
+            const classification output { classify(result, options, files.reader()) };
+            check_invariants(result, output, options.user_rules);
+
+            const verdict* const debug_verdict { find_verdict(output, debug) };
+            WSC_CHECK(debug_verdict != nullptr && debug_verdict->handwritten_suspect && !debug_verdict->default_checked);
+            WSC_CHECK(debug_verdict != nullptr && debug_verdict->handwritten_names == std::vector<std::u8string> { u8"main.cpp" });
+
+            const verdict* const tree_verdict { find_verdict(output, tree_root) };
+            WSC_CHECK(tree_verdict != nullptr && tree_verdict->grade == confidence::certain && tree_verdict->default_checked);
+            WSC_CHECK(tree_verdict != nullptr && !tree_verdict->handwritten_suspect);
+            // 표시는 없어도 이름은 남는다(근거와 같은 값).
+            WSC_CHECK(tree_verdict != nullptr && tree_verdict->handwritten_names == std::vector<std::u8string> { u8"config.h" });
+
+            const verdict* const foreign_verdict { find_verdict(output, lib_out) };
+            WSC_CHECK(foreign_verdict != nullptr && foreign_verdict->rule_id == u8"CM-01");
+            WSC_CHECK(foreign_verdict != nullptr && foreign_verdict->grade == confidence::high && !foreign_verdict->default_checked);
+            WSC_CHECK(foreign_verdict != nullptr && has_evidence(*foreign_verdict, u8"다른 저장소 소속"));
+            WSC_CHECK(foreign_verdict != nullptr && !foreign_verdict->handwritten_suspect);
+
+            const verdict* const gen_verdict { find_verdict(output, gen) };
+            WSC_CHECK(gen_verdict != nullptr && gen_verdict->rule_id == u8"US-1");
+            WSC_CHECK(gen_verdict != nullptr && gen_verdict->handwritten_suspect && !gen_verdict->default_checked);
+            WSC_CHECK(gen_verdict != nullptr && gen_verdict->handwritten_names == std::vector<std::u8string> { u8"sub\\notes.md" });
+
+            const verdict* const vs_verdict { find_verdict(output, vs) };
+            WSC_CHECK(vs_verdict != nullptr && !vs_verdict->handwritten_suspect && vs_verdict->handwritten_names.empty());
+
+            // "검토(M)도 처음부터 체크"를 켜고 조건 등급을 M으로 내려도 표시된 후보는 처음에 체크되지 않는다.
+            options.check_medium_by_default = true;
+            options.user_rules.rules.front().grade = confidence::medium;
+            const classification medium { classify(result, options, files.reader()) };
+            check_invariants(result, medium, options.user_rules);
+            const verdict* const medium_gen { find_verdict(medium, gen) };
+            WSC_CHECK(medium_gen != nullptr && medium_gen->grade == confidence::medium && medium_gen->handwritten_suspect && !medium_gen->default_checked);
+            const verdict* const medium_debug { find_verdict(medium, debug) };
+            WSC_CHECK(medium_debug != nullptr && medium_debug->handwritten_suspect && !medium_debug->default_checked);            // 표시가 선 후보는 기본 체크가 늘 꺼져 있다. 화면의 "기본 체크로 되돌리기"가 이것에 기댄다.
+            for (const verdict& value : output.verdicts)
+                WSC_CHECK(!(value.handwritten_suspect && value.default_checked));
+        }
+
+        WSC_TEST("짐작 양보: 산출물 조건이 이긴 CM-06·CM-07을 yielded_rule_id로 남긴다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+            const node_index build { tree.directory(0, u8"build") };
+            const node_index vs2026 { tree.directory(build, u8"vs2026", cmake_tree_flags) };
+            tree.file(vs2026, u8"CMakeCache.txt", 50);
+            const node_index other { tree.directory(build, u8"other") };
+            tree.file(other, u8"data.bin", 300);
+            const node_index install { tree.directory(0, u8"install") };
+            tree.file(install, u8"app.exe", 700);
+            const node_index plain { tree.directory(0, u8"plain") };
+            tree.file(plain, u8"data.bin", 300);
+            const scan_result result { tree.build() };
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\build\\vs2026\\CMakeCache.txt", make_cache("C:/ws/proj", "C:/ws/proj/build/vs2026", "C:/ws/proj/install"));
+
+            classify_options options {};
+            for (const std::u8string_view pattern : { std::u8string_view { u8"other" }, std::u8string_view { u8"install" }, std::u8string_view { u8"plain" } })
+            {
+                user_artifact_rule rule {};
+                rule.id = u8"US-" + std::u8string { pattern };
+                rule.kind = user_match_kind::folder_name;
+                rule.pattern = std::u8string { pattern };
+                options.user_rules.rules.push_back(std::move(rule));
+            }
+            const classification output { classify(result, options, files.reader()) };
+            WSC_CHECK(find_verdict(output, other) != nullptr && find_verdict(output, other)->yielded_rule_id == u8"CM-06");
+            WSC_CHECK(find_verdict(output, install) != nullptr && find_verdict(output, install)->yielded_rule_id == u8"CM-07");
+            WSC_CHECK(find_verdict(output, plain) != nullptr && find_verdict(output, plain)->yielded_rule_id.empty());
+            WSC_CHECK(find_verdict(output, vs2026) != nullptr && find_verdict(output, vs2026)->yielded_rule_id.empty());
+        }
+
+        WSC_TEST("열기 방식 바로잡기: 폴더 열기로 연 곳 자신이 작업 영역이면 작업 영역 하나로 판정한다")
+        {
+            // f4a fixture와 같은 모양이다: 루트 .git, third_party\luil(.git 파일) 아래 build\x 빌드 트리.
+            tree_builder tree { L"C:\\ws\\f4a" };
+            tree.set_flags(0, node_flag::has_git_marker | node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+            tree.file(tree.directory(0, u8".git"), u8"HEAD", 10);
+            const node_index third_party { tree.directory(0, u8"third_party") };
+            const node_index luil { tree.directory(third_party, u8"luil", node_flag::has_git_marker | node_flag::has_cmake_lists) };
+            tree.file(luil, u8".git", 30);
+            tree.file(luil, u8"CMakeLists.txt", 100);
+            const node_index luil_build { tree.directory(luil, u8"build") };
+            const node_index x { tree.directory(luil_build, u8"x", cmake_tree_flags) };
+            tree.file(x, u8"CMakeCache.txt", 50);
+            tree.file(tree.directory(x, u8"bin"), u8"app.exe", 4000);
+            const scan_result result { tree.build() };
+            fake_files files {};
+            files.add(L"C:\\ws\\f4a\\third_party\\luil\\build\\x\\CMakeCache.txt", make_cache("C:/ws/f4a/third_party/luil", "C:/ws/f4a/third_party/luil/build/x"));
+
+            WSC_CHECK(is_workspace_root(result, 0));
+            WSC_CHECK(is_workspace_root(result, luil));
+            WSC_CHECK(!is_workspace_root(result, third_party));
+            WSC_CHECK(!is_workspace_root(result, no_node));
+            WSC_CHECK(effective_open_mode(result, open_mode::folder_of_workspaces) == open_mode::workspace);
+            WSC_CHECK(effective_open_mode(result, open_mode::workspace) == open_mode::workspace);
+
+            // 바로잡은 방식이면 luil이 경계라 build\x는 다른 저장소 소속 H이고 기본 해제다.
+            classify_options effective {};
+            effective.mode = effective_open_mode(result, open_mode::folder_of_workspaces);
+            const classification fixed { classify(result, effective, files.reader()) };
+            WSC_CHECK(fixed.mode == open_mode::workspace);
+            const verdict* const fixed_x { find_verdict(fixed, x) };
+            WSC_CHECK(fixed_x != nullptr && fixed_x->grade == confidence::high && !fixed_x->default_checked);
+            WSC_CHECK(fixed_x != nullptr && has_evidence(*fixed_x, u8"다른 저장소 소속(luil)"));
+
+            // 바로잡지 않으면(옛 동작) luil이 따로 찾은 작업 영역이 되어 build\x가 C로 체크된다.
+            classify_options raw {};
+            raw.mode = open_mode::folder_of_workspaces;
+            const classification before { classify(result, raw, files.reader()) };
+            const verdict* const raw_x { find_verdict(before, x) };
+            WSC_CHECK(raw_x != nullptr && raw_x->grade == confidence::certain && raw_x->default_checked);
+
+            // 작업 영역 표식이 없는 폴더는 요청대로 폴더 열기다. .sln만 있어도 작업 영역이다.
+            tree_builder many { L"C:\\ws\\many" };
+            many.set_flags(many.directory(0, u8"a"), node_flag::has_cmake_lists);
+            const scan_result many_result { many.build() };
+            WSC_CHECK(effective_open_mode(many_result, open_mode::folder_of_workspaces) == open_mode::folder_of_workspaces);
+            tree_builder solution { L"C:\\ws\\sln" };
+            solution.file(0, u8"app.slnx", 10);
+            const scan_result solution_result { solution.build() };
+            WSC_CHECK(effective_open_mode(solution_result, open_mode::folder_of_workspaces) == open_mode::workspace);
+        }
+
+        WSC_TEST("미리 보기: 조건·예외가 맞는 노드와 묶음(새 후보·짐작 대신·다른 규칙이 먼저·안쪽·판정 없음)")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+            const node_index out { tree.directory(0, u8"dist") };
+            tree.file(out, u8"a.bin", 500);
+            const node_index nested { tree.directory(out, u8"dist") };
+            tree.file(nested, u8"b.bin", 100);
+            const node_index build { tree.directory(0, u8"build") };
+            const node_index build_out { tree.directory(build, u8"dist") };
+            tree.file(build_out, u8"c.bin", 300);
+            const node_index vs { tree.directory(0, u8".vs") };
+            const node_index vs_out { tree.directory(vs, u8"dist") };
+            tree.file(vs_out, u8"d.bin", 200);
+            const node_index tools { tree.directory(0, u8"tools") };
+            const node_index tools_out { tree.directory(tools, u8"dist") };
+            tree.file(tools_out, u8"e.bin", 200);
+            const node_index ex { tree.directory(0, u8"ex") };
+            const node_index ex_out { tree.directory(ex, u8"dist") };
+            tree.file(ex_out, u8"f.bin", 200);
+            const node_index sub { tree.directory(0, u8"sub") };
+            const node_index repo_out { tree.directory(sub, u8"dist", node_flag::has_git_marker) };
+            tree.file(repo_out, u8"g.bin", 200);
+            const scan_result result { tree.build() };
+
+            user_artifact_rule first {};
+            first.id = u8"US-1";
+            first.kind = user_match_kind::relative_path;
+            first.pattern = u8"tools\\dist";
+            user_artifact_rule draft {};
+            draft.id = u8"US-2";
+            draft.kind = user_match_kind::folder_name;
+            draft.pattern = u8"dist";
+            user_exclusion exclusion {};
+            exclusion.id = u8"EX-1";
+            exclusion.kind = user_match_kind::relative_path;
+            exclusion.pattern = u8"ex\\dist";
+            classify_options options {};
+            options.user_rules.rules = { first, draft };
+            options.user_rules.exclusions = { exclusion };
+            const classification output { classify(result, options, read_text_file {}) };
+            check_invariants(result, output, options.user_rules);
+
+            const std::vector<node_index> matched { user_rule_matches(result, draft, open_mode::workspace) };
+            std::vector<node_index> expected_nodes { out, nested, build_out, vs_out, tools_out, ex_out, repo_out };
+            std::sort(expected_nodes.begin(), expected_nodes.end());
+            WSC_CHECK(matched == expected_nodes);
+
+            const std::vector<rule_preview_entry> groups { group_rule_preview(output, draft.id, matched) };
+            WSC_CHECK_EQ(matched.size(), groups.size());
+            const auto group_of = [&](const node_index node) -> const rule_preview_entry*
+            {
+                for (const rule_preview_entry& entry : groups)
+                {
+                    if (entry.node == node)
+                        return &entry;
+                }
+                return nullptr;
+            };
+            const auto is = [&](const node_index node, const rule_preview_group group, const std::u8string_view rule_id, const bool inside)
+            {
+                const rule_preview_entry* const entry { group_of(node) };
+                return entry != nullptr
+                    && entry->group == group
+                    && entry->rule_id == rule_id
+                    && entry->inside == inside
+                    ;
+            };
+            WSC_CHECK(is(out, rule_preview_group::new_candidate, u8"", false));
+            WSC_CHECK(is(nested, rule_preview_group::inside_own_candidate, u8"", true));
+            WSC_CHECK(is(build_out, rule_preview_group::replaces_guess, u8"CM-06", false));
+            WSC_CHECK(is(vs_out, rule_preview_group::other_rule_first, u8"VS-03", true));
+            WSC_CHECK(is(tools_out, rule_preview_group::other_rule_first, u8"US-1", false));
+            WSC_CHECK(is(ex_out, rule_preview_group::other_rule_first, u8"EX-1", false));
+            WSC_CHECK(is(repo_out, rule_preview_group::other_rule_first, u8"PR-02", false));
+
+            // 판정이 맞춰 보기 전에 거르는 프로젝트 정의 파일은 맞지만 판정이 없다.
+            user_artifact_rule files_rule {};
+            files_rule.id = u8"US-3";
+            files_rule.kind = user_match_kind::file_name;
+            files_rule.pattern = u8"CMakeLists.txt";
+            classify_options with_files { options };
+            with_files.user_rules.rules.push_back(files_rule);
+            const classification file_output { classify(result, with_files, read_text_file {}) };
+            const std::vector<node_index> file_matches { user_rule_matches(result, files_rule, open_mode::workspace) };
+            WSC_CHECK_EQ(std::size_t { 1 }, file_matches.size());
+            const std::vector<rule_preview_entry> file_groups { group_rule_preview(file_output, files_rule.id, file_matches) };
+            WSC_CHECK(file_groups.size() == 1 && file_groups.front().group == rule_preview_group::not_judged);
+
+            // 꺼진 조건과 범위가 다른 조건은 아무것도 맞지 않는다.
+            user_artifact_rule disabled { draft };
+            disabled.enabled = false;
+            WSC_CHECK(user_rule_matches(result, disabled, open_mode::workspace).empty());
+            user_artifact_rule scoped { draft };
+            scoped.workspace = u8"C:\\ws\\elsewhere";
+            WSC_CHECK(user_rule_matches(result, scoped, open_mode::workspace).empty());
+
+            // 예외는 판정의 넓힌 맞춤을 그대로 탄다.
+            WSC_CHECK(user_exclusion_matches(result, exclusion, open_mode::workspace) == std::vector<node_index> { ex_out });
+        }
+
+        WSC_TEST("미리 보기: 폴더 열기에서는 찾은 작업 영역마다 그 루트를 기준으로 맞춘다")
+        {
+            tree_builder tree { L"C:\\ws\\many" };
+            const node_index a { tree.directory(0, u8"a", node_flag::has_cmake_lists) };
+            tree.file(a, u8"CMakeLists.txt", 100);
+            const node_index a_out { tree.directory(a, u8"out") };
+            tree.file(a_out, u8"x.bin", 100);
+            const node_index b { tree.directory(0, u8"b", node_flag::has_git_marker) };
+            const node_index b_out { tree.directory(b, u8"out") };
+            tree.file(b_out, u8"y.bin", 100);
+            // 작업 영역 밖이다. 조건은 맞지 않고 예외는 연 폴더 기준으로 맞는다.
+            const node_index loose { tree.directory(0, u8"loose") };
+            const node_index loose_out { tree.directory(loose, u8"out") };
+            tree.file(loose_out, u8"z.bin", 100);
+            const scan_result result { tree.build() };
+
+            user_artifact_rule rule {};
+            rule.id = u8"US-1";
+            rule.kind = user_match_kind::relative_path;
+            rule.pattern = u8"out";
+            WSC_CHECK((user_rule_matches(result, rule, open_mode::folder_of_workspaces) == std::vector<node_index> { a_out, b_out }));
+            rule.workspace = u8"C:\\ws\\many\\b";
+            WSC_CHECK(user_rule_matches(result, rule, open_mode::folder_of_workspaces) == std::vector<node_index> { b_out });
+
+            user_exclusion exclusion {};
+            exclusion.id = u8"EX-1";
+            exclusion.kind = user_match_kind::folder_name;
+            exclusion.pattern = u8"out";
+            WSC_CHECK((user_exclusion_matches(result, exclusion, open_mode::folder_of_workspaces) == std::vector<node_index> { a_out, b_out, loose_out }));
+        }
+
+        WSC_TEST("작업 스레드: 같은 const 스캔 결과를 여러 스레드가 함께 판정해도 결과가 같다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            for (int group { 0 }; group < 40; ++group)
+            {
+                const std::u8string name { u8"m" + std::u8string { reinterpret_cast<const char8_t*>(std::to_string(group).c_str()) } };
+                const node_index module { tree.directory(0, name) };
+                tree.file(tree.directory(module, u8"__pycache__"), u8"a.pyc", 100 + static_cast<std::uint64_t>(group));
+                tree.file(tree.directory(module, u8"gen"), u8"main.cpp", 50);
+                tree.file(tree.directory(tree.directory(module, u8"x64"), u8"Debug", node_flag::has_msbuild_marker), u8"app.exe", 300);
+            }
+            const scan_result result { tree.build() };
+            classify_options options {};
+            user_artifact_rule rule {};
+            rule.id = u8"US-1";
+            rule.kind = user_match_kind::folder_name;
+            rule.pattern = u8"gen";
+            options.user_rules.rules.push_back(rule);
+
+            const classification expected { classify(result, options, read_text_file {}) };
+            std::vector<classification> outputs(4);
+            std::vector<std::thread> workers {};
+            for (std::size_t index { 0 }; index < outputs.size(); ++index)
+            {
+                workers.emplace_back([&result, &options, &outputs, index]()
+                {
+                    outputs[index] = classify(result, options, read_text_file {});
+                });
+            }
+            for (std::thread& worker : workers)
+                worker.join();
+            for (const classification& output : outputs)
+            {
+                WSC_CHECK_EQ(expected.verdicts.size(), output.verdicts.size());
+                WSC_CHECK(expected.node_verdicts == output.node_verdicts);
+                for (std::size_t index { 0 }; index < expected.verdicts.size() && index < output.verdicts.size(); ++index)
+                {
+                    WSC_CHECK(expected.verdicts[index].rule_id == output.verdicts[index].rule_id);
+                    WSC_CHECK(expected.verdicts[index].handwritten_suspect == output.verdicts[index].handwritten_suspect);
+                }
+            }
         }
     }
 }

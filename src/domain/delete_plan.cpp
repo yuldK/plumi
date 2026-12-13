@@ -1,5 +1,7 @@
 #include "domain/delete_plan.h"
 
+#include "domain/user_rules.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <cwctype>
@@ -430,9 +432,13 @@ namespace wsc {
                     pending.item.expected_marker = marker;
                     const scan_node& unit_node { result.nodes[unit] };
                     pending.item.expected_kind = unit_node.is_directory() ? delete_item_kind::directory : delete_item_kind::file;
-                    // 마커가 없으면 판정이 위치·이름만 본 것이라 스캔 뒤 같은 자리에 다른 폴더가 와도 알 수 없다. 바로 아래 이름을 들고 간다.
+                    // 바로 아래 이름 대조(verify_children)는 패턴이나 짐작으로만 잡은 폴더에만 한다: 사용자 산출물 조건(US-*)과 마커 없는
+                    // 짐작 판정(CM-06 검토, CM-07 설치 위치 — user_rule_overrides_builtin과 같은 목록)이다. 이름 규칙(.vs·Debug·
+                    // __pycache__ 같은 것)은 도구가 늘 새 파일을 쓰는 자리라 스캔 뒤 파일 하나만 생겨도 건너뛰어 쓸모가 없었다(실측).
+                    // 종류·.git·재분석 지점 검사는 모든 항목에 그대로 한다(recycle_bin.cpp).
                     if (unit_node.is_directory()
-                        && marker.empty())
+                        && marker.empty()
+                        && needs_child_check(value.rule_id))
                     {
                         pending.item.verify_children = true;
                         pending.item.expected_children.reserve(unit_node.child_count);
@@ -494,6 +500,13 @@ namespace wsc {
             }
             return plan;
         }
+    }
+
+    bool needs_child_check(const std::u8string_view rule_id) noexcept
+    {
+        return rule_id.starts_with(u8"US-")
+            || user_rule_overrides_builtin(rule_id)
+            ;
     }
 
     delete_plan make_delete_plan(
@@ -559,5 +572,68 @@ namespace wsc {
             return u8"취소됨";
         }
         return u8"알 수 없음";
+    }
+
+    std::string_view delete_skip_reason_key(const delete_skip_reason value) noexcept
+    {
+        switch (value)
+        {
+        case delete_skip_reason::none:
+            return {};
+        case delete_skip_reason::missing:
+            return "missing";
+        case delete_skip_reason::reparse_point:
+            return "reparse_point";
+        case delete_skip_reason::outside_workspace:
+            return "outside_workspace";
+        case delete_skip_reason::marker_missing:
+            return "marker_missing";
+        case delete_skip_reason::git_appeared:
+            return "git_appeared";
+        case delete_skip_reason::kind_changed:
+            return "kind_changed";
+        case delete_skip_reason::new_child:
+            return "new_child";
+        case delete_skip_reason::other:
+            return "other";
+        }
+        return "other";
+    }
+
+    delete_skip_reason parse_delete_skip_reason(const std::string_view key) noexcept
+    {
+        if (key.empty())
+            return delete_skip_reason::none;
+        constexpr delete_skip_reason known[] {
+            delete_skip_reason::missing
+            , delete_skip_reason::reparse_point
+            , delete_skip_reason::outside_workspace
+            , delete_skip_reason::marker_missing
+            , delete_skip_reason::git_appeared
+            , delete_skip_reason::kind_changed
+            , delete_skip_reason::new_child
+        };
+        for (const delete_skip_reason value : known)
+        {
+            if (delete_skip_reason_key(value) == key)
+                return value;
+        }
+        return delete_skip_reason::other;
+    }
+
+    bool rescan_resolves(const delete_skip_reason value) noexcept
+    {
+        switch (value)
+        {
+        case delete_skip_reason::missing:
+        case delete_skip_reason::reparse_point:
+        case delete_skip_reason::marker_missing:
+        case delete_skip_reason::git_appeared:
+        case delete_skip_reason::kind_changed:
+        case delete_skip_reason::new_child:
+            return true;
+        default:
+            return false;
+        }
     }
 }
