@@ -1,14 +1,20 @@
 // Workspace Cleaner의 진입점이다. 조립과 실행뿐이다.
 //
 // 명령줄
-//   workspace-cleaner.exe [<작업 영역 폴더>] [--theme=system|light|dark] [--position=x,y]
+//   workspace-cleaner.exe [<작업 영역 폴더>] [--folder] [--settings=<설정 파일>] [--theme=system|light|dark] [--position=x,y]
 //   - 첫 위치 인자는 시작하자마자 여는 작업 영역이다. 상대 경로는 지금 폴더 기준으로 푼다.
 //     UI 자동화가 폴더 대화상자를 거치지 않고 화면을 띄우는 길이기도 하다.
-//   - --theme는 시스템 설정 대신 테마를 고정한다(시안 비교, 스크린샷).
-//   - --position은 창이 뜰 자리다(물리 픽셀).
+//   - --folder면 그 폴더를 폴더 열기(여러 작업 영역)로 연다. 없으면 작업 영역 하나로 연다.
+//   - --settings는 설정 파일 경로다. 없으면 WSC_SETTINGS_PATH, 그것도 없으면 %LOCALAPPDATA%\workspace-cleaner\settings.json이다.
+//     경로는 여기서 한 번만 정해 driver에 넘긴다. 그 아래 코드는 경로를 스스로 찾지 않는다(테스트·UIA가 사용자 설정을 건드리지 않는다).
+//   - --theme는 설정의 테마 대신 테마를 고정한다(시안 비교, 스크린샷). 설정 파일에는 쓰지 않는다.
+//   - --position은 창이 뜰 자리다(물리 픽셀). 주면 설정에 저장한 창 자리(`saved_settings::window`)를 되살리지 않는다 —
+//     luil은 저장 배치를 initial_position보다 앞세우므로, 둘 다 넣으면 명령줄 자리가 조용히 무시된다.
 
+#include "infrastructure/win32/settings_store.h"
 #include "platform/win32/resources/resource_ids.h"
 #include "presentation/cleaner_driver.h"
+#include "presentation/path_text.h"
 #include "presentation/views/app_caption.h"
 
 #include "luil/text/fonts.h"
@@ -25,10 +31,15 @@ namespace {
         wsc::cleaner_options options {};
         const auto arguments { luil::win32::command_line_arguments() };
         if (arguments.has_value() == false)
+        {
+            options.settings_path = wsc::resolve_settings_path({});
             return options;
+        }
 
         constexpr std::u8string_view theme_prefix { u8"--theme=" };
         constexpr std::u8string_view position_prefix { u8"--position=" };
+        constexpr std::u8string_view settings_prefix { u8"--settings=" };
+        std::u8string settings_override {};
         // 0번은 실행 파일 경로다.
         for (std::size_t index = 1; index < arguments->size(); ++index)
         {
@@ -37,21 +48,30 @@ namespace {
             {
                 const std::u8string_view value { std::u8string_view { argument }.substr(theme_prefix.size()) };
                 if (value == u8"light")
-                    options.theme = luil::theme_preference::light;
+                    options.theme = wsc::theme_choice::light;
                 else if (value == u8"dark")
-                    options.theme = luil::theme_preference::dark;
+                    options.theme = wsc::theme_choice::dark;
                 else
-                    options.theme = luil::theme_preference::system;
+                    options.theme = wsc::theme_choice::system;
+            }
+            else if (argument.starts_with(settings_prefix))
+            {
+                settings_override = argument.substr(settings_prefix.size());
             }
             else if (argument.starts_with(position_prefix))
             {
                 config.initial_position = luil::win32::parse_window_position(std::u8string_view { argument }.substr(position_prefix.size()));
+            }
+            else if (argument == u8"--folder")
+            {
+                options.initial_mode = wsc::open_mode::folder_of_workspaces;
             }
             else if (argument.starts_with(u8"--") == false && options.initial_workspace.empty())
             {
                 options.initial_workspace = argument;
             }
         }
+        options.settings_path = wsc::resolve_settings_path(wsc::to_wide(settings_override));
         return options;
     }
 }
@@ -80,6 +100,17 @@ int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
 
     // driver·policy·delegate는 창이 도는 동안 살아 있어야 한다.
     wsc::cleaner_driver driver { command_line_options(config) };
+    // 지난번 창 자리다. 설정은 driver가 이미 읽었으므로 그 값을 쓴다(두 번 읽지 않는다). 화면 밖·최소 크기 미달은 luil이 버린다.
+    if (const wsc::saved_window_placement& window { driver.state().settings.window }; window.valid && config.initial_position.has_value() == false)
+    {
+        config.initial_placement = luil::window_placement {
+            .x = window.x
+            , .y = window.y
+            , .width = window.width
+            , .height = window.height
+            , .maximized = window.maximized
+        };
+    }
     wsc::cleaner_policy policy {};
     wsc::cleaner_delegate delegate { &driver.relay() };
     luil::win32::window_environment environment {};

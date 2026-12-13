@@ -78,6 +78,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/app"
     presentation/app_state.h
     presentation/cleaner_driver.cpp
     presentation/cleaner_driver.h
+    presentation/commands.cpp
+    presentation/commands.h
     presentation/delete_controller.cpp
     presentation/delete_controller.h
     presentation/element_kinds.h
@@ -106,6 +108,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/detail_card.h
     presentation/views/main_view.cpp
     presentation/views/main_view.h
+    presentation/views/menu_bar_row.cpp
+    presentation/views/menu_bar_row.h
     presentation/views/node_menu.cpp
     presentation/views/node_menu.h
     presentation/views/result_card.cpp
@@ -116,6 +120,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/settings_dialog.h
     presentation/views/summary_bar.cpp
     presentation/views/summary_bar.h
+    presentation/views/toasts.cpp
+    presentation/views/toasts.h
     presentation/views/view_parts.cpp
     presentation/views/view_parts.h
     presentation/views/welcome_view.cpp

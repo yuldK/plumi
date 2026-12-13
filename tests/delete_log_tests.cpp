@@ -246,5 +246,67 @@ namespace wsc {
             WSC_CHECK(!append_delete_log(L"", delete_log_entry {}, &error));
             WSC_CHECK(!error.empty());
         }
+
+        WSC_TEST("delete log: event names are fixed ascii and a line without event is a result")
+        {
+            WSC_CHECK(delete_log_event_name(delete_log_event::plan) == u8"plan");
+            WSC_CHECK(delete_log_event_name(delete_log_event::result) == u8"result");
+            WSC_CHECK(delete_log_entry {}.event == delete_log_event::result);
+            const json document = json::parse(delete_log_line(make_delete_log_entry(L"S:\\작업", open_mode::workspace, sample_report(), fixed_time())), nullptr, false);
+            WSC_CHECK(document.is_object() && document.value("event", std::string {}) == "result");
+        }
+
+        WSC_TEST("delete log: a run writes a plan line before moving and a result line after")
+        {
+            const log_folder folder {};
+            const std::filesystem::path directory { folder.path() / L"logs" };
+
+            // 옮기기 전에 남기는 계획 줄이다. 결과(result)·오류 칸 없이 경로·크기·규칙만 있다.
+            std::vector<delete_item> planned {};
+            for (const delete_report_item& entry : sample_report())
+                planned.push_back(entry.item);
+            const delete_log_entry plan { make_delete_plan_log_entry(L"S:\\작업", open_mode::workspace, planned, fixed_time()) };
+            WSC_CHECK(plan.event == delete_log_event::plan);
+            std::u8string error {};
+            std::wstring written {};
+            WSC_CHECK(append_delete_log(directory.native(), plan, &error, &written));
+            WSC_CHECK(error.empty());
+
+            // 옮긴 뒤의 결과 줄이다. 같은 날 같은 파일에 이어 붙는다.
+            WSC_CHECK(append_delete_log(directory.native(), make_delete_log_entry(L"S:\\작업", open_mode::workspace, sample_report(), fixed_time()), &error));
+
+            const std::vector<std::string> lines { read_lines(written) };
+            WSC_CHECK_EQ(std::size_t { 2 }, lines.size());
+            if (lines.size() != 2)
+                return;
+            const json first = json::parse(lines[0], nullptr, false);
+            const json second = json::parse(lines[1], nullptr, false);
+            WSC_CHECK(first.is_object());
+            WSC_CHECK(second.is_object());
+            if (first.is_object() == false
+                || second.is_object() == false)
+                return;
+
+            WSC_CHECK(first.value("event", std::string {}) == "plan");
+            WSC_CHECK(first.value("version", 0) == 1);
+            WSC_CHECK(first.value("time", std::string {}) == "2026-12-13T05:12:30.123Z");
+            const json& items { first.at("items") };
+            WSC_CHECK_EQ(std::size_t { 6 }, items.size());
+            if (items.size() == 6)
+            {
+                WSC_CHECK(items[0].value("path", std::string {}) == plain(u8"S:\\작업\\build-100"));
+                WSC_CHECK(items[0].value("bytes", std::uint64_t { 0 }) == 100);
+                WSC_CHECK(items[0].value("rule_id", std::string {}) == "CM-01");
+                WSC_CHECK(items[0].contains("result") == false);
+                WSC_CHECK(items[3].contains("message") == false);
+            }
+            const json& totals { first.at("totals") };
+            WSC_CHECK(totals.value("items", 0) == 6);
+            WSC_CHECK(totals.value("bytes", std::uint64_t { 0 }) == 100 + 200 + 400 + 800 + 1600 + 3200);
+            WSC_CHECK(totals.contains("moved") == false);
+
+            WSC_CHECK(second.value("event", std::string {}) == "result");
+            WSC_CHECK(second.at("totals").value("moved", 0) == 2);
+        }
     }
 }

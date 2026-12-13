@@ -5,16 +5,21 @@
 // 스캔 결과·판정은 `shared_ptr<const ...>`로 들고 읽기만 한다. 체크·선택·확대처럼 사용자가 바꾸는 것은
 // 노드 인덱스가 아니라 루트 기준 상대 경로 키로 든다 — 다시 스캔해도 같은 노드를 가리킨다.
 
+#include "application/saved_settings.h"
 #include "domain/artifact_model.h"
 #include "domain/delete_plan.h"
 #include "domain/scan_model.h"
 
 #include "luil/app/file_dialog.h"
+#include "luil/text/text_edit.h"
 #include "luil/theme/appearance.h"
+#include "luil/ui/menu_bar_element.h"
 #include "luil/ui/severity.h"
+#include "luil/ui/ui_interaction.h"
 #include "luil/ui/virtual_list_element.h"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -55,6 +60,8 @@ namespace wsc {
         confidence grade { confidence::needs_ai };
         regen_cost cost { regen_cost::r1_rebuild };
         display_class kind { display_class::other };
+        // 판정한 규칙 ID다(CM-01, US-1, EX-2, PR-02). 표의 규칙 열과 정렬이 쓴다.
+        std::u8string rule_id {};
         // 보호(P)·삭제 단위 없음은 체크할 수 없다.
         bool checkable { false };
     };
@@ -93,20 +100,44 @@ namespace wsc {
         confirm_delete,
         // S4 삭제 중
         deleting,
-        // S7 설정
+        // S7 설정(v0.1 화면. v0.2 화면은 다음 단계가 붙인다)
         settings,
     };
 
-    // 사용자가 고르는 설정이다. v0.1은 메모리에만 둔다.
-    struct app_settings
+    // 알림(토스트)의 동작 단추가 하는 일이다. 단추를 누르면 `toast_action_intent`가 알림 id로 오고 driver가 이 값으로 가른다.
+    enum class toast_action : std::uint8_t
     {
-        // M(검토) 후보를 처음부터 고른다.
-        bool check_medium { false };
-        // R2(다시 받기) 후보를 처음부터 고른다.
-        bool check_redownload { false };
-        luil::theme_preference theme { luil::theme_preference::system };
+        none,
+        // 기본 규칙 켜고 끄기를 되돌린다(`rules_undo`).
+        undo_builtin_rules,
+        // 설정을 다시 저장한다.
+        retry_save,
+        // 최근 목록에서 그 경로를 뺀다(폴더를 찾을 수 없는 최근 항목). 경로는 알림의 `target`이다.
+        forget_recent,
+    };
 
-        [[nodiscard]] bool operator==(const app_settings&) const = default;
+    // 화면 아래 가운데에 잠깐 뜨는 알림이다. 목록에서 지우는 것은 driver의 tick이다(luil은 흐리게만 한다).
+    struct app_toast
+    {
+        std::uint64_t id { 0 };
+        std::u8string text {};
+        luil::ui_severity severity { luil::ui_severity::info };
+        // 단추 글은 폭 64(`toast_action_width`)에 들게 한글 네 글자까지다.
+        std::u8string action_label {};
+        toast_action action { toast_action::none };
+        // 동작이 가리키는 것이다(`forget_recent`의 경로). 그 밖의 동작은 비어 있다.
+        std::u8string target {};
+        std::chrono::steady_clock::time_point shown_at {};
+        std::chrono::milliseconds duration { 3000 };
+    };
+
+    // 기본 규칙을 켜고 끄기 전의 값이다. 알림의 "되돌리기"가 이것을 되살린다.
+    struct rules_undo
+    {
+        std::uint64_t toast { 0 };
+        std::vector<std::u8string> disabled_rules {};
+        std::set<std::u8string> checked {};
+        std::set<std::u8string> manual_checks {};
     };
 
     // 확인 대화상자의 표 한 줄이다(삭제 계획의 항목).
@@ -175,38 +206,79 @@ namespace wsc {
         // 연 작업 영역의 절대 경로와 마지막 이름이다.
         std::u8string workspace_path {};
         std::u8string workspace_name {};
+        // 연 방식이다. folder_of_workspaces면 workspace_path는 여러 작업 영역을 담은 폴더다(판정·삭제 기록이 이 값을 쓴다).
+        open_mode mode { open_mode::workspace };
+
+        // 시작 화면의 최근 목록이다. 키보드 커서가 선 항목의 경로와 목록의 흘러간 양이다.
+        std::u8string recent_cursor {};
+        float recent_scroll { 0.0f };
+        // 폴더를 찾을 수 없는 최근 항목의 경로다(`recent_workspace::path` 그대로). 시작 화면에 들어갈 때 한 번만 디스크를
+        // 본다 — frame마다 보지 않는다. 그 사이 폴더가 생기거나 사라져도 다음에 시작 화면에 들어올 때까지 그대로다.
+        std::set<std::u8string> missing_recents {};
 
         std::shared_ptr<const scan_result> result {};
         std::shared_ptr<const classification> classes {};
         // 표 모델이다. frame마다 복사하지 않도록 공유 vector로 넘긴다.
         std::shared_ptr<const std::vector<artifact_row>> rows {};
+        // 표에 보이는 행이다(검색·분류 강조·보호 행 숨기기로 거르고 정렬한 것, `build_visible_items`). 거르기·정렬이 바뀔 때만 다시 짓는다.
         std::shared_ptr<const std::vector<luil::virtual_list_item>> row_items {};
 
         // 체크한 판정의 키(상대 경로)다.
         std::set<std::u8string> checked {};
+        // 사용자가 손으로 체크를 바꾼 키다. 다시 판정할 때 판정이 그대로인 이 키의 체크만 지킨다(`carry_checks`).
+        std::set<std::u8string> manual_checks {};
         // 고른 노드의 키다. 비어 있으면 루트다.
         std::u8string selected {};
         // 확대 노드의 키다. 비어 있으면 루트다.
         std::u8string zoom {};
+        // 확대 기록이다(뒤로·앞으로). 뒤 끝이 가장 최근이다. 실행하는 동안만 기억한다.
+        std::vector<std::u8string> zoom_back {};
+        std::vector<std::u8string> zoom_forward {};
+        // 분류 강조다. 비트 n이 display_class n이다. 0이면 강조하지 않는다. 범례 칩·표 거르기·보기 ▸ 분류 강조가 이 값 하나를 쓴다.
+        std::uint8_t highlight { 0 };
 
-        float panel_width { 420.0f };
         float table_scroll { 0.0f };
+
+        // 표 머리 막대의 검색 칸이다(편집 초안과 IME 조합).
+        luil::text::text_edit_state search {};
+        std::optional<luil::text_composition_event> search_composition {};
+        // 초점 요청의 번호다(찾기 Ctrl+F → 검색 칸, 명령 찾기 → 팔레트 칸). 바뀔 때만 새 요청이다.
+        std::uint64_t focus_revision { 0 };
+        std::u8string focus_target {};
 
         scan_view_progress progress {};
         workspace_totals totals {};
         std::vector<workspace_notice> notices {};
+        // 마지막으로 스캔을 마친 때와 걸린 시간이다. 메뉴 막대 줄의 "N분 전 스캔"이 쓴다.
+        std::optional<std::chrono::system_clock::time_point> last_scan_time {};
+        std::chrono::milliseconds last_scan_duration { 0 };
 
         // 띄울 폴더 선택 대화상자다. 결과가 오면 비운다.
         std::optional<luil::file_dialog_request> file_dialog {};
-        luil::theme_preference theme { luil::theme_preference::system };
 
         // 작업 영역이 고정 드라이브 위에 있다. 아니면 휴지통 단추를 끈다(spec 3.2).
         bool fixed_drive { true };
 
         modal_kind modal { modal_kind::none };
-        app_settings settings {};
-        // 설정 대화상자에서 고치는 중인 값이다. "저장"에서만 settings로 옮긴다.
-        app_settings settings_draft {};
+        // 껐다 켜도 남는 설정이다. 테마·크기 기준·기본 체크·보호 행 숨기기·패널 폭·정렬·사용자 규칙을 모두 이 값 하나가 든다.
+        saved_settings settings {};
+        // 설정 대화상자(v0.1)에서 고치는 중인 값이다. "저장"에서만 settings로 옮긴다.
+        saved_settings settings_draft {};
+        // 명령줄 --theme다. 있으면 설정의 테마 대신 쓰고 저장하지 않는다. 메뉴로 테마를 고르면 풀린다.
+        std::optional<theme_choice> theme_override {};
+
+        // 메뉴 막대다. 열린 하위 메뉴의 키는 submenu다(빈 값이면 닫혔다).
+        luil::menu_bar_state menu_bar {};
+        std::u8string menu_bar_submenu {};
+        // 명령 찾기(팔레트)다.
+        bool palette_open { false };
+        luil::text::text_edit_state palette_query {};
+        std::optional<luil::text_composition_event> palette_composition {};
+
+        std::vector<app_toast> toasts {};
+        std::uint64_t toast_serial { 0 };
+        // 기본 규칙 켜고 끄기의 되돌리기다. 알림 하나에 하나다.
+        std::vector<rules_undo> rule_undos {};
         std::optional<delete_confirm_view> confirm {};
         delete_running_view deleting {};
         // 마지막 정리 결과다. 닫기 전까지 오른쪽 패널에 결과 카드와 정보 막대로 남는다.
@@ -217,4 +289,36 @@ namespace wsc {
         std::u8string tooltip_tile {};
         std::optional<node_menu_state> menu {};
     };
+
+    [[nodiscard]] constexpr luil::theme_preference to_theme_preference(const theme_choice value) noexcept
+    {
+        switch (value)
+        {
+        case theme_choice::light:
+            return luil::theme_preference::light;
+        case theme_choice::dark:
+            return luil::theme_preference::dark;
+        case theme_choice::system:
+            return luil::theme_preference::system;
+        }
+        return luil::theme_preference::system;
+    }
+
+    // 화면이 쓰는 테마다. 명령줄 --theme가 설정보다 앞선다.
+    [[nodiscard]] inline theme_choice effective_theme(const app_state& state) noexcept
+    {
+        return state.theme_override.value_or(state.settings.theme);
+    }
+
+    // 분류 강조 비트다.
+    [[nodiscard]] constexpr std::uint8_t highlight_bit(const display_class value) noexcept
+    {
+        return static_cast<std::uint8_t>(1U << static_cast<unsigned>(value));
+    }
+
+    // 강조 중이면 그 분류만 참이다. 강조하지 않으면 모두 참이다.
+    [[nodiscard]] constexpr bool highlight_shows(const std::uint8_t highlight, const display_class value) noexcept
+    {
+        return highlight == 0 || (highlight & highlight_bit(value)) != 0;
+    }
 }

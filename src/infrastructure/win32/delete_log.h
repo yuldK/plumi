@@ -6,19 +6,27 @@
 // `--settings=`·WSC_SETTINGS_PATH로 설정을 옮기면 로그도 따라간다(테스트·자동 검증이 사용자 폴더를 건드리지 않는다).
 // 파일 이름의 날짜는 UTC다. 줄 안의 시각과 같은 기준이어야 하루치 파일에 그 날짜 줄만 모인다.
 //
-// 한 줄이 삭제 실행 한 번이다. 줄은 `\n`까지 WriteFile 한 번으로 덧붙이고 바로 디스크로 내린다
-// (중간에 앱이 죽어도 앞 줄은 온전하다). 줄 형식(키 순서 그대로):
+// 삭제 실행 한 번이 두 줄이다(spec 7장 10). 휴지통으로 옮기기 **직전**에 계획 줄(`"event":"plan"`)을, 끝난 뒤
+// 결과 줄(`"event":"result"`)을 쓴다. 앱이 도중에 죽어도 무엇을 지우려 했는지가 계획 줄로 남는다. 줄은 `\n`까지
+// WriteFile 한 번으로 덧붙이고 바로 디스크로 내린다(중간에 앱이 죽어도 앞 줄은 온전하다). 줄 형식(키 순서 그대로):
 //
 //   {"version":1,
+//    "event":"plan" | "result",
 //    "time":"2026-12-13T05:12:30.123Z",           // UTC ISO 8601, 밀리초까지
 //    "workspace":"S:\\Lusain\\cyella",             // 연 폴더(절대 경로, UTF-8)
 //    "mode":"workspace" | "folder_of_workspaces",
+//    계획 줄:
+//    "items":[{"path":"…", "bytes":123, "rule_id":"CM-01"}],
+//    "totals":{"items":N, "bytes":B}}
+//    결과 줄:
 //    "items":[{"path":"…", "bytes":123, "rule_id":"CM-01",
 //              "result":"moved" | "permanent" | "failed" | "skipped" | "cancelled",
 //              "hresult":0, "win32_error":0, "message":"…"}],
 //    "totals":{"items":N, "bytes":B,
 //              "moved":n, "moved_bytes":b, "permanent":n, "permanent_bytes":b,
 //              "failed":n, "skipped":n, "cancelled":n}}
+//
+// "event"가 없는 줄(이 키를 더하기 전의 기록)은 결과 줄이다. 읽는 쪽은 없으면 "result"로 본다.
 //
 // result는 delete_outcome과 일대일이다(recycled → moved, permanent_fallback → permanent,
 // skipped_revalidation → skipped). 화면 이름(delete_outcome_name)은 바뀔 수 있어 로그에는 고정 ASCII 이름을 쓴다.
@@ -47,15 +55,26 @@ namespace wsc {
         std::u8string message {};
     };
 
+    // 줄의 종류다. 계획 줄은 항목의 경로·크기·규칙만 쓰고 결과 칸을 쓰지 않는다.
+    enum class delete_log_event : std::uint8_t
+    {
+        plan,
+        result,
+    };
+
     struct delete_log_entry
     {
-        // 실행을 마친 때다. 기본값(epoch)이면 append_delete_log가 지금 시각으로 채운다.
+        delete_log_event event { delete_log_event::result };
+        // 계획 줄은 옮기기 직전, 결과 줄은 실행을 마친 때다. 기본값(epoch)이면 append_delete_log가 지금 시각으로 채운다.
         std::chrono::system_clock::time_point time {};
         // 연 폴더다. folder_of_workspaces면 찾은 작업 영역이 아니라 연 폴더 자신이다.
         std::u8string workspace {};
         open_mode mode { open_mode::workspace };
         std::vector<delete_log_item> items {};
     };
+
+    // 줄 종류의 이름이다("plan", "result").
+    [[nodiscard]] std::u8string_view delete_log_event_name(delete_log_event value) noexcept;
 
     // 로그의 result 이름이다("moved", "permanent", "failed", "skipped", "cancelled").
     [[nodiscard]] std::u8string_view delete_log_result_name(delete_outcome value) noexcept;
@@ -65,6 +84,14 @@ namespace wsc {
         std::wstring_view workspace_root
         , open_mode mode
         , const std::vector<delete_report_item>& report
+        , std::chrono::system_clock::time_point time = std::chrono::system_clock::now()
+    );
+
+    // 옮기기 직전의 계획을 계획 줄로 옮긴다. 항목의 결과 칸은 쓰이지 않는다.
+    [[nodiscard]] delete_log_entry make_delete_plan_log_entry(
+        std::wstring_view workspace_root
+        , open_mode mode
+        , const std::vector<delete_item>& items
         , std::chrono::system_clock::time_point time = std::chrono::system_clock::now()
     );
 

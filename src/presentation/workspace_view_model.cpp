@@ -1,6 +1,7 @@
 #include "presentation/workspace_view_model.h"
 
 #include "domain/delete_plan.h"
+#include "presentation/intents.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -41,7 +42,7 @@ namespace wsc {
         }
     }
 
-    std::vector<artifact_row> build_artifact_rows(const scan_result& result, const classification& classes)
+    std::vector<artifact_row> build_artifact_rows(const scan_result& result, const classification& classes, const size_basis basis)
     {
         std::vector<artifact_row> rows {};
         rows.reserve(classes.verdicts.size());
@@ -56,7 +57,8 @@ namespace wsc {
             row.label = row_label(row.key, value);
             row.verdict_index = index;
             row.node = value.node;
-            row.bytes = result.nodes[value.node].allocated_bytes;
+            row.bytes = node_bytes(result.nodes[value.node], basis);
+            row.rule_id = value.rule_id;
             row.grade = value.grade;
             row.cost = value.contains_redownload && value.cost < regen_cost::r2_redownload ? regen_cost::r2_redownload : value.cost;
             row.kind = display_class_of(value);
@@ -100,13 +102,14 @@ namespace wsc {
         , const classification& classes
         , const std::vector<artifact_row>& rows
         , const std::set<std::u8string>& checked
+        , const size_basis basis
     )
     {
         workspace_totals totals {};
         if (result.nodes.empty())
             return totals;
 
-        totals.total_bytes = result.root().allocated_bytes;
+        totals.total_bytes = node_bytes(result.root(), basis);
         totals.total_files = result.root().file_count;
 
         // 판정은 서로 품을 수 있다(서브모듈 경계 안의 의존성 캐시). 판정 크기를 더하면 두 번 세므로,
@@ -116,10 +119,10 @@ namespace wsc {
             for (std::size_t index = 0; index < result.nodes.size(); ++index)
             {
                 const scan_node& node { result.nodes[index] };
-                std::uint64_t own { node.allocated_bytes };
+                std::uint64_t own { node_bytes(node, basis) };
                 for (std::uint32_t position = 0; position < node.child_count; ++position)
                 {
-                    const std::uint64_t child { result.nodes[result.child(node, position)].allocated_bytes };
+                    const std::uint64_t child { node_bytes(result.nodes[result.child(node, position)], basis) };
                     own = own > child ? own - child : 0;
                 }
                 totals.class_bytes[class_slot(classes.node_classes[index])] += own;
@@ -144,7 +147,14 @@ namespace wsc {
         }
         // 선택은 삭제 계획으로 센다. 겹친 항목·걸러 낸 경로가 빠져 확인 대화상자의 수치와 같다.
         const delete_plan plan { make_delete_plan(result, classes, checked_verdicts) };
+        // 크기 기준이 할당 크기면 계획의 합계 그대로다. 논리 크기면 같은 항목을 논리 크기로 다시 센다.
         totals.selected_bytes = plan.total_bytes;
+        if (basis == size_basis::logical)
+        {
+            totals.selected_bytes = 0;
+            for (const delete_item& item : plan.items)
+                totals.selected_bytes += item.node < result.nodes.size() ? result.nodes[item.node].logical_bytes : item.allocated_bytes;
+        }
         totals.selected_count = plan.items.size();
         return totals;
     }
@@ -157,5 +167,135 @@ namespace wsc {
                 return &row;
         }
         return nullptr;
+    }
+
+    std::u8string search_query(const app_state& state)
+    {
+        const luil::text_input_view view { luil::make_text_input_view(state.search, state.search_composition, target_search) };
+        return std::u8string { view.displayed_text() };
+    }
+
+    bool row_matches_search(const artifact_row& row, const std::u8string_view query)
+    {
+        if (query.empty())
+            return true;
+        const auto fold = [](const char8_t value)
+        {
+            return value >= u8'A' && value <= u8'Z' ? static_cast<char8_t>(value - u8'A' + u8'a') : value;
+        };
+        // 이름(label)에 경로와 보호 이유가 함께 든다. 바이트 단위로 접어 맞춘다 — 한글은 대소문자가 없어 그대로 맞는다.
+        const std::u8string& text { row.label };
+        if (query.size() > text.size())
+            return false;
+        for (std::size_t start = 0; start + query.size() <= text.size(); ++start)
+        {
+            std::size_t matched { 0 };
+            while (matched < query.size() && fold(text[start + matched]) == fold(query[matched]))
+                ++matched;
+            if (matched == query.size())
+                return true;
+        }
+        return false;
+    }
+
+    bool row_visible(const app_state& state, const artifact_row& row)
+    {
+        if (state.settings.hide_protected_rows && row.grade == confidence::protected_)
+            return false;
+        if (highlight_shows(state.highlight, row.kind) == false)
+            return false;
+        return row_matches_search(row, search_query(state));
+    }
+
+    std::vector<luil::virtual_list_item> build_visible_items(const app_state& state)
+    {
+        std::vector<luil::virtual_list_item> items {};
+        if (state.rows == nullptr)
+            return items;
+
+        const std::u8string query { search_query(state) };
+        std::vector<const artifact_row*> visible {};
+        visible.reserve(state.rows->size());
+        for (const artifact_row& row : *state.rows)
+        {
+            if (state.settings.hide_protected_rows && row.grade == confidence::protected_)
+                continue;
+            if (highlight_shows(state.highlight, row.kind) == false)
+                continue;
+            if (row_matches_search(row, query) == false)
+                continue;
+            visible.push_back(&row);
+        }
+
+        const std::u8string& column { state.settings.sort_column };
+        const bool descending { state.settings.sort_descending };
+        // 모르는 열 키는 크기로 읽는다(saved_settings 주석).
+        const auto compare = [&column](const artifact_row& left, const artifact_row& right) -> int
+        {
+            if (column == u8"name")
+                return left.key < right.key ? -1 : (right.key < left.key ? 1 : 0);
+            if (column == u8"grade")
+                return static_cast<int>(right.grade) - static_cast<int>(left.grade);
+            if (column == u8"cost")
+                return static_cast<int>(left.cost) - static_cast<int>(right.cost);
+            if (column == u8"rule")
+                return left.rule_id < right.rule_id ? -1 : (right.rule_id < left.rule_id ? 1 : 0);
+            return left.bytes < right.bytes ? -1 : (right.bytes < left.bytes ? 1 : 0);
+        };
+        std::ranges::stable_sort(visible, [&](const artifact_row* left, const artifact_row* right)
+        {
+            // 보호 행은 정렬과 상관없이 맨 아래 묶음이다(docs/design.md 산출물 표).
+            if (left->checkable != right->checkable)
+                return left->checkable;
+            const int order { compare(*left, *right) };
+            if (order != 0)
+                return descending ? order > 0 : order < 0;
+            return left->bytes > right->bytes;
+        });
+
+        items.reserve(visible.size());
+        for (const artifact_row* row : visible)
+            items.push_back(luil::virtual_list_item { .key = row->key, .label = row->label });
+        return items;
+    }
+
+    carried_checks carry_checks(
+        const std::vector<artifact_row>& before_rows
+        , const classification& before
+        , const std::set<std::u8string>& checked
+        , const std::set<std::u8string>& manual
+        , const std::vector<artifact_row>& after_rows
+        , const classification& after
+    )
+    {
+        carried_checks carried {};
+        for (const artifact_row& row : after_rows)
+        {
+            if (row.checkable == false)
+                continue;
+            const verdict& now { after.verdicts[row.verdict_index] };
+            const artifact_row* const old_row { find_row(before_rows, row.key) };
+            bool same { false };
+            if (old_row != nullptr
+                && old_row->checkable
+                && old_row->verdict_index < before.verdicts.size())
+            {
+                const verdict& then { before.verdicts[old_row->verdict_index] };
+                same = then.node == now.node
+                    && then.rule_id == now.rule_id
+                    && then.unit == now.unit
+                    && then.split_units == now.split_units;
+            }
+            if (same && manual.contains(row.key))
+            {
+                carried.manual.insert(row.key);
+                if (checked.contains(row.key))
+                    carried.checked.insert(row.key);
+                continue;
+            }
+            if (now.default_checked)
+                carried.checked.insert(row.key);
+        }
+        return carried;
     }
 }

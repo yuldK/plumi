@@ -256,7 +256,19 @@ namespace wsc {
                 std::u8string text { display_class_name(kind) };
                 if (kind != display_class::other)
                     text += u8" " + (ready ? format_bytes(state.totals.class_bytes[static_cast<std::size_t>(kind)]) : std::u8string { u8"—" });
-                row->add_fit(std::make_unique<legend_item>(u8"legend-" + std::u8string { display_class_name(kind) }, kind, std::move(text)));
+                // 칩을 누르면 그 분류만 강조하고(다시 누르면 푼다), Ctrl+누르기는 강조 묶음에 더하고 뺀다.
+                // 보기 ▸ 분류 강조와 같은 값(`app_state::highlight`) 하나를 쓴다. 칩 모양은 강조 여부만 바꾼다.
+                legend_state chip {};
+                if (ready && state.modal == modal_kind::none)
+                {
+                    chip.action = [kind](const luil::ui_action_context& context) -> std::vector<luil::input_action>
+                    {
+                        return { luil::make_app_action(legend_click_intent { kind, context.control }) };
+                    };
+                }
+                chip.highlighted = state.highlight != 0 && highlight_shows(state.highlight, kind);
+                chip.dimmed = state.highlight != 0 && highlight_shows(state.highlight, kind) == false;
+                row->add_fit(std::make_unique<legend_item>(u8"legend-" + std::u8string { display_class_name(kind) }, kind, std::move(text), std::move(chip)));
             }
             return row;
         }
@@ -355,11 +367,16 @@ namespace wsc {
                 content->add_flexible(make_treemap_area(state, std::move(treemap)));
             else
                 content->add_flexible(build_scanning_area(state));
+            // 보기 ▸ 오른쪽 패널(Ctrl+B)로 접으면 트리맵이 창 폭을 다 쓴다.
+            if (state.settings.panel_visible == false)
+                return content;
 
             luil::split_handle_config split {};
             split.axis = luil::split_axis::horizontal;
             split.grows = luil::split_grows::toward_start;
             split.resize = [](const float delta) { return luil::make_app_action(panel_resize_intent { delta }); };
+            // 폭은 끌기가 끝날 때만 저장한다. 끄는 동안 frame마다 설정 파일을 쓰지 않는다.
+            split.finish = [] { return luil::make_app_action(panel_resize_finished_intent {}); };
             split.resting_divider = true;
             auto handle { std::make_unique<luil::split_handle_element>(luil::ui_element_id { kind_layout, u8"panel-split" }, std::move(split)) };
             handle->set_access_name(u8"오른쪽 패널 폭");
@@ -404,14 +421,14 @@ namespace wsc {
 
     luil::size_f treemap_area_size(const app_state& state, const float width, const float height, const float scale)
     {
-        const float panel_width { clamp_panel_width(state.panel_width, width) };
+        const float side_width { state.settings.panel_visible ? clamp_panel_width(state.settings.panel_width, width) + split_width : 0.0f };
         float notices_height { 0.0f };
         const luil::measure_context measure { .scale = scale };
         for (const workspace_notice& notice : workspace_notices(state))
             notices_height += luil::info_bar_element::measure(make_notice_config(notice), measure, width).height;
         const float content_height { height - navigation_height - notices_height - summary_bar_height };
         return {
-            std::max(0.0f, width - panel_width - split_width - treemap_margin * 2.0f)
+            std::max(0.0f, width - side_width - treemap_margin * 2.0f)
             , std::max(0.0f, content_height - treemap_margin * 2.0f)
         };
     }
@@ -423,7 +440,7 @@ namespace wsc {
         , std::shared_ptr<const treemap_model> treemap
     )
     {
-        const float panel_width { clamp_panel_width(state.panel_width, width) };
+        const float panel_width { clamp_panel_width(state.settings.panel_width, width) };
         auto column { make_column(u8"workspace", 0.0f) };
         column->add(make_navigation(state), navigation_height);
         // 트리맵 배치 캐시가 같은 높이를 보도록 잰 높이를 그대로 고정 길이로 담는다(`treemap_area_size`).
@@ -436,15 +453,9 @@ namespace wsc {
         }
         column->add_flexible(make_content(state, panel_width, std::move(treemap)));
         column->add(build_summary_bar(state), summary_bar_height);
-        // Backspace = 상위 폴더로(spec 3.1). 초점이 트리맵 칸이든 표든 작업 영역 안이면 받는다.
-        const bool can_navigate { state.stage == app_stage::main && state.modal == modal_kind::none && state.zoom.empty() == false };
-        column->set_key_handler([can_navigate](const luil::key_pressed_event& event) -> std::optional<std::vector<luil::input_action>>
-            {
-                if (event.key != luil::key_code::backspace || event.control || event.alt || event.shift || can_navigate == false)
-                    return std::nullopt;
-                return std::vector<luil::input_action> { luil::make_app_action(navigate_up_intent {}) };
-            }
-        );
+        // 작업 영역을 연 뒤에도 폴더를 끌어 놓으면 그곳을 연다(시작 화면과 같은 판별).
+        column->set_drop_target(make_folder_drop_target());
+        // Backspace(위로)는 명령 표의 "위로"가 둘째 단축키로 받는다(presentation/commands.h). 여기서 따로 잡지 않는다.
         return column;
     }
 }

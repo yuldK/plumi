@@ -21,4 +21,6 @@ namespace wsc {
     // 크기 지도(트리맵) 컨테이너와 그 칸이다. 칸의 owner는 노드의 상대 경로 키다("기타" 칸은 부모 키 + `|+`).
     inline constexpr luil::ui_element_kind kind_treemap { luil::application_element_kind(7) };
     inline constexpr luil::ui_element_kind kind_tile { luil::application_element_kind(8) };
+    // 표 머리 막대의 검색 칸이다. 정책의 `text_target_of`가 이 kind를 `target_search`로 옮긴다.
+    inline constexpr luil::ui_element_kind kind_search_input { luil::application_element_kind(9) };
 }

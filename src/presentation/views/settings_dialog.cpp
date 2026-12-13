@@ -40,27 +40,27 @@ namespace wsc {
         constexpr std::u8string_view theme_light { u8"light" };
         constexpr std::u8string_view theme_dark { u8"dark" };
 
-        [[nodiscard]] std::u8string theme_value(const luil::theme_preference theme)
+        [[nodiscard]] std::u8string theme_value(const theme_choice theme)
         {
             switch (theme)
             {
-            case luil::theme_preference::light:
+            case theme_choice::light:
                 return std::u8string { theme_light };
-            case luil::theme_preference::dark:
+            case theme_choice::dark:
                 return std::u8string { theme_dark };
-            case luil::theme_preference::system:
+            case theme_choice::system:
                 break;
             }
             return std::u8string { theme_system };
         }
 
-        [[nodiscard]] luil::theme_preference theme_from(const std::u8string& value)
+        [[nodiscard]] theme_choice theme_from(const std::u8string& value)
         {
             if (value == theme_light)
-                return luil::theme_preference::light;
+                return theme_choice::light;
             if (value == theme_dark)
-                return luil::theme_preference::dark;
-            return luil::theme_preference::system;
+                return theme_choice::dark;
+            return theme_choice::system;
         }
 
         // 쌓은 높이를 함께 센다. modal_host는 내용 높이를 받아야 판을 세운다.
@@ -158,7 +158,7 @@ namespace wsc {
 
     std::unique_ptr<luil::ui_element> build_settings_dialog(const app_state& state, const float width, const float height)
     {
-        const app_settings& draft { state.settings_draft };
+        const saved_settings& draft { state.settings_draft };
 
         luil::modal_host_config config {};
         config.owner = u8"settings";
@@ -166,7 +166,7 @@ namespace wsc {
         config.outside = luil::make_message_action(close_settings_intent { false });
         config.dismiss = luil::make_message_action(close_settings_intent { false });
         config.focus_entry = { luil::ui_element_kind::check, u8"settings-medium" };
-        config.focus_return = { luil::ui_element_kind::caption_app_button, u8"caption-settings" };
+        config.focus_return = { kind_button, u8"tool-settings" };
         luil::panel_config surface {};
         surface.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
         surface.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
@@ -206,11 +206,11 @@ namespace wsc {
         theme_row->add_fit(std::make_unique<luil::choice_group_element>(std::move(theme)));
         theme_row->add_flexible_gap();
         body.add(std::move(theme_row), std::max(theme_height, field_row_height));
-        // 크기 기준은 v0.1에서 할당 크기로 고정이다(spec S7). 자리와 이유만 보인다.
+        // 크기 기준은 보기 ▸ 크기 기준에서 바꾼다. v0.2 설정 화면이 서기 전까지 이 대화상자는 지금 값과 자리만 보인다.
         auto size_row { make_row(u8"settings-size-row", 8.0f) };
         size_row->add(make_label(u8"settings-size-label", u8"크기 기준", 12.0f, luil::label_color_role::dim), field_label_width - 8.0f);
-        size_row->add_fit(make_label(u8"settings-size-value", u8"할당 크기", 12.0f, luil::label_color_role::dim));
-        size_row->add_fit(next_version_badge(u8"settings-size-badge"));
+        size_row->add_fit(make_label(u8"settings-size-value", draft.basis == size_basis::logical ? u8"논리 크기" : u8"할당 크기", 12.0f, luil::label_color_role::dim));
+        size_row->add_fit(make_label(u8"settings-size-hint", u8"보기 ▸ 크기 기준에서 바꿉니다", 11.0f, luil::label_color_role::dim));
         size_row->add_flexible_gap();
         body.add(std::move(size_row), field_row_height);
         body.gap(section_gap);
@@ -222,17 +222,17 @@ namespace wsc {
         luil::check_config medium {};
         medium.owner = u8"settings-medium";
         medium.label = u8"중간(M) 항목도 기본으로 고르기";
-        medium.checked = draft.check_medium;
+        medium.checked = draft.check_medium_by_default;
         medium.toggle = luil::make_message_action(settings_toggle_medium_intent {});
         body.add(std::make_unique<luil::check_element>(std::move(medium)), luil::check_row_height);
         body.gap(row_gap);
         luil::check_config redownload {};
         redownload.owner = u8"settings-redownload";
         redownload.label = u8"다시 받아야 하는(R2) 항목도 기본으로 고르기";
-        redownload.checked = draft.check_redownload;
+        redownload.checked = draft.check_redownload_by_default;
         redownload.toggle = luil::make_message_action(settings_toggle_redownload_intent {});
         body.add(std::make_unique<luil::check_element>(std::move(redownload)), luil::check_row_height);
-        body.add(make_label(u8"settings-judgment-hint", u8"바꾸면 지금 결과를 다시 분류하고 체크를 새 기본값으로 되돌립니다.", 11.0f, luil::label_color_role::dim), hint_height);
+        body.add(make_label(u8"settings-judgment-hint", u8"바꾸면 지금 결과를 다시 판정합니다. 손으로 바꾼 체크는 그대로 둡니다.", 11.0f, luil::label_color_role::dim), hint_height);
         body.gap(section_gap);
         body.add(section_rule(u8"settings-rule-judgment"), section_rule_height);
         body.gap(section_gap);
@@ -265,7 +265,7 @@ namespace wsc {
         // 정보
         body.add(section_title(u8"settings-about-title", u8"정보"), section_title_height);
         body.add(make_label(u8"settings-version", u8"판 " + std::u8string { version_text.begin(), version_text.end() }, 12.0f), 18.0f);
-        body.add(make_label(u8"settings-about-hint", u8"설정은 이 실행 동안만 유지합니다.", 11.0f, luil::label_color_role::dim), hint_height);
+        body.add(make_label(u8"settings-about-hint", u8"설정은 설정 파일에 저장합니다.", 11.0f, luil::label_color_role::dim), hint_height);
 
         const float body_height { body.height() + dialog_padding_y * 2.0f };
         outer->add(body.take(), body_height);

@@ -8,6 +8,8 @@
 
 #include "luil/generated/codicons.h"
 #include "luil/ui/check_element.h"
+#include "luil/ui/dialog_elements.h"
+#include "luil/ui/ui_interaction.h"
 #include "luil/ui/panel_element.h"
 #include "luil/ui/table_element.h"
 
@@ -31,20 +33,29 @@ namespace wsc {
         constexpr float scrollbar_reserve { 12.0f };
         constexpr float minimum_name_width { 120.0f };
         constexpr float row_height { 24.0f };
+        constexpr float search_field_height { 24.0f };
+        constexpr float minimum_search_width { 120.0f };
 
         constexpr std::u8string_view table_owner { u8"artifacts" };
 
-        [[nodiscard]] std::vector<luil::table_column> make_columns(const float width)
+        [[nodiscard]] std::vector<luil::table_column> make_columns(const app_state& state, const float width)
         {
             const float name_width {
                 std::max(minimum_name_width, width - check_column_width - size_column_width - grade_column_width - cost_column_width - scrollbar_reserve)
             };
+            // 정렬은 앱이 한다(`build_visible_items`). 표는 머리글의 방향 표시만 그린다.
+            const auto sort_of = [&state](const std::u8string_view key)
+            {
+                if (state.settings.sort_column != key)
+                    return luil::sort_direction::none;
+                return state.settings.sort_descending ? luil::sort_direction::descending : luil::sort_direction::ascending;
+            };
             std::vector<luil::table_column> columns {};
             columns.push_back({ .key = u8"check", .header = u8"", .width = check_column_width, .min_width = check_column_width, .resizable = false, .sortable = false });
-            columns.push_back({ .key = u8"name", .header = u8"이름", .width = name_width, .min_width = minimum_name_width, .elide = luil::text_elide::end, .resizable = false, .sortable = false });
-            columns.push_back({ .key = u8"size", .header = u8"크기", .width = size_column_width, .align = luil::column_align::end, .resizable = false, .sortable = false });
-            columns.push_back({ .key = u8"grade", .header = u8"등급", .width = grade_column_width, .min_width = grade_column_width, .resizable = false, .sortable = false });
-            columns.push_back({ .key = u8"cost", .header = u8"비용", .width = cost_column_width, .min_width = cost_column_width, .resizable = false, .sortable = false });
+            columns.push_back({ .key = u8"name", .header = u8"이름", .width = name_width, .min_width = minimum_name_width, .elide = luil::text_elide::end, .sort = sort_of(u8"name"), .resizable = false });
+            columns.push_back({ .key = u8"size", .header = u8"크기", .width = size_column_width, .align = luil::column_align::end, .sort = sort_of(u8"size"), .resizable = false });
+            columns.push_back({ .key = u8"grade", .header = u8"등급", .width = grade_column_width, .min_width = grade_column_width, .sort = sort_of(u8"grade"), .resizable = false });
+            columns.push_back({ .key = u8"cost", .header = u8"비용", .width = cost_column_width, .min_width = cost_column_width, .sort = sort_of(u8"cost"), .resizable = false });
             return columns;
         }
 
@@ -102,8 +113,23 @@ namespace wsc {
             , ready ? format_count(state.totals.candidate_count) + u8"개 · " + format_bytes(state.totals.candidate_bytes) : std::u8string { u8"—" }
             , 12.0f, luil::label_color_role::dim
         ));
-        row->add_flexible_gap();
-        row->add(make_icon_button(u8"artifact-filter", luil::codicons::icon_filter, u8"걸러 보기 — 다음 판에서 지원합니다", {}, false), { .length = 24.0f, .cross_length = 24.0f });
+        if (ready == false)
+        {
+            row->add_flexible_gap();
+            return row;
+        }
+        // 찾기 칸이다. 이름·경로 부분 일치로 표의 행을 좁힌다(숨은 행의 체크는 그대로 남는다).
+        luil::text_input_config search {};
+        search.placeholder = u8"찾기 (Ctrl+F)";
+        search.leading_glyph = luil::codicons::icon_search;
+        search.clear = luil::make_message_action(text_edit_intent { luil::text_edit_request { .target = target_search, .command = luil::text::text_edit_command::clear } });
+        search.clear_tooltip = u8"찾기 지우기";
+        auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_search_input, std::u8string { search_input_owner } }
+            , luil::make_text_input_view(state.search, state.search_composition, target_search), std::move(search)
+        )
+        };
+        field->set_access_name(u8"산출물 찾기");
+        row->add(std::move(field), { .weight = 1.0f, .cross_length = search_field_height, .minimum = minimum_search_width });
         return row;
     }
 
@@ -111,7 +137,8 @@ namespace wsc {
     {
         luil::table_config table {};
         table.owner = std::u8string { table_owner };
-        table.columns = make_columns(width);
+        table.columns = make_columns(state, width);
+        table.sort_request = [](const std::u8string& column) { return luil::make_app_action(table_sort_intent { column }); };
 
         // 칸 짓기는 tree를 짓는 동안 여러 번 불린다. 모델은 공유 포인터로만 잡고 frame마다 복사하지 않는다.
         const std::shared_ptr<const std::vector<artifact_row>> rows { state.rows };
@@ -134,7 +161,9 @@ namespace wsc {
         body.scroll_offset = state.table_scroll;
         body.select = [](const std::u8string& key) { return luil::make_app_action(select_node_intent { key }); };
         body.move = [](const std::u8string& key) { return luil::make_app_action(select_node_intent { key }); };
-        body.activate = [](const std::u8string& key) { return luil::make_app_action(toggle_check_intent { key }); };
+        // activate(Space·Enter)를 두지 않는다. 두면 표가 두 키를 삼켜 하나의 메시지로 만든다 — 명령 표의 Space(체크)와
+        // Enter(확대)가 갈리지 않는다(luil virtual_list_config::activate).
+        body.double_click = [](const std::u8string& key) { return luil::make_app_action(zoom_into_intent { key }); };
         body.context_menu = [](const std::u8string& key, const luil::ui_action_context& context)
         {
             return luil::make_app_action(open_node_menu_intent { key, context.x, context.y });

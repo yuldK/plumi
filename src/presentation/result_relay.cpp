@@ -37,6 +37,24 @@ namespace wsc {
         wake_pending_ = false;
     }
 
+    bool result_relay::post_clipboard(std::u8string text)
+    {
+        const std::lock_guard<std::mutex> lock { mutex_ };
+        if (host_ == nullptr)
+            return false;
+        host_->post_clipboard_request(luil::clipboard_copy_request { std::move(text) });
+        return true;
+    }
+
+    bool result_relay::post_ui_command(const luil::ui_command command)
+    {
+        const std::lock_guard<std::mutex> lock { mutex_ };
+        if (host_ == nullptr)
+            return false;
+        host_->post_ui_command(command);
+        return true;
+    }
+
     void result_relay::drain(const std::function<void(luil::app_message)>& sink)
     {
         std::vector<luil::app_message> drained {};

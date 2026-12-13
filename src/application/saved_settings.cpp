@@ -84,4 +84,15 @@ namespace wsc {
         found->pinned = pinned;
         reorder(settings, recent_limit);
     }
+
+    const recent_workspace* find_recent(const saved_settings& settings, const std::u8string_view path)
+    {
+        const std::u8string key { comparable(path) };
+        for (const recent_workspace& item : settings.recents)
+        {
+            if (comparable(item.path) == key)
+                return &item;
+        }
+        return nullptr;
+    }
 }

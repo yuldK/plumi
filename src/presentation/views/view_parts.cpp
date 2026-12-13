@@ -1,6 +1,7 @@
 #include "presentation/views/view_parts.h"
 
 #include "presentation/category_colors.h"
+#include "presentation/intents.h"
 
 #include "luil/ui/button_element.h"
 #include "luil/ui/draw_primitives.h"
@@ -126,6 +127,19 @@ namespace wsc {
         return button;
     }
 
+    luil::drop_target make_folder_drop_target()
+    {
+        return luil::drop_target {
+            .accepts = [](const luil::drag_payload& payload) { return payload.files.empty() == false; }
+            , .on_drop = [](const luil::drag_payload& payload, const luil::ui_action_context&) -> std::vector<luil::input_action>
+            {
+                if (payload.files.empty())
+                    return {};
+                return { luil::make_app_action(drop_folder_intent { payload.files.front() }) };
+            }
+        };
+    }
+
     glyph_mark::glyph_mark(std::u8string owner, const char32_t glyph, const float size, theme_color color, std::u8string description)
         : ui_element({ kind_mark, std::move(owner) })
         , glyph_ { glyph }
@@ -159,11 +173,22 @@ namespace wsc {
         return { .role = luil::access_role::image, .name = description_ };
     }
 
-    legend_item::legend_item(std::u8string owner, const display_class kind, std::u8string text)
+    legend_item::legend_item(std::u8string owner, const display_class kind, std::u8string text, legend_state state)
         : ui_element({ kind_mark, std::move(owner) })
         , kind_ { kind }
         , text_ { std::move(text) }
+        , clickable_ { state.action != nullptr }
+        , highlighted_ { state.highlighted }
+        , dimmed_ { state.dimmed }
     {
+        if (clickable_)
+        {
+            // 칩이 분류 강조의 단추다. 툴팁이 누르는 법을 말한다 — 색만으로는 눌리는 것인지 알 수 없다.
+            set_cursor(luil::ui_cursor::hand);
+            set_action(luil::ui_trigger::left_click, std::move(state.action));
+            set_tooltip(text_ + u8" — 눌러 이 분류만 강조, Ctrl+누르기로 더하기");
+            return;
+        }
         set_hit_opaque(false);
         set_tooltip(text_);
     }
@@ -178,10 +203,12 @@ namespace wsc {
         return luil::size_f { legend_chip_size + legend_chip_gap + context.text_width(text_, legend_font_size), 16.0f };
     }
 
-    void legend_item::draw(luil::draw_context& context, const luil::interaction_snapshot&) const
+    void legend_item::draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const
     {
         const luil::rect_f box { bounds() };
         const float scale { context.scale };
+        if (clickable_)
+            luil::draw_hover_fill(context, box, id(), interaction, enabled(), 3.0f * scale);
         const float chip { legend_chip_size * scale };
         const SkRect chip_rect { SkRect::MakeXYWH(box.x + 0.5f * scale, box.y + (box.height - chip) / 2.0f, chip - scale, chip - scale) };
         const category_paint colors { category_colors(kind_, context.theme, context.palette) };
@@ -193,11 +220,22 @@ namespace wsc {
 
         const float text_left { (legend_chip_size + legend_chip_gap) * scale };
         const luil::rect_f text_box { box.x + text_left, box.y, std::max(0.0f, box.width - text_left), box.height };
-        luil::draw_text_block(context, text_, text_box, { .font = { .size = legend_font_size } }, luil::solid_paint(context.palette.secondary_foreground));
+        if (highlighted_)
+        {
+            // 강조한 분류는 칩 둘레에 강조 테를 한 겹 더 두른다.
+            SkPaint ring { luil::solid_paint(context.palette.accent) };
+            ring.setStyle(SkPaint::kStroke_Style);
+            ring.setStrokeWidth(1.5f * scale);
+            context.canvas.drawRRect(SkRRect::MakeRectXY(chip_rect.makeOutset(2.0f * scale, 2.0f * scale), 3.0f * scale, 3.0f * scale), ring);
+        }
+        const luil::ui_color text_color { dimmed_ ? context.palette.disabled_foreground : (highlighted_ ? context.palette.primary_foreground : context.palette.secondary_foreground) };
+        luil::draw_text_block(context, text_, text_box, { .font = { .size = legend_font_size } }, luil::solid_paint(text_color));
     }
 
     luil::access_info legend_item::accessibility() const
     {
+        if (clickable_)
+            return { .role = luil::access_role::button, .name = text_, .checked = highlighted_ };
         return { .role = luil::access_role::static_text, .name = text_ };
     }
 

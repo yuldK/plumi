@@ -73,14 +73,14 @@ namespace wsc {
         if (ready)
             add_text(*row, u8"summary-artifact-ratio", u8"(" + format_percent(totals.artifact_bytes, totals.total_bytes) + u8")", false);
         row->add_gap(group_gap);
-        add_text(*row, u8"summary-selected-label", u8"선택", false);
+        add_text(*row, u8"summary-selected-label", u8"체크", false);
         add_text(*row, u8"summary-selected", ready ? format_bytes(totals.selected_bytes) : none, ready);
         if (ready)
             add_text(*row, u8"summary-selected-count", u8"· " + format_count(totals.selected_count) + u8"개", false);
         row->add_gap(8.0f);
         const float ratio { ready && totals.total_bytes > 0 ? static_cast<float>(static_cast<double>(totals.selected_bytes) / static_cast<double>(totals.total_bytes)) : 0.0f };
         auto bar { std::make_unique<luil::progress_element>(luil::ui_element_id { kind_mark, u8"summary-selected-bar" }, luil::progress_config { .value = ratio, .thickness = ratio_bar_thickness }) };
-        bar->set_access_name(u8"선택 비율");
+        bar->set_access_name(u8"체크 비율");
         row->add(std::move(bar), { .length = ratio_bar_width, .cross_length = ratio_bar_thickness });
         row->add_flexible_gap();
 
@@ -94,7 +94,7 @@ namespace wsc {
         if (ready && state.fixed_drive == false)
             trash->set_tooltip(u8"고정 드라이브가 아니라 휴지통으로 옮길 수 없습니다");
         else if (ready && totals.selected_count > 0)
-            trash->set_tooltip(u8"고른 " + format_count(totals.selected_count) + u8"개 항목(" + format_bytes(totals.selected_bytes) + u8")을 휴지통으로 옮깁니다");
+            trash->set_tooltip(u8"체크한 " + format_count(totals.selected_count) + u8"개 항목(" + format_bytes(totals.selected_bytes) + u8")을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)");
         else
             trash->set_tooltip(u8"표에서 지울 항목을 체크하면 켜집니다");
         row->add_fit(std::move(trash));

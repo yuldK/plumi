@@ -3,6 +3,7 @@
 #include "presentation/category_colors.h"
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
+#include "presentation/views/view_parts.h"
 
 #include "luil/generated/codicons.h"
 #include "luil/ui/draw_primitives.h"
@@ -363,6 +364,8 @@ namespace wsc {
         , checked_ { std::move(view.checked) }
     {
         set_hit_opaque(true);
+        // 불투명 요소는 아래의 drop 대상까지 가린다(ui_element.h drop_hit_test). 그래서 크기 지도도 폴더 끌어 놓기를 직접 받는다.
+        set_drop_target(make_folder_drop_target());
         set_access_name(u8"크기 지도");
         // 크기 지도 전체가 Tab의 한 자리다. 칸이 수천 개라 Tab이 칸마다 서면 빠져나갈 수 없다. 안은 화살표로 돈다.
         set_tab_stop(true);

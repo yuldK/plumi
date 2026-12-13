@@ -38,11 +38,17 @@ namespace wsc {
         // 마지막 스캔의 전체 크기와 산출물 후보 크기다. 모르면 0이다. 시작 화면 목록에 보인다.
         std::uint64_t total_bytes { 0 };
         std::uint64_t artifact_bytes { 0 };
+        // folder_of_workspaces로 연 곳에서 마지막 스캔이 찾은 작업 영역 수다. 모르면 0이고, workspace 방식에서는 쓰지 않는다.
+        // 시작 화면의 "작업 영역 N개" 배지와 파일 ▸ 최근 작업 영역의 오른쪽 글이 쓴다.
+        std::uint32_t workspace_count { 0 };
         // 고정한 항목은 개수 제한으로 밀려나지 않고 목록 앞에 선다.
         bool pinned { false };
     };
 
-    // 창 자리다. 가상 화면 좌표의 물리 픽셀이다. valid가 거짓이면 처음 크기·자리로 연다.
+    // 창 자리다. luil이 보고하는 `window_placement` 값 그대로다 — x·y는 GetWindowPlacement의 작업 영역 좌표(물리 픽셀,
+    // 작업 표시줄이 왼쪽·위에 있으면 가상 화면 좌표와 그만큼 어긋난다), 크기는 물리 픽셀, maximized면 이 사각형은
+    // 최대화를 풀 때 돌아갈 자리다. 받은 그대로 저장했다가 그대로 되돌린다(변환하지 않는다).
+    // valid가 거짓이면 처음 크기·자리로 연다. 어느 모니터에도 걸치지 않거나 최소 크기보다 작으면 luil이 통째로 버린다.
     struct saved_window_placement
     {
         bool valid { false };
@@ -95,4 +101,8 @@ namespace wsc {
 
     // path의 고정 여부를 바꾼다. 순서는 touch_recent와 같은 규칙으로 다시 맞춘다.
     void set_recent_pinned(saved_settings& settings, std::u8string_view path, bool pinned);
+
+    // 최근 목록에서 path를 찾는다. 비교 규칙은 touch_recent와 같다(대소문자·구분자·끝 구분자 무시). 없으면 nullptr이다.
+    //  - 돌려준 포인터는 목록을 바꾸는 함수(touch·forget·set_recent_pinned)를 부르면 무효다.
+    [[nodiscard]] const recent_workspace* find_recent(const saved_settings& settings, std::u8string_view path);
 }

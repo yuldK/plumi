@@ -2,6 +2,8 @@
 
 #include "domain/size_format.h"
 #include "presentation/category_colors.h"
+#include "presentation/commands.h"
+#include "presentation/intents.h"
 #include "presentation/path_text.h"
 #include "presentation/views/view_parts.h"
 
@@ -23,6 +25,7 @@ namespace wsc {
         constexpr float path_height { 22.0f };
         constexpr float path_button_size { 22.0f };
         constexpr float numbers_height { 36.0f };
+        constexpr float actions_height { 26.0f };
         // 근거 상자가 카드를 끝없이 키우지 않게 줄 수를 묶는다. 잘린 줄은 상자 툴팁에 전부 있다.
         constexpr std::size_t maximum_evidence_lines { 8 };
 
@@ -121,6 +124,47 @@ namespace wsc {
             }
             return lines;
         }
+
+        [[nodiscard]] std::u8string_view workspace_kind_text(const workspace_kind kind) noexcept
+        {
+            switch (kind)
+            {
+            case workspace_kind::cmake:
+                return u8"CMake";
+            case workspace_kind::visual_studio:
+                return u8"Visual Studio";
+            case workspace_kind::repository:
+                return u8"저장소";
+            }
+            return u8"저장소";
+        }
+
+        // 폴더 열기로 연 루트의 근거 상자다: 찾은 작업 영역을 크기 순으로 몇 곳 보인다(다음 단계의 사이드바가 전부를 보인다).
+        [[nodiscard]] std::vector<mono_line> workspace_lines(const app_state& state)
+        {
+            constexpr std::size_t shown_limit { 5 };
+            std::vector<mono_line> lines {};
+            const std::vector<discovered_workspace>& workspaces { state.classes->workspaces };
+            if (workspaces.empty())
+            {
+                lines.push_back({ .text = u8"이 폴더 아래에서 작업 영역을 찾지 못했습니다(CMakeLists.txt·*.sln·.git)" });
+                return lines;
+            }
+            lines.push_back({ .text = u8"찾은 작업 영역 " + format_count(workspaces.size()) + u8"곳을 각자의 루트로 판정했습니다" });
+            for (std::size_t index = 0; index < workspaces.size() && index < shown_limit; ++index)
+            {
+                const discovered_workspace& workspace { workspaces[index] };
+                if (workspace.node >= state.result->nodes.size())
+                    continue;
+                lines.push_back({
+                    .lead = std::u8string { workspace_kind_text(workspace.kind) }
+                    , .text = node_relative_path(*state.result, workspace.node) + u8" · " + format_bytes(state.result->nodes[workspace.node].allocated_bytes)
+                });
+            }
+            if (workspaces.size() > shown_limit)
+                lines.push_back({ .text = u8"… " + format_count(workspaces.size() - shown_limit) + u8"곳 더" });
+            return lines;
+        }
     }
 
     detail_card_view build_detail_card(const app_state& state)
@@ -140,9 +184,19 @@ namespace wsc {
 
         auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
 
+        // 폴더 열기(여러 작업 영역)로 연 루트다. 판정 대신 어떤 곳을 열었는지와 찾은 작업 영역 수를 보인다.
+        const bool folder_root { node == 0 && state.mode == open_mode::folder_of_workspaces && state.classes != nullptr };
+
         auto title { make_row(u8"detail-title-row", 6.0f) };
         title->add_fit(make_label(u8"detail-name", name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
-        if (value != nullptr)
+        if (folder_root)
+        {
+            title->add_fit(std::make_unique<pill_badge>(u8"detail-badge-mode", u8"여러 작업 영역", neutral_background(), neutral_foreground()));
+            title->add_fit(std::make_unique<pill_badge>(u8"detail-badge-workspaces", u8"작업 영역 " + format_count(state.classes->workspaces.size()) + u8"개"
+                , neutral_background(), neutral_foreground()
+            ));
+        }
+        else if (value != nullptr)
         {
             title->add_fit(class_badge(display_class_of(*value), value->grade));
             title->add_fit(cost_badge(value->cost));
@@ -165,12 +219,13 @@ namespace wsc {
         path_label->set_tooltip(absolute);
         path_label->set_hit_opaque(false);
         path->add_flexible(std::move(path_label));
-        path->add(make_icon_button(u8"detail-copy", luil::codicons::icon_copy, u8"경로 복사"
-                , [absolute](const luil::ui_action_context&) -> std::vector<luil::input_action> { return { luil::clipboard_copy_request { absolute } }; }
+        // 복사·탐색기는 메뉴·단축키와 같은 명령이다(복사하면 알림이 뜬다).
+        path->add(make_icon_button(u8"detail-copy", luil::codicons::icon_copy, command_tooltip_text(state, command_ids::copy_path)
+                , luil::make_message_action(run_command_intent { std::u8string { command_ids::copy_path } })
             ), { .length = path_button_size, .cross_length = path_button_size }
         );
-        path->add(make_icon_button(u8"detail-reveal", luil::codicons::icon_link_external, u8"탐색기에서 보기"
-                , [absolute](const luil::ui_action_context&) -> std::vector<luil::input_action> { return { luil::app_ui_command { reveal_command, absolute } }; }
+        path->add(make_icon_button(u8"detail-reveal", luil::codicons::icon_link_external, command_tooltip_text(state, command_ids::reveal)
+                , luil::make_message_action(run_command_intent { std::u8string { command_ids::reveal } })
             ), { .length = path_button_size, .cross_length = path_button_size }
         );
         column->add(std::move(path), path_height);
@@ -181,7 +236,7 @@ namespace wsc {
         numbers->add_flexible(number_column(u8"detail-folders", u8"폴더", item.is_directory() ? format_count(item.directory_count) + u8"개" : u8"—"));
         column->add(std::move(numbers), numbers_height);
 
-        std::vector<mono_line> lines { evidence_lines(state, node, value) };
+        std::vector<mono_line> lines { folder_root ? workspace_lines(state) : evidence_lines(state, node, value) };
         const float evidence_height { mono_box::height_for(lines.size()) };
         const confidence grade { value != nullptr ? value->grade : confidence::needs_ai };
         column->add(std::make_unique<mono_box>(u8"detail-evidence", std::move(lines), luil::text_elide::end
@@ -189,12 +244,30 @@ namespace wsc {
             ), evidence_height
         );
 
+        // 빠른 지정 단추다. 켜짐과 꺼진 이유는 메뉴 막대·우클릭 메뉴와 같은 판단(`assess_quick_rules`)이다.
+        // 대화상자는 다음 단계가 붙이므로 지금은 조건이 맞아도 꺼진 채 그 이유를 툴팁으로 보인다.
+        auto actions { make_row(u8"detail-actions", 6.0f) };
+        const auto quick = [&state](std::u8string owner, const std::u8string_view id, std::u8string_view label, const char32_t glyph)
+        {
+            auto button { make_text_button(std::move(owner), std::u8string { label }, luil::text_button_visual::normal, glyph
+                , luil::make_message_action(run_command_intent { std::u8string { id } })
+                , evaluate_command(state, id).enabled
+            )
+            };
+            button->set_tooltip(command_tooltip_text(state, id));
+            return button;
+        };
+        actions->add_fit(quick(u8"detail-mark-artifact", command_ids::mark_artifact, u8"산출물로 지정…", luil::codicons::icon_add));
+        actions->add_fit(quick(u8"detail-mark-exclusion", command_ids::mark_exclusion, u8"예외로 지정…", luil::codicons::icon_shield));
+        actions->add_flexible_gap();
+        column->add(std::move(actions), actions_height);
+
         luil::panel_config config {};
         config.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
         auto panel { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"detail-card" }, std::move(config)) };
         panel->set_content(std::move(column));
         view.element = std::move(panel);
-        view.height = padding_y * 2.0f + title_height + path_height + numbers_height + evidence_height + line_gap * 3.0f;
+        view.height = padding_y * 2.0f + title_height + path_height + numbers_height + evidence_height + actions_height + line_gap * 4.0f;
         return view;
     }
 }

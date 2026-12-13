@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace wsc {
@@ -33,6 +34,12 @@ namespace wsc {
 
         // 종료 순서에서 부른다. 이후 `post`는 큐에만 쌓이고 아무도 깨우지 않는다.
         void unbind() noexcept;
+
+        // logic thread가 앱 상태로 정한 순간(Ctrl+Shift+C)에 클립보드에 글을 넣는다. host가 묶이지 않았으면 거짓이다.
+        bool post_clipboard(std::u8string text);
+
+        // logic thread가 창 명령(끝내기 = window_close)을 낸다. host가 묶이지 않았으면 거짓이다.
+        bool post_ui_command(luil::ui_command command);
 
         // logic thread가 `handle`·`tick` 첫 줄에서 부른다. 큐를 통째로 꺼내 lock 밖에서 도착 순서대로 넘긴다.
         void drain(const std::function<void(luil::app_message)>& sink);

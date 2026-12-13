@@ -133,6 +133,18 @@ namespace wsc {
         };
     }
 
+    std::u8string_view delete_log_event_name(const delete_log_event value) noexcept
+    {
+        switch (value)
+        {
+        case delete_log_event::plan:
+            return u8"plan";
+        case delete_log_event::result:
+            return u8"result";
+        }
+        return u8"result";
+    }
+
     std::u8string_view delete_log_result_name(const delete_outcome value) noexcept
     {
         switch (value)
@@ -179,6 +191,31 @@ namespace wsc {
         return entry;
     }
 
+    delete_log_entry make_delete_plan_log_entry(
+        const std::wstring_view workspace_root
+        , const open_mode mode
+        , const std::vector<delete_item>& items
+        , const std::chrono::system_clock::time_point time
+    )
+    {
+        delete_log_entry entry {
+            .event = delete_log_event::plan
+            , .time = time
+            , .workspace = to_utf8(workspace_root)
+            , .mode = mode
+        };
+        entry.items.reserve(items.size());
+        for (const delete_item& source : items)
+        {
+            entry.items.push_back({
+                .path = to_utf8(source.path)
+                , .bytes = source.allocated_bytes
+                , .rule_id = source.rule_id
+            });
+        }
+        return entry;
+    }
+
     std::wstring delete_log_directory(const std::wstring& settings_path)
     {
         if (settings_path.empty())
@@ -210,6 +247,7 @@ namespace wsc {
 
     std::string delete_log_line(const delete_log_entry& entry)
     {
+        const bool plan { entry.event == delete_log_event::plan };
         std::uint64_t total_bytes { 0 };
         std::uint64_t moved_bytes { 0 };
         std::uint64_t permanent_bytes { 0 };
@@ -219,6 +257,16 @@ namespace wsc {
         for (const delete_log_item& item : entry.items)
         {
             total_bytes += item.bytes;
+            if (plan)
+            {
+                // 계획 줄에는 아직 결과가 없다. 결과 칸을 기본값으로 채우면 "failed"처럼 읽혀 거짓이 된다.
+                json row = json::object();
+                row["path"] = plain(item.path);
+                row["bytes"] = item.bytes;
+                row["rule_id"] = plain(item.rule_id);
+                items.push_back(std::move(row));
+                continue;
+            }
             const auto index { static_cast<std::size_t>(item.outcome) };
             if (index < std::size(counts))
                 ++counts[index];
@@ -241,16 +289,20 @@ namespace wsc {
         json totals = json::object();
         totals["items"] = entry.items.size();
         totals["bytes"] = total_bytes;
-        totals["moved"] = counts[static_cast<std::size_t>(delete_outcome::recycled)];
-        totals["moved_bytes"] = moved_bytes;
-        totals["permanent"] = counts[static_cast<std::size_t>(delete_outcome::permanent_fallback)];
-        totals["permanent_bytes"] = permanent_bytes;
-        totals["failed"] = counts[static_cast<std::size_t>(delete_outcome::failed)];
-        totals["skipped"] = counts[static_cast<std::size_t>(delete_outcome::skipped_revalidation)];
-        totals["cancelled"] = counts[static_cast<std::size_t>(delete_outcome::cancelled)];
+        if (plan == false)
+        {
+            totals["moved"] = counts[static_cast<std::size_t>(delete_outcome::recycled)];
+            totals["moved_bytes"] = moved_bytes;
+            totals["permanent"] = counts[static_cast<std::size_t>(delete_outcome::permanent_fallback)];
+            totals["permanent_bytes"] = permanent_bytes;
+            totals["failed"] = counts[static_cast<std::size_t>(delete_outcome::failed)];
+            totals["skipped"] = counts[static_cast<std::size_t>(delete_outcome::skipped_revalidation)];
+            totals["cancelled"] = counts[static_cast<std::size_t>(delete_outcome::cancelled)];
+        }
 
         json line = json::object();
         line["version"] = log_format_version;
+        line["event"] = plain(delete_log_event_name(entry.event));
         line["time"] = iso_8601(entry.time);
         line["workspace"] = plain(entry.workspace);
         line["mode"] = open_mode_key(entry.mode);

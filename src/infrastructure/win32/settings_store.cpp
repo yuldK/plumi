@@ -192,6 +192,7 @@ namespace wsc {
             output["last_opened"] = recent.last_opened;
             output["total_bytes"] = recent.total_bytes;
             output["artifact_bytes"] = recent.artifact_bytes;
+            output["workspace_count"] = recent.workspace_count;
             output["pinned"] = recent.pinned;
             return output;
         }
@@ -387,6 +388,7 @@ namespace wsc {
             read_integer(object, "last_opened", recent.last_opened);
             read_integer(object, "total_bytes", recent.total_bytes);
             read_integer(object, "artifact_bytes", recent.artifact_bytes);
+            read_integer(object, "workspace_count", recent.workspace_count);
             read_bool(object, "pinned", recent.pinned);
             return recent;
         }

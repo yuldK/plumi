@@ -100,6 +100,7 @@ namespace wsc {
                     , .last_opened = 1'765'000'000
                     , .total_bytes = 0xFFFF'FFFF'FFFF'FFF0ull
                     , .artifact_bytes = 9'007'199'254'740'993ull
+                    , .workspace_count = 4'000'000'000u
                     , .pinned = true
                 }
                 , {
@@ -223,6 +224,7 @@ namespace wsc {
                 WSC_CHECK_EQ(left.last_opened, right.last_opened);
                 WSC_CHECK_EQ(left.total_bytes, right.total_bytes);
                 WSC_CHECK_EQ(left.artifact_bytes, right.artifact_bytes);
+                WSC_CHECK_EQ(left.workspace_count, right.workspace_count);
                 WSC_CHECK_EQ(left.pinned, right.pinned);
             }
 
@@ -368,7 +370,7 @@ namespace wsc {
                 R"( "rescan_after_delete": null, "panel_width": "wide", "sidebar_width": -3, "sort_column": 7, "panel_visible": false,)"
                 R"( "window": {"valid": true, "x": "1", "y": 5, "width": 5000000000, "height": -1.5},)"
                 R"( "last_browse_folder": ["S:\\"],)"
-                R"( "recents": [1, {"path": "S:\\a", "pinned": "no", "last_opened": -5, "total_bytes": -3, "mode": "bogus"}, {"mode": "workspace"}],)"
+                R"( "recents": [1, {"path": "S:\\a", "pinned": "no", "last_opened": -5, "total_bytes": -3, "workspace_count": 5000000000, "mode": "bogus"}, {"mode": "workspace"}],)"
                 R"( "user_rules": {"rules": "x", "exclusions": [{"id": "EX-1", "kind": "bogus", "pattern": "a", "enabled": 0}, {"pattern": "no id"}],)"
                 R"( "disabled_rules": ["OT-01", 3]}})"
             };
@@ -403,6 +405,8 @@ namespace wsc {
                 WSC_CHECK(!recent.pinned);
                 WSC_CHECK_EQ(std::int64_t { -5 }, recent.last_opened);
                 WSC_CHECK_EQ(std::uint64_t { 0 }, recent.total_bytes);
+                // uint32를 넘는 작업 영역 수는 잘라 쓰지 않고 모르는 값(0)으로 본다.
+                WSC_CHECK_EQ(std::uint32_t { 0 }, recent.workspace_count);
                 WSC_CHECK(recent.mode == open_mode::workspace);
             }
 

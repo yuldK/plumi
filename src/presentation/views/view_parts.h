@@ -50,6 +50,10 @@ namespace wsc {
         , bool default_button = false
     );
 
+    // OS에서 끌어 온 파일·폴더를 받는 drop 대상이다. 첫 경로 하나를 `drop_folder_intent`로 보낸다(방식은 driver가 정한다).
+    //  - 시작 화면과 작업 영역 틀이 단다. 그 밖의 자리(caption·메뉴 막대 줄)는 창 전체의 물러섬(`on_file_dropped`)이 받는다.
+    [[nodiscard]] luil::drop_target make_folder_drop_target();
+
     // codicon 글리프 하나다. description이 비면 장식(보조 기술에서 접힘)이다.
     class glyph_mark final : public luil::ui_element
     {
@@ -67,11 +71,21 @@ namespace wsc {
         std::u8string description_ {};
     };
 
+    // 범례 칸의 상태다. action이 있으면 눌리는 칩(분류 강조)이 된다.
+    struct legend_state
+    {
+        luil::ui_action action {};
+        // 강조한 분류다. 칩 둘레에 강조 테를 두른다.
+        bool highlighted { false };
+        // 다른 분류를 강조하는 중이다. 글을 흐리게 그린다.
+        bool dimmed { false };
+    };
+
     // 범례 한 칸: 10×10 분류 색 칩 + "확실 925 MB"(11px 보조 글자).
     class legend_item final : public luil::ui_element
     {
     public:
-        legend_item(std::u8string owner, display_class kind, std::u8string text);
+        legend_item(std::u8string owner, display_class kind, std::u8string text, legend_state state = {});
 
         void arrange(const luil::arrange_context& context) override;
         [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
@@ -81,6 +95,9 @@ namespace wsc {
     private:
         display_class kind_ { display_class::other };
         std::u8string text_ {};
+        bool clickable_ { false };
+        bool highlighted_ { false };
+        bool dimmed_ { false };
     };
 
     // 알약 모양 배지다. 바탕·글자 색을 테마 선택자로 받는다(확실 배지의 다크 분홍 글자처럼 팔레트에 없는 색).
