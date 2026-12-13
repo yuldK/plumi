@@ -34,6 +34,8 @@ namespace wsc {
             // 같은 명령을 부르는 둘째 단축키다(위로 = Alt+↑와 Backspace).
             luil::key_chord extra {};
             bool checkable { false };
+            // 둘째 단축키의 글이다(도움말 단축키 탭이 "또는"으로 잇는다). 메뉴는 첫 단축키 글만 보인다.
+            std::u8string_view extra_text {};
         };
 
         // 분류 강조·분류별 체크가 쓰는 분류 이름과 순서다.
@@ -118,7 +120,7 @@ namespace wsc {
                 , { id::zoom, u8"선택한 폴더로 확대", U'Z', chord(key_code::enter), u8"Enter", ci::icon_zoom_in }
                 , { id::back, u8"뒤로", U'B', chord(key_code::arrow_left, false, false, true), u8"Alt+←", ci::icon_arrow_left }
                 , { id::forward, u8"앞으로", U'F', chord(key_code::arrow_right, false, false, true), u8"Alt+→", ci::icon_arrow_right }
-                , { id::up, u8"위로", U'U', chord(key_code::arrow_up, false, false, true), u8"Alt+↑", ci::icon_arrow_up, chord(key_code::backspace) }
+                , { id::up, u8"위로", U'U', chord(key_code::arrow_up, false, false, true), u8"Alt+↑", ci::icon_arrow_up, chord(key_code::backspace), false, u8"Backspace" }
                 , { id::home, u8"처음으로", U'H', chord(key_code::home, false, false, true), u8"Alt+Home", ci::icon_home }
                 , { id::highlight, u8"분류 강조", U'L', {}, {}, ci::icon_filter }
                 , { id::hide_protected, u8"보호 행 숨기기", U'P', chord(key_code::key_h, true), u8"Ctrl+H", 0, {}, true }
@@ -758,6 +760,13 @@ namespace wsc {
         return {};
     }
 
+    std::u8string command_extra_shortcut_text(const std::u8string_view id)
+    {
+        if (const command_spec* const spec { find_static(id) }; spec != nullptr && spec->extra.key != key_code::none)
+            return std::u8string { spec->extra_text };
+        return {};
+    }
+
     command_status evaluate_command(const app_state& state, const std::u8string_view id)
     {
         namespace ids = command_ids;
@@ -944,7 +953,7 @@ namespace wsc {
             return on();
         }
         if (id == ids::shortcuts || id == ids::judgment || id == ids::about)
-            return off(std::u8string { dialog_not_ready_reason });
+            return on();
         if (id == ids::builtin_note || id == ids::ask_ai)
             return off();
         return off();

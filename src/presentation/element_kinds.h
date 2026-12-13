@@ -34,4 +34,6 @@ namespace wsc {
     inline constexpr luil::ui_element_kind kind_quick_note { luil::application_element_kind(16) };
     // 사이드바의 "작업 영역 찾기" 칸이다. 정책이 target_sidebar_search로 옮긴다.
     inline constexpr luil::ui_element_kind kind_sidebar_search { luil::application_element_kind(17) };
+    // 도움말 단축키 탭의 찾기 칸이다. 정책이 target_help_search로 옮긴다.
+    inline constexpr luil::ui_element_kind kind_help_search { luil::application_element_kind(18) };
 }

@@ -7,6 +7,7 @@
 
 #include "domain/artifact_model.h"
 #include "presentation/element_kinds.h"
+#include "presentation/help_content.h"
 
 #include "luil/text/font_style.h"
 #include "luil/theme/ui_theme.h"
@@ -16,10 +17,13 @@
 #include "luil/ui/text_block.h"
 #include "luil/ui/ui_element.h"
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace wsc {
@@ -147,6 +151,54 @@ namespace wsc {
         theme_color background_ {};
         theme_color foreground_ {};
     };
+
+    // 단축키 줄의 키 칸들이다(도움말 단축키 탭, design.md "키 칸"). 칸은 높이 20, 최소 폭 20, 좌우 6, 모서리 3, 바탕
+    // raised_background, 1px group_border 테, 11px 본문 색 글이다. 함께 누르는 키 사이 "+", 대안 사이 "또는"(양옆 4)은 11px 보조
+    // 색이고, 따로 누르는 짝(↑ ↓)은 칸 둘을 3 띄워 나란히 둔다. 폭은 글 폭으로 잰다(add_fit으로 담는다).
+    //  - 칸과 "+"·"또는"을 한 요소로 그린다. 접근 tree에서 통째로 뺀다 — 줄의 접근 이름이 키 글을 말한다(design.md).
+    class key_combo final : public luil::ui_element
+    {
+    public:
+        key_combo(std::u8string owner, std::vector<help_key_chord> chords);
+
+        [[nodiscard]] static constexpr float height() noexcept
+        {
+            return 20.0f;
+        }
+
+        void arrange(const luil::arrange_context& context) override;
+        [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        std::vector<help_key_chord> chords_ {};
+    };
+
+    // 분류 견본이다(도움말 판정 방식 표의 28×16). 범례 칩·크기 지도 칸과 같은 칠·테·무늬다 — 검토는 사선, 보호는 점선 테.
+    //  - lock이면 가운데에 lock 11을 얹는다(보호 줄). 접근 tree에서 뺀다(옆의 이름 글이 같은 것을 말한다).
+    class category_swatch final : public luil::ui_element
+    {
+    public:
+        category_swatch(std::u8string owner, display_class kind, bool lock = false);
+
+        void arrange(const luil::arrange_context& context) override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        display_class kind_ { display_class::other };
+        bool lock_ { false };
+    };
+
+    // 판정 우선순위다. 규칙·예외 관리의 우선순위 줄과 도움말 판정 방식 탭이 같은 글을 쓴다.
+    inline constexpr std::u8string_view priority_tip { u8"앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다." };
+    inline constexpr std::u8string_view priority_name { u8"우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다" };
+    inline constexpr std::array<std::u8string_view, 4> priority_parts { u8"예외 폴더", u8"보호 규칙", u8"기본 규칙", u8"산출물 조건" };
+
+    // 우선순위 조각을 줄에 더한다: 알약 조각(input_background 바탕, 11px) 사이 chevron_right 12. current 색인의 조각만 옅은
+    // accent로 칠한다(없으면 -1). owner는 조각마다 "<owner>-<색인>", 화살표는 "<owner>-<색인>-arrow"다.
+    void add_priority_pieces(luil::stack_element& row, std::u8string_view owner, std::span<const std::u8string_view> parts, int current);
 
     // 판정 배지다(design.md 배지). 분류는 확실이면 붉은 배지, 나머지는 중립이다. 비용은 다시 받기(R2)만 주의 색이다.
     // 상세 카드와 빠른 지정 대화상자의 대상 상자가 함께 쓴다.

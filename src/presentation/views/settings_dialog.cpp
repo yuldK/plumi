@@ -397,20 +397,8 @@ namespace wsc {
 
             // 설정 파일이 없으면(테스트처럼 경로 없이 띄운 때) 두 단추를 끈다.
             const bool has_file { state.settings_path.empty() == false };
-            static const std::u8string local_app_data {
-                []()
-                {
-                    wchar_t* value { nullptr };
-                    std::size_t length { 0 };
-                    if (_wdupenv_s(&value, &length, L"LOCALAPPDATA") != 0 || value == nullptr)
-                        return std::u8string {};
-                    std::u8string text { to_utf8(value) };
-                    std::free(value);
-                    return text;
-                }()
-            };
             row_parts file { .owner = u8"settings-file", .label = u8"설정 파일" };
-            file.description = has_file ? settings_display_path(state.settings_path, local_app_data) : std::u8string { u8"설정 파일 없이 실행 중입니다 — 바꾼 값은 저장하지 않습니다" };
+            file.description = has_file ? local_display_path(state.settings_path) : std::u8string { u8"설정 파일 없이 실행 중입니다 — 바꾼 값은 저장하지 않습니다" };
             file.mono_description = has_file;
             auto open {
                 make_text_button(u8"settings-open-location", u8"위치 열기", luil::text_button_visual::normal, luil::codicons::icon_folder_opened
@@ -590,6 +578,16 @@ namespace wsc {
             version->add_fit(make_label(u8"settings-version-name", u8"Workspace Cleaner", 12.0f));
             version->add_fit(make_label(u8"settings-version-number", std::u8string { version_text.begin(), version_text.end() }, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             version->add_fit(make_label(u8"settings-version-stack", u8"· luil · Skia", 12.0f, luil::label_color_role::dim));
+            // 판정 방식은 도움말이 말한다. 설정을 닫고 도움말을 판정 방식 탭으로 연다(한 번에 모달 하나).
+            //  - 줄을 따로 두지 않고 판 줄에 붙인다. 1280×800에서 모든 절이 한 번에 보이는 높이(design.md "설정")를 지킨다.
+            version->add_gap(12.0f);
+            auto judgment {
+                make_text_button(u8"settings-open-judgment", u8"판정 방식 보기", luil::text_button_visual::link, 0
+                    , luil::make_message_action(open_help_intent { help_tab::judgment, {} })
+                )
+            };
+            judgment->set_tooltip(u8"설정을 닫고 도움말의 판정 방식 탭을 엽니다");
+            version->add_fit(std::move(judgment));
             version->add_flexible_gap();
             row->add_flexible(std::move(version));
 
@@ -608,6 +606,7 @@ namespace wsc {
             controls->add_fit(std::move(notices));
             row->add_fit(std::move(controls));
             section.add({ std::move(row), row_height_small });
+
             return section.take();
         }
 
@@ -708,6 +707,24 @@ namespace wsc {
         return u8"%LOCALAPPDATA%" + std::u8string { path.substr(root.size()) };
     }
 
+    std::u8string local_display_path(const std::u8string_view path)
+    {
+        // 환경 변수는 실행 중에 바뀌지 않는다. frame마다 읽지 않고 한 번만 읽는다.
+        static const std::u8string local_app_data {
+            []()
+            {
+                wchar_t* value { nullptr };
+                std::size_t length { 0 };
+                if (_wdupenv_s(&value, &length, L"LOCALAPPDATA") != 0 || value == nullptr)
+                    return std::u8string {};
+                std::u8string text { to_utf8(value) };
+                std::free(value);
+                return text;
+            }()
+        };
+        return settings_display_path(path, local_app_data);
+    }
+
     std::u8string recents_description(const saved_settings& settings)
     {
         const std::size_t total { settings.recents.size() };
@@ -778,7 +795,14 @@ namespace wsc {
         luil::scroll_area_config scroll {};
         scroll.owner = u8"settings-scroll";
         scroll.content_height = content_height;
-        scroll.scroll_offset = state.settings_view.scroll;
+        // 도움말의 "설정 ▸ 판정 열기"로 열었으면 그 절의 자리로 흘려 그린다. 절 자리는 여기서만 재므로 driver는 표시만 들고,
+        // 흘림·범주 누름이 오면 그 자리를 옮겨 받는다(dispatch_settings).
+        const float revealed {
+            state.settings_view.reveal.has_value()
+                ? std::min(tops[static_cast<std::size_t>(*state.settings_view.reveal)], maximum)
+                : state.settings_view.scroll
+        };
+        scroll.scroll_offset = revealed;
         scroll.scroll = [maximum, tops](const float delta) { return luil::make_app_action(settings_scroll_intent { delta, false, maximum, tops }); };
         scroll.scroll_to = [maximum, tops](const float offset) { return luil::make_app_action(settings_scroll_intent { offset, true, maximum, tops }); };
         scroll.edges = { .shadows = true };

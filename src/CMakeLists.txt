@@ -83,6 +83,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/app"
     presentation/delete_controller.cpp
     presentation/delete_controller.h
     presentation/element_kinds.h
+    presentation/help_content.cpp
+    presentation/help_content.h
     presentation/intents.h
     presentation/path_text.cpp
     presentation/path_text.h
@@ -114,6 +116,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/delete_dialogs.h
     presentation/views/detail_card.cpp
     presentation/views/detail_card.h
+    presentation/views/help_dialog.cpp
+    presentation/views/help_dialog.h
     presentation/views/main_view.cpp
     presentation/views/main_view.h
     presentation/views/menu_bar_row.cpp

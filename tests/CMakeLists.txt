@@ -6,6 +6,7 @@ wsc_add_source_filter(wsc_test_files "tests"
     classifier_tests.cpp
     delete_log_tests.cpp
     delete_plan_tests.cpp
+    help_dialog_tests.cpp
     navigation_tests.cpp
     presentation_tests.cpp
     quick_rule_tests.cpp

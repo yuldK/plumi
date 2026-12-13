@@ -546,6 +546,61 @@ namespace wsc {
     inline constexpr luil::text_input_target target_quick_note { 9 };
     // 사이드바의 "작업 영역 찾기" 칸이다.
     inline constexpr luil::text_input_target target_sidebar_search { 10 };
+    // 도움말 단축키 탭의 찾기 칸이다.
+    inline constexpr luil::text_input_target target_help_search { 11 };
+
+    // 도움말 대화상자의 조작이다. 메뉴 막대의 도움말 명령은 모달이 떠 있으면 꺼지므로(`evaluate_command`), 대화상자 안의
+    // F1·Ctrl+F·Ctrl+Tab과 링크는 명령이 아니라 이 intent로 driver에 닿는다.
+    //  - focus_search면 단축키 탭으로 옮기고 찾기 칸에 초점을 준다(F1·Ctrl+F). select_all이면 칸의 글을 모두 고른다(Ctrl+F).
+    struct help_tab_intent
+    {
+        help_tab tab { help_tab::shortcuts };
+        bool focus_search { false };
+        bool select_all { false };
+    };
+
+    // 도움말을 닫는다("닫기", Esc, 머리 닫기 단추, 바깥 누름).
+    struct close_help_intent
+    {
+    };
+
+    // 단축키 목록·판정 방식 본문을 흘렸다. 최대치는 그 frame이 잰 값이다(driver는 높이를 모른다).
+    struct help_scroll_intent
+    {
+        help_tab tab { help_tab::shortcuts };
+        float value { 0.0f };
+        bool absolute { false };
+        float maximum { 0.0f };
+    };
+
+    // 빈 상태의 "검색어 지우기"다. 칸을 비우고 초점을 칸에 둔다.
+    struct help_clear_search_intent
+    {
+    };
+
+    // 다른 대화상자로 가는 링크다. 도움말을 닫고 연다(한 번에 모달 하나).
+    enum class help_link : std::uint8_t
+    {
+        // 설정을 판정 절로 흘려 연다.
+        settings_judgment,
+        // 규칙·예외 관리를 기본 규칙 탭으로 연다.
+        builtin_rules,
+        // 명령 찾기를 찾기 글로 연다.
+        palette,
+    };
+
+    struct help_link_intent
+    {
+        help_link link { help_link::settings_judgment };
+    };
+
+    // 도움말을 그 탭으로 여는 링크다(시작 화면·설정 ▸ 정보의 "판정 방식 보기"). 메뉴 명령과 달리 연 자리를 안다 —
+    // return_to가 있으면 닫을 때 초점이 그리로 돌아간다. 설정이 떠 있으면 설정을 닫고 연다(한 번에 모달 하나).
+    struct open_help_intent
+    {
+        help_tab tab { help_tab::judgment };
+        luil::ui_element_id return_to {};
+    };
 
     // 설정 대화상자(S7, SettingsV2)의 조작이다. 초안이 없다 — 받는 즉시 `app_state::settings`에 쓰고 저장한다.
     // 값은 뒤집기가 아니라 절대값으로 싣는다(`pin_recent_intent`와 같은 까닭). 메뉴 막대의 같은 명령(보기 ▸ 테마 등)은

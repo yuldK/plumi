@@ -217,6 +217,30 @@ namespace wsc {
         rules,
         // 빠른 지정(산출물로 지정·예외로 지정). 상태는 `app_state::quick`이다.
         quick_rule,
+        // 도움말(단축키·판정 방식·정보). 읽는 화면이라 확정할 것이 없다. 상태는 `app_state::help`다.
+        help,
+    };
+
+    // 도움말 대화상자의 탭이다. 여는 길(메뉴 항목·링크)이 탭을 정한다 — 마지막에 본 탭을 기억하지 않는다.
+    enum class help_tab : std::uint8_t
+    {
+        shortcuts,
+        judgment,
+        about,
+    };
+
+    // 도움말 대화상자가 떠 있는 동안의 화면 상태다. 열 때마다 새로 만든다(찾기 글을 기억하지 않는다).
+    struct help_view_state
+    {
+        help_tab tab { help_tab::shortcuts };
+        // 단축키 탭의 찾기 글이다.
+        luil::text::text_edit_state search {};
+        std::optional<luil::text_composition_event> composition {};
+        // 단축키 목록과 판정 방식 본문의 흘러간 양이다(논리 픽셀). 탭마다 따로 든다.
+        float keys_scroll { 0.0f };
+        float judgment_scroll { 0.0f };
+        // 닫으면 초점이 돌아갈 자리다. 비면 luil이 되돌리지 않는다(메뉴로 열었으면 앞 초점을 driver가 모른다).
+        luil::ui_element_id return_to {};
     };
 
     // 알림(토스트)의 동작 단추가 하는 일이다. 단추를 누르면 `toast_action_intent`가 알림 id로 오고 driver가 이 값으로 가른다.
@@ -259,6 +283,9 @@ namespace wsc {
         settings_category category { settings_category::general };
         // 항목 열의 흘러간 양이다(논리 픽셀).
         float scroll { 0.0f };
+        // 열 때 흘려 보일 범주다(도움말의 "설정 ▸ 판정 열기"). 절 자리는 화면이 재므로, 값이 있는 동안 화면이 그 절의 자리로
+        // 흘려 그린다. 흘림·범주 누름이 오면 driver가 그 자리를 `scroll`에 옮기고 지운다.
+        std::optional<settings_category> reveal {};
     };
 
     // 최근 목록 비우기 전의 항목이다. 알림의 "되돌리기"가 그 사이 연 곳을 지우지 않고 뺀 것만 다시 넣는다.
@@ -539,6 +566,8 @@ namespace wsc {
         std::optional<rules_editor_state> rules {};
         // 빠른 지정이 떠 있는 동안의 상태다. 닫으면 비운다.
         std::optional<quick_rule_state> quick {};
+        // 도움말이 떠 있는 동안의 상태다. 닫으면 비운다.
+        std::optional<help_view_state> help {};
         // 명령줄 --theme다. 있으면 설정의 테마 대신 쓰고 저장하지 않는다. 메뉴로 테마를 고르면 풀린다.
         std::optional<theme_choice> theme_override {};
 

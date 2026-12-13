@@ -151,7 +151,7 @@ namespace wsc {
     // 눌러도 조용히 아무 일도 하지 않으면 안 된다. 작업 영역 하나로 열었으면 스캔 중에도 된다.
     [[nodiscard]] bool add_exclusion_available(const app_state& state);
 
-    // 빠른 지정·규칙 관리 대화상자가 아직 없다(다음 단계가 붙인다). 그 명령은 조건이 맞아도 꺼 두고 이 글을 이유로 보인다.
+    // 아직 없는 기능의 자리가 꺼진 이유다(설정 ▸ 정보와 도움말 ▸ 정보의 "제3자 고지 열기").
     inline constexpr std::u8string_view dialog_not_ready_reason { u8"아직 준비되지 않았습니다 — 다음 판에서 엽니다" };
 
     struct command_status
@@ -201,6 +201,9 @@ namespace wsc {
 
     // 단축키 글(메뉴·툴팁)이다. 단축키가 없으면 빈 글이다.
     [[nodiscard]] std::u8string command_shortcut_text(std::u8string_view id);
+
+    // 둘째 단축키의 글이다(위로 = "Backspace"). 둘째 단축키가 없으면 빈 글이다. 도움말 단축키 탭이 첫 글과 "또는"으로 잇는다.
+    [[nodiscard]] std::u8string command_extra_shortcut_text(std::u8string_view id);
 
     // 도구 단추·상세 카드 단추의 툴팁이다. 켜졌으면 "라벨 (단축키)", 꺼졌으면 이유다.
     [[nodiscard]] std::u8string command_tooltip_text(const app_state& state, std::u8string_view id);

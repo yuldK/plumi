@@ -3,6 +3,7 @@
 #include "presentation/category_colors.h"
 #include "presentation/intents.h"
 
+#include "luil/generated/codicons.h"
 #include "luil/ui/button_element.h"
 #include "luil/ui/draw_primitives.h"
 #include "luil/ui/table_element.h"
@@ -54,6 +55,19 @@ namespace wsc {
         constexpr float size_bar_max_width { 36.0f };
         constexpr float size_text_width { 52.0f };
         constexpr float size_bar_gap { 6.0f };
+        // 키 칸이다(도움말 단축키 탭: 높이 20, 최소 폭 20, 좌우 6, 모서리 3, 11px).
+        constexpr float key_cap_min_width { 20.0f };
+        constexpr float key_cap_padding { 6.0f };
+        constexpr float key_cap_corner { 3.0f };
+        constexpr float key_cap_font_size { 11.0f };
+        // 짝(↑ ↓) 사이 3, "+" 양옆 2, "또는" 양옆 4다.
+        constexpr float key_pair_gap { 3.0f };
+        constexpr float key_plus_gap { 2.0f };
+        constexpr float key_or_gap { 4.0f };
+        // 도움말 판정 표의 견본이다(28×16, 보호 줄의 lock 11).
+        constexpr float swatch_width { 28.0f };
+        constexpr float swatch_height { 16.0f };
+        constexpr float swatch_lock_size { 11.0f };
 
         [[nodiscard]] SkRect to_sk(const luil::rect_f& box) noexcept
         {
@@ -84,6 +98,101 @@ namespace wsc {
         [[nodiscard]] luil::ui_color pick(const theme_color& color, const luil::draw_context& context, const luil::ui_color fallback)
         {
             return color != nullptr ? color(context.palette, context.theme) : fallback;
+        }
+
+        // 키 칸 묶음의 배치다. 칸·"+"·"또는"의 자리(논리 픽셀)를 place에 알리고 전체 폭을 돌려준다. place가 비면 폭만 잰다.
+        //  - 재기(preferred_size)와 그리기가 같은 차례를 쓴다. 둘이 따로 세면 폭이 어긋나 마지막 칸이 잘린다.
+        template <typename measure>
+        float layout_key_combo(
+            const std::vector<help_key_chord>& chords
+            , const measure& width_of
+            , const std::function<void(float x, float width, std::u8string_view text, bool cap)>& place
+        )
+        {
+            float x { 0.0f };
+            const auto put = [&](const std::u8string_view text, const bool cap)
+            {
+                const float width { cap ? std::max(key_cap_min_width, width_of(text) + key_cap_padding * 2.0f) : width_of(text) };
+                if (place != nullptr)
+                    place(x, width, text, cap);
+                x += width;
+            };
+            for (std::size_t chord = 0; chord < chords.size(); ++chord)
+            {
+                if (chord > 0)
+                {
+                    x += key_or_gap;
+                    put(u8"또는", false);
+                    x += key_or_gap;
+                }
+                const std::vector<help_key_part>& parts { chords[chord].parts };
+                for (std::size_t part = 0; part < parts.size(); ++part)
+                {
+                    if (part > 0)
+                    {
+                        x += key_plus_gap;
+                        put(u8"+", false);
+                        x += key_plus_gap;
+                    }
+                    for (std::size_t key = 0; key < parts[part].keys.size(); ++key)
+                    {
+                        if (key > 0)
+                            x += key_pair_gap;
+                        put(parts[part].keys[key], true);
+                    }
+                }
+            }
+            return x;
+        }
+
+        // 분류 견본을 그린다. 크기 지도 칸과 같은 채움·테·무늬다(검토는 사선, 보호는 점선 테). 범례 칩과 도움말 판정 표가 쓴다.
+        void draw_category_chip(luil::draw_context& context, const SkRect chip_rect, const display_class kind)
+        {
+            const category_paint colors { category_colors(kind, context.theme, context.palette) };
+            const SkRRect chip_shape { SkRRect::MakeRectXY(chip_rect, 2.0f * context.scale, 2.0f * context.scale) };
+            if (colors.stripe != 0)
+            {
+                context.canvas.drawRRect(chip_shape, luil::solid_paint(colors.stripe));
+                SkPaint stripe { luil::solid_paint(colors.fill) };
+                stripe.setStyle(SkPaint::kStroke_Style);
+                stripe.setStrokeWidth(legend_stripe_width * context.scale);
+                stripe.setAntiAlias(true);
+                context.canvas.save();
+                context.canvas.clipRRect(chip_shape, true);
+                const float period { legend_stripe_period * context.scale };
+                for (float start { chip_rect.left() - chip_rect.height() }; start < chip_rect.right(); start += period)
+                    context.canvas.drawLine(start, chip_rect.bottom(), start + chip_rect.height(), chip_rect.top(), stripe);
+                context.canvas.restore();
+            }
+            else if (colors.fill != 0)
+            {
+                context.canvas.drawRRect(chip_shape, luil::solid_paint(colors.fill));
+            }
+            SkPaint stroke { luil::solid_paint(colors.border != 0 ? colors.border : category_accent(kind, context.theme, context.palette)) };
+            stroke.setStyle(SkPaint::kStroke_Style);
+            stroke.setStrokeWidth(context.scale);
+            const SkRect chip_edge { chip_rect.makeInset(context.scale / 2.0f, context.scale / 2.0f) };
+            if (colors.dashed_border)
+            {
+                // 보호는 점선 테다. 10px 견본에서는 2px 선, 2px 틈으로 그어야 점선으로 읽힌다.
+                const float dash { 2.0f * context.scale };
+                for (float x { chip_edge.left() }; x < chip_edge.right(); x += dash * 2.0f)
+                {
+                    const float end { std::min(x + dash, chip_edge.right()) };
+                    context.canvas.drawLine(x, chip_edge.top(), end, chip_edge.top(), stroke);
+                    context.canvas.drawLine(x, chip_edge.bottom(), end, chip_edge.bottom(), stroke);
+                }
+                for (float y { chip_edge.top() }; y < chip_edge.bottom(); y += dash * 2.0f)
+                {
+                    const float end { std::min(y + dash, chip_edge.bottom()) };
+                    context.canvas.drawLine(chip_edge.left(), y, chip_edge.left(), end, stroke);
+                    context.canvas.drawLine(chip_edge.right(), y, chip_edge.right(), end, stroke);
+                }
+            }
+            else
+            {
+                context.canvas.drawRRect(SkRRect::MakeRectXY(chip_edge, 2.0f * context.scale, 2.0f * context.scale), stroke);
+            }
         }
     }
 
@@ -323,51 +432,7 @@ namespace wsc {
         const float chip { legend_chip_size * scale };
         const float chip_x { box.x + (legend_border + legend_padding_start) * scale };
         const SkRect chip_rect { SkRect::MakeXYWH(chip_x, box.y + (box.height - chip) / 2.0f, chip, chip) };
-        const category_paint colors { category_colors(kind_, context.theme, context.palette) };
-        const SkRRect chip_shape { SkRRect::MakeRectXY(chip_rect, 2.0f * scale, 2.0f * scale) };
-        if (colors.stripe != 0)
-        {
-            context.canvas.drawRRect(chip_shape, luil::solid_paint(colors.stripe));
-            SkPaint stripe { luil::solid_paint(colors.fill) };
-            stripe.setStyle(SkPaint::kStroke_Style);
-            stripe.setStrokeWidth(legend_stripe_width * scale);
-            stripe.setAntiAlias(true);
-            context.canvas.save();
-            context.canvas.clipRRect(chip_shape, true);
-            const float period { legend_stripe_period * scale };
-            for (float start { chip_rect.left() - chip_rect.height() }; start < chip_rect.right(); start += period)
-                context.canvas.drawLine(start, chip_rect.bottom(), start + chip_rect.height(), chip_rect.top(), stripe);
-            context.canvas.restore();
-        }
-        else if (colors.fill != 0)
-        {
-            context.canvas.drawRRect(chip_shape, luil::solid_paint(colors.fill));
-        }
-        SkPaint stroke { luil::solid_paint(colors.border != 0 ? colors.border : category_accent(kind_, context.theme, context.palette)) };
-        stroke.setStyle(SkPaint::kStroke_Style);
-        stroke.setStrokeWidth(scale);
-        const SkRect chip_edge { chip_rect.makeInset(scale / 2.0f, scale / 2.0f) };
-        if (colors.dashed_border)
-        {
-            // 보호는 점선 테다. 10px 견본에서는 2px 선, 2px 틈으로 그어야 점선으로 읽힌다.
-            const float dash { 2.0f * scale };
-            for (float x { chip_edge.left() }; x < chip_edge.right(); x += dash * 2.0f)
-            {
-                const float end { std::min(x + dash, chip_edge.right()) };
-                context.canvas.drawLine(x, chip_edge.top(), end, chip_edge.top(), stroke);
-                context.canvas.drawLine(x, chip_edge.bottom(), end, chip_edge.bottom(), stroke);
-            }
-            for (float y { chip_edge.top() }; y < chip_edge.bottom(); y += dash * 2.0f)
-            {
-                const float end { std::min(y + dash, chip_edge.bottom()) };
-                context.canvas.drawLine(chip_edge.left(), y, chip_edge.left(), end, stroke);
-                context.canvas.drawLine(chip_edge.right(), y, chip_edge.right(), end, stroke);
-            }
-        }
-        else
-        {
-            context.canvas.drawRRect(SkRRect::MakeRectXY(chip_edge, 2.0f * scale, 2.0f * scale), stroke);
-        }
+        draw_category_chip(context, chip_rect, kind_);
 
         // 이름(보조 색)과 크기(본문 색)다. 강조 밖 칩도 같은 색이다 — 읽어야 하는 글을 흐리게 하지 않는다(design.md 글자 색).
         const luil::text_block_style style { .font = { .size = legend_font_size } };
@@ -426,6 +491,118 @@ namespace wsc {
     luil::access_info pill_badge::accessibility() const
     {
         return { .role = luil::access_role::static_text, .name = text_ };
+    }
+
+    key_combo::key_combo(std::u8string owner, std::vector<help_key_chord> chords)
+        : ui_element({ kind_mark, std::move(owner) })
+        , chords_ { std::move(chords) }
+    {
+        set_hit_opaque(false);
+    }
+
+    void key_combo::arrange(const luil::arrange_context& context)
+    {
+        set_bounds(context.slot);
+    }
+
+    std::optional<luil::size_f> key_combo::preferred_size(const luil::measure_context& context, const float) const
+    {
+        const auto width_of = [&context](const std::u8string_view text) { return context.text_width(text, key_cap_font_size); };
+        return luil::size_f { std::ceil(layout_key_combo(chords_, width_of, nullptr)), height() };
+    }
+
+    void key_combo::draw(luil::draw_context& context, const luil::interaction_snapshot&) const
+    {
+        const luil::rect_f slot { bounds() };
+        const float scale { context.scale };
+        const SkFont font { luil::make_text_font(context, { .size = key_cap_font_size }) };
+        // 그리기와 같은 글꼴로 잰다(논리 픽셀). 배치가 준 폭보다 넓으면 앞에서부터 그리고 넘친 것은 자른다.
+        const auto width_of = [&font, scale](const std::u8string_view text) { return luil::measure_text(text, font) / scale; };
+        const float cap_height { std::min(slot.height, height() * scale) };
+        const float top { slot.y + (slot.height - cap_height) / 2.0f };
+        const float corner { key_cap_corner * scale };
+        const luil::text_block_style style { .font = { .size = key_cap_font_size }, .align = luil::text_align::center };
+        context.canvas.save();
+        context.canvas.clipRect(to_sk(slot));
+        const auto place = [&](const float x, const float width, const std::u8string_view text, const bool cap)
+        {
+            const luil::rect_f box { slot.x + x * scale, top, width * scale, cap_height };
+            if (cap)
+            {
+                const SkRect rect { to_sk(box) };
+                context.canvas.drawRRect(SkRRect::MakeRectXY(rect, corner, corner), luil::solid_paint(context.palette.raised_background));
+                SkPaint edge { luil::solid_paint(context.palette.group_border) };
+                edge.setStyle(SkPaint::kStroke_Style);
+                edge.setStrokeWidth(scale);
+                edge.setAntiAlias(true);
+                context.canvas.drawRRect(SkRRect::MakeRectXY(rect.makeInset(scale / 2.0f, scale / 2.0f), corner, corner), edge);
+            }
+            luil::draw_text_block(context, text, box, style, luil::solid_paint(cap ? context.palette.primary_foreground : context.palette.secondary_foreground));
+        };
+        static_cast<void>(layout_key_combo(chords_, width_of, place));
+        context.canvas.restore();
+    }
+
+    luil::access_info key_combo::accessibility() const
+    {
+        return {};
+    }
+
+    category_swatch::category_swatch(std::u8string owner, const display_class kind, const bool lock)
+        : ui_element({ kind_mark, std::move(owner) })
+        , kind_ { kind }
+        , lock_ { lock }
+    {
+        set_hit_opaque(false);
+    }
+
+    void category_swatch::arrange(const luil::arrange_context& context)
+    {
+        set_bounds(context.slot);
+    }
+
+    void category_swatch::draw(luil::draw_context& context, const luil::interaction_snapshot&) const
+    {
+        const luil::rect_f slot { bounds() };
+        const float scale { context.scale };
+        const float width { std::min(slot.width, swatch_width * scale) };
+        const float swatch { std::min(slot.height, swatch_height * scale) };
+        const SkRect rect { SkRect::MakeXYWH(slot.x, slot.y + (slot.height - swatch) / 2.0f, width, swatch) };
+        draw_category_chip(context, rect, kind_);
+        if (lock_ && context.codicon_typeface != nullptr)
+        {
+            const SkFont font { sk_ref_sp(context.codicon_typeface), swatch_lock_size * scale };
+            luil::draw_centered_glyph(context.canvas, luil::codicons::icon_lock, { rect.left(), rect.top(), rect.width(), rect.height() }, font
+                , luil::solid_paint(context.palette.secondary_foreground)
+            );
+        }
+    }
+
+    luil::access_info category_swatch::accessibility() const
+    {
+        return {};
+    }
+
+    void add_priority_pieces(luil::stack_element& row, const std::u8string_view owner, const std::span<const std::u8string_view> parts, const int current)
+    {
+        for (std::size_t index { 0 }; index < parts.size(); ++index)
+        {
+            const std::u8string name { std::u8string { owner } + u8"-" + std::u8string(1, static_cast<char8_t>(u8'0' + index)) };
+            if (index > 0)
+            {
+                row.add(std::make_unique<glyph_mark>(name + u8"-arrow", luil::codicons::icon_chevron_right, 12.0f
+                        , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+                    ), { .length = 12.0f, .cross_length = 16.0f }
+                );
+            }
+            theme_color background { static_cast<int>(index) == current
+                ? theme_color { [](const luil::ui_color_palette& palette, luil::color_theme) { return luil::with_alpha(palette.accent, 0.18f); } }
+                : theme_color { [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; } }
+            };
+            row.add_fit(std::make_unique<pill_badge>(name, std::u8string { parts[index] }, std::move(background)
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
+            ));
+        }
     }
 
     mono_box::mono_box(std::u8string owner, std::vector<mono_line> lines, const luil::text_elide elide, theme_color lead_color)
@@ -681,7 +858,8 @@ namespace wsc {
 
     std::optional<luil::size_f> colored_text::preferred_size(const luil::measure_context& context, const float) const
     {
-        return luil::size_f { context.text_width(text_, size_, luil::font_style { weight_, luil::font_slant::upright }), size_ + 6.0f };
+        // draw가 양옆에 칸 여백을 두므로 그 몫까지 묻는다(빼면 add_fit으로 담은 글이 여백에 먹혀 보이지 않는다).
+        return luil::size_f { context.text_width(text_, size_, luil::font_style { weight_, luil::font_slant::upright }) + luil::table_cell_padding * 2.0f, size_ + 6.0f };
     }
 
     void colored_text::draw(luil::draw_context& context, const luil::interaction_snapshot&) const

@@ -160,7 +160,13 @@ namespace wsc {
         // 설정(S7)이다. 초안 없이 받는 즉시 `state_.settings`에 쓰고 저장한다. 메뉴의 같은 명령(테마·크기 기준·보호 행 숨기기·
         // 목록 지우기)도 아래 도우미를 쓴다.
         [[nodiscard]] bool dispatch_settings(const luil::app_message& message);
+        // 설정을 연다. reveal이 있으면 그 절로 흘려 연다(도움말의 "설정 ▸ 판정 열기").
+        void open_settings(std::optional<settings_category> reveal);
         void close_settings();
+        // 도움말이다. 탭은 여는 길이 정한다. return_to는 닫을 때 초점이 돌아갈 자리다(비면 luil이 되돌리지 않는다).
+        void open_help(help_tab tab, luil::ui_element_id return_to);
+        void close_help();
+        [[nodiscard]] bool dispatch_help(const luil::app_message& message);
         void apply_theme(theme_choice theme);
         void apply_basis(size_basis basis);
         // 스위치를 그 값으로 한다. 기본 체크 둘은 다시 판정하고, 끝나면 늘고 준 체크를 알린다(`announce_judgment`).
@@ -232,7 +238,8 @@ namespace wsc {
         // "이 작업 영역"이 가리킬 루트다. 폴더 열기면 고른 노드를 품은 찾은 작업 영역이다.
         [[nodiscard]] std::u8string scope_workspace() const;
         void edit_rules_text(const luil::text_edit_request& request);
-        void open_palette();
+        // 명령 찾기를 연다. query가 있으면 그 글로 채워 연다(도움말 빈 상태의 "명령 찾기에서 찾기").
+        void open_palette(std::u8string_view query = {});
         void edit_text(const luil::text_edit_request& request);
         void compose_text(const luil::text_composition_event& event);
         void sort_by(const std::u8string& column);

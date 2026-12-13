@@ -93,8 +93,6 @@ namespace wsc {
         constexpr float search_width { 220.0f };
         constexpr float search_height { 26.0f };
 
-        constexpr std::u8string_view priority_tip { u8"앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다." };
-        constexpr std::u8string_view priority_name { u8"우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다" };
         constexpr std::u8string_view lock_tip { u8"보호(P) 규칙은 끌 수 없습니다" };
         constexpr std::u8string_view guess_tip { u8"마커 없이 이름·위치로 짐작한 판정입니다. 같은 곳에 맞는 산출물 조건이 있으면 조건이 앞섭니다." };
 
@@ -721,25 +719,8 @@ namespace wsc {
             // 좁은 창에서는 머리 "우선순위"를 뺀다. 뜻은 끝의 ⓘ(접근 이름·툴팁)가 그대로 말한다.
             if (narrow == false)
                 row->add_fit(make_label(u8"rules-priority-label", u8"우선순위", 11.0f, luil::label_color_role::dim));
-            const std::array<std::u8string_view, 4> parts { u8"예외 폴더", u8"보호 규칙", u8"기본 규칙", u8"산출물 조건" };
-            for (std::size_t index { 0 }; index < parts.size(); ++index)
-            {
-                const bool current { static_cast<int>(index) == me };
-                const std::u8string owner { u8"rules-priority-" + format_count(index) };
-                if (index > 0)
-                {
-                    row->add(std::make_unique<glyph_mark>(owner + u8"-arrow", luil::codicons::icon_chevron_right, 12.0f, secondary_color())
-                        , { .length = 12.0f, .cross_length = 16.0f }
-                    );
-                }
-                theme_color background { current
-                    ? theme_color { [](const luil::ui_color_palette& palette, luil::color_theme) { return luil::with_alpha(palette.accent, 0.18f); } }
-                    : theme_color { [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; } }
-                };
-                row->add_fit(std::make_unique<pill_badge>(owner, std::u8string { parts[index] }, std::move(background)
-                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
-                ));
-            }
+            // 조각은 도움말 판정 방식 탭과 같은 도우미다(view_parts). 지금 탭이 맡는 조각만 옅은 accent로 칠한다.
+            add_priority_pieces(*row, u8"rules-priority", priority_parts, me);
             auto info { std::make_unique<glyph_mark>(u8"rules-priority-info", luil::codicons::icon_info, 14.0f, secondary_color(), std::u8string { priority_name }) };
             info->set_tooltip(std::u8string { priority_tip });
             info->set_hit_opaque(true);

@@ -21,6 +21,9 @@ namespace wsc {
     // 설정 파일 줄에 보일 경로다. %LOCALAPPDATA% 아래면 그 부분을 환경 변수 이름으로 줄인다(시안의 글).
     [[nodiscard]] std::u8string settings_display_path(std::u8string_view path, std::u8string_view local_app_data);
 
+    // 이 PC의 %LOCALAPPDATA%로 줄인 경로다(설정 ▸ 일반과 도움말 ▸ 정보의 설정 파일·로그 폴더 줄).
+    [[nodiscard]] std::u8string local_display_path(std::u8string_view path);
+
     // 최근 목록 줄의 설명이다("7곳을 기억하고 있습니다. 고정한 2곳은 비워도 남습니다.").
     [[nodiscard]] std::u8string recents_description(const saved_settings& settings);
 }

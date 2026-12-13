@@ -2,6 +2,7 @@
 
 #include "domain/size_format.h"
 #include "presentation/commands.h"
+#include "presentation/help_content.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
 #include "presentation/views/main_view.h"
@@ -677,15 +678,16 @@ namespace wsc {
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
                 ), { .length = 16.0f, .cross_length = 16.0f }
             );
-            row->add_fit(make_label(u8"welcome-footer-text", u8"마커로 확실한 빌드 트리만 기본으로 체크하고, 지우지 않고 휴지통으로 보냅니다.", 11.0f, luil::label_color_role::dim));
+            // 안전 원칙 한 줄이다. 도움말 ▸ 정보와 같은 글이다(후보 H도 처음 체크하므로 "확실한 것만"이라고 하지 않는다, spec 3.1).
+            row->add_fit(make_label(u8"welcome-footer-text", std::u8string { help_principle_text }, 11.0f, luil::label_color_role::dim));
             const command_status judgment { evaluate_command(state, command_ids::judgment) };
+            // 닫으면 초점이 이 링크로 돌아온다(design.md "시작 화면 링크로 열었으면 그 링크").
             auto link {
                 make_text_button(u8"welcome-judgment", u8"판정 방식 보기", luil::text_button_visual::link, 0
-                    , luil::make_message_action(run_command_intent { std::u8string { command_ids::judgment } }), judgment.enabled
+                    , luil::make_message_action(open_help_intent { help_tab::judgment, { kind_button, u8"welcome-judgment" } }), judgment.enabled
                 )
             };
-            if (judgment.enabled == false && judgment.reason.empty() == false)
-                link->set_tooltip(judgment.reason);
+            link->set_tooltip(judgment.enabled ? std::u8string { u8"도움말의 판정 방식 탭을 엽니다" } : judgment.reason);
             row->add_fit(std::move(link));
             row->add_flexible_gap();
             return row;

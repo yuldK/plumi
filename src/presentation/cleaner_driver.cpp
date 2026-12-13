@@ -6,6 +6,7 @@
 #include "presentation/views/app_caption.h"
 #include "presentation/views/artifact_table.h"
 #include "presentation/views/delete_dialogs.h"
+#include "presentation/views/help_dialog.h"
 #include "presentation/views/main_view.h"
 #include "presentation/views/menu_bar_row.h"
 #include "presentation/views/node_menu.h"
@@ -328,6 +329,8 @@ namespace wsc {
             run_command(command->id, command->from_key);
             return;
         }
+        if (dispatch_help(message))
+            return;
         if (dispatch_rules(message))
             return;
         if (dispatch_quick(message))
@@ -940,6 +943,8 @@ namespace wsc {
     {
         // 설정 대화상자 안의 조작이다. 대화상자가 닫힌 뒤 늦게 온 것(오래된 frame의 누름)은 받지 않는다.
         const bool open { state_.modal == modal_kind::settings };
+        // 설정 파일·로그 단추는 도움말 ▸ 정보·판정 방식에도 같은 것이 있다(같은 intent, 닫지 않는다).
+        const bool shared { open || state_.modal == modal_kind::help };
         if (message.get<close_settings_intent>() != nullptr)
         {
             close_settings();
@@ -969,6 +974,7 @@ namespace wsc {
             {
                 state_.settings_view.category = category->category;
                 state_.settings_view.scroll = std::clamp(category->top, 0.0f, std::max(0.0f, category->maximum));
+                state_.settings_view.reveal.reset();
             }
             return true;
         }
@@ -977,6 +983,12 @@ namespace wsc {
             if (open == false)
                 return true;
             const float maximum { std::max(0.0f, scroll->maximum) };
+            // 절로 흘려 연 뒤 처음 흘렸다. 화면이 그린 자리(그 절의 머리)에서 이어 흘린다.
+            if (const std::optional<settings_category> reveal { state_.settings_view.reveal }; reveal.has_value())
+            {
+                state_.settings_view.scroll = std::clamp(scroll->tops[static_cast<std::size_t>(*reveal)], 0.0f, maximum);
+                state_.settings_view.reveal.reset();
+            }
             const float next { std::clamp(scroll->absolute ? scroll->value : state_.settings_view.scroll + scroll->value, 0.0f, maximum) };
             state_.settings_view.scroll = next;
             // 손으로 흘렸다. 맨 위에 걸친 절의 범주를 켠다(머리가 1px 안쪽이면 그 절이다).
@@ -997,13 +1009,13 @@ namespace wsc {
         }
         if (message.get<settings_open_location_intent>() != nullptr)
         {
-            if (open)
+            if (shared)
                 open_settings_location();
             return true;
         }
         if (message.get<settings_copy_path_intent>() != nullptr)
         {
-            if (open == false || state_.settings_path.empty())
+            if (shared == false || state_.settings_path.empty())
                 return true;
             if (options_.shell.copy(state_.settings_path))
                 push_toast(u8"경로를 복사했습니다", luil::ui_severity::success);
@@ -1013,7 +1025,7 @@ namespace wsc {
         }
         if (message.get<settings_open_logs_intent>() != nullptr)
         {
-            if (open)
+            if (shared)
                 open_log_folder();
             return true;
         }
@@ -1404,13 +1416,14 @@ namespace wsc {
         }
         if (id == ids::settings)
         {
-            state_.menu.reset();
-            state_.palette_open = false;
-            state_.menu_bar = {};
-            state_.menu_bar_submenu.clear();
-            // 열 때마다 일반에서 시작한다. 지난 흘림이 남으면 범주와 보이는 절이 어긋난다.
-            state_.settings_view = {};
-            state_.modal = modal_kind::settings;
+            open_settings(std::nullopt);
+            return;
+        }
+        if (id == ids::shortcuts || id == ids::judgment || id == ids::about)
+        {
+            // 메뉴·단축키·명령 찾기로 열었다. 그 앞에 초점이 어디 있었는지 driver는 모른다(초점은 luil이 든다).
+            const help_tab tab { id == ids::shortcuts ? help_tab::shortcuts : (id == ids::judgment ? help_tab::judgment : help_tab::about) };
+            open_help(tab, {});
             return;
         }
         if (id == ids::exit)
@@ -2334,6 +2347,135 @@ namespace wsc {
             push_save_failure();
     }
 
+    void cleaner_driver::open_settings(const std::optional<settings_category> reveal)
+    {
+        // 한 번에 모달 하나다. 도움말에서 왔으면 닫고 연다. 그 밖의 모달 위에서는 열지 않는다(메뉴 명령은 이미 꺼져 있다).
+        if (state_.modal == modal_kind::help)
+            close_help();
+        if (state_.modal != modal_kind::none && state_.modal != modal_kind::settings)
+            return;
+        state_.menu.reset();
+        state_.palette_open = false;
+        state_.menu_bar = {};
+        state_.menu_bar_submenu.clear();
+        // 열 때마다 일반에서 시작한다. 지난 흘림이 남으면 범주와 보이는 절이 어긋난다. 절로 흘려 열면 그 절의 범주를 켠다.
+        state_.settings_view = {};
+        if (reveal.has_value())
+        {
+            state_.settings_view.category = *reveal;
+            state_.settings_view.reveal = reveal;
+        }
+        state_.modal = modal_kind::settings;
+    }
+
+    void cleaner_driver::open_help(const help_tab tab, luil::ui_element_id return_to)
+    {
+        // 삭제 확인·삭제 중·규칙·빠른 지정 위에서는 열지 않는다. 설정에서 왔으면(설정 ▸ 정보의 "판정 방식 보기") 설정을 닫고 연다.
+        if (state_.modal == modal_kind::settings)
+            close_settings();
+        if (state_.modal != modal_kind::none && state_.modal != modal_kind::help)
+            return;
+        state_.menu.reset();
+        state_.palette_open = false;
+        state_.menu_bar = {};
+        state_.menu_bar_submenu.clear();
+        state_.filter_menu_open = false;
+        state_.column_menu.reset();
+        state_.path_menu.reset();
+        if (state_.modal != modal_kind::help || state_.help.has_value() == false)
+        {
+            // 찾기 글과 흘림은 기억하지 않는다. 열 때마다 빈 칸이다.
+            state_.help = help_view_state {};
+            state_.help->return_to = std::move(return_to);
+            state_.modal = modal_kind::help;
+        }
+        state_.help->tab = tab;
+    }
+
+    void cleaner_driver::close_help()
+    {
+        if (state_.modal != modal_kind::help)
+            return;
+        state_.modal = modal_kind::none;
+        state_.help.reset();
+    }
+
+    bool cleaner_driver::dispatch_help(const luil::app_message& message)
+    {
+        if (const auto* const open { message.get<open_help_intent>() }; open != nullptr)
+        {
+            // 링크로 왔다(시작 화면·설정 ▸ 정보·도움말 안). 설정·도움말 위에서는 그 자리에서 열거나 탭만 옮기고, 그 밖에는 메뉴 명령과
+            // 같은 판단으로 켜졌을 때만 연다(메뉴 막대는 모달 아래에서 꺼진다).
+            if (state_.modal == modal_kind::settings || state_.modal == modal_kind::help || evaluate_command(state_, open->tab == help_tab::judgment ? command_ids::judgment : (open->tab == help_tab::about ? command_ids::about : command_ids::shortcuts)).enabled)
+                open_help(open->tab, open->return_to);
+            return true;
+        }
+        // 아래는 대화상자 안의 조작이다. 떠 있지 않으면(늦게 온 메시지) 버린다.
+        const bool shown { state_.modal == modal_kind::help && state_.help.has_value() };
+        if (message.get<close_help_intent>() != nullptr)
+        {
+            close_help();
+            return true;
+        }
+        if (const auto* const tab { message.get<help_tab_intent>() }; tab != nullptr)
+        {
+            if (shown == false)
+                return true;
+            state_.help->tab = tab->tab;
+            if (tab->focus_search)
+            {
+                state_.help->tab = help_tab::shortcuts;
+                state_.focus_target = u8"help-search";
+                ++state_.focus_revision;
+            }
+            if (tab->select_all)
+                luil::apply_text_edit(state_.help->search, luil::text_edit_request { .target = target_help_search, .command = luil::text::text_edit_command::select_all });
+            return true;
+        }
+        if (const auto* const scroll { message.get<help_scroll_intent>() }; scroll != nullptr)
+        {
+            if (shown == false)
+                return true;
+            float& offset { scroll->tab == help_tab::judgment ? state_.help->judgment_scroll : state_.help->keys_scroll };
+            const float maximum { std::max(0.0f, scroll->maximum) };
+            offset = std::clamp(scroll->absolute ? scroll->value : std::min(offset, maximum) + scroll->value, 0.0f, maximum);
+            return true;
+        }
+        if (message.get<help_clear_search_intent>() != nullptr)
+        {
+            if (shown == false)
+                return true;
+            state_.help->search = {};
+            state_.help->composition.reset();
+            state_.help->keys_scroll = 0.0f;
+            state_.focus_target = u8"help-search";
+            ++state_.focus_revision;
+            return true;
+        }
+        if (const auto* const link { message.get<help_link_intent>() }; link != nullptr)
+        {
+            if (shown == false)
+                return true;
+            // 다른 대화상자로 가는 링크는 도움말을 닫고 연다(한 번에 모달 하나).
+            const std::u8string query { state_.help->search.text };
+            close_help();
+            switch (link->link)
+            {
+            case help_link::settings_judgment:
+                open_settings(settings_category::judgment);
+                break;
+            case help_link::builtin_rules:
+                open_rules(rules_tab::builtin, {});
+                break;
+            case help_link::palette:
+                open_palette(query);
+                break;
+            }
+            return true;
+        }
+        return false;
+    }
+
     void cleaner_driver::push_save_failure()
     {
         // 같은 실패를 겹쳐 쌓지 않는다. 앞 알림을 새 것으로 바꾼다.
@@ -2341,11 +2483,13 @@ namespace wsc {
         push_toast(u8"설정을 저장하지 못했습니다 — " + state_.settings_save_error, luil::ui_severity::error, u8"재시도", toast_action::retry_save, toast_long);
     }
 
-    void cleaner_driver::open_palette()
+    void cleaner_driver::open_palette(const std::u8string_view query)
     {
-        // 열 때마다 빈 질의에서 시작한다 — 지난 질의가 남으면 첫 결과가 엉뚱한 명령이다.
+        // 열 때마다 빈 질의에서 시작한다 — 지난 질의가 남으면 첫 결과가 엉뚱한 명령이다. 도움말에서 넘긴 글만 채운다.
         state_.palette_open = true;
         state_.palette_query = {};
+        if (query.empty() == false)
+            luil::apply_text_edit(state_.palette_query, luil::text_edit_request { .target = target_palette, .command = luil::text::text_edit_command::insert, .text = std::u8string { query } });
         state_.palette_composition.reset();
         state_.menu.reset();
         state_.path_menu.reset();
@@ -2369,6 +2513,15 @@ namespace wsc {
         if (request.target == target_palette)
         {
             luil::apply_text_edit(state_.palette_query, request);
+            return;
+        }
+        if (request.target == target_help_search)
+        {
+            // 칠 때마다 거르고 목록을 맨 위로 흘린다(열도 다시 나눈다).
+            if (state_.modal != modal_kind::help || state_.help.has_value() == false)
+                return;
+            luil::apply_text_edit(state_.help->search, request);
+            state_.help->keys_scroll = 0.0f;
             return;
         }
         if (request.target == target_search)
@@ -2403,6 +2556,12 @@ namespace wsc {
         }
         else if (event.target == target_palette)
             slot = &state_.palette_composition;
+        else if (event.target == target_help_search)
+        {
+            if (state_.help.has_value() == false)
+                return;
+            slot = &state_.help->composition;
+        }
         else if (event.target == target_search)
             slot = &state_.search_composition;
         else if (event.target == target_sidebar_search)
@@ -3130,6 +3289,8 @@ namespace wsc {
             modal = build_rules_dialog(state_, width / scale, modal_height / scale);
         else if (state_.modal == modal_kind::quick_rule && state_.quick.has_value())
             modal = build_quick_rule_dialog(state_, width / scale, modal_height / scale);
+        else if (state_.modal == modal_kind::help && state_.help.has_value())
+            modal = build_help_dialog(state_, width / scale, modal_height / scale);
         if (modal != nullptr)
         {
             modal->arrange({ modal_slot, scale });
@@ -3211,6 +3372,8 @@ namespace wsc {
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_rules_name, u8"rules-name" } };
             else if (state_.focus_target == u8"quick-note" && state_.quick.has_value())
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_note, std::u8string { quick_note_owner } } };
+            else if (state_.focus_target == u8"help-search" && state_.modal == modal_kind::help && state_.help.has_value())
+                frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_help_search, std::u8string { help_search_owner } } };
             else if (state_.focus_target == u8"quick-pattern" && state_.quick.has_value())
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_pattern, std::u8string { quick_pattern_owner } } };
             else if (const std::optional<luil::ui_element_id> pane { pane_focus_id(state_.focus_target) }; pane.has_value() && state_.modal == modal_kind::none)
@@ -3234,6 +3397,9 @@ namespace wsc {
         // 사라지면서 [재시도] 알림으로도 넘어가지 않는다.
         if (state_.modal == modal_kind::settings)
             close_settings();
+        // 도움말의 "기본 규칙 보기"에서 왔다. 읽는 화면이라 닫기만 한다.
+        if (state_.modal == modal_kind::help)
+            close_help();
         state_.menu.reset();
         state_.palette_open = false;
         state_.menu_bar = {};
@@ -4656,6 +4822,8 @@ namespace wsc {
             return target_quick_note;
         if (kind == kind_sidebar_search)
             return target_sidebar_search;
+        if (kind == kind_help_search)
+            return target_help_search;
         if (kind == luil::ui_element_kind::command_palette_search)
             return target_palette;
         return std::nullopt;
