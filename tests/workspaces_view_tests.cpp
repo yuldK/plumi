@@ -433,7 +433,7 @@ namespace wsc {
         WSC_CHECK(driver.state().checked.contains(u8"beta\\.vs") == false);
         WSC_CHECK(group_check_state(driver.state(), u8"alpha") == luil::check_state::checked);
         WSC_CHECK(driver.state().toasts.size() >= toasts_before + 2);
-        const bool warned { std::ranges::any_of(driver.state().toasts, [](const app_toast& toast) { return toast.text.find(u8"의심되는 항목 1개") != std::u8string::npos; }) };
+        const bool warned { std::ranges::any_of(driver.state().toasts, [](const app_toast& toast) { return toast.text.find(u8"의심 항목 1개") != std::u8string::npos; }) };
         WSC_CHECK(warned);
         const app_toast* const undo { toast_with(driver.state(), toast_action::undo_checks) };
         WSC_CHECK(undo != nullptr);

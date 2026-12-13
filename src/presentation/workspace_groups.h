@@ -110,6 +110,6 @@ namespace wsc {
 
     // 산출물 몫(0~1)이다. 전체가 0이면 0이다.
     [[nodiscard]] float workspace_artifact_share(const workspace_summary& summary) noexcept;
-    // "81%"꼴이다.
+    // "81%"꼴이다. 0이 아닌 몫이 반올림으로 0%가 되면 "1% 미만"이다. 전체가 0이면 "0%"다.
     [[nodiscard]] std::u8string percent_text(std::uint64_t part, std::uint64_t whole);
 }

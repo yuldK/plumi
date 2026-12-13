@@ -403,7 +403,7 @@ namespace wsc {
         // 의심 행은 "모두"를 셀 때 빠지므로 모두다.
         WSC_CHECK(driver.state().table_check == luil::check_state::checked);
         WSC_CHECK(driver.state().toasts.size() >= toasts_before + 2);
-        WSC_CHECK(has_toast(driver.state(), u8"의심되는 항목 1개"));
+        WSC_CHECK(has_toast(driver.state(), u8"의심 항목 1개"));
         WSC_CHECK(has_toast_action(driver.state(), toast_action::undo_checks));
 
         // 하나를 풀면 일부다. 일부 → 모두 체크다.
@@ -461,7 +461,7 @@ namespace wsc {
         run(driver, command_ids::check_selected);
         WSC_CHECK(driver.state().checked.contains(suspect_key) == false);
         WSC_CHECK(driver.state().checked.size() + 1 == driver.state().selection_summary.checkable);
-        WSC_CHECK(has_toast(driver.state(), u8"의심되는 항목 1개"));
+        WSC_CHECK(has_toast(driver.state(), u8"의심 항목 1개"));
         WSC_CHECK(has_toast_action(driver.state(), toast_action::undo_checks));
         // 다 체크돼 있으면(의심 행은 세지 않는다) 같은 명령이 모두 푼다.
         WSC_CHECK(command_label(driver.state(), command_ids::check_selected) == u8"선택한 항목 체크 해제");
@@ -1080,7 +1080,7 @@ namespace wsc {
         WSC_CHECK(is_checked(driver, u8"beta\\.vs") == false);
         if (const artifact_row* const suspect { suspect_row(driver.state()) }; suspect != nullptr)
             WSC_CHECK(is_checked(driver, suspect->key) == false);
-        WSC_CHECK(has_toast(driver.state(), u8"의심되는 항목 1개"));
+        WSC_CHECK(has_toast(driver.state(), u8"의심 항목 1개"));
         WSC_CHECK(has_toast_action(driver.state(), toast_action::undo_checks));
         WSC_CHECK(evaluate_command(driver.state(), command_ids::check_selected).label == u8"이 작업 영역 후보 체크 해제");
         run(driver, command_ids::check_selected);

@@ -13,6 +13,7 @@
 #include "presentation/views/quick_rule_dialog.h"
 #include "presentation/views/result_card.h"
 #include "presentation/views/rules_dialog.h"
+#include "presentation/views/scan_errors_dialog.h"
 #include "presentation/views/settings_dialog.h"
 #include "presentation/views/summary_bar.h"
 #include "presentation/views/toasts.h"
@@ -65,13 +66,25 @@ namespace wsc {
             return key.empty() || find_node_by_relative_path(result, key) != no_node;
         }
 
+        // 설정 파일을 쓰지 못하고 기본값으로 시작한 까닭의 알림 글이다. 알림은 한 줄(폭 420)이라 짧게 쓴다.
+        //  - 깨져서 옮겼으면 실제로 옮긴 파일 이름을 댄다(--settings로 이름이 다를 수 있다).
+        //  - 깨졌는데 옮기지 못했거나, 읽지 못했으면(잠김·권한) 옮겼다고 말하지 않는다.
+        [[nodiscard]] std::u8string settings_failure_text(const settings_load_result& loaded)
+        {
+            if (loaded.moved_to.empty() == false)
+                return u8"설정이 깨져 기본값으로 시작했습니다. 원본: " + to_utf8(std::filesystem::path { loaded.moved_to }.filename().wstring());
+            if (loaded.damaged)
+                return u8"설정이 깨져 기본값으로 시작했습니다. 원본은 옮기지 못했습니다";
+            return u8"설정 파일을 읽지 못해 기본값으로 시작했습니다";
+        }
+
         [[nodiscard]] std::u8string parent_key(const std::u8string& key)
         {
             const std::size_t separator { key.rfind(u8'\\') };
             return separator == std::u8string::npos ? std::u8string {} : key.substr(0, separator);
         }
 
-        [[nodiscard]] std::vector<workspace_notice> make_notices(const scan_result& result, const classification& classes, const open_mode mode)
+        [[nodiscard]] std::vector<workspace_notice> make_notices(const scan_result& result, const classification& classes, const open_mode mode, const bool fixed_drive)
         {
             std::vector<workspace_notice> notices {};
             if (mode == open_mode::folder_of_workspaces)
@@ -109,11 +122,26 @@ namespace wsc {
             }
             if (result.error_count > 0)
             {
+                // 개수는 목록과 같은 것을 센다(한 폴더에 하나). 목록이 없는 옛 결과는 개수만 말하고 단추를 두지 않는다.
+                const std::size_t count { result.failures.empty() ? result.error_count : result.failures.size() };
+                const bool listed { result.failures.empty() == false };
                 notices.push_back({
                     .key = u8"access-denied"
                     , .severity = luil::ui_severity::warning
                     , .title = u8"일부 폴더를 열지 못했습니다"
-                    , .message = u8"폴더 " + format_count(result.error_count) + u8"개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다."
+                    , .message = u8"폴더 " + format_count(count) + u8"개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다."
+                    , .action_label = listed ? std::u8string { u8"목록 보기" } : std::u8string {}
+                    , .action = listed ? notice_action::show_unreadable : notice_action::none
+                });
+            }
+            // 이동식·네트워크 드라이브다. 휴지통 단추가 왜 꺼졌는지 요약 막대의 툴팁보다 먼저 말한다(design.md S6).
+            if (fixed_drive == false)
+            {
+                notices.push_back({
+                    .key = u8"not-fixed-drive"
+                    , .severity = luil::ui_severity::warning
+                    , .title = u8"고정 드라이브가 아닙니다"
+                    , .message = u8"휴지통을 쓸 수 없는 드라이브라 \"휴지통으로 이동\"을 껐습니다."
                 });
             }
             return notices;
@@ -209,7 +237,10 @@ namespace wsc {
         , scanner_ { [this](luil::app_message message) { relay_.post(std::move(message)); } }
         , deleter_ { [this](luil::app_message message) { relay_.post(std::move(message)); } }
         , previewer_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.preview_reader }
+        , drive_reader_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.drive_reader }
     {
+        if (options_.fixed_drive == nullptr)
+            options_.fixed_drive = [](const std::wstring& path) { return is_fixed_drive(path); };
         if (options_.shell.copy == nullptr)
             options_.shell.copy = [this](const std::u8string& text) { return relay_.post_clipboard(text); };
         if (options_.shell.reveal == nullptr)
@@ -228,13 +259,10 @@ namespace wsc {
         {
             settings_load_result loaded { load_settings(options_.settings_path) };
             state_.settings = std::move(loaded.settings);
-            // 깨진 파일은 settings_store가 .bad로 옮겨 두었다. 한 번만 알린다 — 다음 저장이 새 파일을 쓴다.
+            // 한 번만 알린다 — 다음 저장이 새 파일을 쓴다. 옮긴 파일 이름은 settings_store가 실제로 옮긴 것을 쓴다
+            // (--settings로 이름이 다를 수 있다). 읽기 실패나 옮기기 실패는 옮겼다고 말하지 않는다.
             if (loaded.ok == false)
-            {
-                push_toast(u8"설정 파일이 깨져 기본값으로 시작했습니다. 원래 파일은 settings.json.bad로 옮겼습니다."
-                    , luil::ui_severity::warning, {}, toast_action::none, toast_long
-                );
-            }
+                push_toast(settings_failure_text(loaded), luil::ui_severity::warning, {}, toast_action::none, toast_long);
         }
         state_.settings.panel_width = std::clamp(state_.settings.panel_width, minimum_panel_width, maximum_panel_width);
         state_.settings_path = to_utf8(options_.settings_path);
@@ -324,12 +352,19 @@ namespace wsc {
             finish_delete(*finished);
             return;
         }
+        if (const auto* const finished { message.get<drive_space_finished_intent>() }; finished != nullptr)
+        {
+            finish_drive_space(*finished);
+            return;
+        }
         if (const auto* const command { message.get<run_command_intent>() }; command != nullptr)
         {
             run_command(command->id, command->from_key);
             return;
         }
         if (dispatch_help(message))
+            return;
+        if (dispatch_scan_errors(message))
             return;
         if (dispatch_rules(message))
             return;
@@ -504,6 +539,9 @@ namespace wsc {
                 return;
             const recent_workspace* const found { find_recent(state_.settings, pin->path) };
             if (found == nullptr || found->pinned == pin->pinned)
+                return;
+            // 폴더가 없어진 곳은 새로 고정하지 않는다. 고정 풀기는 받는다(시작 화면이 그 단추만 둔다).
+            if (pin->pinned && state_.missing_recents.contains(found->path))
                 return;
             set_recent_pinned(state_.settings, pin->path, pin->pinned);
             persist();
@@ -1143,18 +1181,15 @@ namespace wsc {
     {
         // 체크 키는 작업 영역 루트 기준 상대 경로다. "build"·"out\Debug"처럼 흔한 키가 다른 곳의 행과 겹쳐, 그곳에서 체크한 적
         // 없는 행이 체크된다. 규칙·기본 체크는 설정이라 어디서든 되돌릴 뜻이 있으므로 설정 쪽만 남긴다.
+        // 건너뛴 의심 행의 [보기]도 같은 까닭으로 거둔다(다른 곳의 같은 이름 행을 고르게 된다).
         std::set<std::uint64_t> ids {};
         for (const check_undo& undo : state_.check_undos)
             ids.insert(undo.toast);
-        for (app_toast& toast : state_.toasts)
-        {
-            if (ids.contains(toast.id))
-            {
-                toast.action = toast_action::none;
-                toast.action_label.clear();
-            }
-        }
+        for (const held_back_reveal& reveal : state_.held_back_reveals)
+            ids.insert(reveal.toast);
+        strip_toast_actions(ids);
         state_.check_undos.clear();
+        state_.held_back_reveals.clear();
         for (rules_undo& undo : state_.rule_undos)
         {
             undo.keep_checks = false;
@@ -1489,7 +1524,7 @@ namespace wsc {
             bulk_check_result bulk { apply_bulk_check(state_, bulk_check_kind::check_class, kind, status.checked) };
             set_checks(std::move(bulk.checked), bulk.touched);
             notify_bulk_check(before, before_manual);
-            notify_held_back(bulk.held_back);
+            notify_held_back(bulk.held_back_keys);
             return;
         }
         if (id == ids::reset_checks)
@@ -1780,6 +1815,10 @@ namespace wsc {
             state_.sidebar_scroll = 0.0f;
             state_.collapsed_groups.clear();
             state_.sidebar_sort_open = false;
+            // 앞 작업 영역 드라이브의 게이지다. 늦게 온 읽기도 버린다.
+            state_.drive.reset();
+            ++drive_generation_;
+            state_.dismissed_notices.clear();
             treemap_.clear();
             carry_ = check_carry::defaults;
             // 앞 작업 영역의 체크를 든 되돌리기가 이곳 행에 체크를 되살리지 않게 한다.
@@ -1802,6 +1841,7 @@ namespace wsc {
     {
         scanner_.cancel();
         scan_generation_ = 0;
+        ++drive_generation_;
         // 닫은 곳의 체크를 든 되돌리기가 다음에 여는 곳의 행에 체크를 되살리지 않게 한다. 설정 되돌리기는 남는다.
         detach_check_undos();
         // 닫은 곳에 키보드 커서를 둔다. 시작 화면에서 Tab으로 목록에 들어오면 방금 닫은 행에 선다.
@@ -1835,6 +1875,9 @@ namespace wsc {
         announce_scan_ = false;
         // 새 스캔이다. 기본 체크를 바꾸기 전 체크와 견줄 것이 없다.
         judgment_pending_.reset();
+        // 열지 못한 폴더 목록은 앞 결과의 것이다. 새 스캔이 시작되면 맞지 않으므로 닫는다(대화상자가 떠 있는 동안 명령은 꺼져
+        // 있지만, 어느 길로든 스캔이 시작되면 낡은 목록을 남기지 않는다).
+        close_scan_errors();
         state_.stage = app_stage::scanning;
         std::erase_if(state_.notices, [](const workspace_notice& notice) { return notice.key == u8"scan-failed"; });
         state_.progress = {};
@@ -1904,11 +1947,16 @@ namespace wsc {
                 state_.mode = open_mode::workspace;
                 enter_welcome();
             }
+            // 앞 결과가 남아 메인 화면에 서면 [다시 시도]를 단다(StatesV2). 시작 화면으로 돌아갔으면 막대가 보이지 않는다.
+            const bool retry { state_.stage == app_stage::main };
+            std::erase_if(state_.notices, [](const workspace_notice& notice) { return notice.key == u8"scan-failed"; });
             state_.notices.push_back({
                 .key = u8"scan-failed"
                 , .severity = luil::ui_severity::error
                 , .title = u8"스캔하지 못했습니다"
                 , .message = finished.error.empty() ? std::u8string { u8"결과를 받지 못했습니다." } : finished.error
+                , .action_label = retry ? std::u8string { u8"다시 시도" } : std::u8string {}
+                , .action = retry ? notice_action::retry_scan : notice_action::none
             });
             return;
         }
@@ -1972,9 +2020,12 @@ namespace wsc {
         state_.rows = rows;
         if (same_result == false)
         {
-            state_.fixed_drive = is_fixed_drive(to_wide(state_.workspace_path));
+            state_.fixed_drive = options_.fixed_drive(to_wide(state_.workspace_path));
+            request_drive_space();
             state_.last_scan_time = std::chrono::system_clock::now();
             state_.last_scan_duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - scan_started_);
+            // 새 스캔이 막대의 사실을 다시 정한다. 닫아 둔 막대도 다시 선다.
+            state_.dismissed_notices.clear();
         }
 
         if (node_exists(*state_.result, state_.zoom) == false)
@@ -1986,12 +2037,15 @@ namespace wsc {
         if (state_.selected.empty() && state_.mode == open_mode::workspace)
             state_.selected = rows->empty() ? std::u8string {} : rows->front().key;
 
-        state_.notices = make_notices(*state_.result, *state_.classes, state_.mode);
+        state_.notices = make_notices(*state_.result, *state_.classes, state_.mode, state_.fixed_drive);
+        // 사용자가 닫은 막대는 다시 판정만으로 되살리지 않는다.
+        std::erase_if(state_.notices, [this](const workspace_notice& notice) { return state_.dismissed_notices.contains(notice.key); });
         // 묶음 표·사이드바 거르기는 작업 영역 수치(overview)를 읽는다. 수치를 먼저 센다.
         refresh_totals();
         if (find_workspace(state_, state_.workspace_filter) == nullptr)
             state_.workspace_filter.clear();
         refresh_visible_rows();
+        prune_held_back_reveals();
         state_.stage = app_stage::main;
         update_progress(std::chrono::steady_clock::now());
         // 시작 화면 최근 목록의 "마지막 크기"와 산출물 막대다. 다시 판정만 해도 산출물 크기가 바뀌므로 매번 맞춘다.
@@ -2146,13 +2200,120 @@ namespace wsc {
             apply(restore_checks_->checked, restore_checks_->manual_checks);
     }
 
-    void cleaner_driver::notify_held_back(const std::size_t count)
+    void cleaner_driver::notify_held_back(const std::vector<std::u8string>& keys)
     {
-        if (count == 0)
+        if (keys.empty())
             return;
-        push_toast(u8"손으로 쓴 파일이 의심되는 항목 " + format_count(count) + u8"개는 체크하지 않았습니다 — 한 행씩 확인하고 체크하세요"
-            , luil::ui_severity::warning, {}, toast_action::none, toast_long
-        );
+        // 알림은 한 줄이다(높이 40). "한 행씩 확인하고 체크하세요"는 단추 [보기]가 대신한다 — 누르면 그 행들을 골라 보인다.
+        const std::uint64_t toast { push_toast(held_back_toast_text(keys.size()), luil::ui_severity::warning, u8"보기", toast_action::reveal_held_back, toast_long) };
+        state_.held_back_reveals.push_back({ .toast = toast, .keys = keys });
+    }
+
+    void cleaner_driver::reveal_held_back(const std::uint64_t toast)
+    {
+        const auto found { std::ranges::find_if(state_.held_back_reveals, [toast](const held_back_reveal& reveal) { return reveal.toast == toast; }) };
+        if (found == state_.held_back_reveals.end())
+            return;
+        // 단추를 누르면 알림이 닫히므로(run_toast_action) 기록도 여기서 끝난다. 남은 단추가 죽은 채 서지 않는다.
+        const std::vector<std::u8string> keys { std::move(found->keys) };
+        state_.held_back_reveals.erase(found);
+        if (table_ready() == false || state_.stage != app_stage::main)
+            return;
+        // 아직 있는 의심 행만이다. 다시 판정·다시 스캔으로 사라졌거나 더는 의심 행이 아닌 행은 고르지 않는다.
+        std::vector<const artifact_row*> rows {};
+        for (const std::u8string& key : keys)
+        {
+            if (const artifact_row* const row { find_row(state_, key) }; row != nullptr && row->handwritten_suspect)
+                rows.push_back(row);
+        }
+        if (rows.empty())
+            return;
+        // 표에서 가려진 행을 드러낸다. 분류별 체크는 강조·찾기에 가린 행도 다루므로 [보기]가 그 거르기를 푼다.
+        //  - 분류 강조와 표 찾기는 보기 거르기라 풀어도 체크는 그대로다. 접은 묶음은 편다.
+        //  - 사이드바에서 고른 작업 영역은 그대로 둔다. 묶음 체크는 그 작업 영역 안에서만 일한다.
+        bool refilter { false };
+        for (const artifact_row* row : rows)
+        {
+            if (highlight_shows(state_.highlight, row->kind) == false && state_.highlight != 0)
+            {
+                state_.highlight = 0;
+                refilter = true;
+            }
+            if (row_matches_search(*row, search_query(state_)) == false)
+            {
+                state_.search = {};
+                state_.search_composition.reset();
+                refilter = true;
+            }
+            if (state_.collapsed_groups.erase(row->workspace) > 0)
+                refilter = true;
+        }
+        if (refilter)
+            refresh_visible_rows();
+        // 표는 오른쪽 패널에 있다. 접혀 있으면 편다(찾기 Ctrl+F와 같다).
+        if (state_.settings.panel_visible == false)
+        {
+            state_.settings.panel_visible = true;
+            persist();
+        }
+
+        // 표 순서대로 여럿 고르고, 커서는 표에서 처음 오는 행이다.
+        std::set<std::u8string> wanted {};
+        for (const artifact_row* row : rows)
+            wanted.insert(row->key);
+        luil::item_selection selection {};
+        std::optional<std::size_t> first {};
+        for (std::size_t index { 0 }; index < state_.row_items->size(); ++index)
+        {
+            const std::u8string& key { (*state_.row_items)[index].key };
+            if (wanted.contains(key) == false)
+                continue;
+            if (first.has_value() == false)
+                first = index;
+            selection.keys.push_back(key);
+        }
+        if (first.has_value() == false)
+            return;
+        selection.anchor = selection.keys.front();
+        selection.cursor = selection.keys.front();
+        set_table_selection(std::move(selection));
+        // 첫 행이 표 맨 위에서 한 행 아래에 서게 한다(위 한 행은 앞 맥락이다). 표의 높이는 driver가 모르므로 가장자리에 붙이지 않는다.
+        const float limit { static_cast<float>(state_.row_items->size()) * table_row_height };
+        state_.table_scroll = std::clamp(static_cast<float>(*first) * table_row_height - table_row_height, 0.0f, limit);
+    }
+
+    void cleaner_driver::prune_held_back_reveals()
+    {
+        // 다시 판정·다시 스캔 뒤 건너뛴 행이 하나도 남지 않았으면 [보기] 단추를 거둔다(글은 남는다).
+        //  - 행이 남아 있어도 더는 의심 행이 아니면(손으로 쓴 파일을 치웠다) 건너뛴 까닭이 사라진 것이라 센다.
+        std::set<std::uint64_t> gone {};
+        for (const held_back_reveal& reveal : state_.held_back_reveals)
+        {
+            const bool any { state_.rows != nullptr && std::ranges::any_of(reveal.keys, [this](const std::u8string& key)
+                {
+                    const artifact_row* const row { find_row(state_, key) };
+                    return row != nullptr && row->handwritten_suspect;
+                })
+            };
+            if (any == false)
+                gone.insert(reveal.toast);
+        }
+        if (gone.empty())
+            return;
+        strip_toast_actions(gone);
+        std::erase_if(state_.held_back_reveals, [&gone](const held_back_reveal& reveal) { return gone.contains(reveal.toast); });
+    }
+
+    void cleaner_driver::strip_toast_actions(const std::set<std::uint64_t>& ids)
+    {
+        for (app_toast& toast : state_.toasts)
+        {
+            if (ids.contains(toast.id))
+            {
+                toast.action = toast_action::none;
+                toast.action_label.clear();
+            }
+        }
     }
 
     void cleaner_driver::set_checks(std::set<std::u8string> checked, const std::vector<std::u8string>& touched)
@@ -2307,6 +2468,9 @@ namespace wsc {
             return;
         state_.delete_result = make_result_view(*state_.result, *finished.report, state_.workspace_path);
         state_.result_scroll = 0.0f;
+        // 휴지통으로 옮긴 뒤 드라이브 게이지를 다시 읽는다. 휴지통을 비우기 전에는 남은 공간이 거의 그대로다 —
+        // 툴팁이 그 까닭을 말한다. 다시 스캔하면 끝날 때 또 읽는다(번호가 앞 결과를 버린다).
+        request_drive_space();
         if (rescan_after_delete_ && closed_.load() == false)
         {
             // 옮긴 항목은 다시 스캔하면 사라져 체크도 함께 빠진다. 남은(실패·취소) 항목의 체크는 그대로 둔다.
@@ -2643,6 +2807,8 @@ namespace wsc {
             persist();
         else if (action == toast_action::forget_recent)
             forget_recent_entry(target);
+        else if (action == toast_action::reveal_held_back)
+            reveal_held_back(id);
     }
 
     void cleaner_driver::open_log_folder()
@@ -2901,6 +3067,10 @@ namespace wsc {
         {
             return std::ranges::none_of(state_.toasts, [&undo](const app_toast& toast) { return toast.id == undo.toast; });
         });
+        std::erase_if(state_.held_back_reveals, [this](const held_back_reveal& reveal)
+        {
+            return std::ranges::none_of(state_.toasts, [&reveal](const app_toast& toast) { return toast.id == reveal.toast; });
+        });
     }
 
     void cleaner_driver::refresh_totals()
@@ -3019,10 +3189,9 @@ namespace wsc {
     {
         const std::set<std::u8string> before { state_.checked };
         const std::set<std::u8string> before_manual { state_.manual_checks };
-        const std::size_t held_back { bulk.held_back };
         set_checks(std::move(bulk.checked), bulk.touched);
         notify_bulk_check(before, before_manual);
-        notify_held_back(held_back);
+        notify_held_back(bulk.held_back_keys);
     }
 
     void cleaner_driver::check_selection(const bool check)
@@ -3176,6 +3345,87 @@ namespace wsc {
             const std::u8string path { state_.workspace_path };
             open_workspace(path, open_mode::workspace);
         }
+        else if (found->action == notice_action::show_unreadable)
+        {
+            open_scan_errors();
+        }
+        else if (found->action == notice_action::retry_scan)
+        {
+            // 다시 스캔(F5)과 같다. 실패 막대는 결과가 오면 새로 정해진다.
+            run_command(command_ids::rescan, false);
+        }
+    }
+
+    void cleaner_driver::open_scan_errors()
+    {
+        if (state_.result == nullptr || state_.modal != modal_kind::none || state_.result->failures.empty())
+            return;
+        state_.menu.reset();
+        state_.palette_open = false;
+        state_.menu_bar = {};
+        state_.menu_bar_submenu.clear();
+        scan_errors_view view {};
+        view.rows = make_scan_error_rows(*state_.result);
+        view.cursor = view.rows.empty() ? std::u8string {} : view.rows.front().path;
+        state_.scan_errors = std::move(view);
+        state_.modal = modal_kind::scan_errors;
+    }
+
+    void cleaner_driver::close_scan_errors()
+    {
+        if (state_.modal != modal_kind::scan_errors)
+            return;
+        state_.modal = modal_kind::none;
+        state_.scan_errors.reset();
+    }
+
+    bool cleaner_driver::dispatch_scan_errors(const luil::app_message& message)
+    {
+        if (message.get<close_scan_errors_intent>() != nullptr)
+        {
+            close_scan_errors();
+            return true;
+        }
+        const bool shown { state_.modal == modal_kind::scan_errors && state_.scan_errors.has_value() };
+        if (const auto* const pick { message.get<scan_errors_pick_intent>() }; pick != nullptr)
+        {
+            if (shown)
+                state_.scan_errors->cursor = pick->path;
+            return true;
+        }
+        if (const auto* const scroll { message.get<scan_errors_scroll_intent>() }; scroll != nullptr)
+        {
+            if (shown)
+            {
+                const float limit { static_cast<float>(state_.scan_errors->rows.size()) * scan_error_row_height };
+                state_.scan_errors->scroll = std::clamp(scroll->absolute ? scroll->offset : state_.scan_errors->scroll + scroll->offset, 0.0f, limit);
+            }
+            return true;
+        }
+        if (const auto* const copy { message.get<scan_errors_copy_intent>() }; copy != nullptr)
+        {
+            if (shown == false)
+                return true;
+            std::u8string text {};
+            std::size_t count { 0 };
+            for (const scan_error_row& row : state_.scan_errors->rows)
+            {
+                if (copy->all == false && row.path != copy->path)
+                    continue;
+                if (text.empty() == false)
+                    text += u8"\r\n";
+                text += row.path;
+                ++count;
+            }
+            if (count == 0)
+                return true;
+            if (options_.shell.copy(text))
+                push_toast(count == 1 ? std::u8string { u8"경로를 복사했습니다" } : u8"경로 " + format_count(count) + u8"개를 복사했습니다", luil::ui_severity::success);
+            else
+                push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+            return true;
+        }
+        return false;
     }
 
     void cleaner_driver::refresh_visible_rows()
@@ -3217,6 +3467,7 @@ namespace wsc {
         state_.rows = std::make_shared<const std::vector<artifact_row>>(build_artifact_rows(*state_.result, *state_.classes, state_.settings.basis));
         refresh_totals();
         refresh_visible_rows();
+        prune_held_back_reveals();
     }
 
     void cleaner_driver::update_progress(const std::chrono::steady_clock::time_point now)
@@ -3233,6 +3484,7 @@ namespace wsc {
     void cleaner_driver::dismiss_notice(const std::u8string_view key)
     {
         std::erase_if(state_.notices, [key](const workspace_notice& notice) { return notice.key == key; });
+        state_.dismissed_notices.insert(std::u8string { key });
     }
 
     std::shared_ptr<const luil::ui_frame> cleaner_driver::make_frame()
@@ -3303,32 +3555,42 @@ namespace wsc {
             modal = build_quick_rule_dialog(state_, width / scale, modal_height / scale);
         else if (state_.modal == modal_kind::help && state_.help.has_value())
             modal = build_help_dialog(state_, width / scale, modal_height / scale);
+        else if (state_.modal == modal_kind::scan_errors && state_.scan_errors.has_value())
+            modal = build_scan_errors_dialog(state_, width / scale, modal_height / scale);
+        // 떠 있는 대화상자다. 알림이 그 안의 컨트롤을 가리지 않게 자리를 고를 때 쓴다(root가 소유한다).
+        std::vector<const luil::ui_element*> dialogs {};
         if (modal != nullptr)
         {
             modal->arrange({ modal_slot, scale });
+            dialogs.push_back(modal.get());
             root->add(std::move(modal));
         }
         // 닫기 전에 묻는 상자는 대화상자 위의 모달이다(한 번에 하나만 뜬다는 규칙의 예외 — 닫기의 한 단계다).
         if (std::unique_ptr<luil::ui_element> confirm { build_rules_close_confirm(state_) }; confirm != nullptr)
         {
             confirm->arrange({ modal_slot, scale });
+            dialogs.push_back(confirm.get());
             root->add(std::move(confirm));
         }
         if (std::unique_ptr<luil::ui_element> confirm { build_quick_close_confirm(state_) }; confirm != nullptr)
         {
             confirm->arrange({ modal_slot, scale });
+            dialogs.push_back(confirm.get());
             root->add(std::move(confirm));
         }
 
         // 알림은 아래 가운데, 요약 막대 위 12다. 쌓을 자리만 잡고 빈 자리는 누름을 아래로 흘린다.
+        // 대화상자가 떠 있으면 그 안의 컨트롤을 가리지 않는 자리로 옮긴다(`place_toasts`).
         if (state_.toasts.empty() == false)
         {
-            const float stack_width { std::min(toast_stack_width * scale, width) };
-            const float stack_height { toast_stack_height() * scale };
             const float bottom { height - (summary_bar_height + toast_bottom_gap) * scale };
-            auto stack { build_toast_stack(state_) };
-            stack->arrange({ { (width - stack_width) / 2.0f, std::max(top, bottom - stack_height), stack_width, std::min(stack_height, std::max(0.0f, bottom - top)) }, scale });
-            root->add(std::move(stack));
+            const toast_placement placement { place_toasts(dialogs, { 0.0f, 0.0f, width, height }, top, caption_height, bottom, scale, state_.toasts.size()) };
+            if (placement.count > 0)
+            {
+                auto stack { build_toast_stack(state_, placement) };
+                stack->arrange({ placement.slot, scale });
+                root->add(std::move(stack));
+            }
         }
 
         auto frame { std::make_shared<luil::ui_frame>() };
@@ -3450,6 +3712,21 @@ namespace wsc {
                 editor.selected_builtin = std::u8string { select };
         }
         refill_rules_fields();
+    }
+
+    void cleaner_driver::request_drive_space()
+    {
+        if (state_.workspace_path.empty())
+            return;
+        drive_reader_.request({ .generation = ++drive_generation_, .path = to_wide(state_.workspace_path) });
+    }
+
+    void cleaner_driver::finish_drive_space(const drive_space_finished_intent& finished)
+    {
+        // 다른 곳을 열었거나 더 새 요청이 있다. 늦게 온 값은 버린다.
+        if (finished.generation != drive_generation_ || state_.workspace_path.empty())
+            return;
+        state_.drive = finished.space;
     }
 
     bool cleaner_driver::dispatch_rules(const luil::app_message& message)
@@ -4764,6 +5041,7 @@ namespace wsc {
         scanner_.stop();
         deleter_.stop();
         previewer_.stop();
+        drive_reader_.stop();
     }
 
     std::optional<std::chrono::steady_clock::time_point> cleaner_driver::next_tick()

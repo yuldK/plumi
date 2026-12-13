@@ -8,7 +8,10 @@
 #include "luil/ui/toast_element.h"
 #include "luil/ui/ui_element.h"
 
+#include <cstddef>
 #include <memory>
+#include <span>
+#include <string>
 
 namespace wsc {
     inline constexpr float toast_stack_width { 420.0f };
@@ -26,5 +29,35 @@ namespace wsc {
     // 눌러도 아무 일이 없는 단추를 세우지 않는다(luil toast_config에는 단추를 끈 모양이 없다). 대화상자를 닫으면 다시 선다.
     [[nodiscard]] bool toast_action_blocked(const app_state& state, toast_action action) noexcept;
 
-    [[nodiscard]] std::unique_ptr<luil::ui_element> build_toast_stack(const app_state& state);
+    // 쌓음을 세울 자리다. slot은 물리 픽셀, width는 알림 한 장의 논리 폭이다. count는 보일 장 수(최근 것부터)다.
+    struct toast_placement
+    {
+        luil::rect_f slot {};
+        luil::toast_corner corner { luil::toast_corner::bottom_left };
+        std::size_t count { toast_stack_limit };
+        float width { toast_stack_width };
+    };
+
+    // 알림 쌓음의 자리를 정한다(물리 픽셀). 대화상자가 떠 있으면 그 안의 컨트롤을 가리지 않는 자리를 고른다.
+    //  1. 대화상자가 없거나, 평소 자리(요약 막대 위 12, 가운데)가 대화상자와 겹치지 않으면 평소 자리다.
+    //  2. 대화상자 아래 띠(창 아래 8까지)에 한 장이라도 들면 거기다. 들어가는 만큼만 쌓는다.
+    //  3. 대화상자 위 띠(caption 아래 8부터)에 들면 거기다. 최근 것이 위다.
+    //  4. 둘 다 모자라면(큰 대화상자, 작은 창) 대화상자 안에서 컨트롤·글이 없는 가로 띠를 아래에서부터 찾아 최근 한 장만
+    //     세운다(설정의 아래 줄이면 안내 글과 [닫기] 사이). 폭은 그 틈에 맞추되 280보다 좁아지지 않는다.
+    //  5. 그런 틈도 없으면 세우지 않는다(count 0). 대화상자를 닫으면 남은 알림이 다시 선다.
+    // dialogs는 arrange를 마친 대화상자(`modal_host_element`)다. 마지막 자식이 대화상자 몸이다.
+    [[nodiscard]] toast_placement place_toasts(
+        std::span<const luil::ui_element* const> dialogs
+        , const luil::rect_f& window
+        , float content_top
+        , float modal_top
+        , float default_bottom
+        , float scale
+        , std::size_t count
+    );
+
+    [[nodiscard]] std::unique_ptr<luil::ui_element> build_toast_stack(const app_state& state, const toast_placement& placement = {});
+
+    // 묶음 체크가 건너뛴 수동 파일 의심 행의 알림 글이다. 단추 [보기]와 함께 한 줄에 든다.
+    [[nodiscard]] std::u8string held_back_toast_text(std::size_t count);
 }

@@ -190,6 +190,10 @@ namespace wsc {
         none,
         // 폴더 열기에서 작업 영역을 찾지 못했다. 같은 폴더를 작업 영역 하나로 다시 연다.
         open_as_workspace,
+        // 열지 못한 폴더와 그 까닭을 작은 대화상자로 본다(`modal_kind::scan_errors`).
+        show_unreadable,
+        // 다시 스캔이 실패했다. 같은 폴더를 다시 스캔한다.
+        retry_scan,
     };
 
     // 탐색 막대 아래의 정보 막대다. key로 닫는다.
@@ -219,6 +223,24 @@ namespace wsc {
         quick_rule,
         // 도움말(단축키·판정 방식·정보). 읽는 화면이라 확정할 것이 없다. 상태는 `app_state::help`다.
         help,
+        // 열지 못한 폴더 목록(주의 막대 "일부 폴더를 열지 못했습니다"의 [목록 보기]). 읽는 화면이다. 상태는 `app_state::scan_errors`다.
+        scan_errors,
+    };
+
+    // 열지 못한 폴더 한 줄이다. path는 절대 경로다.
+    struct scan_error_row
+    {
+        std::u8string path {};
+        std::u8string reason {};
+    };
+
+    // 열지 못한 폴더 대화상자의 상태다. 목록은 열 때 결과에서 한 번 뜬다(경로순).
+    struct scan_errors_view
+    {
+        std::vector<scan_error_row> rows {};
+        // 목록 커서(경로)와 스크롤이다.
+        std::u8string cursor {};
+        float scroll { 0.0f };
     };
 
     // 도움말 대화상자의 탭이다. 여는 길(메뉴 항목·링크)이 탭을 정한다 — 마지막에 본 탭을 기억하지 않는다.
@@ -261,6 +283,8 @@ namespace wsc {
         undo_recents_clear,
         // 설정의 기본 체크(검토 M·다시 받기 R2)를 바꾼 것을 되돌린다(`judgment_undo`).
         undo_judgment,
+        // 묶음 체크가 건너뛴 수동 파일 의심 행을 표에서 골라 보인다(`held_back_reveal`).
+        reveal_held_back,
     };
 
     // 설정 대화상자의 범주다. 순서가 곧 화면의 절 순서다.
@@ -347,6 +371,25 @@ namespace wsc {
         std::set<std::u8string> checked {};
         std::set<std::u8string> manual_checks {};
         std::set<std::u8string> suspects {};
+    };
+
+    // 드라이브 한 곳의 크기와 남은 공간이다(바이트). label은 "S:"꼴이다.
+    struct drive_usage
+    {
+        std::u8string label {};
+        std::uint64_t total_bytes { 0 };
+        std::uint64_t free_bytes { 0 };
+
+        [[nodiscard]] bool operator==(const drive_usage&) const = default;
+    };
+
+    // 묶음 체크가 건너뛴 수동 파일 의심 행이다. 알림의 [보기]가 이 행들을 표에서 여럿 골라 첫 행으로 스크롤한다.
+    //  - 키는 작업 영역 루트 기준 상대 경로라 다른 곳을 열거나 닫으면 버린다(`detach_check_undos`).
+    //  - 다시 판정·다시 스캔으로 행이 모두 사라지면 단추를 거둔다.
+    struct held_back_reveal
+    {
+        std::uint64_t toast { 0 };
+        std::vector<std::u8string> keys {};
     };
 
     // 확인 대화상자의 표 한 줄이다(삭제 계획의 항목).
@@ -551,6 +594,14 @@ namespace wsc {
 
         // 작업 영역이 고정 드라이브 위에 있다. 아니면 휴지통 단추를 끈다(spec 3.2).
         bool fixed_drive { true };
+        // 작업 영역이 놓인 드라이브의 크기·남은 공간이다(요약 막대 오른쪽 게이지). 스캔이 끝날 때와 휴지통으로 옮긴 뒤에
+        // 작업 스레드가 읽는다. 아직 읽지 않았거나 읽지 못했으면 비어 있고 게이지를 세우지 않는다.
+        std::optional<drive_usage> drive {};
+        // 열지 못한 폴더 대화상자다. 떠 있을 때만 있다.
+        std::optional<scan_errors_view> scan_errors {};
+        // 사용자가 닫은 정보 막대의 key다. 다시 판정(설정·규칙 바꾸기)이 막대를 되살리지 않게 하고, 새 스캔 결과가 오거나
+        // 다른 곳을 열면 비운다 — 막대의 사실은 스캔이 다시 정한다.
+        std::set<std::u8string> dismissed_notices {};
 
         modal_kind modal { modal_kind::none };
         // 껐다 켜도 남는 설정이다. 테마·크기 기준·기본 체크·보호 행 숨기기·패널 폭·정렬·사용자 규칙을 모두 이 값 하나가 든다.
@@ -585,6 +636,7 @@ namespace wsc {
         std::vector<rules_undo> rule_undos {};
         // 묶음 체크의 되돌리기다. 알림 하나에 하나다.
         std::vector<check_undo> check_undos {};
+        std::vector<held_back_reveal> held_back_reveals {};
         // 최근 목록 비우기와 설정 기본 체크의 되돌리기다. 알림 하나에 하나다.
         std::vector<recents_undo> recents_undos {};
         std::vector<judgment_undo> judgment_undos {};

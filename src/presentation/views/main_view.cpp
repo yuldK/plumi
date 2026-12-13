@@ -448,6 +448,9 @@ namespace wsc {
                 }
                 chip.highlighted = state.highlight != 0 && highlight_shows(state.highlight, kind);
                 chip.shortcut = u8"Ctrl+" + format_count(index + 1);
+                // 스캔 중에는 칩이 자리만 지킨다. 꺼진 단추로 서서 왜 꺼졌는지 툴팁이 말한다(StatesV2).
+                if (state.stage == app_stage::scanning)
+                    chip.disabled_reason = u8"스캔이 끝나면 크기가 보입니다";
                 row->add_fit(std::make_unique<legend_item>(u8"legend-" + std::u8string { display_class_name(kind) }, kind, std::u8string { display_class_name(kind) }, std::move(size), std::move(chip)));
             }
             return row;
@@ -782,7 +785,7 @@ namespace wsc {
             column->add(std::make_unique<luil::info_bar_element>(std::move(config)), notice_height);
         }
         column->add_flexible(make_content(state, panel_width, std::move(treemap)));
-        column->add(build_summary_bar(state), summary_bar_height);
+        column->add(build_summary_bar(state, width, scale), summary_bar_height);
         // 작업 영역을 연 뒤에도 폴더를 끌어 놓으면 그곳을 연다(시작 화면과 같은 판별).
         column->set_drop_target(make_folder_drop_target());
         // Backspace(위로)는 명령 표의 "위로"가 둘째 단축키로 받는다(presentation/commands.h). 여기서 따로 잡지 않는다.

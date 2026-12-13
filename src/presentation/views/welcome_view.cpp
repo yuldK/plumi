@@ -7,6 +7,7 @@
 #include "presentation/path_text.h"
 #include "presentation/views/main_view.h"
 #include "presentation/views/view_parts.h"
+#include "presentation/workspace_groups.h"
 
 #include "luil/generated/codicons.h"
 #include "luil/ui/draw_primitives.h"
@@ -132,47 +133,39 @@ namespace wsc {
             );
         }
 
-        // 최근 행 하나가 그리는 값이다. 프레임을 지을 때 저장값에서 한 번 만든다(그리기마다 형식을 만들지 않는다).
-        struct recent_row_model
-        {
-            std::u8string path {};
-            std::u8string name {};
-            std::u8string badge {};
-            std::u8string size {};
-            std::u8string artifact {};
-            std::u8string date {};
-            float fraction { 0.0f };
-            bool folder { false };
-            bool missing { false };
-            bool scanned { false };
-            bool pinned { false };
-        };
+    }
 
-        [[nodiscard]] recent_row_model make_row_model(const app_state& state, const recent_workspace& recent, const std::chrono::system_clock::time_point now)
+    recent_row_model make_recent_row_model(const app_state& state, const recent_workspace& recent, const std::chrono::system_clock::time_point now)
+    {
+        recent_row_model model {};
+        model.path = recent.path;
+        model.name = leaf_name(recent.path);
+        model.folder = recent.mode == open_mode::folder_of_workspaces;
+        model.missing = state.missing_recents.contains(recent.path);
+        model.scanned = recent.total_bytes > 0;
+        model.pinned = recent.pinned;
+        if (model.folder)
+            model.badge = recent.workspace_count > 0 ? u8"작업 영역 " + format_count(recent.workspace_count) + u8"개" : std::u8string { u8"여러 작업 영역" };
+        // 폴더가 없어진 곳의 지난 크기는 이제 맞지 않는다. 크기는 "—"이고 산출물 칸은 그 사실을 말한다(WelcomeV2).
+        model.size = model.scanned && model.missing == false ? format_bytes(recent.total_bytes) : std::u8string { u8"—" };
+        if (model.missing)
         {
-            recent_row_model model {};
-            model.path = recent.path;
-            model.name = leaf_name(recent.path);
-            model.folder = recent.mode == open_mode::folder_of_workspaces;
-            model.missing = state.missing_recents.contains(recent.path);
-            model.scanned = recent.total_bytes > 0;
-            model.pinned = recent.pinned;
-            if (model.folder)
-                model.badge = recent.workspace_count > 0 ? u8"작업 영역 " + format_count(recent.workspace_count) + u8"개" : std::u8string { u8"여러 작업 영역" };
-            model.size = model.scanned ? format_bytes(recent.total_bytes) : std::u8string { u8"—" };
-            if (model.scanned)
-            {
-                model.artifact = format_bytes(recent.artifact_bytes) + u8" · " + format_percent(recent.artifact_bytes, recent.total_bytes);
-                model.fraction = std::clamp(static_cast<float>(static_cast<double>(recent.artifact_bytes) / static_cast<double>(recent.total_bytes)), 0.0f, 1.0f);
-            }
-            else
-            {
-                model.artifact = u8"아직 스캔하지 않았습니다";
-            }
-            model.date = recent_date_text(recent.last_opened, now);
-            return model;
+            model.artifact = u8"폴더를 찾을 수 없습니다";
         }
+        else if (model.scanned)
+        {
+            model.artifact = format_bytes(recent.artifact_bytes) + u8" · " + percent_text(recent.artifact_bytes, recent.total_bytes);
+            model.fraction = std::clamp(static_cast<float>(static_cast<double>(recent.artifact_bytes) / static_cast<double>(recent.total_bytes)), 0.0f, 1.0f);
+        }
+        else
+        {
+            model.artifact = u8"아직 스캔하지 않았습니다";
+        }
+        model.date = recent_date_text(recent.last_opened, now);
+        return model;
+    }
 
+    namespace {
         // 목록 행의 이름이다(UIA Name, 글자 탐색). 이름으로 시작해야 글자 탐색이 맞는다.
         [[nodiscard]] std::u8string row_label(const recent_row_model& model)
         {
@@ -187,7 +180,7 @@ namespace wsc {
             return label;
         }
 
-        // 최근 행의 내용이다: 아이콘·이름·경로(배지)·마지막 크기·산출물 막대·연 날짜. 단추 열은 비워 둔다(단추는 형제 요소다).
+        // 최근 행의 내용이다: 아이콘·이름(배지)·경로·마지막 크기·산출물 막대·연 날짜. 단추 열은 비워 둔다(단추는 형제 요소다).
         //  - 누를 수 없다. 누름은 그 아래의 목록 행이 받는다(열기).
         class recent_row_view final : public luil::ui_element
         {
@@ -210,56 +203,81 @@ namespace wsc {
                 const luil::rect_f box { bounds() };
                 const recent_columns columns { columns_for(box, scale) };
                 const luil::ui_color_palette& palette { context.palette };
-                const luil::ui_color quiet { model_.missing ? palette.disabled_foreground : palette.secondary_foreground };
+                // 읽어야 하는 글은 보조 색까지만 쓴다(design.md 글자 색). 폴더가 없어진 곳도 흐리게 하지 않고 굵기·글리프로 말한다.
+                const luil::ui_color quiet { palette.secondary_foreground };
 
                 if (context.codicon_typeface != nullptr)
                 {
-                    const char32_t glyph { model_.missing ? luil::codicons::icon_warning : (model_.folder ? luil::codicons::icon_folder_library : luil::codicons::icon_root_folder) };
-                    const luil::ui_color color { model_.missing ? palette.warning_accent : palette.secondary_foreground };
+                    const char32_t glyph { model_.folder ? luil::codicons::icon_folder_library : luil::codicons::icon_root_folder };
                     const SkFont font { sk_ref_sp(context.codicon_typeface), 16.0f * scale };
-                    luil::draw_centered_glyph(context.canvas, glyph, { columns.icon, box.y, column_icon * scale, box.height }, font, luil::solid_paint(color));
+                    luil::draw_centered_glyph(context.canvas, glyph, { columns.icon, box.y, column_icon * scale, box.height }, font, luil::solid_paint(quiet));
                 }
 
-                draw_cell_text(context, model_.name, columns.name, column_name * scale, box
-                    , { .size = 12.0f, .weight = model_.missing ? luil::font_weight::regular : luil::font_weight::bold }
-                    , model_.missing ? palette.secondary_foreground : palette.primary_foreground
-                );
-
-                // 경로 칸: 폴더 열기로 연 곳은 배지를 앞에 둔다. 폴더가 없어진 곳은 그 사실을 경로 앞에 적는다.
-                float path_left { columns.path + column_padding * scale };
-                const float path_right { columns.path + columns.path_width - column_padding * scale };
-                if (model_.badge.empty() == false && path_right > path_left)
+                // 이름 칸: 이름(굵게) 바로 뒤에 폴더 열기의 "작업 영역 N개" 배지를 둔다(WelcomeV2). 폴더가 없어진 곳은 굵게 하지 않는다.
+                const luil::text_block_style name_style { .font = { .size = 12.0f, .weight = model_.missing ? luil::font_weight::regular : luil::font_weight::bold } };
+                const float name_left { columns.name + column_padding * scale };
+                const float name_right { columns.name + column_name * scale - column_padding * scale };
+                float badge_width { 0.0f };
+                const luil::text_block_style badge_style { .font = { .size = 11.0f } };
+                const float badge_pad { badge_padding * scale };
+                if (model_.badge.empty() == false)
                 {
                     // 글 폭은 그려서 잰다. SkFont::measureText는 첫 글꼴로만 재므로 대체 글꼴로 그리는 한글을 좁게 잰다.
-                    //  - 투명하게 한 번 그려 자리를 얻고, 그 자리에 바탕을 깐 뒤 다시 그린다.
-                    const luil::text_block_style badge_style { .font = { .size = 11.0f } };
-                    const float padding { badge_padding * scale };
-                    const float available { std::max(0.0f, path_right - path_left - padding * 2.0f) };
-                    const luil::rect_f text_box { path_left + padding, box.y, available, box.height };
-                    const luil::rect_f measured { luil::draw_text_block(context, model_.badge, text_box, badge_style, luil::solid_paint(luil::ui_color { 0 })) };
-                    const float badge_h { badge_height * scale };
-                    const luil::rect_f badge { path_left, box.y + (box.height - badge_h) / 2.0f, std::min(measured.width, available) + padding * 2.0f, badge_h };
-                    context.canvas.drawRRect(SkRRect::MakeRectXY(to_sk(badge), badge_h / 2.0f, badge_h / 2.0f), luil::solid_paint(luil::with_alpha(palette.accent, 0.16f)));
-                    luil::draw_text_block(context, model_.badge, text_box, badge_style, luil::solid_paint(palette.primary_foreground));
-                    path_left += badge.width + badge_gap * scale;
+                    const luil::rect_f measured { luil::draw_text_block(context, model_.badge, { name_left, box.y, std::max(0.0f, name_right - name_left), box.height }, badge_style, luil::solid_paint(luil::ui_color { 0 })) };
+                    badge_width = measured.width + badge_pad * 2.0f;
                 }
+                // 이름이 먼저 자리를 잡되 배지가 설 폭은 남긴다. 그래도 모자라면 배지를 그리지 않는다(이름은 줄여 둔다).
+                const float badge_room { badge_width > 0.0f ? badge_width + badge_gap * scale : 0.0f };
+                const float name_room { std::max(0.0f, name_right - name_left - badge_room) };
+                const bool show_badge { badge_width > 0.0f && name_room >= 48.0f * scale };
+                const luil::rect_f name_drawn {
+                    luil::draw_text_block(context, model_.name, { name_left, box.y, show_badge ? name_room : std::max(0.0f, name_right - name_left), box.height }
+                        , name_style, luil::solid_paint(model_.missing ? palette.secondary_foreground : palette.primary_foreground)
+                    )
+                };
+                if (show_badge)
+                {
+                    const float badge_h { badge_height * scale };
+                    const float badge_x { name_drawn.x + name_drawn.width + badge_gap * scale };
+                    const luil::rect_f badge { badge_x, box.y + (box.height - badge_h) / 2.0f, std::min(badge_width, name_right - badge_x), badge_h };
+                    context.canvas.drawRRect(SkRRect::MakeRectXY(to_sk(badge), badge_h / 2.0f, badge_h / 2.0f), luil::solid_paint(palette.input_background));
+                    luil::draw_text_block(context, model_.badge, { badge.x + badge_pad, box.y, std::max(0.0f, badge.width - badge_pad * 2.0f), box.height }
+                        , badge_style, luil::solid_paint(palette.secondary_foreground)
+                    );
+                }
+
+                // 경로 칸은 경로만이다(가운데를 줄인다).
+                const float path_left { columns.path + column_padding * scale };
+                const float path_right { columns.path + columns.path_width - column_padding * scale };
                 if (path_right > path_left)
                 {
-                    const std::u8string path_text { model_.missing ? u8"폴더를 찾을 수 없습니다 · " + model_.path : model_.path };
-                    luil::draw_text_block(context, path_text, { path_left, box.y, path_right - path_left, box.height }
+                    luil::draw_text_block(context, model_.path, { path_left, box.y, path_right - path_left, box.height }
                         , { .font = { .size = 11.0f }, .elide = luil::text_elide::middle }
-                        , luil::solid_paint(model_.missing ? palette.warning_accent : palette.secondary_foreground)
+                        , luil::solid_paint(quiet)
                     );
                 }
 
                 draw_cell_text(context, model_.size, columns.size, column_size * scale, box, { .size = 12.0f }
-                    , model_.scanned && model_.missing == false ? palette.primary_foreground : palette.disabled_foreground
+                    , model_.scanned && model_.missing == false ? palette.primary_foreground : quiet
                     , luil::text_align::end
                 );
 
-                // 산출물 칸: 64×4 막대(산출물/전체) + "15.0 GB · 81%".
+                // 산출물 칸: 64×4 막대(산출물/전체) + "15.0 GB · 81%". 폴더가 없어진 곳은 막대 없이 `warning` 글리프 + "폴더를 찾을 수 없습니다"다.
                 float artifact_left { columns.artifact + column_padding * scale };
-                if (model_.scanned)
+                if (model_.missing)
+                {
+                    const float glyph { 14.0f * scale };
+                    if (context.codicon_typeface != nullptr)
+                    {
+                        const SkFont font { sk_ref_sp(context.codicon_typeface), glyph };
+                        luil::draw_centered_glyph(context.canvas, luil::codicons::icon_warning, { artifact_left, box.y, glyph, box.height }, font, luil::solid_paint(palette.warning_accent));
+                    }
+                    const float text_left { artifact_left + glyph + 6.0f * scale };
+                    luil::draw_text_block(context, model_.artifact, { text_left, box.y, std::max(0.0f, columns.date - column_padding * scale - text_left), box.height }
+                        , { .font = { .size = 11.0f } }, luil::solid_paint(palette.warning_accent)
+                    );
+                }
+                else if (model_.shows_bar())
                 {
                     const float bar_width { artifact_bar_width * scale };
                     const float bar_height { artifact_bar_height * scale };
@@ -268,19 +286,16 @@ namespace wsc {
                     if (model_.fraction > 0.0f)
                     {
                         const SkRect fill { SkRect::MakeXYWH(track.x(), track.y(), std::max(bar_height, bar_width * model_.fraction), bar_height) };
-                        context.canvas.drawRRect(SkRRect::MakeRectXY(fill, bar_height / 2.0f, bar_height / 2.0f)
-                            , luil::solid_paint(model_.missing ? palette.disabled_foreground : palette.accent)
-                        );
+                        context.canvas.drawRRect(SkRRect::MakeRectXY(fill, bar_height / 2.0f, bar_height / 2.0f), luil::solid_paint(palette.accent));
                     }
                     artifact_left += bar_width + artifact_bar_gap * scale - column_padding * scale;
+                    draw_cell_text(context, model_.artifact, artifact_left, columns.date - artifact_left, box, { .size = 11.0f }, quiet);
                 }
                 else
                 {
                     artifact_left -= column_padding * scale;
+                    draw_cell_text(context, model_.artifact, artifact_left, columns.date - artifact_left, box, { .size = 11.0f }, quiet);
                 }
-                draw_cell_text(context, model_.artifact, artifact_left, columns.date - artifact_left, box, { .size = 11.0f }
-                    , model_.scanned ? quiet : palette.disabled_foreground
-                );
 
                 draw_cell_text(context, model_.date, columns.date, column_date * scale, box, { .size = 11.0f }, quiet);
             }
@@ -598,8 +613,9 @@ namespace wsc {
             auto row { make_row(u8"welcome-recent-content:" + model.path, 0.0f) };
             row->add_flexible(std::make_unique<recent_row_view>(model));
             auto buttons { make_row(u8"welcome-recent-buttons:" + model.path, row_button_gap) };
-            // 폴더가 없어진 곳은 빼기 단추만 둔다(고정해 둘 까닭이 없다). 자리는 비워 빼기 단추가 같은 열에 선다.
-            if (model.missing)
+            // 폴더가 없어진 곳은 새로 고정하지 않는다(고정해 둘 까닭이 없다). 다만 이미 고정한 곳은 고정을 풀 수 있어야 한다 —
+            // 풀지 못하면 "목록 지우기"에도 남아 목록에서 빼는 수밖에 없다. 자리는 비워 빼기 단추가 같은 열에 선다.
+            if (model.missing && model.pinned == false)
             {
                 buttons->add_gap(row_button_size);
             }
@@ -767,7 +783,7 @@ namespace wsc {
                         items.push_back({ .key = std::u8string { key }, .label = pinned ? u8"고정됨" : u8"최근", .height = group_row_height, .enabled = false });
                         entries->push_back({ .group = true, .pinned_group = pinned });
                     }
-                    recent_row_model model { make_row_model(state, recent, now) };
+                    recent_row_model model { make_recent_row_model(state, recent, now) };
                     items.push_back({ .key = recent.path, .label = row_label(model), .height = recent_row_height });
                     entries->push_back({ .model = std::move(model) });
                 }

@@ -82,6 +82,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/app"
     presentation/commands.h
     presentation/delete_controller.cpp
     presentation/delete_controller.h
+    presentation/drive_space_controller.cpp
+    presentation/drive_space_controller.h
     presentation/element_kinds.h
     presentation/help_content.cpp
     presentation/help_content.h
@@ -130,6 +132,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/quick_rule_dialog.h
     presentation/views/rules_dialog.cpp
     presentation/views/rules_dialog.h
+    presentation/views/scan_errors_dialog.cpp
+    presentation/views/scan_errors_dialog.h
     presentation/views/scanning_view.cpp
     presentation/views/scanning_view.h
     presentation/views/settings_dialog.cpp

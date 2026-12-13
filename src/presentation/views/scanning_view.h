@@ -8,9 +8,14 @@
 
 #include "luil/ui/ui_element.h"
 
+#include <cstdint>
 #include <memory>
+#include <string>
 
 namespace wsc {
+    // 경과 시간 글이다("12초", "1분 5초"). 진행 카드와 메뉴 막대 줄의 "스캔하는 중… 12초"가 같이 쓴다.
+    [[nodiscard]] std::u8string scan_elapsed_text(std::uint64_t seconds);
+
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_scanning_area(const app_state& state);
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_scanning_panel_body();
 }

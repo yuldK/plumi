@@ -3,6 +3,7 @@
 #include "presentation/commands.h"
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
+#include "presentation/views/scanning_view.h"
 #include "presentation/views/view_parts.h"
 
 #include "luil/app/menu_popup.h"
@@ -11,6 +12,7 @@
 #include "luil/ui/draw_primitives.h"
 #include "luil/ui/menu_element.h"
 #include "luil/ui/panel_element.h"
+#include "luil/ui/spinner_element.h"
 #include "luil/ui/ui_tree.h"
 
 #include "include/core/SkCanvas.h"
@@ -80,12 +82,23 @@ namespace wsc {
         bar_slot->add_flexible_gap();
         row->add_fit(std::move(bar_slot));
         row->add_flexible_gap();
-        if (scan_age.empty() == false)
+        const bool scanning { state.stage == app_stage::scanning };
+        if (scanning)
+        {
+            // 스캔 중에는 "N분 전 스캔" 자리가 도는 글리프 + "스캔하는 중… 12초"다(StatesV2). 경과는 진행 카드와 같은 값이다.
+            //  - 매초 바뀌는 글이라 알림 영역(live)으로 두지 않는다. 진행 카드가 보조 기술에 진행을 말한다.
+            row->add(std::make_unique<luil::spinner_element>(luil::ui_element_id { kind_mark, u8"menu-bar-scan-spinner" }, luil::spinner_config { .name = u8"스캔하는 중", .size = 12.0f })
+                , { .length = 14.0f, .cross_length = 14.0f }
+            );
+            row->add_gap(4.0f);
+            row->add_fit(make_label(u8"menu-bar-scan-age", u8"스캔하는 중… " + scan_elapsed_text(state.progress.elapsed_seconds), 11.0f, luil::label_color_role::dim));
+            row->add_gap(scan_age_gap);
+        }
+        else if (scan_age.empty() == false)
         {
             row->add_fit(make_label(u8"menu-bar-scan-age", std::move(scan_age), 11.0f, luil::label_color_role::dim));
             row->add_gap(scan_age_gap);
         }
-        const bool scanning { state.stage == app_stage::scanning };
         // 스캔 중에는 같은 자리가 "스캔 중지"가 된다. 단추가 사라졌다 나타나지 않게 한 자리를 바꿔 쓴다.
         row->add(make_tool(state, scanning ? ids::stop_scan : ids::rescan, u8"tool-rescan", scanning ? luil::codicons::icon_debug_stop : luil::codicons::icon_refresh, false)
             , { .length = tool_button_size, .cross_length = tool_button_size }

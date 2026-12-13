@@ -131,6 +131,8 @@ namespace wsc {
         std::vector<std::u8string> touched {};
         // 체크하려 했지만 수동 파일 의심(artifact_row::handwritten_suspect)이라 건너뛴 행 수다. 0이 아니면 화면이 알린다.
         std::size_t held_back { 0 };
+        // 건너뛴 의심 행의 키다(행 순서). 알림의 [보기]가 이 행들을 표에서 골라 보여 준다.
+        std::vector<std::u8string> held_back_keys {};
     };
 
     // 묶음 체크를 계산한다. 순수 함수다.

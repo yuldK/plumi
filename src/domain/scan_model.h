@@ -77,6 +77,29 @@ namespace wsc {
         }
     };
 
+    // 열지 못한 폴더의 까닭이다.
+    enum class scan_failure_kind : std::uint8_t
+    {
+        // 폴더를 열지 못했다(FindFirstFileExW). code가 Win32 오류다(권한, 사라짐, 잠김 등).
+        open_failed,
+        // 열거 도중 끊겼다(FindNextFileW). 못 본 항목이 남는다.
+        enumeration_cut,
+        // 항목이 너무 많아 이 폴더 아래를 버렸다(노드 번호 32비트).
+        too_many_items,
+        // 그 밖의 예외(메모리 부족 등)다.
+        unexpected,
+        // 연 폴더 자체가 없거나 폴더가 아니다.
+        root_missing,
+    };
+
+    struct scan_failure
+    {
+        node_index node { 0 };
+        scan_failure_kind kind { scan_failure_kind::open_failed };
+        // Win32 오류 번호다. 모르면 0이다.
+        std::uint32_t code { 0 };
+    };
+
     struct scan_result
     {
         // 루트의 절대 경로다(`\\?\` 접두 없이, 역슬래시 구분). 노드 0이 루트다.
@@ -86,6 +109,8 @@ namespace wsc {
         std::vector<node_index> child_indices {};
         std::uint64_t cluster_size { 4096 };
         std::uint32_t error_count { 0 };
+        // 열지 못한 폴더와 그 까닭이다(노드 하나에 하나, 처음 까닭). error_count는 이 목록의 길이와 같다.
+        std::vector<scan_failure> failures {};
         // 취소로 끝났으면 true다. 이때 결과는 쓰지 않는다.
         bool cancelled { false };
 

@@ -680,10 +680,13 @@ namespace wsc {
         // 다음 저장이 깨진 파일을 덮어쓰기 전에 옆으로 옮겨 사용자가 손으로 되살릴 수 있게 한다.
         // 앞서 옮긴 .bad가 있으면 바꿔 쓴다. 가장 최근에 깨진 파일이 가장 쓸모 있다.
         result.ok = false;
+        result.damaged = true;
         result.error = std::move(parse_error);
         const std::wstring backup { path + L".bad" };
         if (MoveFileExW(path.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE)
             result.error += with_code(u8" 깨진 파일을 .bad로 옮기지 못했습니다.", GetLastError());
+        else
+            result.moved_to = backup;
         return result;
     }
 

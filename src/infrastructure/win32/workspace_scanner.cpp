@@ -41,6 +41,7 @@ namespace wsc {
             std::size_t pending { 0 };
             std::vector<scan_node> nodes {};
             std::uint32_t error_count { 0 };
+            std::vector<scan_failure> failures {};
             std::uint64_t cluster_size { 4096 };
             scan_progress* progress { nullptr };
         };
@@ -243,11 +244,22 @@ namespace wsc {
             return size == 0 ? fallback : size;
         }
 
-        void mark_directory_failed(scan_state& state, const node_index node)
+        // 열지 못한 폴더를 적는다. state.mutex를 쥔 채 부른다. 한 폴더는 처음 까닭 하나만 센다 —
+        // 열거가 끊긴 뒤 항목 수 넘침이 겹쳐도 "열지 못한 폴더 N개"가 부풀지 않는다.
+        void record_failure_locked(scan_state& state, const node_index node, const scan_failure_kind kind, const DWORD code)
+        {
+            scan_node& target { state.nodes[node] };
+            if (target.has(node_flag::access_denied))
+                return;
+            target.flags |= node_flag::access_denied;
+            ++state.error_count;
+            state.failures.push_back({ .node = node, .kind = kind, .code = static_cast<std::uint32_t>(code) });
+        }
+
+        void mark_directory_failed(scan_state& state, const node_index node, const scan_failure_kind kind, const DWORD code)
         {
             std::scoped_lock lock { state.mutex };
-            state.nodes[node].flags |= node_flag::access_denied;
-            ++state.error_count;
+            record_failure_locked(state, node, kind, code);
         }
 
         // 열거 도중 예외(bad_alloc 등)가 나도 찾기 핸들을 닫는다. 워커는 예외를 잡아 다음 디렉터리로 넘어가므로
@@ -302,8 +314,8 @@ namespace wsc {
             if (!find.valid())
             {
                 // 드라이브 루트에는 `.`이 없어 빈 루트는 FILE_NOT_FOUND로 끝난다. 실패가 아니다.
-                if (GetLastError() != ERROR_FILE_NOT_FOUND)
-                    mark_directory_failed(state, task.node);
+                if (const DWORD code { GetLastError() }; code != ERROR_FILE_NOT_FOUND)
+                    mark_directory_failed(state, task.node, scan_failure_kind::open_failed, code);
                 return;
             }
 
@@ -378,17 +390,13 @@ namespace wsc {
                 // 도중에 끊긴 열거는 못 본 항목(.git·정션일 수 있다)이 남으므로 열지 못한 폴더와 같이 표시한다.
                 // 분류기는 이 플래그가 선 폴더를 통째 삭제 단위로 쓰지 않는다.
                 if (enumeration_error != ERROR_NO_MORE_FILES)
-                {
-                    state.nodes[task.node].flags |= node_flag::access_denied;
-                    ++state.error_count;
-                }
+                    record_failure_locked(state, task.node, scan_failure_kind::enumeration_cut, enumeration_error);
 
                 const std::size_t base { state.nodes.size() };
                 // node_index는 32비트다. 넘치면 이 폴더의 자식을 버리고 오류로 센다.
                 if (base + children.size() >= static_cast<std::size_t>(no_node))
                 {
-                    state.nodes[task.node].flags |= node_flag::access_denied;
-                    ++state.error_count;
+                    record_failure_locked(state, task.node, scan_failure_kind::too_many_items, ERROR_SUCCESS);
                     return;
                 }
 
@@ -454,7 +462,7 @@ namespace wsc {
                 }
                 catch (...)
                 {
-                    mark_directory_failed(state, task.node);
+                    mark_directory_failed(state, task.node, scan_failure_kind::unexpected, ERROR_SUCCESS);
                 }
 
                 bool finished { false };
@@ -620,10 +628,12 @@ namespace wsc {
         if (!root_exists
             || (root_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
         {
+            const DWORD code { root_exists ? static_cast<DWORD>(ERROR_DIRECTORY) : GetLastError() };
             root.flags |= node_flag::access_denied;
             result.nodes.push_back(std::move(root));
             result.child_indices.assign(1, 0);
             result.error_count = 1;
+            result.failures.push_back({ .node = 0, .kind = scan_failure_kind::root_missing, .code = static_cast<std::uint32_t>(code) });
             result.cancelled = stop.stop_requested();
             return result;
         }
@@ -646,6 +656,7 @@ namespace wsc {
 
         result.nodes = std::move(state.nodes);
         result.error_count = state.error_count;
+        result.failures = std::move(state.failures);
         if (stop.stop_requested())
         {
             // v0.1은 부분 결과를 보이지 않으므로(spec 3.2) 루트만 남겨 메모리를 바로 돌려준다.

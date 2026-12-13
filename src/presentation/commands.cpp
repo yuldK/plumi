@@ -896,6 +896,9 @@ namespace wsc {
             const std::optional<std::u8string> target { ready ? zoom_target(state) : std::nullopt };
             return when(target.has_value() && *target != state.zoom, u8"선택한 폴더가 지금 자리입니다");
         }
+        // 스캔 중에는 탐색 막대가 자리만 지킨다. 꺼진 까닭은 기록이 아니라 스캔이다(StatesV2 탐색 막대의 툴팁).
+        if (scanning && (id == ids::back || id == ids::forward || id == ids::up || id == ids::home))
+            return off(u8"스캔하는 중입니다");
         if (id == ids::back)
             return when(ready && state.zoom_back.empty() == false, u8"뒤로 갈 자리가 없습니다");
         if (id == ids::forward)
@@ -908,8 +911,9 @@ namespace wsc {
             return on();
         if (id == ids::panel)
         {
+            // 시작 화면에는 오른쪽 패널이 없다. 꺼진 단추가 눌린 모양으로 서면 "켜져 있다"로 읽히므로 체크도 내린다.
             command_status status { when(state.stage != app_stage::welcome, u8"작업 영역을 열면 켜집니다") };
-            status.checked = state.settings.panel_visible;
+            status.checked = status.enabled && state.settings.panel_visible;
             return status;
         }
         if (id == ids::sidebar)

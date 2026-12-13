@@ -375,7 +375,16 @@ namespace wsc {
         , size_ { std::move(size) }
         , clickable_ { state.action != nullptr }
         , highlighted_ { state.highlighted }
+        , disabled_ { state.disabled_reason.empty() == false }
     {
+        // 꺼진 칩이다(스캔 중). 단추 자리는 지키되 누를 수 없고, 툴팁으로 왜 꺼졌는지 말한다 — hit를 받아야 툴팁이 뜬다.
+        if (disabled_)
+        {
+            clickable_ = false;
+            set_enabled(false);
+            set_tooltip(name_ + u8" — " + state.disabled_reason);
+            return;
+        }
         // 툴팁은 분류가 무엇인지와 누르는 법이다(MainV2 범례 칩의 title). 색만으로는 눌리는 것인지 알 수 없다.
         std::u8string tooltip { name_ + u8" — " + std::u8string { legend_description(kind_) } };
         if (clickable_ == false)
@@ -440,12 +449,16 @@ namespace wsc {
         const float right { box.x + box.width - (legend_padding_end + legend_border) * scale };
         const SkFont font { luil::make_text_font(context, style.font) };
         const float name_width { std::min(std::max(0.0f, right - x), luil::measure_text(name_, font) + scale) };
-        luil::draw_text_block(context, name_, { x, box.y, name_width, box.height }, style
-            , luil::solid_paint(highlighted_ ? context.palette.primary_foreground : context.palette.secondary_foreground)
-        );
+        // 꺼진 칩은 이름·크기 모두 꺼진 색이다(StatesV2 `.lg.dis`) — 누를 수 없는 단추의 공통 모양이다.
+        const luil::ui_color name_color { disabled_ ? context.palette.disabled_foreground : (highlighted_ ? context.palette.primary_foreground : context.palette.secondary_foreground) };
+        luil::draw_text_block(context, name_, { x, box.y, name_width, box.height }, style, luil::solid_paint(name_color));
         x += name_width - scale + legend_size_gap * scale;
         if (size_.empty() == false && x < right)
-            luil::draw_text_block(context, size_, { x, box.y, right - x, box.height }, style, luil::solid_paint(context.palette.primary_foreground));
+        {
+            luil::draw_text_block(context, size_, { x, box.y, right - x, box.height }, style
+                , luil::solid_paint(disabled_ ? context.palette.disabled_foreground : context.palette.primary_foreground)
+            );
+        }
     }
 
     luil::access_info legend_item::accessibility() const
@@ -454,7 +467,7 @@ namespace wsc {
         std::u8string name { name_ };
         if (size_.empty() == false)
             name += u8" " + size_;
-        if (clickable_)
+        if (clickable_ || disabled_)
             return { .role = luil::access_role::button, .name = name + u8" 강조", .checked = highlighted_ };
         return { .role = luil::access_role::static_text, .name = name };
     }

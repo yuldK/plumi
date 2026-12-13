@@ -28,6 +28,32 @@ namespace wsc {
     // 저장한 초(UNIX 시각)와 지금으로 위를 부른다. 0 이하면 "—"다(연 때를 모른다).
     [[nodiscard]] std::u8string recent_date_text(std::int64_t seconds, std::chrono::system_clock::time_point now);
 
+    // 최근 행 하나가 그리는 값이다. 프레임을 지을 때 저장값에서 한 번 만든다(그리기마다 형식을 만들지 않는다).
+    //  - 폴더가 없어진 곳(missing)은 크기 "—", 산출물 칸 "폴더를 찾을 수 없습니다"(경고 글리프)이고 막대가 없다.
+    //  - 폴더 열기로 연 곳은 이름 옆에 "작업 영역 N개" 배지가 선다.
+    struct recent_row_model
+    {
+        std::u8string path {};
+        std::u8string name {};
+        std::u8string badge {};
+        std::u8string size {};
+        std::u8string artifact {};
+        std::u8string date {};
+        float fraction { 0.0f };
+        bool folder { false };
+        bool missing { false };
+        bool scanned { false };
+        bool pinned { false };
+
+        // 산출물 막대를 그리는가. 지난 크기가 있고 폴더가 아직 있을 때만이다.
+        [[nodiscard]] bool shows_bar() const noexcept
+        {
+            return scanned && missing == false;
+        }
+    };
+
+    [[nodiscard]] recent_row_model make_recent_row_model(const app_state& state, const recent_workspace& recent, std::chrono::system_clock::time_point now);
+
     // width·height는 본문 자리(논리 픽셀)다. 최근 목록이 남는 높이만큼만 서고, 넘치면 목록 안에서 흐른다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_welcome_view(const app_state& state, float width, float height, std::chrono::system_clock::time_point now);
 }

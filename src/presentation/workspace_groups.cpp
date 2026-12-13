@@ -525,7 +525,10 @@ namespace wsc {
     {
         if (whole == 0)
             return u8"0%";
-        const auto value { static_cast<long long>(std::llround(static_cast<double>(part) * 100.0 / static_cast<double>(whole))) };
+        const auto value { static_cast<long long>(std::llround(std::min(static_cast<double>(part) * 100.0 / static_cast<double>(whole), 1.0e15))) };
+        // 0이 아닌 몫이 반올림으로 0%가 되면 "없다"로 읽힌다. 있다는 것을 남긴다("전체의 1% 미만", "산출물 1% 미만").
+        if (part > 0 && value <= 0)
+            return u8"1% 미만";
         return format_count(static_cast<std::uint64_t>(std::max(0LL, value))) + u8"%";
     }
 }

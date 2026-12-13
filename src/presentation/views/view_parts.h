@@ -108,6 +108,8 @@ namespace wsc {
         bool highlighted { false };
         // 툴팁 끝의 단축키다("Ctrl+1").
         std::u8string shortcut {};
+        // 비어 있지 않으면 꺼진 칩이다(스캔 중). 단추로 서되 누를 수 없고, 툴팁은 "<분류> — <까닭>"이다. 글은 꺼진 색이다(StatesV2 `.lg.dis`).
+        std::u8string disabled_reason {};
     };
 
     // 범례 칩이다(MainV2 `.lg`): 높이 22, 모서리 11, 1px divider 테, 안쪽 왼 6·오른 8, 견본 10×10(모서리 2) + 5 + 이름(11px 보조) +
@@ -128,6 +130,7 @@ namespace wsc {
         std::u8string size_ {};
         bool clickable_ { false };
         bool highlighted_ { false };
+        bool disabled_ { false };
     };
 
     // 알약 모양 배지다. 바탕·글자 색을 테마 선택자로 받는다(확실 배지의 다크 분홍 글자처럼 팔레트에 없는 색).

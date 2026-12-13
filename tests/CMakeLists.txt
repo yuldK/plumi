@@ -14,6 +14,7 @@ wsc_add_source_filter(wsc_test_files "tests"
     scanner_tests.cpp
     settings_dialog_tests.cpp
     settings_store_tests.cpp
+    states_tests.cpp
     table_selection_tests.cpp
     test_main.cpp
     test_support.h

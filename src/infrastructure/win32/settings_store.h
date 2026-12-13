@@ -24,6 +24,10 @@ namespace wsc {
         // 읽고 해석했다. 거짓이면 settings는 기본값이고 error에 이유가 있다.
         bool ok { true };
         std::u8string error {};
+        // 내용이 깨졌다(읽기는 됐다). 읽기 실패(잠김·권한)는 false다.
+        bool damaged { false };
+        // 깨진 파일을 옮겨 둔 실제 경로다(`<설정 파일>.bad`). 옮기지 않았거나(읽기 실패) 옮기지 못했으면 비어 있다.
+        std::wstring moved_to {};
     };
 
     // 설정 파일 경로를 정한다. override_path가 비지 않았으면 그것, 아니면 WSC_SETTINGS_PATH, 아니면 기본 위치다.

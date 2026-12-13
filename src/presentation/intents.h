@@ -862,6 +862,39 @@ namespace wsc {
         bool failed { false };
     };
 
+    // 열지 못한 폴더 대화상자(`modal_kind::scan_errors`)의 메시지다.
+    struct close_scan_errors_intent
+    {
+    };
+
+    // 목록 커서를 옮겼다.
+    struct scan_errors_pick_intent
+    {
+        std::u8string path {};
+    };
+
+    // 목록을 흘렸다. absolute면 offset이 절대 자리다.
+    struct scan_errors_scroll_intent
+    {
+        float offset { 0.0f };
+        bool absolute { false };
+    };
+
+    // 경로를 클립보드에 넣는다. all이면 모든 줄을 한 줄에 하나씩이다.
+    struct scan_errors_copy_intent
+    {
+        std::u8string path {};
+        bool all { false };
+    };
+
+    // 드라이브 남은 공간을 다 읽었다(`drive_space_controller`). generation이 지금 요청과 다르면 버린다.
+    // space가 없으면 읽지 못했거나 드라이브 문자가 없는 볼륨이다 — 게이지를 세우지 않는다.
+    struct drive_space_finished_intent
+    {
+        std::uint64_t generation { 0 };
+        std::optional<drive_usage> space {};
+    };
+
     // 기본 규칙 표의 머리글을 눌렀다. 같은 열이면 차례를 뒤집는다.
     struct rules_builtin_sort_intent
     {

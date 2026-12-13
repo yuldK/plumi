@@ -16,6 +16,7 @@
 
 #include "presentation/app_state.h"
 #include "presentation/delete_controller.h"
+#include "presentation/drive_space_controller.h"
 #include "presentation/intents.h"
 #include "presentation/result_relay.h"
 #include "presentation/rules_preview_controller.h"
@@ -61,6 +62,10 @@ namespace wsc {
         shell_effects shell {};
         // 규칙·예외 관리 미리 보기의 마커 읽기다. 비면 실제 파일을 읽는다. 테스트가 바꿔 끼운다.
         rules_preview_controller::reader_factory preview_reader {};
+        // 드라이브 남은 공간 읽기(작업 스레드)와 고정 드라이브 판단이다. 비면 실제 드라이브를 본다. 테스트가 바꿔 끼운다 —
+        // 네트워크·이동식 드라이브와 사용량 90% 경계를 실제 드라이브 없이 본다.
+        drive_space_controller::reader_function drive_reader {};
+        std::function<bool(const std::wstring& path)> fixed_drive {};
     };
 
     class cleaner_driver final : public luil::logic_driver
@@ -139,6 +144,10 @@ namespace wsc {
         void finish_add_exclusion(std::u8string_view chosen);
         [[nodiscard]] float table_panel_width() const;
         void run_notice_action(std::u8string_view key);
+        // 열지 못한 폴더 대화상자다(주의 막대의 [목록 보기]).
+        void open_scan_errors();
+        void close_scan_errors();
+        [[nodiscard]] bool dispatch_scan_errors(const luil::app_message& message);
         void refresh_visible_rows();
         void rebuild_rows();
         void update_progress(std::chrono::steady_clock::time_point now);
@@ -153,8 +162,13 @@ namespace wsc {
         // 한 행을 손으로 바꾸면 살아 있는 되돌리기 사본에도 그 값을 적는다(되돌려도 방금 고른 값이 남는다).
         void keep_hand_check_in_undos(const std::u8string& key, bool checked);
         void set_checks(std::set<std::u8string> checked, const std::vector<std::u8string>& touched);
-        // 묶음 체크가 수동 파일 의심 행을 건너뛰었으면 알린다.
-        void notify_held_back(std::size_t count);
+        // 묶음 체크가 수동 파일 의심 행을 건너뛰었으면 알린다. [보기]가 그 행들을 표에서 골라 보인다(`reveal_held_back`).
+        void notify_held_back(const std::vector<std::u8string>& keys);
+        void reveal_held_back(std::uint64_t toast);
+        // 다시 판정·다시 스캔 뒤 건너뛴 행이 모두 사라진 [보기]를 거둔다.
+        void prune_held_back_reveals();
+        // 그 알림들의 단추를 거둔다. 글은 남는다.
+        void strip_toast_actions(const std::set<std::uint64_t>& ids);
         void toggle_builtin_group(std::u8string_view key);
         void undo_builtin_rules(std::uint64_t toast);
         // 설정(S7)이다. 초안 없이 받는 즉시 `state_.settings`에 쓰고 저장한다. 메뉴의 같은 명령(테마·크기 기준·보호 행 숨기기·
@@ -231,6 +245,9 @@ namespace wsc {
         void schedule_rules_preview(bool immediate);
         void request_rules_preview();
         void finish_rules_preview(const rules_preview_finished_intent& finished);
+        // 작업 영역 드라이브의 남은 공간을 다시 읽게 한다(스캔이 끝났을 때, 휴지통으로 옮긴 뒤). 결과는 작업 스레드가 relay로 보낸다.
+        void request_drive_space();
+        void finish_drive_space(const drive_space_finished_intent& finished);
         // 고른 항목이 바뀌었다. 글 칸 초안을 사본에서 다시 채운다.
         void refill_rules_fields();
         [[nodiscard]] user_artifact_rule* selected_rule();
@@ -353,6 +370,9 @@ namespace wsc {
         scan_controller scanner_;
         delete_controller deleter_;
         rules_preview_controller previewer_;
+        // 드라이브 게이지의 읽기 번호다. 결과의 번호가 이것과 같을 때만 받는다. 다른 곳을 열거나 닫으면 하나 올려 늦게 온 결과를 버린다.
+        std::uint64_t drive_generation_ { 0 };
+        drive_space_controller drive_reader_;
     };
 
     class cleaner_policy final : public luil::interaction_policy

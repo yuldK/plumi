@@ -13,6 +13,13 @@
 #include <vector>
 
 namespace wsc {
+    std::u8string scan_elapsed_text(const std::uint64_t seconds)
+    {
+        if (seconds < 60)
+            return format_count(seconds) + u8"초";
+        return format_count(seconds / 60) + u8"분 " + format_count(seconds % 60) + u8"초";
+    }
+
     namespace {
         // 진행 카드의 치수다(논리 픽셀, Scanning 시안).
         constexpr float card_width { 460.0f };
@@ -21,13 +28,6 @@ namespace wsc {
         constexpr float counts_height { 26.0f };
         constexpr float caption_height { 16.0f };
         constexpr float footer_height { 36.0f };
-
-        [[nodiscard]] std::u8string elapsed_text(const std::uint64_t seconds)
-        {
-            if (seconds < 60)
-                return format_count(seconds) + u8"초";
-            return format_count(seconds / 60) + u8"분 " + format_count(seconds % 60) + u8"초";
-        }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> stat_column(std::u8string owner, std::u8string label, std::u8string value)
         {
@@ -67,7 +67,7 @@ namespace wsc {
             column->add_gap(14.0f);
 
             auto footer { make_row(u8"scan-footer", 24.0f) };
-            footer->add_fit(stat_column(u8"scan-elapsed", u8"경과", elapsed_text(progress.elapsed_seconds)));
+            footer->add_fit(stat_column(u8"scan-elapsed", u8"경과", scan_elapsed_text(progress.elapsed_seconds)));
             footer->add_fit(stat_column(u8"scan-threads", u8"스레드", format_count(progress.threads) + u8"개"));
             footer->add_flexible_gap();
             footer->add_fit(make_text_button(u8"scan-cancel", u8"취소", luil::text_button_visual::normal, luil::codicons::icon_primitive_square

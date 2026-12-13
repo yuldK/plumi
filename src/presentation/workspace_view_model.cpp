@@ -644,6 +644,7 @@ namespace wsc {
                 && row.handwritten_suspect)
             {
                 ++output.held_back;
+                output.held_back_keys.push_back(row.key);
                 continue;
             }
             if (want == was_checked)
