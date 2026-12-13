@@ -138,7 +138,11 @@ namespace wsc {
                     x += name_width + glyph_gap * scale;
                     if (values_.tag.empty() == false && text_right > x)
                     {
-                        luil::draw_text_block(context, values_.tag, { x, line1 + scale, text_right - x, line1_height }, small
+                        // "전체" 행의 꼬리는 연 폴더 경로다. 끝을 줄이면 "C:\Users\…"만 남아 어느 폴더인지 모른다. 가운데를 줄여
+                        // 드라이브와 끝 폴더 이름을 함께 남긴다(종류 꼬리 "CMake"는 짧아 줄지 않는다).
+                        luil::text_block_style tag_style { small };
+                        tag_style.elide = luil::text_elide::middle;
+                        luil::draw_text_block(context, values_.tag, { x, line1 + scale, text_right - x, line1_height }, tag_style
                             , luil::solid_paint(context.palette.secondary_foreground)
                         );
                     }

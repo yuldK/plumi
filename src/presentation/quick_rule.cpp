@@ -4,6 +4,7 @@
 #include "domain/size_format.h"
 #include "presentation/app_state.h"
 #include "presentation/path_text.h"
+#include "presentation/workspace_groups.h"
 #include "presentation/workspace_view_model.h"
 
 #include <algorithm>
@@ -113,9 +114,14 @@ namespace wsc {
         quick.kind = kind;
         quick.target = state.selected;
         quick.absolute = to_utf8(node_absolute_path(result, node));
-        const relative_pick pick { pick_relative_path(quick.absolute, state.workspace_path, state.mode, &result, &classes) };
+        // 예외는 메뉴의 예외 폴더 추가·규칙·예외 관리의 폴더 고르기와 같은 판단으로 받는다(밖 폴더는 지킬 것이 없다).
+        const relative_pick pick {
+            kind == quick_rule_kind::exclusion
+                ? exclusion_pick(state, quick.absolute)
+                : pick_relative_path(quick.absolute, state.workspace_path, state.mode, &result, &classes)
+        };
         if (pick.ok == false)
-            return fail(u8"작업 영역 안의 폴더 하나를 고르세요");
+            return fail(kind == quick_rule_kind::exclusion ? exclusion_outside_text : std::u8string_view { u8"작업 영역 안의 폴더 하나를 고르세요" });
         quick.workspace = pick.workspace;
         quick.relative = pick.pattern;
         const scan_node& item { result.nodes[node] };

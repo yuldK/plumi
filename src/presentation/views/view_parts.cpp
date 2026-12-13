@@ -233,10 +233,12 @@ namespace wsc {
         const luil::rect_f box { bounds() };
         const float scale { context.scale };
         const bool pressed { pressed_.value_or(false) };
+        // 켜진 토글은 중립 눌림 바탕 + 본문색 글리프다(시안 `.ib.on` = 눌림 회색 바탕, 글자색). accent는 "거르는 중"처럼
+        // 상태를 알리는 단추(accent_)만 쓴다 — 늘 켜 두는 사이드바·패널 토글까지 accent면 메뉴 막대 줄이 강조로 가득 찬다.
         if (pressed)
         {
             const SkRect rect { SkRect::MakeXYWH(box.x, box.y, box.width, box.height) };
-            context.canvas.drawRRect(SkRRect::MakeRectXY(rect, tool_corner * scale, tool_corner * scale), luil::solid_paint(context.palette.active_toggle_background));
+            context.canvas.drawRRect(SkRRect::MakeRectXY(rect, tool_corner * scale, tool_corner * scale), luil::solid_paint(context.palette.button_pressed_background));
         }
         luil::draw_hover_fill(context, box, id(), interaction, enabled(), tool_corner * scale);
         if (context.codicon_typeface == nullptr)
@@ -245,8 +247,10 @@ namespace wsc {
         luil::ui_color color { context.palette.secondary_foreground };
         if (enabled() == false)
             color = context.palette.disabled_foreground;
-        else if (pressed || accent_)
+        else if (accent_)
             color = context.palette.accent;
+        else if (pressed)
+            color = context.palette.button_hover_foreground;
         luil::draw_centered_glyph(context.canvas, glyph_, box, font, luil::solid_paint(color));
     }
 

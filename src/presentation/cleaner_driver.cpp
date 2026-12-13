@@ -630,6 +630,15 @@ namespace wsc {
         if (const auto* const toggle_column { message.get<toggle_column_intent>() }; toggle_column != nullptr)
         {
             toggle_table_column(state_.settings.table_columns, toggle_column->column);
+            // 정렬 중인 열을 숨기면 머리글에 방향 표시가 사라져 순서가 왜 그런지 보이지 않는다. 기본 정렬(크기 내림차순)로,
+            // 크기 열을 숨겼으면 늘 보이는 이름 열로 돌린다.
+            if (state_.settings.sort_column == toggle_column->column && table_column_hidden(state_.settings.table_columns, toggle_column->column))
+            {
+                const bool size_shown { table_column_hidden(state_.settings.table_columns, u8"size") == false };
+                state_.settings.sort_column = size_shown ? u8"size" : u8"name";
+                state_.settings.sort_descending = size_shown;
+                refresh_visible_rows();
+            }
             state_.table_scroll_x = std::clamp(state_.table_scroll_x, 0.0f, table_scroll_limit(state_, table_panel_width()));
             persist();
             return;
@@ -671,7 +680,8 @@ namespace wsc {
         {
             if (state_.modal != modal_kind::none || find_workspace(state_, zoom->key) == nullptr)
                 return;
-            select_workspace(zoom->key);
+            // 거르기·선택만 바꾸고 확대는 한 번에 간다. 맨 위를 거쳐 가면 뒤로 한 번이 본 적 없는 중간 단계에 선다.
+            select_workspace(zoom->key, true);
             set_zoom(zoom->key);
             return;
         }
@@ -805,6 +815,10 @@ namespace wsc {
         if (const auto* const open_menu { message.get<open_node_menu_intent>() }; open_menu != nullptr)
         {
             if (state_.stage != app_stage::main || state_.modal != modal_kind::none || state_.result == nullptr || node_exists(*state_.result, open_menu->key) == false)
+                return;
+            // "작업 영역 밖" 묶음 머리는 노드가 아니다(빈 키가 루트로 읽힌다). 메뉴가 루트 자리에 서서 앞서 고른 다른 행에
+            // 명령을 하지 않게 열지 않는다.
+            if (const std::optional<std::u8string> group { group_of_row_key(open_menu->row) }; group.has_value() && find_workspace(state_, *group) == nullptr)
                 return;
             // 우클릭한 것을 먼저 고른다. 메뉴의 명령은 모두 "선택한 항목"에 대해 하므로, 메뉴가 가리키는 것이 곧 선택이다.
             //  - 표에서 고른 여러 행 가운데 하나를 우클릭하면 선택을 둔 채 여러 행 메뉴를 연다. 고르지 않은 행이면 그 행만 고른다.
@@ -1409,6 +1423,8 @@ namespace wsc {
             // 여러 행이면 고른 행 모두에 같은 값이다. 아직 체크할 수 있는 행이 남았으면 체크, 다 체크돼 있으면 해제다.
             if (multi_selected(state_))
                 check_selection((state_.selection_summary.open == 0 && state_.selection_summary.checked > 0) == false);
+            else if (const std::optional<std::u8string> group { selected_group(state_) }; group.has_value())
+                check_group(*group);
             else
                 toggle_check(state_.selected);
             return;
@@ -2009,11 +2025,25 @@ namespace wsc {
             schedule_rules_preview(true);
         if (state_.quick.has_value())
         {
-            // 빠른 지정의 대상이 사라졌으면(다시 스캔) 만들 곳이 없다. 닫는다.
+            // 빠른 지정의 대상이 사라졌으면(다시 스캔) 만들 곳이 없다. 쓴 글이 없으면 닫는다. 쓴 글이 있으면 말없이 버리지 않고
+            // 대화상자에 남겨 "자세히 편집…"으로 옮기거나 닫게 한다.
             if (node_exists(*state_.result, state_.quick->target) == false || state_.quick->target.empty())
-                end_quick();
+            {
+                if (quick_rule_has_typed(*state_.quick))
+                {
+                    state_.quick->save_error = std::u8string { quick_target_gone_text };
+                }
+                else
+                {
+                    end_quick();
+                    // 창 닫기를 묻던 중이었으면 그 물음도 함께 사라졌다. 표시가 남으면 나중의 평범한 닫기가 앱을 끈다.
+                    exit_after_close_ = false;
+                }
+            }
             else
+            {
                 schedule_rules_preview(true);
+            }
         }
         // 다시 스캔(F5·다시 스캔 단추)이 끝났다. 다시 판정만 한 것은 알리지 않는다.
         if (announce && same_result == false)
@@ -2066,9 +2096,41 @@ namespace wsc {
         if (row == nullptr || row->checkable == false)
             return;
         std::set<std::u8string> checked { state_.checked };
-        if (checked.erase(row->key) == 0)
+        const bool now_checked { checked.erase(row->key) == 0 };
+        if (now_checked)
             checked.insert(row->key);
         set_checks(std::move(checked), { row->key });
+        keep_hand_check_in_undos(row->key, now_checked);
+    }
+
+    void cleaner_driver::keep_hand_check_in_undos(const std::u8string& key, const bool checked)
+    {
+        // 앞선 되돌리기(묶음 체크·규칙·기본 체크)는 그때의 체크를 통째로 되살린다. 그 뒤 손으로 바꾼 행은 사용자가 방금 고른
+        // 값이 이긴다 — 지키려고 푼 행이 [되돌리기]로 다시 체크되어 휴지통으로 가면 안 된다. 사본마다 이 행을 지금 값으로 고친다.
+        const auto apply = [&key, checked](std::set<std::u8string>& snapshot, std::set<std::u8string>& manual)
+        {
+            if (checked)
+                snapshot.insert(key);
+            else
+                snapshot.erase(key);
+            manual.insert(key);
+        };
+        for (check_undo& undo : state_.check_undos)
+            apply(undo.checked, undo.manual_checks);
+        for (rules_undo& undo : state_.rule_undos)
+        {
+            if (undo.keep_checks)
+                apply(undo.checked, undo.manual_checks);
+        }
+        for (judgment_undo& undo : state_.judgment_undos)
+        {
+            if (undo.keep_checks)
+                apply(undo.checked, undo.manual_checks);
+        }
+        if (judgment_pending_.has_value())
+            apply(judgment_pending_->checked, judgment_pending_->manual_checks);
+        if (restore_checks_.has_value())
+            apply(restore_checks_->checked, restore_checks_->manual_checks);
     }
 
     void cleaner_driver::notify_held_back(const std::size_t count)
@@ -2683,9 +2745,32 @@ namespace wsc {
         state_.totals = compute_totals(*state_.result, *state_.classes, *state_.rows, state_.checked, state_.settings.basis);
         // 폴더 열기면 작업 영역별 수치도 같은 때 센다(사이드바·작업 영역 칸·카드·요약 막대). frame마다 세지 않는다.
         if (state_.mode == open_mode::folder_of_workspaces)
-            state_.overview = build_workspace_overview(*state_.result, *state_.classes, *state_.rows, state_.checked, state_.settings.basis);
+        {
+            // 체크가 바뀔 때마다(체크 상자·Space·Ctrl+누르기) 노드 전체를 다시 훑지 않는다. 판이 그대로면 바탕을 다시 쓰고 체크 몫만 센다.
+            const bool same_base {
+                overview_base_ != nullptr
+                && overview_key_.result == state_.result.get()
+                && overview_key_.classes == state_.classes.get()
+                && overview_key_.rows == state_.rows.get()
+                && overview_key_.basis == state_.settings.basis
+            };
+            if (same_base == false)
+            {
+                overview_slots_ = state_.result->nodes.empty() ? std::vector<std::int32_t> {} : map_workspace_slots(*state_.result, *state_.classes);
+                overview_base_ = build_workspace_base(*state_.result, *state_.classes, *state_.rows, state_.settings.basis, overview_slots_);
+                // 키는 주소다. 판을 쥔 공유 포인터(overview_owner_)도 함께 쥐어 주소가 다른 판에 다시 쓰이지 않게 한다.
+                overview_key_ = { state_.result.get(), state_.classes.get(), state_.rows.get(), state_.settings.basis };
+                overview_owner_ = { state_.result, state_.classes, state_.rows };
+            }
+            auto overview { std::make_shared<workspace_overview>(*overview_base_) };
+            if (state_.result->nodes.empty() == false)
+                apply_workspace_checks(*overview, overview_slots_, *state_.result, *state_.classes, *state_.rows, state_.checked, state_.settings.basis);
+            state_.overview = std::move(overview);
+        }
         else
+        {
             state_.overview.reset();
+        }
         refresh_table_summary();
     }
 
@@ -2720,6 +2805,12 @@ namespace wsc {
         // 여럿을 고를 때 묶음 행은 뺀다. 묶음 행은 산출물이 아니고 그 체크는 묶음 체크 상자의 몫이다.
         if (selection.keys.size() > 1)
             std::erase_if(selection.keys, [](const std::u8string& key) { return group_of_row_key(key).has_value(); });
+        // 상세 카드가 보던 하나가 표에서 고른 것이었는가다(묶음 행이면 그 작업 영역 루트).
+        const bool owned_by_table {
+            state_.selected.empty() == false
+            && (luil::selection_contains(state_.table_selection, state_.selected)
+                || luil::selection_contains(state_.table_selection, group_row_key(state_.selected)))
+        };
         state_.table_selection = std::move(selection);
         table_selecting_ = true;
         const luil::item_selection& chosen { state_.table_selection };
@@ -2727,6 +2818,11 @@ namespace wsc {
         {
             const std::u8string primary { luil::selection_contains(chosen, chosen.cursor) ? chosen.cursor : chosen.keys.front() };
             select_node(primary);
+        }
+        else if (owned_by_table)
+        {
+            // Ctrl+누르기·Ctrl+Space로 마지막 하나를 풀었다. 보이지 않는 선택을 상세 카드와 Space가 계속 쓰지 않게 함께 비운다.
+            state_.selected.clear();
         }
         refresh_table_summary();
     }
@@ -2774,7 +2870,7 @@ namespace wsc {
         {
             if (find_workspace(state_, *workspace) == nullptr)
                 return;
-            select_workspace(*workspace);
+            select_workspace(*workspace, true);
             set_zoom(*workspace);
             return;
         }
@@ -2793,7 +2889,7 @@ namespace wsc {
 
     void cleaner_driver::add_exclusion_by_folder()
     {
-        if (state_.workspace_path.empty() || state_.file_dialog.has_value() || state_.stage != app_stage::main)
+        if (state_.file_dialog.has_value() || add_exclusion_available(state_) == false)
             return;
         if (state_.modal != modal_kind::none && state_.modal != modal_kind::rules)
             return;
@@ -2816,22 +2912,13 @@ namespace wsc {
 
     void cleaner_driver::finish_add_exclusion(const std::u8string_view chosen)
     {
-        if (state_.stage != app_stage::main || (state_.modal != modal_kind::none && state_.modal != modal_kind::rules))
+        if (add_exclusion_available(state_) == false || (state_.modal != modal_kind::none && state_.modal != modal_kind::rules))
             return;
-        const relative_pick pick { pick_relative_path(chosen, state_.workspace_path, state_.mode, state_.result.get(), state_.classes.get()) };
-        bool inside { pick.ok };
-        // 폴더 열기에서는 찾은 작업 영역 안이어야 한다. 어느 작업 영역에도 들지 않은 곳과 작업 영역 루트 자신은 판정하지 않으니
-        // 예외를 두어도 지킬 것이 없다.
-        if (inside && state_.mode == open_mode::folder_of_workspaces)
+        // 받는 곳과 거절하는 곳은 규칙·예외 관리의 폴더 고르기·빠른 지정과 같은 판단이다(exclusion_pick).
+        const relative_pick pick { exclusion_pick(state_, chosen) };
+        if (pick.ok == false)
         {
-            const relative_pick from_root { pick_relative_path(chosen, state_.workspace_path, open_mode::workspace, nullptr, nullptr) };
-            inside = from_root.ok
-                && containing_workspace(state_, from_root.pattern) != nullptr
-                && find_workspace(state_, from_root.pattern) == nullptr;
-        }
-        if (inside == false)
-        {
-            push_toast(u8"작업 영역 안의 폴더만 예외로 둘 수 있습니다", luil::ui_severity::warning);
+            push_toast(std::u8string { exclusion_outside_text }, luil::ui_severity::warning);
             return;
         }
         open_rules(rules_tab::exclusions, {});
@@ -2868,12 +2955,16 @@ namespace wsc {
         // "이 작업 영역"(대상이 속한 작업 영역)이 어긋나지 않게 한다. 작업 영역 밖을 고르면 사이드바는 그대로다.
         if (state_.workspace_filter.empty() == false)
         {
+            // 작업 영역 밖을 고르면 "전체"로 돌아간다. 거르기가 남으면 상세 카드는 밖 폴더인데 표는 이전 작업 영역 칩과
+            // "0 / N"을 보여 왜 후보가 없는지 알 수 없다. 밖은 어느 작업 영역에도 들지 않으니 사이드바도 "전체"가 맞다.
             if (const workspace_summary* const owner { containing_workspace(state_, key) }; owner != nullptr)
                 state_.workspace_filter = owner->key;
+            else
+                state_.workspace_filter.clear();
         }
     }
 
-    void cleaner_driver::select_workspace(const std::u8string& key)
+    void cleaner_driver::select_workspace(const std::u8string& key, const bool keep_zoom)
     {
         if (state_.modal != modal_kind::none || workspace_groups_active(state_) == false)
             return;
@@ -2892,7 +2983,7 @@ namespace wsc {
         state_.selected = key;
         // 다른 작업 영역 안으로 확대해 있었으면 맨 위로 나온다. 확대가 앞서 사이드바가 고른 것과 어긋나 보이지 않게 한다.
         const workspace_summary* const zoomed { containing_workspace(state_, state_.zoom) };
-        if (zoomed != nullptr && zoomed->key != key)
+        if (keep_zoom == false && zoomed != nullptr && zoomed->key != key)
             set_zoom({});
     }
 
@@ -2931,15 +3022,15 @@ namespace wsc {
         state_.largest_row_bytes = 0;
         if (state_.rows != nullptr)
         {
-            std::unordered_set<std::u8string_view> shown {};
-            shown.reserve(state_.row_items->size());
-            for (const luil::virtual_list_item& item : *state_.row_items)
-                shown.insert(item.key);
+            // 접은 묶음의 행도 센다. 묶음 머리가 그 행의 합계와 세 상태를 보이고, 머리 체크 상자·모두 체크·반전도 그 행을 다룬다
+            // (apply_bulk_check·visible_check_state와 같은 판단 — row_visible_in). 접었다고 머리 체크 상자가 사라지면 안 된다.
+            const std::u8string workspace { current_workspace(state_) };
+            const std::u8string query { search_query(state_) };
             for (const artifact_row& row : *state_.rows)
             {
                 // 막대 기준은 지금까지처럼 모든 행의 가장 큰 크기다(거르기에 따라 막대 길이가 바뀌지 않게).
                 state_.largest_row_bytes = std::max(state_.largest_row_bytes, row.bytes);
-                if (row.checkable && shown.contains(row.key))
+                if (row.checkable && row_visible_in(state_, row, workspace, query))
                     ++state_.visible_candidates;
             }
         }
@@ -3134,7 +3225,11 @@ namespace wsc {
         if (state_.modal == modal_kind::confirm_delete || state_.modal == modal_kind::deleting)
             return;
         if (state_.modal == modal_kind::quick_rule)
+        {
             end_quick();
+            // 빠른 지정이 창 닫기를 묻던 중이었으면 그 물음은 끝났다. 표시가 남으면 규칙·예외 관리의 평범한 닫기가 앱을 끈다.
+            exit_after_close_ = false;
+        }
         // 설정에서 왔으면 설정을 닫는 길(close_settings)로 닫는다. 그 자리에서 모달만 바꾸면 설정 안의 저장 실패 막대가
         // 사라지면서 [재시도] 알림으로도 넘어가지 않는다.
         if (state_.modal == modal_kind::settings)
@@ -3938,12 +4033,13 @@ namespace wsc {
         if (state_.modal != modal_kind::rules || state_.rules.has_value() == false)
             return;
         rules_editor_state& editor { *state_.rules };
-        const relative_pick pick { pick_relative_path(chosen, state_.workspace_path, state_.mode, state_.result.get(), state_.classes.get()) };
+        // 받는 곳과 거절하는 곳은 메뉴의 예외 폴더 추가·빠른 지정과 같은 판단이다(exclusion_pick).
+        const relative_pick pick { exclusion_pick(state_, chosen) };
         const bool new_item { dialog_new_exclusion_ || selected_exclusion() == nullptr };
         if (pick.ok == false)
         {
             // 작업 영역 밖이다. 새로 더하려던 것이면 빈 예외를 남기지 않고 꼬리에 알리고, 고치던 예외면 그 패턴 칸 아래에 둔다.
-            constexpr std::u8string_view outside { u8"작업 영역 안의 폴더만 예외로 둘 수 있습니다" };
+            constexpr std::u8string_view outside { exclusion_outside_text };
             if (new_item)
             {
                 editor.save_error = std::u8string { outside };
@@ -4295,7 +4391,10 @@ namespace wsc {
             return;
         if (state_.result == nullptr || state_.stage != app_stage::main || node_exists(*state_.result, quick.target) == false)
         {
-            end_quick();
+            // 대상이 사라졌다(다시 스캔). 쓴 글을 말없이 버리지 않는다 — 창 닫기 물음의 "저장"이었으면 앱이 그대로 꺼져
+            // 글이 사라진다. 대화상자에 남겨 알린다(settle_window_close가 닫기를 거둔다).
+            quick.save_error = std::u8string { quick_target_gone_text };
+            quick.confirm_close = false;
             return;
         }
         // ID는 저장 순간에 다시 정한다. 대화상자가 떠 있는 사이 다른 길(알림의 되돌리기)로 목록이 바뀌었을 수 있다.

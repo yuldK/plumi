@@ -198,18 +198,17 @@ namespace wsc {
         return u8"저장소";
     }
 
-    std::shared_ptr<const workspace_overview> build_workspace_overview(
+    std::shared_ptr<const workspace_overview> build_workspace_base(
         const scan_result& result
         , const classification& classes
         , const std::vector<artifact_row>& rows
-        , const std::set<std::u8string>& checked
         , const size_basis basis
+        , const std::vector<std::int32_t>& slots
     )
     {
         auto overview { std::make_shared<workspace_overview>() };
-        if (result.nodes.empty())
+        if (result.nodes.empty() || slots.size() != result.nodes.size())
             return overview;
-        const std::vector<std::int32_t> slots { map_workspace_slots(result, classes) };
 
         overview->workspaces.reserve(classes.workspaces.size());
         for (std::size_t index = 0; index < classes.workspaces.size(); ++index)
@@ -271,15 +270,48 @@ namespace wsc {
             summary->artifact_bytes += own;
         }
 
-        std::vector<std::size_t> checked_verdicts {};
         for (const artifact_row& row : rows)
         {
             if (row.checkable == false || row.node >= slots.size())
                 continue;
-            workspace_summary* const summary { summary_at(slots[row.node]) };
-            if (summary != nullptr)
+            if (workspace_summary* const summary { summary_at(slots[row.node]) }; summary != nullptr)
                 ++summary->candidate_count;
-            if (checked.contains(row.key))
+        }
+        return overview;
+    }
+
+    void apply_workspace_checks(
+        workspace_overview& overview
+        , const std::vector<std::int32_t>& slots
+        , const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+        , const size_basis basis
+    )
+    {
+        overview.checked_workspaces = 0;
+        for (workspace_summary& summary : overview.workspaces)
+        {
+            summary.checked_bytes = 0;
+            summary.checked_count = 0;
+        }
+        std::vector<std::ptrdiff_t> summary_of(classes.workspaces.size(), -1);
+        for (std::size_t position = 0; position < overview.workspaces.size(); ++position)
+        {
+            if (overview.workspaces[position].order < summary_of.size())
+                summary_of[overview.workspaces[position].order] = static_cast<std::ptrdiff_t>(position);
+        }
+        const auto summary_at = [&](const std::int32_t slot) -> workspace_summary*
+        {
+            if (slot < 0 || static_cast<std::size_t>(slot) >= summary_of.size() || summary_of[static_cast<std::size_t>(slot)] < 0)
+                return nullptr;
+            return &overview.workspaces[static_cast<std::size_t>(summary_of[static_cast<std::size_t>(slot)])];
+        };
+        std::vector<std::size_t> checked_verdicts {};
+        for (const artifact_row& row : rows)
+        {
+            if (row.checkable && checked.contains(row.key))
                 checked_verdicts.push_back(row.verdict_index);
         }
         if (checked_verdicts.empty() == false)
@@ -297,11 +329,25 @@ namespace wsc {
                 ++summary->checked_count;
             }
         }
-        for (const workspace_summary& summary : overview->workspaces)
+        for (const workspace_summary& summary : overview.workspaces)
         {
             if (summary.checked_count > 0)
-                ++overview->checked_workspaces;
+                ++overview.checked_workspaces;
         }
+    }
+
+    std::shared_ptr<const workspace_overview> build_workspace_overview(
+        const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+        , const size_basis basis
+    )
+    {
+        const std::vector<std::int32_t> slots { result.nodes.empty() ? std::vector<std::int32_t> {} : map_workspace_slots(result, classes) };
+        auto overview { std::make_shared<workspace_overview>(*build_workspace_base(result, classes, rows, basis, slots)) };
+        if (result.nodes.empty() == false)
+            apply_workspace_checks(*overview, slots, result, classes, rows, checked, basis);
         return overview;
     }
 
@@ -348,6 +394,29 @@ namespace wsc {
                 return &summary;
         }
         return nullptr;
+    }
+
+    relative_pick exclusion_pick(const app_state& state, const std::u8string_view chosen)
+    {
+        relative_pick pick { pick_relative_path(chosen, state.workspace_path, state.mode, state.result.get(), state.classes.get()) };
+        if (pick.ok == false || state.mode != open_mode::folder_of_workspaces)
+            return pick;
+        // 폴더 열기는 찾은 작업 영역이 있어야 어디가 안인지 안다(스캔이 끝나야 찾는다).
+        if (workspace_groups_active(state) == false || state.overview == nullptr)
+            return {};
+        const relative_pick from_root { pick_relative_path(chosen, state.workspace_path, open_mode::workspace, nullptr, nullptr) };
+        if (from_root.ok == false)
+            return {};
+        // 작업 영역 안이거나 루트 자신이다.
+        if (containing_workspace(state, from_root.pattern) != nullptr)
+            return pick;
+        // 작업 영역을 품은 폴더다. 예외가 그 안의 작업 영역을 통째로 지킨다.
+        for (const workspace_summary& summary : state.overview->workspaces)
+        {
+            if (key_within(summary.key, from_root.pattern))
+                return pick;
+        }
+        return {};
     }
 
     bool is_outside_workspaces(const app_state& state, const std::u8string_view node_key)

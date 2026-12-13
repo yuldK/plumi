@@ -395,7 +395,11 @@ namespace wsc {
             x += size_width;
             if (suffix.empty() || x >= right)
                 return;
-            luil::draw_text_block(context, u8" · " + suffix, { x, box.y, right - x, box.height }, regular, luil::solid_paint(context.palette.secondary_foreground));
+            // 설명은 다 들어갈 때만 붙인다. 넘치면 "· C…"처럼 읽히지 않는 조각만 남으므로 "이름 크기"로 단계를 낮춘다(design.md 라벨).
+            const std::u8string tail { u8" · " + suffix };
+            if (x + luil::measure_text(tail, regular_font) > right)
+                return;
+            luil::draw_text_block(context, tail, { x, box.y, right - x, box.height }, regular, luil::solid_paint(context.palette.secondary_foreground));
         }
 
         [[nodiscard]] luil::ui_color hover_color(const luil::draw_context& context)

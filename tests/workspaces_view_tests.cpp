@@ -246,12 +246,14 @@ namespace wsc {
             WSC_CHECK(frame != nullptr && frame->tree->find({ kind_button, u8"detail-open-workspace" }) != nullptr);
         }
 
-        // 다른 작업 영역 안의 노드를 고르면 사이드바도 따라간다. 밖을 고르면 그대로다.
+        // 다른 작업 영역 안의 노드를 고르면 사이드바도 따라간다. 밖을 고르면 "전체"로 돌아간다 — 거르기가 남으면 카드는 밖 폴더인데
+        // 표는 이전 작업 영역 칩과 "0 / N"을 보여 왜 후보가 없는지 알 수 없다(s3 검증 3).
         driver.handle(luil::app_message { select_node_intent { u8"beta\\.vs" } });
         WSC_CHECK(driver.state().workspace_filter == u8"beta");
         driver.handle(luil::app_message { select_node_intent { u8"loose" } });
-        WSC_CHECK(driver.state().workspace_filter == u8"beta");
+        WSC_CHECK(driver.state().workspace_filter.empty());
         WSC_CHECK(driver.state().selected == u8"loose");
+        WSC_CHECK(has_group_rows(driver.state()));
 
         // 확대(두 번 누르기·Enter·"여기로 확대")는 그 작업 영역으로 들어가고 사이드바도 그 행을 고른다.
         driver.handle(luil::app_message { zoom_workspace_intent { u8"gamma" } });

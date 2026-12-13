@@ -147,6 +147,10 @@ namespace wsc {
     //    예외가 그 작업 영역 기준으로 읽혀 어디에도 맞지 않고, 지키려던 폴더가 후보와 함께 휴지통으로 간다.
     [[nodiscard]] std::u8string scope_workspace_path(const app_state& state);
 
+    // 편집 ▸ 예외 폴더 추가…로 폴더를 고를 수 있는가다(모달은 따로 본다). 명령 표와 driver가 같은 답을 쓴다 — 켜진 명령이
+    // 눌러도 조용히 아무 일도 하지 않으면 안 된다. 작업 영역 하나로 열었으면 스캔 중에도 된다.
+    [[nodiscard]] bool add_exclusion_available(const app_state& state);
+
     // 빠른 지정·규칙 관리 대화상자가 아직 없다(다음 단계가 붙인다). 그 명령은 조건이 맞아도 꺼 두고 이 글을 이유로 보인다.
     inline constexpr std::u8string_view dialog_not_ready_reason { u8"아직 준비되지 않았습니다 — 다음 판에서 엽니다" };
 

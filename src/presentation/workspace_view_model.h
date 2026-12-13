@@ -134,7 +134,8 @@ namespace wsc {
     };
 
     // 묶음 체크를 계산한다. 순수 함수다.
-    //  - 모두 체크·반전은 지금 표에 보이는 체크 가능 행만, 분류별 체크는 그 분류의 체크 가능 행 전부를 다룬다.
+    //  - 모두 체크·반전은 지금 표에 보이는 체크 가능 행만(접은 묶음의 행 포함), 분류별 체크는 그 분류의 체크 가능 행 전부를
+    //    다룬다. 작업 영역 하나를 보고 있으면 어느 쪽이든 그 작업 영역의 행만이다.
     //  - 수동 파일 의심 행은 새로 체크하지 않는다(held_back). 이미 체크된 의심 행은 반전·분류별 해제가 해제한다.
     //    한 행씩 체크(Space·클릭·"선택한 항목 체크")는 막지 않는다.
     //  - 기본 체크로 되돌리기는 여기를 거치지 않는다. 의심 행은 기본 체크가 늘 꺼져 있다(분류기 decide_*_default_checked).
@@ -150,6 +151,10 @@ namespace wsc {
     // 분류별 체크 메뉴의 체크 표시다. 그 분류에서 묶음이 체크할 수 있는 행(의심 행 제외)이 모두 체크돼 있고 체크된 행이
     // 하나라도 있으면 참이다. 의심 행을 세면 묶음이 끝내 그 행을 체크하지 않아 늘 거짓이 되고, 메뉴가 해제로 일하지 못한다.
     [[nodiscard]] bool class_fully_checked(const app_state& state, display_class kind);
+    // 표에서 묶음 행 하나만 골랐으면 그 작업 영역 키다(Space가 묶음 체크로 일한다). 밖 묶음("|")·여러 행이면 없다.
+    [[nodiscard]] std::optional<std::u8string> selected_group(const app_state& state);
+    // 분류별 체크가 다루는 행인가다. 메뉴의 개수·크기·체크 표시와 묶음 체크가 같은 판단을 쓴다. workspace는 current_workspace다.
+    [[nodiscard]] bool class_check_covers(const artifact_row& row, display_class kind, std::u8string_view workspace);
 
     // 표에서 고른 산출물 행이다(표 순서, 묶음 행 제외). 행이 수만 개여도 색인으로 찾는다.
     [[nodiscard]] std::vector<const artifact_row*> selected_artifact_rows(const app_state& state);

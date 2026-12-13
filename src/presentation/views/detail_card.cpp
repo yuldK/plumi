@@ -406,11 +406,12 @@ namespace wsc {
             column->add(std::move(title), title_height);
             height += title_height;
 
-            // "<첫 경로> 외 N개"다. 경로는 앞을 줄이고 "외 N개"는 늘 보인다.
+            // "<첫 경로> 외 N개"다(시안 "build\vs2026 외 4개"). 경로는 연 곳 기준 상대 경로라 짧고, 절대 경로는 툴팁에 둔다.
+            // 길면 앞을 줄이고 "외 N개"는 늘 보인다.
             const std::u8string first { state.workspace_path.empty() ? summary.first : state.workspace_path + (state.workspace_path.ends_with(u8'\\') ? u8"" : u8"\\") + summary.first };
             auto path { make_row(u8"detail-path-row", 4.0f) };
             luil::label_config path_config {};
-            path_config.text = first;
+            path_config.text = summary.first;
             path_config.font_size = 11.0f;
             path_config.elide = luil::text_elide::start;
             auto path_label { std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"detail-path" }, std::move(path_config)) };
@@ -549,7 +550,13 @@ namespace wsc {
         const scan_result& result { *state.result };
         const node_index node { state.selected.empty() ? no_node : find_node_by_relative_path(result, state.selected) };
         if (node == no_node || node == 0)
+        {
+            // 고른 것이 없어도 작업 영역 하나를 보고 있으면(지도에서 확대, 사이드바) 표·사이드바와 같이 그 작업 영역의 요약이다.
+            // "전체" 요약을 두면 표는 작업 영역 하나인데 카드는 연 폴더 전체를 말해 서로 맞지 않는다.
+            if (const workspace_summary* const workspace { find_workspace(state, current_workspace(state)) }; workspace != nullptr)
+                return build_workspace_summary(state, *workspace);
             return build_summary(state, panel_width);
+        }
         // 폴더 열기에서 작업 영역 루트를 골랐으면 그 작업 영역의 요약, 작업 영역 밖이면 밖 폴더의 요약이다.
         if (const workspace_summary* const workspace { find_workspace(state, state.selected) }; workspace != nullptr && workspace_groups_active(state))
             return build_workspace_summary(state, *workspace);

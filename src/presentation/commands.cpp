@@ -326,9 +326,11 @@ namespace wsc {
                     return off(std::u8string { no_result_reason });
                 std::size_t count { 0 };
                 std::uint64_t bytes { 0 };
+                // 작업 영역 하나를 보고 있으면 그 안의 행만 센다. 묶음 체크가 다루는 행과 같다(class_check_covers).
+                const std::u8string workspace { current_workspace(state) };
                 for (const artifact_row& row : *state.rows)
                 {
-                    if (row.checkable == false || row.kind != entry->kind)
+                    if (class_check_covers(row, entry->kind, workspace) == false)
                         continue;
                     ++count;
                     bytes += row.bytes;
@@ -653,11 +655,27 @@ namespace wsc {
         {
             result.mark_exclusion_reason = u8"예외로 지정할 수 없습니다 — " + pick_folder;
         }
+        else if (exclusion_pick(state, to_utf8(node_absolute_path(*state.result, facts.node))).ok == false)
+        {
+            // 어느 작업 영역에도 들지 않고 작업 영역을 품지도 않은 밖 폴더다. 판정하지 않는 곳이라 예외가 지킬 것이 없다
+            // (예외 폴더 추가·폴더 고르기와 같은 판단 — exclusion_pick). 밖 폴더 메뉴는 탐색기에서 보기·경로 복사만이다.
+            result.mark_exclusion_reason = u8"예외로 지정할 수 없습니다 — 작업 영역 밖은 판정하지 않습니다";
+        }
         else
         {
             result.mark_exclusion = true;
         }
         return result;
+    }
+
+    bool add_exclusion_available(const app_state& state)
+    {
+        if (state.workspace_path.empty() || state.stage == app_stage::welcome)
+            return false;
+        // 작업 영역 하나로 열었으면 연 폴더가 기준이라 스캔 중에도 고를 수 있다. 폴더 열기는 찾은 작업 영역(판정)이 있어야 한다.
+        if (state.mode == open_mode::folder_of_workspaces)
+            return workspace_groups_active(state) && state.overview != nullptr;
+        return true;
     }
 
     std::u8string scope_workspace_path(const app_state& state)
@@ -808,6 +826,26 @@ namespace wsc {
             }
             if (id != ids::check_selected)
                 return off(u8"표에서 여러 항목을 고르면 켜집니다");
+            // 표 커서가 묶음 행이면 Space는 그 묶음의 보이는 후보를 체크(모두 체크돼 있으면 해제)한다 — 묶음 체크 상자를 키보드로
+            // 누르는 길이다. 묶음 체크와 같이 apply_bulk_check를 거쳐 의심 행은 새로 체크하지 않는다.
+            if (const std::optional<std::u8string> group { selected_group(state) }; group.has_value())
+            {
+                bool any { false };
+                const std::u8string query { search_query(state) };
+                for (const artifact_row& row : *state.rows)
+                {
+                    if (row.checkable && row.workspace == *group && row_visible_in(state, row, {}, query))
+                    {
+                        any = true;
+                        break;
+                    }
+                }
+                if (any == false)
+                    return off(u8"이 작업 영역에 보이는 후보가 없습니다");
+                command_status status { on() };
+                status.label = group_check_state(state, *group) == luil::check_state::checked ? u8"이 작업 영역 후보 체크 해제" : u8"이 작업 영역 후보 모두 체크";
+                return status;
+            }
             const artifact_row* const row { find_row(state, state.selected) };
             if (row == nullptr || row->checkable == false)
                 return off(u8"선택한 항목은 체크할 수 없습니다");
@@ -901,7 +939,7 @@ namespace wsc {
             if (opened == false)
                 return off(u8"작업 영역을 열면 켜집니다 — 예외는 작업 영역 안의 폴더에 둡니다");
             // 폴더 열기는 찾은 작업 영역이 있어야 어느 루트 기준인지 안다(스캔이 끝나야 찾는다).
-            if (state.mode == open_mode::folder_of_workspaces && state.classes == nullptr)
+            if (add_exclusion_available(state) == false)
                 return off(u8"스캔을 마치면 켜집니다 — 작업 영역을 찾은 뒤 고를 수 있습니다");
             return on();
         }
@@ -1101,7 +1139,7 @@ namespace wsc {
         if (id == ids::zoom)
             return u8"여기로 확대";
         if (id == ids::check_selected)
-            return evaluate_command(state, ids::check_selected).label == u8"선택한 항목 체크 해제" ? u8"체크 해제" : u8"체크";
+            return evaluate_command(state, ids::check_selected).label.ends_with(u8"체크 해제") ? u8"체크 해제" : u8"체크";
         if (id == ids::mark_exclusion)
             return u8"예외로 지정…";
         if (id == ids::mark_artifact)

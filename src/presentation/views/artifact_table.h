@@ -61,8 +61,9 @@ namespace wsc {
     // 머리 줄 개수 배지의 글이다. 거르지 않으면 후보 수("12"), 검색·분류 강조로 거르면 "보이는 후보 / 전체 후보"("4 / 12")다.
     [[nodiscard]] std::u8string artifact_count_text(const app_state& state);
 
-    // 머리 줄이다. 스캔 중이면 개수 자리에 "—"를 두고 찾기 칸을 세우지 않는다.
-    [[nodiscard]] std::unique_ptr<luil::ui_element> build_artifact_head(const app_state& state);
+    // 머리 줄이다. 스캔 중이면 개수 자리에 "—"를 두고 찾기 칸을 세우지 않는다. panel_width(논리 px)가 있으면 작업 영역 칩
+    // 이름을 남는 폭에 맞춰 줄인다(0이면 글자 수 상한만 쓴다).
+    [[nodiscard]] std::unique_ptr<luil::ui_element> build_artifact_head(const app_state& state, float panel_width = 0.0f);
 
     // 보일 행이 없을 때 표 자리에 두는 안내다. 검색·분류 강조로 비었으면 "맞는 항목이 없습니다" + "거르기 풀기",
     // 후보가 아예 없으면 "산출물 후보가 없습니다" + "산출물 조건 추가…"다(design.md 결과 없음).

@@ -550,7 +550,7 @@ namespace wsc {
                 detail_card_view card { build_detail_card(state, panel_width) };
                 column->add(std::move(card.element), card.height);
                 column->add(make_divider(u8"side-divider"), 1.0f);
-                column->add(build_artifact_head(state), table_head_height);
+                column->add(build_artifact_head(state, panel_width), table_head_height);
                 column->add_flexible(build_artifact_table(state, panel_width));
             }
             else

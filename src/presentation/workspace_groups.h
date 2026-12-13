@@ -51,6 +51,27 @@ namespace wsc {
         , size_basis basis = size_basis::allocated
     );
 
+    // 위를 둘로 나눈 것이다. 체크 하나를 바꿀 때마다 노드 전체(슬롯 표·산출물 크기)를 다시 훑지 않게, 판(결과·판정·행·크기
+    // 기준)이 바뀔 때만 바탕을 짓고 체크가 바뀌면 체크 몫만 다시 센다.
+    //  - build_workspace_base: 체크와 상관없는 값(이름·크기·산출물·후보 수·밖). slots는 map_workspace_slots의 값이다.
+    //  - apply_workspace_checks: 체크한 크기·개수와 체크가 있는 작업 영역 수. 바탕의 사본에 쓴다.
+    [[nodiscard]] std::shared_ptr<const workspace_overview> build_workspace_base(
+        const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , size_basis basis
+        , const std::vector<std::int32_t>& slots
+    );
+    void apply_workspace_checks(
+        workspace_overview& overview
+        , const std::vector<std::int32_t>& slots
+        , const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+        , size_basis basis
+    );
+
     // 행마다 든 작업 영역과 그 작업 영역 기준 이름을 채운다(build_artifact_rows 다음에 부른다).
     void assign_row_workspaces(std::vector<artifact_row>& rows, const scan_result& result, const classification& classes);
 
@@ -60,6 +81,16 @@ namespace wsc {
     [[nodiscard]] const workspace_summary* containing_workspace(const app_state& state, std::u8string_view node_key);
     // 작업 영역 밖의 노드인가(묶음 화면에서 작업 영역에도 들지 않고 작업 영역을 품지도 않은 곳).
     [[nodiscard]] bool is_outside_workspaces(const app_state& state, std::u8string_view node_key);
+    // 고른 폴더(절대 경로)로 만들 상대 경로 예외다. 예외를 두는 세 길(편집 ▸ 예외 폴더 추가…, 규칙·예외 관리의 폴더 고르기,
+    // 선택한 폴더를 예외로 지정…)이 이 판단 하나를 쓴다.
+    //  - 작업 영역 안: 그 작업 영역 루트 기준 상대 경로, 범위 = 그 작업 영역.
+    //  - 작업 영역 루트 자신과 작업 영역을 품은 폴더: 연 폴더 기준 상대 경로, 범위 = 연 폴더. 판정은 이 예외가 덮은 작업
+    //    영역을 통째로 건너뛴다(classifier walk_outside_workspaces) — 작업 영역 하나를 통째로 지키는 쓸모 있는 보호다.
+    //  - 어느 작업 영역에도 들지 않고 작업 영역을 품지도 않은 밖 폴더: 판정하지 않는 곳이라 지킬 것이 없다. ok = false다.
+    //  - 연 곳 밖: ok = false다.
+    [[nodiscard]] relative_pick exclusion_pick(const app_state& state, std::u8string_view chosen);
+    // 밖 폴더를 예외로 두려 할 때의 거절 글이다.
+    inline constexpr std::u8string_view exclusion_outside_text { u8"작업 영역 안의 폴더만 예외로 둘 수 있습니다" };
 
     // 지금 보고 있는 작업 영역의 키다. 확대가 작업 영역 안이면 그것, 아니면 사이드바에서 고른 것이다. 비면 "전체"다.
     [[nodiscard]] std::u8string current_workspace(const app_state& state);

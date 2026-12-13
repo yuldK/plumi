@@ -116,7 +116,9 @@ namespace wsc {
         // 노드·묶음 행·작업 영역 칸을 고른다. 사이드바가 고른 작업 영역과 고른 대상의 작업 영역이 어긋나지 않게 맞춘다.
         void select_node(const std::u8string& key);
         // 사이드바에서 작업 영역을 고른다. 빈 키는 "전체"다.
-        void select_workspace(const std::u8string& key);
+        // keep_zoom이 참이면 다른 작업 영역 안의 확대를 풀지 않는다 — 곧이어 그 작업 영역으로 확대하는 길(두 번 누르기)이
+        // 기록을 두 칸 쌓지 않게 한다.
+        void select_workspace(const std::u8string& key, bool keep_zoom = false);
         // 묶음 표의 묶음 체크 상자다(apply_group_check · 알림 · 되돌리기).
         void check_group(const std::u8string& workspace);
         // 표의 여러 행 선택을 바꾼다. 묶음 행은 여럿을 고를 때 뺀다. 상세 카드가 보는 하나(selected)는 커서(고른 것 안이면)나 첫 행이다.
@@ -148,6 +150,8 @@ namespace wsc {
         void set_zoom(const std::u8string& key);
         void zoom_into(const std::u8string& key);
         void toggle_check(const std::u8string& key);
+        // 한 행을 손으로 바꾸면 살아 있는 되돌리기 사본에도 그 값을 적는다(되돌려도 방금 고른 값이 남는다).
+        void keep_hand_check_in_undos(const std::u8string& key, bool checked);
         void set_checks(std::set<std::u8string> checked, const std::vector<std::u8string>& touched);
         // 묶음 체크가 수동 파일 의심 행을 건너뛰었으면 알린다.
         void notify_held_back(std::size_t count);
@@ -276,6 +280,25 @@ namespace wsc {
         bool rescan_after_delete_ { true };
         // frame마다 칸 배치를 다시 하지 않는다. 결과·판정·확대·크기가 같으면 지난 모델을 쓴다.
         treemap_cache treemap_ {};
+        // 폴더 열기 작업 영역 개관의 바탕(체크와 상관없는 값)과 노드별 작업 영역 자리다. 판(결과·판정·행·크기 기준)이 그대로면
+        // 체크가 바뀌어도 다시 짓지 않는다(refresh_totals). 키는 주소이고, 판을 쥐어 그 주소가 다른 판에 다시 쓰이지 않게 한다.
+        struct overview_key
+        {
+            const scan_result* result { nullptr };
+            const classification* classes { nullptr };
+            const std::vector<artifact_row>* rows { nullptr };
+            size_basis basis { size_basis::allocated };
+        };
+        struct overview_owner
+        {
+            std::shared_ptr<const scan_result> result {};
+            std::shared_ptr<const classification> classes {};
+            std::shared_ptr<const std::vector<artifact_row>> rows {};
+        };
+        overview_key overview_key_ {};
+        overview_owner overview_owner_ {};
+        std::shared_ptr<const workspace_overview> overview_base_ {};
+        std::vector<std::int32_t> overview_slots_ {};
         std::uint64_t dialog_revision_ { 0 };
         // 띄운 폴더 대화상자가 어느 방식의 열기인가다. 결과(`file_dialog_result`)는 경로만 싣는다.
         open_mode dialog_mode_ { open_mode::workspace };

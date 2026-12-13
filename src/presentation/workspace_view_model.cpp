@@ -611,8 +611,8 @@ namespace wsc {
                 continue;
             if (kind == bulk_check_kind::check_class)
             {
-                // 분류별 체크는 메뉴의 개수·크기와 같은 행(그 분류 전부)을 본다.
-                if (only_class.has_value() == false || row.kind != *only_class)
+                // 분류별 체크는 메뉴의 개수·크기와 같은 행(그 분류 전부, 작업 영역 하나를 보고 있으면 그 안)을 본다.
+                if (only_class.has_value() == false || class_check_covers(row, *only_class, workspace) == false)
                     continue;
             }
             else if (row_visible_in(state, row, workspace, query) == false)
@@ -661,14 +661,35 @@ namespace wsc {
         return output;
     }
 
+    std::optional<std::u8string> selected_group(const app_state& state)
+    {
+        if (state.rows == nullptr || state.table_selection.keys.size() != 1)
+            return std::nullopt;
+        std::optional<std::u8string> group { group_of_row_key(state.table_selection.keys.front()) };
+        if (group.has_value() == false || find_workspace(state, *group) == nullptr)
+            return std::nullopt;
+        return group;
+    }
+
+    bool class_check_covers(const artifact_row& row, const display_class kind, const std::u8string_view workspace)
+    {
+        // 사이드바·확대로 작업 영역 하나를 보고 있으면 그 작업 영역의 행만이다. 표에 보이지 않는 다른 작업 영역의 행을 몰래
+        // 체크하지 않는다(모두 체크·반전과 같은 거르기). 검색·분류 강조는 보지 않는다 — 분류별 체크는 그 분류 전부가 뜻이다.
+        return row.checkable
+            && row.kind == kind
+            && (workspace.empty() || row.workspace == workspace)
+            ;
+    }
+
     bool class_fully_checked(const app_state& state, const display_class kind)
     {
         if (state.rows == nullptr)
             return false;
+        const std::u8string workspace { current_workspace(state) };
         bool any_checked { false };
         for (const artifact_row& row : *state.rows)
         {
-            if (row.checkable == false || row.kind != kind)
+            if (class_check_covers(row, kind, workspace) == false)
                 continue;
             const bool checked { state.checked.contains(row.key) };
             any_checked = any_checked || checked;

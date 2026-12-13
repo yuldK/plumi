@@ -4,6 +4,7 @@
 #include "presentation/category_colors.h"
 #include "presentation/commands.h"
 #include "presentation/intents.h"
+#include "presentation/path_text.h"
 #include "presentation/views/view_parts.h"
 #include "presentation/workspace_groups.h"
 #include "presentation/workspace_view_model.h"
@@ -16,6 +17,7 @@
 #include "luil/ui/menu_element.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/panel_element.h"
+#include "luil/ui/scroll_area_element.h"
 #include "luil/ui/table_element.h"
 #include "luil/ui/text_block.h"
 
@@ -51,13 +53,40 @@ namespace wsc {
         // 고른 행 왼쪽의 accent 표식이다(시안 "왼쪽 3px accent 표식"). 체크 칸이 왼쪽 끝을 내준다.
         constexpr float selection_mark_width { 3.0f };
         constexpr float check_mark_gap { 5.0f };
-        // 세로 막대가 서면 본문이 그만큼 좁아진다. 비용 열이 잘리지 않게 미리 비운다.
-        constexpr float scrollbar_reserve { 12.0f };
+        // 세로 막대가 서면 본문이 그만큼 좁아진다. 비용 열이 잘리지 않게 미리 비운다. luil 표가 막대에 내주는 폭과 같아야 한다 —
+        // 모자라면 행이 많아 세로 막대가 설 때마다 몇 px 넘친 열 때문에 쓸모없는 가로 막대까지 선다.
+        constexpr float scrollbar_reserve { luil::scroll_area_bar_width };
         constexpr float minimum_name_width { 120.0f };
+        // 선택 열 폭의 위 한계다. 손으로 고친 설정·깨진 값(1e9 같은)이나 끌기가 표를 가로로 끝없이 늘이지 않게 한다.
+        constexpr float maximum_column_width { 600.0f };
         constexpr float row_height { 24.0f };
         constexpr float search_field_height { 24.0f };
         constexpr float minimum_search_width { 120.0f };
         constexpr float chip_height { 22.0f };
+        // 작업 영역 칩 이름의 글자 수 상한이다. 12px 글꼴에서 칩이 110px 안팎에 멈춰, 최소 패널 폭에서도 찾기 칸·거르기·자물쇠
+        // 단추가 패널 안에 든다.
+        constexpr std::size_t workspace_chip_limit { 12 };
+        // 표 머리 줄의 늘 차지하는 폭(좌우 여백 28 + 배지 어림 40 + 사이 간격 8×4 + 단추 26×2)과 제목 어림 폭(글 + 간격 8)이다.
+        constexpr float head_fixed_width { 28.0f + 40.0f + 32.0f + 52.0f };
+        constexpr float head_title_width { 86.0f };
+        // 칩이 섰을 때 찾기 칸의 최소 폭과 칩 단추의 좌우 안쪽 여백(글 밖) 어림이다.
+        constexpr float minimum_chip_search_width { 72.0f };
+        constexpr float chip_padding { 16.0f };
+
+        // 12px 글꼴에서 글의 폭 어림이다. 머리 막대를 짓는 자리에는 글꼴이 없어 재지 못한다. 넉넉히 잡아 넘치지 않게 한다.
+        [[nodiscard]] float estimated_text_width(const std::u8string_view text) noexcept
+        {
+            float width { 0.0f };
+            for (const char8_t value : text)
+            {
+                const auto byte { static_cast<unsigned char>(value) };
+                if (byte < 0x80u)
+                    width += 7.0f;
+                else if ((byte & 0xC0u) == 0xC0u)
+                    width += 12.0f;
+            }
+            return width;
+        }
 
         // 빈 표 안내의 줄 높이다(제목 한 줄, 본문 두 줄, 단추 한 줄).
         constexpr float empty_title_height { 18.0f };
@@ -309,8 +338,23 @@ namespace wsc {
                 // 글이 삼각형에 겹치지 않게 같은 여백을 앞에 둔다(table_element.cpp의 part_kind::cell 배치).
                 auto cell { make_row(u8"artifact-group-name:" + key, 6.0f, luil::edge_insets { .left = luil::table_cell_padding, .top = 0.0f, .right = 0.0f, .bottom = 0.0f }) };
                 cell->set_hit_opaque(false);
-                cell->add_fit(make_label(u8"artifact-group-title:" + key, group.name, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
-                cell->add_fit(make_label(u8"artifact-group-count:" + key, format_count(group.count) + u8"개", 11.0f, luil::label_color_role::dim));
+                // 이름이 열보다 길면 가운데를 줄인다. 맞춤 라벨은 스스로 줄이지 않아 긴 작업 영역 이름이 크기 열 위로 넘쳐
+                // 겹쳐 그려진다. 칸 폭은 열 폭에서 앞 여백·삼각형·개수 글을 뺀 어림이다(글꼴이 없어 재지 못함, 넉넉히 잡음).
+                const std::u8string count_text { format_count(group.count) + u8"개" };
+                const float room { column.width - luil::table_cell_padding * 2.0f - luil::list_expander_width - 6.0f - estimated_text_width(count_text) };
+                std::u8string title { group.name };
+                if (estimated_text_width(title) > room)
+                {
+                    std::size_t limit { title.size() };
+                    while (limit > 3 && estimated_text_width(elide_middle(group.name, limit)) > room)
+                        --limit;
+                    title = elide_middle(group.name, limit);
+                }
+                auto title_label { make_label(u8"artifact-group-title:" + key, title, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold) };
+                if (title != group.name)
+                    title_label->set_tooltip(group.name);
+                cell->add_fit(std::move(title_label));
+                cell->add_fit(make_label(u8"artifact-group-count:" + key, count_text, 11.0f, luil::label_color_role::dim));
                 cell->add_flexible_gap();
                 return cell;
             }
@@ -339,7 +383,7 @@ namespace wsc {
         for (const saved_table_column& column : columns)
         {
             if (column.key == key && column.width > 0.0f)
-                return std::max(spec->min_width, column.width);
+                return std::clamp(column.width, spec->min_width, maximum_column_width);
         }
         return spec->width;
     }
@@ -359,7 +403,8 @@ namespace wsc {
             // 이름 열은 나머지 폭이다. 이름이 넓어진 만큼 오른쪽 첫 열이 좁아지고, 좁아지면 그 열이 넓어진다.
             const optional_table_column& next { *find_optional(shown.front()) };
             const float next_width { table_column_width(columns, next.key) };
-            const float applied { std::min(delta, next_width - next.min_width) };
+            // 이름을 좁히면(음수) 오른쪽 첫 열이 넓어진다. 위 한계가 없으면 그 열이 끝없이 넓어진다.
+            const float applied { std::clamp(delta, std::min(0.0f, next_width - maximum_column_width), std::max(0.0f, next_width - next.min_width)) };
             entry_of(columns, next.key).width = next_width - applied;
             return;
         }
@@ -371,10 +416,11 @@ namespace wsc {
         const float own_width { table_column_width(columns, own.key) };
         const float next_width { table_column_width(columns, next.key) };
         float applied { delta };
+        // 한쪽이 넓어진 만큼 이웃이 좁아진다. 넓어지는 쪽은 위 한계(maximum_column_width), 좁아지는 쪽은 최소 폭에서 멈춘다.
         if (applied > 0.0f)
-            applied = std::min(applied, next_width - next.min_width);
+            applied = std::max(0.0f, std::min({ applied, next_width - next.min_width, maximum_column_width - own_width }));
         else
-            applied = std::max(applied, own.min_width - own_width);
+            applied = std::min(0.0f, std::max({ applied, own.min_width - own_width, next_width - maximum_column_width }));
         if (applied == 0.0f)
             return;
         entry_of(columns, own.key).width = own_width + applied;
@@ -488,11 +534,38 @@ namespace wsc {
         return format_count(state.visible_candidates) + u8" / " + total;
     }
 
-    std::unique_ptr<luil::ui_element> build_artifact_head(const app_state& state)
+    std::unique_ptr<luil::ui_element> build_artifact_head(const app_state& state, const float panel_width)
     {
         const bool ready { state.stage == app_stage::main && state.rows != nullptr };
         auto row { make_row(u8"artifact-head", 8.0f, luil::edge_insets::symmetric(14.0f, 0.0f)) };
-        row->add_fit(make_label(u8"artifact-head-title", u8"산출물 후보", 13.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+        // 사이드바·확대로 작업 영역 하나를 보고 있으면 제목 뒤에 그 이름 칩이 선다. 줄은 좌우 여백·배지·단추 둘·사이 간격이 늘
+        // 차지하고, 남는 폭을 제목·칩·찾기 칸이 나눈다. luil 글자 단추는 스스로 줄이지 않으므로(text_button_config) 칩 이름을
+        // 남는 폭에 맞춰 가운데를 줄인다. 그래도 모자라면(최소 패널 폭) 제목을 내린다 — 칩과 배지가 무엇을 보는지 말한다.
+        const workspace_summary* const current { ready ? find_workspace(state, current_workspace(state)) : nullptr };
+        std::size_t chip_limit { workspace_chip_limit };
+        bool show_title { true };
+        if (current != nullptr && panel_width > 0.0f)
+        {
+            const float room_with_title { panel_width - head_fixed_width - head_title_width - minimum_chip_search_width };
+            const auto fit_chars = [&current](const float room) -> std::size_t
+            {
+                // 글자 폭은 어림이다(12px 글꼴: 라틴 7, 그 밖 12). 줄인 이름이 room 안에 드는 가장 긴 글자 수를 찾는다.
+                for (std::size_t limit { workspace_chip_limit }; limit >= 3; --limit)
+                {
+                    if (estimated_text_width(elide_middle(current->name, limit) + u8" ×") + chip_padding <= room)
+                        return limit;
+                }
+                return 0;
+            };
+            chip_limit = fit_chars(room_with_title);
+            if (chip_limit == 0)
+            {
+                show_title = false;
+                chip_limit = std::max<std::size_t>(fit_chars(room_with_title + head_title_width), 3);
+            }
+        }
+        if (show_title)
+            row->add_fit(make_label(u8"artifact-head-title", u8"산출물 후보", 13.0f, luil::label_color_role::primary, luil::font_weight::semibold));
         // 개수 배지다. 검색·분류 강조로 거르는 중이면 "보이는 후보 / 전체 후보"다(design.md 표 머리 막대).
         auto count { make_neutral_badge(u8"artifact-head-count", ready ? artifact_count_text(state) : std::u8string { u8"—" }) };
         if (ready && workspace_groups_active(state) && state.overview != nullptr)
@@ -515,13 +588,17 @@ namespace wsc {
         count_column->add_flexible_gap();
         row->add_fit(std::move(count_column));
         // 사이드바에서 작업 영역 하나를 골랐으면 제목 뒤에 그 이름 칩을 둔다. 누르면 "전체"로 돌아간다.
-        if (const workspace_summary* const current { ready ? find_workspace(state, current_workspace(state)) : nullptr }; current != nullptr)
+        if (current != nullptr)
         {
-            auto chip { make_text_button(u8"artifact-head-workspace", current->name + u8" ×", luil::text_button_visual::normal, 0
+            // 이름이 길면 가운데를 줄인다(위 chip_limit). 줄이지 않으면 긴 이름이 찾기 칸을 최소 폭에 묶은 뒤 거르기·자물쇠
+            // 단추를 패널 밖으로 민다.
+            auto chip { make_text_button(u8"artifact-head-workspace", elide_middle(current->name, chip_limit) + u8" ×", luil::text_button_visual::normal, 0
                 , luil::make_message_action(select_workspace_intent {})
             )
             };
-            chip->set_tooltip(u8"작업 영역 거르기를 풀고 전체를 봅니다");
+            // 줄인 이름의 전체는 툴팁이 말한다. luil 글자 단추는 접근 이름보다 적힌 글을 먼저 읽어(dialog_elements.cpp
+            // text_button_element::accessibility) set_access_name으로 전체 이름을 줄 수 없다.
+            chip->set_tooltip(current->name + u8" — 작업 영역 거르기를 풀고 전체를 봅니다");
             auto chip_column { make_column(u8"artifact-head-workspace-column", 0.0f) };
             chip_column->add_flexible_gap();
             chip_column->add(std::move(chip), chip_height);
@@ -544,7 +621,8 @@ namespace wsc {
         )
         };
         field->set_access_name(u8"산출물 찾기");
-        row->add(std::move(field), { .weight = 1.0f, .cross_length = search_field_height, .minimum = minimum_search_width });
+        // 칩이 서면 찾기 칸은 조금 더 좁아질 수 있다(칩이 이름을 말하므로 자리를 나눠 준다).
+        row->add(std::move(field), { .weight = 1.0f, .cross_length = search_field_height, .minimum = current != nullptr ? minimum_chip_search_width : minimum_search_width });
 
         // 분류 거르기 단추다. 분류 강조로 거르는 중이면 채운 글리프를 accent로 그린다(design.md 표 머리 막대).
         const bool filtering { state.highlight != 0 };
@@ -614,34 +692,52 @@ namespace wsc {
         const auto groups { std::make_shared<std::unordered_map<std::u8string, group_cell>>() };
         if (grouped && state.row_items != nullptr)
         {
+            // 작업 영역 키 → 묶음 칸이다. 행마다 묶음 행 키 문자열을 새로 짓지 않고 작업 영역 키로 바로 찾는다.
+            std::unordered_map<std::u8string_view, group_cell*> by_workspace {};
             for (const luil::virtual_list_item& item : *state.row_items)
             {
                 const std::optional<std::u8string> workspace { group_of_row_key(item.key) };
                 if (workspace.has_value())
                 {
-                    group_cell cell {};
+                    group_cell& cell { (*groups)[item.key] };
                     cell.workspace = *workspace;
                     cell.name = item.label;
-                    cell.state = group_check_state(state, *workspace);
-                    (*groups)[item.key] = std::move(cell);
                 }
             }
-            // 묶음의 개수·합계는 접혀 있어도 그 작업 영역의 보이는 행 전부다.
+            for (auto& [key, cell] : *groups)
+                by_workspace.emplace(cell.workspace, &cell);
+            // 묶음의 개수·합계·세 상태는 접혀 있어도 그 작업 영역의 보이는 행 전부다. 행을 한 번만 훑어 모든 묶음을 센다 —
+            // 묶음마다 행 전체를 다시 훑으면(group_check_state) 묶음 수 × 행 수가 되어 hover 한 번에도 frame이 멈춘다.
+            //  - 세 상태는 group_check_state와 같은 규칙이다(의심 행은 "모두"를 셀 때 뺀다).
             const std::u8string query { search_query(state) };
+            std::unordered_map<const group_cell*, std::pair<bool, bool>> marks {};
             if (rows != nullptr)
             {
                 for (const artifact_row& row : *rows)
                 {
-                    const auto found { groups->find(group_row_key(row.workspace)) };
-                    if (found == groups->end() || row_visible_in(state, row, {}, query) == false)
+                    const auto found { by_workspace.find(row.workspace) };
+                    if (found == by_workspace.end() || row_visible_in(state, row, {}, query) == false)
                         continue;
-                    ++found->second.count;
-                    if (row.checkable)
-                    {
-                        found->second.bytes += row.bytes;
-                        found->second.checkable = true;
-                    }
+                    group_cell& cell { *found->second };
+                    ++cell.count;
+                    if (row.checkable == false)
+                        continue;
+                    cell.bytes += row.bytes;
+                    cell.checkable = true;
+                    const bool is_checked { checked->contains(row.key) };
+                    auto& [any_checked, any_open] { marks[&cell] };
+                    any_checked = any_checked || is_checked;
+                    if (row.handwritten_suspect == false && is_checked == false)
+                        any_open = true;
                 }
+            }
+            for (auto& [key, cell] : *groups)
+            {
+                const auto found { marks.find(&cell) };
+                if (found == marks.end() || found->second.first == false)
+                    cell.state = luil::check_state::unchecked;
+                else
+                    cell.state = found->second.second ? luil::check_state::mixed : luil::check_state::checked;
             }
         }
 
@@ -787,6 +883,9 @@ namespace wsc {
                 ? std::u8string { u8"보이는 후보 체크를 모두 풉니다" }
                 : std::u8string { u8"보이는 후보를 모두 체크합니다 (의심 항목은 건너뜁니다)" }
             ;
+            // 접은 묶음의 행도 이 상자가 다룬다(묶음 머리가 그 합계와 세 상태를 보인다). 보이지 않는 행이 함께 바뀐다는 것을 미리 말한다.
+            if (grouped && state.collapsed_groups.empty() == false)
+                config.tooltip += u8" — 접은 묶음 포함";
             config.toggle = luil::make_message_action(table_header_check_intent {});
             auto check { std::make_unique<luil::check_element>(std::move(config)) };
             check->set_tab_stop(false);
