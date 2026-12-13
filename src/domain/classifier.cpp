@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -196,6 +198,98 @@ namespace wsc {
             return wide;
         }
 
+        // UTF-16 → UTF-8이다. 짝이 맞지 않는 대리 문자는 U+FFFD로 바꾼다.
+        [[nodiscard]] std::u8string wide_to_utf8(const std::wstring_view text)
+        {
+            std::u8string output {};
+            output.reserve(text.size());
+            for (std::size_t position { 0 }; position < text.size(); ++position)
+            {
+                char32_t code { static_cast<char32_t>(text[position]) };
+                if (code >= 0xD800
+                    && code <= 0xDBFF
+                    && position + 1 < text.size()
+                    && text[position + 1] >= 0xDC00
+                    && text[position + 1] <= 0xDFFF)
+                {
+                    code = 0x10000 + ((code - 0xD800) << 10U) + (static_cast<char32_t>(text[position + 1]) - 0xDC00);
+                    ++position;
+                }
+                else if (code >= 0xD800
+                    && code <= 0xDFFF)
+                    code = 0xFFFD;
+
+                if (code < 0x80)
+                    output.push_back(static_cast<char8_t>(code));
+                else if (code < 0x800)
+                {
+                    output.push_back(static_cast<char8_t>(0xC0 | (code >> 6U)));
+                    output.push_back(static_cast<char8_t>(0x80 | (code & 0x3FU)));
+                }
+                else if (code < 0x10000)
+                {
+                    output.push_back(static_cast<char8_t>(0xE0 | (code >> 12U)));
+                    output.push_back(static_cast<char8_t>(0x80 | ((code >> 6U) & 0x3FU)));
+                    output.push_back(static_cast<char8_t>(0x80 | (code & 0x3FU)));
+                }
+                else
+                {
+                    output.push_back(static_cast<char8_t>(0xF0 | (code >> 18U)));
+                    output.push_back(static_cast<char8_t>(0x80 | ((code >> 12U) & 0x3FU)));
+                    output.push_back(static_cast<char8_t>(0x80 | ((code >> 6U) & 0x3FU)));
+                    output.push_back(static_cast<char8_t>(0x80 | (code & 0x3FU)));
+                }
+            }
+            return output;
+        }
+
+        [[nodiscard]] bool looks_absolute(const std::u8string_view pattern) noexcept
+        {
+            return (pattern.size() >= 2 && pattern[1] == u8':')
+                || pattern.starts_with(u8"\\\\")
+                || pattern.starts_with(u8"//")
+                ;
+        }
+
+        [[nodiscard]] bool has_extension(const std::u8string_view name, const std::span<const std::u8string_view> extensions) noexcept
+        {
+            return std::any_of(extensions.begin(), extensions.end(), [&](const std::u8string_view extension)
+            {
+                return ends_with_ascii_nocase(name, extension);
+            });
+        }
+
+        // 프로젝트 정의 파일(research PR-08)과 사용자 설정 파일(PR-06) 중 빌드 출력에 섞이지 않는 이름이다. 산출물 조건이
+        // 이 파일 자신을 후보로 잡지 않고, 조건·설치 위치 후보 안에서 보이면 수동 파일 의심을 건다(spec 8.3-3).
+        //  - *.cmake·*.props·*.targets는 설치 위치(lib/cmake)와 패키지에도 늘 있어 넣지 않는다.
+        [[nodiscard]] bool is_project_or_settings_file(const std::u8string_view name) noexcept
+        {
+            constexpr std::u8string_view exact[] {
+                u8"CMakeLists.txt", u8"CMakePresets.json", u8"CMakeUserPresets.json", u8"vcpkg.json"
+                , u8"vcpkg-configuration.json", u8"tasks.vs.json", u8"launch.vs.json", u8".env"
+            };
+            constexpr std::u8string_view extensions[] {
+                u8".sln", u8".slnx", u8".vcxproj", u8".vcxproj.filters", u8".user", u8".suo"
+            };
+            return std::any_of(std::begin(exact), std::end(exact), [&](const std::u8string_view item)
+                {
+                    return equals_ascii_nocase(name, item);
+                })
+                || has_extension(name, extensions)
+                || starts_with_ascii_nocase(name, u8"conanfile.")
+                || starts_with_ascii_nocase(name, u8"CMakeLists.txt.user")
+                ;
+        }
+
+        // 사람이 관리하는 설정 폴더다. 산출물 조건이 이 폴더를 통째로 잡으면 수동 파일 의심을 건다.
+        [[nodiscard]] bool is_settings_folder_name(const std::u8string_view name) noexcept
+        {
+            return equals_ascii_nocase(name, u8".vscode")
+                || equals_ascii_nocase(name, u8".idea")
+                || equals_ascii_nocase(name, u8".claude")
+                ;
+        }
+
         [[nodiscard]] std::string_view as_chars(const std::u8string_view text) noexcept
         {
             return { reinterpret_cast<const char*>(text.data()), text.size() };
@@ -293,6 +387,12 @@ namespace wsc {
         {
             const user_exclusion* item { nullptr };
             node_index anchor { no_node };
+            // 범위 작업 영역이 지금 판정 범위 안의 하위 폴더다(상위 폴더를 한 작업 영역으로 연 경우). 그 아래 노드에만 맞춘다.
+            bool below_anchor_only { false };
+            // 지금 판정 범위가 범위 작업 영역의 하위 폴더다. 상대 경로 앞에 붙일 "범위 작업 영역 → 판정 루트" 경로다.
+            std::u8string prefix {};
+            // 판정 루트나 그 조상이 이미 이 예외에 맞는다. 범위 안 모든 노드가 보호다.
+            bool covers_scope { false };
         };
 
         struct active_rule
@@ -419,10 +519,13 @@ namespace wsc {
                 const user_rule_set& rules { options_.user_rules };
                 for (const user_exclusion& item : rules.exclusions)
                 {
-                    node_index anchor { no_node };
-                    if (item.enabled
-                        && scope_anchor(item.workspace, true, anchor))
-                        active_exclusions_.push_back({ &item, anchor });
+                    if (!item.enabled)
+                        continue;
+                    active_exclusion entry {};
+                    entry.item = &item;
+                    if (scope_anchor(item.workspace, true, entry.anchor)
+                        || nested_exclusion_scope(item, entry))
+                        active_exclusions_.push_back(std::move(entry));
                 }
                 for (const user_artifact_rule& item : rules.rules)
                 {
@@ -454,6 +557,83 @@ namespace wsc {
                 {
                     anchor = 0;
                     return true;
+                }
+                return false;
+            }
+
+            // 예외의 범위 작업 영역이 지금 판정 범위와 겹치면 살린다. 사람이 작업 영역을 열고 예외를 건 뒤 그 상위 폴더를 한
+            // 작업 영역으로 열거나(범위가 판정 범위 안), 작업 영역의 하위 폴더를 열면(판정 범위가 범위 안) 예외가 조용히
+            // 꺼져 예외 폴더가 빌드 트리째 휴지통으로 갔다(실측). 보호만 늘리는 쪽이라 산출물 조건은 넓히지 않는다.
+            [[nodiscard]] bool nested_exclusion_scope(const user_exclusion& item, active_exclusion& entry) const
+            {
+                if (item.workspace.empty())
+                    return false;
+                const std::wstring path { utf8_to_wide(as_chars(item.workspace)) };
+                if (is_path_under(path, scope_path_))
+                {
+                    const node_index anchor { find_by_absolute_path(path) };
+                    if (anchor == no_node
+                        || !node_at(anchor).is_directory()
+                        || node_at(anchor).has(node_flag::reparse_point))
+                        return false;
+                    entry.anchor = anchor;
+                    entry.below_anchor_only = true;
+                    return true;
+                }
+                if (!is_path_under(scope_path_, path))
+                    return false;
+
+                std::wstring_view rest { comparable_view(scope_path_) };
+                rest.remove_prefix(std::min(rest.size(), comparable_view(path).size()));
+                while (!rest.empty()
+                    && is_separator(rest.front()))
+                    rest.remove_prefix(1);
+                std::wstring normalized { rest };
+                std::replace(normalized.begin(), normalized.end(), L'/', L'\\');
+                entry.anchor = scope_root_;
+                entry.prefix = wide_to_utf8(normalized);
+                entry.covers_scope = prefix_matches(item, entry.prefix);
+                return true;
+            }
+
+            // 판정 루트나 범위 작업 영역 안의 그 조상이 예외에 맞는지 본다(prefix는 범위 작업 영역 → 판정 루트).
+            [[nodiscard]] bool prefix_matches(const user_exclusion& item, const std::u8string_view prefix) const
+            {
+                std::u8string partial {};
+                std::size_t start { 0 };
+                while (start < prefix.size())
+                {
+                    std::size_t end { prefix.find(u8'\\', start) };
+                    if (end == std::u8string_view::npos)
+                        end = prefix.size();
+                    const std::u8string_view component { prefix.substr(start, end - start) };
+                    if (!partial.empty())
+                        partial.push_back(u8'\\');
+                    partial.append(component);
+                    switch (item.kind)
+                    {
+                    case user_match_kind::relative_path:
+                        if (match_wildcard(item.pattern, partial, true))
+                            return true;
+                        break;
+                    case user_match_kind::folder_name:
+                        if (match_wildcard(item.pattern, component, false))
+                            return true;
+                        break;
+                    default:
+                        break;
+                    }
+                    start = end + 1;
+                }
+                // 판정 루트 바로 아래에 맞는 이름이 있으면 루트 자신이 "안에 든 파일" 예외에 맞는다.
+                if (item.kind == user_match_kind::contains_file)
+                {
+                    bool found { false };
+                    for_each_child(scope_root_, [&](const node_index child)
+                    {
+                        found = found || match_wildcard(item.pattern, name_of(child), false);
+                    });
+                    return found;
                 }
                 return false;
             }
@@ -909,14 +1089,55 @@ namespace wsc {
                 for (const active_exclusion& entry : active_exclusions_)
                 {
                     const user_exclusion& item { *entry.item };
+                    if (entry.below_anchor_only
+                        && !is_strict_ancestor(entry.anchor, index))
+                        continue;
+                    if (entry.covers_scope)
+                        return entry.item;
+                    const bool path_kind { item.kind == user_match_kind::relative_path };
+                    // 절대 경로로 적은 예외는 상대 경로로 맞으면 안 되므로 경로가 같은지만 본다(와일드카드는 쓰지 않는다).
+                    if (path_kind
+                        && looks_absolute(item.pattern))
+                    {
+                        if (same_path(absolute_path(index), utf8_to_wide(as_chars(item.pattern))))
+                            return entry.item;
+                        continue;
+                    }
+                    if (path_kind
+                        && !entry.prefix.empty())
+                    {
+                        if (match_wildcard(item.pattern, entry.prefix + u8"\\" + relative_path(entry.anchor, index), true))
+                            return entry.item;
+                        continue;
+                    }
                     if (user_pattern_matches(item.kind, item.pattern, entry.anchor, index))
                         return entry.item;
-                    if (item.kind == user_match_kind::relative_path
-                        && entry.anchor != 0
+                    if (!path_kind)
+                        continue;
+                    if (entry.anchor != 0
                         && user_pattern_matches(item.kind, item.pattern, 0, index))
+                        return entry.item;
+                    if (matches_from_inner_workspace(item, entry.anchor, index))
                         return entry.item;
                 }
                 return nullptr;
+            }
+
+            // 범위가 빈 예외의 상대 경로는 "작업 영역 루트 기준"이다. 작업 영역들의 상위 폴더를 한 작업 영역으로 열면 판정 루트가
+            // 달라져 예외가 맞지 않았다. 판정 루트와 노드 사이의 작업 영역 루트(바로 아래 .git·CMakeLists.txt)를 기준으로도
+            // 맞춰 본다. 넓게 맞아도 보호가 늘 뿐이다. 플래그만 보아 노드마다 조상 수만큼만 든다.
+            [[nodiscard]] bool matches_from_inner_workspace(const user_exclusion& item, const node_index anchor, const node_index index) const
+            {
+                if (!item.workspace.empty())
+                    return false;
+                for (node_index current { parent_of(index) }; current != no_node && current != anchor && current != 0; current = parent_of(current))
+                {
+                    const scan_node& value { node_at(current) };
+                    if ((value.has(node_flag::has_git_marker) || value.has(node_flag::has_cmake_lists))
+                        && user_pattern_matches(item.kind, item.pattern, current, index))
+                        return true;
+                }
+                return false;
             }
 
             [[nodiscard]] const user_artifact_rule* matching_user_rule(const node_index index) const
@@ -995,6 +1216,11 @@ namespace wsc {
 
                 if (!current.is_directory())
                 {
+                    // 프로젝트 정의·사용자 설정 파일과 설정 폴더(.vscode 같은 것) 안의 파일은 넓은 조건("*", "**")이 잡아도
+                    // 후보로 내지 않는다(spec 8.3-3).
+                    if (is_project_or_settings_file(current.name)
+                        || inside_settings_folder(index))
+                        return;
                     if (const user_artifact_rule* const rule { matching_user_rule(index) }; rule != nullptr)
                         add_user_candidate(index, *rule, visit.boundary);
                     return;
@@ -1476,6 +1702,12 @@ namespace wsc {
                 std::vector<node_index> excluded {};
                 std::vector<std::u8string> absorbed {};
                 std::size_t absorbed_total { 0 };
+                // 최상위보다 깊은 곳의 손으로 쓴 것 같은 파일·폴더다. 이름·위치로만 잡는 후보(산출물 조건, CM-07)는 "*" 같은
+                // 넓은 패턴이나 잘못된 설치 위치로 소스 폴더를 통째로 잡을 수 있는데, 최상위만 보면 `libs\foo\CMakeLists.txt`
+                // 같은 배치를 놓친다(실측). 흡수한 기본 규칙 하위(빌드 트리의 CompilerId .cpp, _deps 소스)는 보지 않는다.
+                const bool deep_check { user != nullptr || value.rule_id == u8"CM-07" };
+                std::vector<node_index> suspicious {};
+                const std::size_t source_mark { source_roots_.size() };
 
                 struct walk_entry
                 {
@@ -1511,7 +1743,14 @@ namespace wsc {
                     if (name_is(child, u8".git"))
                         continue;
                     if (!current.is_directory())
+                    {
+                        if (deep_check
+                            && !entry.absorbed_above
+                            && current.parent != index
+                            && looks_hand_managed_file(current.name, user != nullptr))
+                            suspicious.push_back(child);
                         continue;
+                    }
 
                     const bool clone { is_build_tree && is_fetchcontent_clone(child) };
                     if (current.has(node_flag::has_git_marker)
@@ -1528,10 +1767,12 @@ namespace wsc {
                     }
 
                     // 사용자 조건은 이름·경로만 보고 넓은 폴더를 잡을 수 있다. 안의 빌드 트리를 흡수하기 전에 그 소스 루트를
-                    // 기록해 두어야 소스(PR-07)를 품은 채 통째로 지우지 않는다(build\bench\bin 같은 배치).
-                    if (user != nullptr
+                    // 기록해 두어야 소스(PR-07)를 품은 채 통째로 지우지 않는다(build\bench\bin 같은 배치). 흡수한 트리는 따로
+                    // 판정되지 않으므로 소스 루트가 후보 밖에 있어도 여기서 기록한다(build 조건이 build\gen을 흡수하고 그
+                    // 소스 tools\gen을 다른 조건이 잡는 배치, 실측). 확인한 빌드 트리 후보 안의 트리(_deps\*-build)는 그 트리가 맡는다.
+                    if (!is_build_tree
                         && current.has(node_flag::has_cmake_cache))
-                        note_inner_source_root(child, index);
+                        note_inner_source_root(child);
 
                     bool absorbed_here { entry.absorbed_above };
                     if (!entry.absorbed_above)
@@ -1546,6 +1787,11 @@ namespace wsc {
                                 absorbed.push_back(u8"포함: " + relative_path(index, child) + u8" (" + std::u8string { rule->id } + u8")");
                         }
                     }
+                    // 스캐너가 파일 노드를 남기지 않았을 때를 위해 폴더의 플래그와 설정 폴더 이름도 본다.
+                    if (deep_check
+                        && !absorbed_here
+                        && looks_hand_managed_folder(child, user != nullptr))
+                        suspicious.push_back(child);
                     if (clone)
                         absorbed.push_back(u8"FetchContent 클론(.git 포함): " + relative_path(index, child));
 
@@ -1570,9 +1816,25 @@ namespace wsc {
                 }
                 // OT-08은 형제 .json 고정 파일이 마커다. 받아 온 패키지는 원래 헤더·NOTICE.md를 품으므로
                 // (실측: luil의 skia-prep, webview2-prep) 수동 파일 검사를 하면 실제 사례가 늘 강등된다.
+                // 후보 안에서 찾은 소스 루트는 protect_source_roots가 피해서 나누므로 그 아래 파일은 의심에서 뺀다.
+                std::erase_if(suspicious, [&](const node_index node)
+                {
+                    for (std::size_t position { source_mark }; position < source_roots_.size(); ++position)
+                    {
+                        const node_index source { source_roots_[position].first };
+                        if (source != index
+                            && is_strict_ancestor(index, source)
+                            && (node == source || is_strict_ancestor(source, node)))
+                            return true;
+                    }
+                    return false;
+                });
+
                 bool handwritten { false };
                 if (value.rule_id != u8"OT-08")
                     handwritten = apply_handwritten_check(value, is_build_tree, user != nullptr);
+                if (apply_deep_handwritten_check(value, suspicious, user != nullptr))
+                    handwritten = true;
 
                 const bool in_other_repository { boundary != no_node };
                 if (in_other_repository)
@@ -1582,13 +1844,14 @@ namespace wsc {
                 }
                 value.default_checked = user != nullptr
                     ? decide_user_default_checked(value, *user, in_other_repository, handwritten)
-                    : decide_default_checked(value, in_other_repository || foreign_source)
+                    : decide_default_checked(value, in_other_repository || foreign_source, handwritten)
                     ;
                 drafts_[slot] = { std::move(value), false };
             }
 
-            // 사용자 후보 안의 빌드 트리가 가리키는 소스 루트가 후보 안에 있으면 PR-07로 기록한다. 인소스 트리면 그 트리 자신이 소스다.
-            void note_inner_source_root(const node_index tree, const node_index candidate)
+            // 후보가 흡수한 빌드 트리가 가리키는 소스 루트를 PR-07로 기록한다. 인소스 트리면 그 트리 자신이 소스다.
+            // 소스 루트가 후보 안이면 후보를 나누고, 후보 밖이면 그 폴더가 다른 후보가 되지 못하게 한다(protect_source_roots).
+            void note_inner_source_root(const node_index tree)
             {
                 const std::optional<std::string>& content { cache_text(tree) };
                 if (!content)
@@ -1607,12 +1870,12 @@ namespace wsc {
                     || source == scope_root_
                     || !node_at(source).is_directory())
                     return;
-                if (source == candidate
-                    || is_strict_ancestor(candidate, source))
-                    source_roots_.push_back({ source, tree });
+                source_roots_.push_back({ source, tree });
             }
 
-            // 사용자 조건의 기본 체크는 조건에 적힌 값이 기준이다. 다른 저장소 소속, R2, 수동 파일 의심은 내장 규칙과 같게 막는다.
+            // 사용자 조건의 기본 체크는 조건에 적힌 값이 기준이다. 다른 저장소 소속, R2는 내장 규칙과 같게 막는다.
+            // 수동 파일 의심이 걸리면 "검토(M)도 처음부터 체크" 설정과 상관없이 해제다 — 그 설정은 이름만 맞는 후보를 위한
+            // 것이지 손으로 쓴 소스가 든 폴더를 위한 것이 아니다("*" 조건 + 설정 켬에서 루트 CMakeLists.txt·src가 체크됐다, 실측).
             [[nodiscard]] bool decide_user_default_checked(
                 const verdict& value
                 , const user_artifact_rule& rule
@@ -1628,9 +1891,7 @@ namespace wsc {
                 if ((value.cost == regen_cost::r2_redownload || value.contains_redownload)
                     && !options_.check_redownload_by_default)
                     return false;
-                if (handwritten)
-                    return options_.check_medium_by_default;
-                return true;
+                return !handwritten;
             }
 
             // 스캐너가 안을 다 보지 못한 폴더다. 클라우드 폴더는 열거만으로 원격 목록을 받아 올 수 있어 내려가지 않았다.
@@ -1749,7 +2010,10 @@ namespace wsc {
                         {
                             for (const std::u8string_view extension : project_extensions)
                                 matched = matched || ends_with_ascii_nocase(name, extension);
-                            matched = matched || equals_ascii_nocase(name, u8"CMakeLists.txt");
+                            matched = matched
+                                || equals_ascii_nocase(name, u8"CMakeLists.txt")
+                                || is_project_or_settings_file(name)
+                                ;
                         }
                         return matched;
                     }
@@ -1802,11 +2066,91 @@ namespace wsc {
                 return true;
             }
 
-            [[nodiscard]] bool decide_default_checked(const verdict& value, const bool other_repository) const noexcept
+            // 손으로 관리하는 파일로 보이는지다. 산출물 조건은 소스·문서·스크립트까지 넓게 보고, 설치 위치(CM-07)는 설치물에도 늘
+            // 있는 헤더·문서를 빼고 구현 소스와 프로젝트·설정 파일만 본다.
+            [[nodiscard]] static bool looks_hand_managed_file(const std::u8string_view name, const bool user) noexcept
+            {
+                constexpr std::u8string_view sources[] {
+                    u8".cpp", u8".c", u8".cc", u8".cxx", u8".ixx", u8".cppm"
+                };
+                constexpr std::u8string_view loose[] {
+                    u8".h", u8".hpp", u8".hxx", u8".inl", u8".md", u8".ps1", u8".py"
+                };
+                return is_project_or_settings_file(name)
+                    || has_extension(name, sources)
+                    || (user && has_extension(name, loose))
+                    ;
+            }
+
+            // 폴더의 플래그는 파일 노드가 없을 때만 본다(있으면 파일 쪽에서 이름으로 잡혀 근거가 겹친다).
+            [[nodiscard]] bool looks_hand_managed_folder(const node_index index, const bool user) const
+            {
+                const scan_node& value { node_at(index) };
+                if (is_settings_folder_name(value.name))
+                    return true;
+                bool has_files { false };
+                for_each_child(index, [&](const node_index child)
+                {
+                    has_files = has_files || !node_at(child).is_directory();
+                });
+                return !has_files
+                    && (value.has(node_flag::has_cmake_lists)
+                        || value.has(node_flag::has_vs_user_settings)
+                        || (user && value.has(node_flag::has_handwritten_file)))
+                    ;
+            }
+
+            // 사람이 관리하는 설정 폴더(.vscode 같은 것) 아래인지 본다. 판정 범위 루트까지만 올라간다.
+            [[nodiscard]] bool inside_settings_folder(const node_index index) const noexcept
+            {
+                for (node_index current { parent_of(index) }; current != no_node && current != scope_root_; current = parent_of(current))
+                {
+                    if (is_settings_folder_name(name_of(current)))
+                        return true;
+                }
+                return false;
+            }
+
+            // 후보 깊은 곳에서 찾은 손으로 관리하는 파일로 등급을 낮춘다. 최상위 검사(apply_handwritten_check)와 같은 등급 규칙이다.
+            // 산출물 조건이 설정 폴더(.vscode 같은 것) 자신을 잡았을 때도 여기서 건다.
+            bool apply_deep_handwritten_check(verdict& value, const std::vector<node_index>& suspicious, const bool user) const
+            {
+                const bool settings_folder {
+                    user
+                    && node_at(value.node).is_directory()
+                    && is_settings_folder_name(name_of(value.node))
+                };
+                if (suspicious.empty()
+                    && !settings_folder)
+                    return false;
+
+                std::u8string line { u8"수동 파일 의심(하위)" };
+                if (settings_folder)
+                    line = u8"수동 파일 의심: 사람이 관리하는 설정 폴더(" + std::u8string { name_of(value.node) } + u8")";
+                if (!suspicious.empty())
+                {
+                    line.append(u8": ");
+                    for (std::size_t position { 0 }; position < suspicious.size() && position < handwritten_name_limit; ++position)
+                    {
+                        if (position > 0)
+                            line.append(u8", ");
+                        line.append(relative_path(value.node, suspicious[position]));
+                    }
+                    if (suspicious.size() > handwritten_name_limit)
+                        line.append(u8" …");
+                }
+                value.evidence.push_back(std::move(line));
+                value.grade = user ? stronger(value.grade, confidence::medium) : demote_once(value.grade);
+                return true;
+            }
+
+            // 수동 파일 의심으로 강등된 후보는 설정과 상관없이 해제다. CMake 마커로 확인한 빌드 트리(C)만 근거를 붙인 채 유지한다(spec 5.1.1).
+            [[nodiscard]] bool decide_default_checked(const verdict& value, const bool other_repository, const bool handwritten) const noexcept
             {
                 if (value.grade == confidence::protected_
                     || value.unit == delete_unit_kind::none
-                    || other_repository)
+                    || other_repository
+                    || (handwritten && value.grade != confidence::certain))
                     return false;
                 if ((value.cost == regen_cost::r2_redownload || value.contains_redownload)
                     && !options_.check_redownload_by_default)

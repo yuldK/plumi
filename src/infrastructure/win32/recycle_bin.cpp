@@ -546,6 +546,58 @@ namespace wsc {
             return GetFileAttributesW(to_extended(path).c_str()) != INVALID_FILE_ATTRIBUTES;
         }
 
+        class find_owner
+        {
+        public:
+            explicit find_owner(const HANDLE handle)
+                : handle_ { handle }
+            {
+            }
+
+            find_owner(const find_owner&) = delete;
+            find_owner& operator=(const find_owner&) = delete;
+
+            ~find_owner()
+            {
+                if (handle_ != INVALID_HANDLE_VALUE)
+                    FindClose(handle_);
+            }
+
+            [[nodiscard]] HANDLE get() const noexcept
+            {
+                return handle_;
+            }
+
+        private:
+            HANDLE handle_ { INVALID_HANDLE_VALUE };
+        };
+
+        // 바로 아래 이름을 읽는다. 스캐너와 같이 `.`과 `..`만 뺀다. 빈 폴더는 빈 목록이고, 읽지 못하면 nullopt다.
+        [[nodiscard]] std::optional<std::vector<std::wstring>> list_children(const std::wstring_view path)
+        {
+            WIN32_FIND_DATAW data {};
+            const find_owner find {
+                FindFirstFileExW((to_extended(path) + L"\\*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0)
+            };
+            std::vector<std::wstring> names {};
+            if (find.get() == INVALID_HANDLE_VALUE)
+            {
+                if (GetLastError() == ERROR_FILE_NOT_FOUND)
+                    return names;
+                return std::nullopt;
+            }
+            do
+            {
+                const std::wstring_view name { data.cFileName };
+                if (name != L"."
+                    && name != L"..")
+                    names.emplace_back(name);
+            } while (FindNextFileW(find.get(), &data));
+            if (GetLastError() != ERROR_NO_MORE_FILES)
+                return std::nullopt;
+            return names;
+        }
+
         void recycle_one(delete_report_item& report, const std::wstring& path)
         {
             ComPtr<IFileOperation> operation {};
@@ -738,6 +790,30 @@ namespace wsc {
             {
                 set_skipped(report, u8"바로 아래에 .git이 있습니다. 다른 저장소일 수 있어 지우지 않습니다.");
                 return false;
+            }
+
+            // 마커 없이 판정한 항목은 스캔 뒤 같은 이름의 다른 것으로 바뀌어도 위의 검사를 모두 지난다(실측: 폴더를 소스 폴더로
+            // 바꿔치기, 폴더를 파일로 바꿔치기). 종류와 바로 아래 이름을 스캔 때와 비교한다.
+            const bool directory { (resolved.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 };
+            if (report.item.expected_kind != delete_item_kind::unknown
+                && directory != (report.item.expected_kind == delete_item_kind::directory))
+            {
+                set_skipped(report, u8"스캔 뒤 폴더·파일 종류가 바뀌었습니다. 다시 스캔하세요.");
+                return false;
+            }
+            if (report.item.verify_children)
+            {
+                const std::optional<std::vector<std::wstring>> children { list_children(path) };
+                if (!children)
+                {
+                    set_skipped(report, u8"폴더 안을 다시 읽지 못했습니다.");
+                    return false;
+                }
+                if (const std::optional<std::wstring> added { find_unexpected_child(report.item, *children) }; added)
+                {
+                    set_skipped(report, u8"스캔 뒤 새로 생긴 항목(" + to_utf8(*added) + u8")이 있습니다. 다른 내용으로 바뀌었을 수 있어 지우지 않습니다. 다시 스캔하세요.");
+                    return false;
+                }
             }
             return true;
         }

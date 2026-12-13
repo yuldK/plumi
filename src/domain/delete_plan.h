@@ -11,11 +11,19 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace wsc {
+    enum class delete_item_kind : std::uint8_t
+    {
+        unknown,
+        file,
+        directory,
+    };
+
     struct delete_item
     {
         // 절대 경로다(`\\?\` 접두 없이). 셸에 그대로 넘긴다.
@@ -25,6 +33,12 @@ namespace wsc {
         std::u8string rule_id {};
         // 삭제 직전 재검증에 쓰는 마커 파일의 절대 경로다(빌드 트리면 CMakeCache.txt). 없으면 빈 값이다.
         std::wstring expected_marker {};
+        // 스캔 때의 종류다. 삭제 직전에 폴더↔파일로 바뀌었으면 건너뛴다. unknown(손으로 만든 항목)이면 보지 않는다.
+        delete_item_kind expected_kind { delete_item_kind::unknown };
+        // 마커 없이 판정한 폴더(산출물 조건, 이름 규칙 등)는 스캔 때 바로 아래 이름을 들고 간다. 삭제 직전에 이 목록에 없던
+        // 이름이 보이면 스캔 뒤 다른 내용으로 바뀐 것으로 보고 건너뛴다(find_unexpected_child). 사라진 이름은 괜찮다.
+        bool verify_children { false };
+        std::vector<std::wstring> expected_children {};
     };
 
     struct delete_plan
@@ -42,12 +56,18 @@ namespace wsc {
     // 절대 대상이 아닌 경로(드라이브 루트, 작업 영역 루트와 그 조상, 작업 영역 밖, .git과 그 안, 사용자 프로필 루트)와
     // 폴더 열기에서 찾은 작업 영역 루트(classes.workspaces)와 그 조상,
     // 재분석 지점·바로 아래 .git이 있는 노드는 걸러 낸다. 겹치는 항목은 바깥 것만 남긴다.
+    // 보호(P) 판정 노드를 품은 단위와 예외(EX-*)·.git(PR-01)·링크(PR-05) 판정 노드 아래의 단위도 걸러 낸다. 분류기가 이미
+    // 피해서 나누므로 정상이면 걸리지 않는다 — 판정과 계획 사이의 계약이 어긋나도 보호가 휴지통으로 가지 않게 하는 마지막 막이다.
     // verdict.expected_marker는 루트 기준 상대 경로로 읽는다. 풀어 낸 마커가 판정 노드 아래가 아니면 그 판정은 넣지 않는다.
     [[nodiscard]] delete_plan make_delete_plan(
         const scan_result& result
         , const classification& classes
         , const std::vector<std::size_t>& checked_verdicts
     );
+
+    // 삭제 직전에 읽은 바로 아래 이름 가운데 스캔 때 없던 첫 이름을 돌려준다. 대소문자를 가리지 않는다.
+    // item.verify_children가 거짓이면 늘 nullopt다.
+    [[nodiscard]] std::optional<std::wstring> find_unexpected_child(const delete_item& item, const std::vector<std::wstring>& current_children);
 
     enum class delete_outcome : std::uint8_t
     {

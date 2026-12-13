@@ -60,7 +60,9 @@ namespace wsc {
         bool enabled { true };
         user_match_kind kind { user_match_kind::relative_path };
         std::u8string pattern {};
-        // 비면 모든 작업 영역에 쓴다. 아니면 이 절대 경로(작업 영역 루트)에서만 쓴다.
+        // 비면 모든 작업 영역에 쓴다. 아니면 이 절대 경로(작업 영역 루트)에서만 쓴다. 보호만 늘리는 쪽이라 그 작업 영역을
+        // 품은 상위 폴더를 열거나 그 안의 하위 폴더를 열어도 이 경로 기준으로 맞춘다(조건의 workspace는 넓히지 않는다).
+        // relative_path 패턴이 절대 경로면 그 경로 하나만 맞춘다.
         std::u8string workspace {};
         // 사람이 남기는 메모다("손으로 받은 SDK" 같은 것).
         std::u8string note {};

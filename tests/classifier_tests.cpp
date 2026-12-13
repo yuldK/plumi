@@ -683,6 +683,60 @@ namespace wsc {
                 WSC_CHECK(has_evidence(*tree_verdict, u8"수동 파일 의심: config.h"));
                 WSC_CHECK(!has_evidence(*tree_verdict, u8"app.slnx"));
             }
+
+            // "검토(M)도 처음부터 체크"는 이름만 맞는 후보를 위한 것이다. 수동 파일 의심으로 내려간 M은 켜도 해제이고,
+            // 마커로 확인한 빌드 트리(C)는 그대로 체크다.
+            classify_options medium {};
+            medium.check_medium_by_default = true;
+            const classification generous { classify(result, medium, files.reader()) };
+            const verdict* const generous_debug { find_verdict(generous, debug) };
+            WSC_CHECK(generous_debug != nullptr && generous_debug->grade == confidence::medium && !generous_debug->default_checked);
+            const verdict* const generous_tree { find_verdict(generous, tree_root) };
+            WSC_CHECK(generous_tree != nullptr && generous_tree->default_checked);
+        }
+
+        WSC_TEST("설치 위치(CM-07)가 한 단계 아래에만 소스를 둔 폴더를 가리키면 검토도 아니다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+            const node_index build { tree.directory(0, u8"build") };
+            const node_index vs2026 { tree.directory(build, u8"vs2026", cmake_tree_flags) };
+            tree.file(vs2026, u8"CMakeCache.txt", 50);
+            // CMAKE_INSTALL_PREFIX를 소스 폴더로 잘못 둔 경우다. src 바로 아래에는 파일이 없다.
+            const node_index src { tree.directory(0, u8"src") };
+            const node_index core { tree.directory(src, u8"core", node_flag::has_handwritten_file) };
+            tree.file(core, u8"a.cpp", 400);
+            tree.file(core, u8"a.h", 100);
+            // 설치물의 헤더·cmake 파일은 의심하지 않는다.
+            const node_index install { tree.directory(0, u8"install") };
+            const node_index include { tree.directory(install, u8"include", node_flag::has_handwritten_file) };
+            tree.file(include, u8"lib.h", 100);
+            tree.file(tree.directory(tree.directory(install, u8"lib"), u8"cmake"), u8"libConfig.cmake", 100);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\build\\vs2026\\CMakeCache.txt", make_cache("C:/ws/proj", "C:/ws/proj/build/vs2026", "C:/ws/proj/src"));
+            classify_options medium {};
+            medium.check_medium_by_default = true;
+            const classification output { classify(result, medium, files.reader()) };
+            check_invariants(result, output);
+            const verdict* const src_verdict { find_verdict(output, src) };
+            WSC_CHECK(src_verdict != nullptr);
+            if (src_verdict != nullptr)
+            {
+                WSC_CHECK(src_verdict->rule_id == u8"CM-07");
+                WSC_CHECK(src_verdict->grade == confidence::needs_ai);
+                WSC_CHECK(!src_verdict->default_checked);
+                WSC_CHECK(has_evidence(*src_verdict, u8"수동 파일 의심(하위): core\\a.cpp"));
+            }
+
+            files = {};
+            files.add(L"C:\\ws\\proj\\build\\vs2026\\CMakeCache.txt", make_cache("C:/ws/proj", "C:/ws/proj/build/vs2026", "C:/ws/proj/install"));
+            const classification installed { classify(result, medium, files.reader()) };
+            const verdict* const install_verdict { find_verdict(installed, install) };
+            WSC_CHECK(install_verdict != nullptr && install_verdict->grade == confidence::medium && install_verdict->default_checked);
+            WSC_CHECK(install_verdict != nullptr && !has_evidence(*install_verdict, u8"수동 파일 의심"));
         }
 
         WSC_TEST("카탈로그와 이름 함수")

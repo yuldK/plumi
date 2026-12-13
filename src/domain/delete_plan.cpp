@@ -313,6 +313,56 @@ namespace wsc {
             return false;
         }
 
+        // 보호(P) 판정으로 계획을 한 번 더 거른다(헤더 주석의 "마지막 막").
+        struct protected_nodes
+        {
+            // 보호 판정 노드의 조상이다(노드 자신은 넣지 않는다). 이 집합에 든 단위는 보호를 품는다.
+            std::unordered_set<node_index> holds_protected {};
+            // 그 아래 전부가 보호인 판정 노드다(예외, .git, 링크). 경계(PR-02)·소스 루트(PR-07)·인소스(CM-04) 아래에는
+            // 그 저장소·소스의 산출물 후보가 정상으로 있으므로 넣지 않는다.
+            std::unordered_set<node_index> covering {};
+        };
+
+        [[nodiscard]] protected_nodes collect_protected_nodes(const scan_result& result, const classification& classes)
+        {
+            protected_nodes output {};
+            for (const verdict& value : classes.verdicts)
+            {
+                if (value.grade != confidence::protected_
+                    || value.node >= result.nodes.size())
+                    continue;
+                for (node_index current { result.nodes[value.node].parent }; current != no_node && current < result.nodes.size(); current = result.nodes[current].parent)
+                {
+                    if (!output.holds_protected.insert(current).second)
+                        break;
+                }
+                if (value.rule_id.starts_with(u8"EX-")
+                    || value.rule_id == u8"PR-01"
+                    || value.rule_id == u8"PR-05")
+                    output.covering.insert(value.node);
+            }
+            return output;
+        }
+
+        // 단위 자신이나 그 조상이 예외·.git·링크 판정 노드인지 본다.
+        [[nodiscard]] bool is_under_covering(const scan_result& result, const protected_nodes& guarded, const node_index unit)
+        {
+            for (node_index current { unit }; current != no_node && current < result.nodes.size(); current = result.nodes[current].parent)
+            {
+                if (guarded.covering.contains(current))
+                    return true;
+            }
+            return false;
+        }
+
+        [[nodiscard]] std::wstring fold_name(const std::wstring_view name)
+        {
+            std::wstring output { name };
+            for (wchar_t& character : output)
+                character = static_cast<wchar_t>(std::towupper(static_cast<std::wint_t>(character)));
+            return output;
+        }
+
         [[nodiscard]] delete_plan build_plan(
             const scan_result& result
             , const classification& classes
@@ -326,6 +376,7 @@ namespace wsc {
 
             const std::wstring root_key { path_key(result.root_path) };
             const workspace_roots workspaces { collect_workspace_roots(result, classes) };
+            const protected_nodes guarded { collect_protected_nodes(result, classes) };
             std::vector<bool> seen_verdicts(classes.verdicts.size(), false);
             std::vector<pending_item> candidates {};
 
@@ -361,7 +412,9 @@ namespace wsc {
                 {
                     if (unit >= result.nodes.size()
                         || is_blocked_node(result.nodes[unit])
-                        || workspaces.roots_and_ancestors.contains(unit))
+                        || workspaces.roots_and_ancestors.contains(unit)
+                        || guarded.holds_protected.contains(unit)
+                        || is_under_covering(result, guarded, unit))
                         continue;
 
                     std::wstring path { absolute_path_of(result, unit) };
@@ -375,6 +428,17 @@ namespace wsc {
                     pending.item.allocated_bytes = result.nodes[unit].allocated_bytes;
                     pending.item.rule_id = std::u8string { value.rule_id };
                     pending.item.expected_marker = marker;
+                    const scan_node& unit_node { result.nodes[unit] };
+                    pending.item.expected_kind = unit_node.is_directory() ? delete_item_kind::directory : delete_item_kind::file;
+                    // 마커가 없으면 판정이 위치·이름만 본 것이라 스캔 뒤 같은 자리에 다른 폴더가 와도 알 수 없다. 바로 아래 이름을 들고 간다.
+                    if (unit_node.is_directory()
+                        && marker.empty())
+                    {
+                        pending.item.verify_children = true;
+                        pending.item.expected_children.reserve(unit_node.child_count);
+                        for (std::uint32_t child { 0 }; child < unit_node.child_count; ++child)
+                            pending.item.expected_children.push_back(widen(result.nodes[result.child(unit_node, child)].name));
+                    }
                     pending.verdict_position = position;
                     pending.holds_marker = !marker_key.empty()
                         && is_same_or_under(marker_key, key);
@@ -439,6 +503,23 @@ namespace wsc {
     )
     {
         return build_plan(result, classes, checked_verdicts, user_profile_key());
+    }
+
+    std::optional<std::wstring> find_unexpected_child(const delete_item& item, const std::vector<std::wstring>& current_children)
+    {
+        if (!item.verify_children)
+            return std::nullopt;
+
+        std::unordered_set<std::wstring> expected {};
+        expected.reserve(item.expected_children.size());
+        for (const std::wstring& name : item.expected_children)
+            expected.insert(fold_name(name));
+        for (const std::wstring& name : current_children)
+        {
+            if (!expected.contains(fold_name(name)))
+                return name;
+        }
+        return std::nullopt;
     }
 
     void delete_progress::set_total(const std::uint32_t total)

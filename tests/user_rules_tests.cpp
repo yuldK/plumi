@@ -3,12 +3,14 @@
 
 #include "domain/artifact_model.h"
 #include "domain/classifier.h"
+#include "domain/delete_plan.h"
 #include "domain/user_rules.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace wsc {
     namespace {
@@ -522,7 +524,8 @@ namespace wsc {
             generous.check_medium_by_default = true;
             const classification checked { classify(result, generous, read_text_file {}) };
             WSC_CHECK(find_verdict(checked, cache) != nullptr && find_verdict(checked, cache)->default_checked);
-            WSC_CHECK(find_verdict(checked, generated) != nullptr && find_verdict(checked, generated)->default_checked);
+            // 수동 파일 의심은 "검토(M)도 처음부터 체크"가 켜져 있어도 해제다. 그 설정은 이름만 맞는 후보를 위한 것이다.
+            WSC_CHECK(find_verdict(checked, generated) != nullptr && !find_verdict(checked, generated)->default_checked);
             // 조건이 처음부터 체크하지 않기로 했으면 설정이 켜도 해제다.
             rules.rules[0].default_checked = false;
             const classification unchecked { classify(result, with_rules(rules), read_text_file {}) };
@@ -578,6 +581,265 @@ namespace wsc {
             }
             WSC_CHECK(find_verdict(output, deps) == nullptr);
             WSC_CHECK(output.node_classes[deps] == display_class::other);
+        }
+
+        // 판정을 모두 체크해 만든 계획이다. 사람이 표에서 손으로 체크하는 길이다.
+        [[nodiscard]] delete_plan plan_everything(const scan_result& result, const classification& output)
+        {
+            std::vector<std::size_t> everything {};
+            for (std::size_t position { 0 }; position < output.verdicts.size(); ++position)
+            {
+                if (output.verdicts[position].grade != confidence::protected_)
+                    everything.push_back(position);
+            }
+            return make_delete_plan(result, output, everything);
+        }
+
+        [[nodiscard]] bool plan_touches(const scan_result& result, const delete_plan& plan, const node_index node)
+        {
+            return std::any_of(plan.items.begin(), plan.items.end(), [&](const delete_item& item)
+            {
+                return is_ancestor_or_self(result, item.node, node);
+            });
+        }
+
+        WSC_TEST("user rules: 넓은 패턴은 손으로 관리하는 파일을 품은 폴더를 설정과 상관없이 처음부터 체크하지 않는다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists | node_flag::has_handwritten_file);
+            const node_index lists { tree.file(0, u8"CMakeLists.txt", 100) };
+            const node_index src { tree.directory(0, u8"src", node_flag::has_handwritten_file) };
+            const node_index main_file { tree.file(src, u8"main.cpp", 300) };
+            // 최상위에는 파일이 없고 한 단계 아래에 프로젝트가 있다.
+            const node_index libs { tree.directory(0, u8"libs") };
+            const node_index foo { tree.directory(libs, u8"foo", node_flag::has_cmake_lists | node_flag::has_handwritten_file) };
+            tree.file(foo, u8"CMakeLists.txt", 100);
+            tree.file(foo, u8"foo.cpp", 500);
+            const node_index apps { tree.directory(0, u8"apps") };
+            const node_index app { tree.directory(apps, u8"a") };
+            tree.file(tree.directory(app, u8"src", node_flag::has_handwritten_file), u8"x.cpp", 200);
+            const node_index settings { tree.directory(0, u8".vscode") };
+            const node_index settings_file { tree.file(settings, u8"settings.json", 50) };
+            // 스캐너가 파일 노드를 남기지 않은 폴더는 플래그로 본다.
+            const node_index vendor { tree.directory(0, u8"vendor") };
+            tree.directory(vendor, u8"core", node_flag::has_cmake_lists);
+            const node_index data { tree.directory(0, u8"data") };
+            const node_index big { tree.file(data, u8"big.bin", 9000) };
+            const scan_result result { tree.build() };
+
+            struct wide_case
+            {
+                user_match_kind kind {};
+                std::u8string_view pattern {};
+            };
+            constexpr wide_case cases[] {
+                { user_match_kind::folder_name, u8"*" }
+                , { user_match_kind::relative_path, u8"**" }
+                , { user_match_kind::contains_file, u8"*" }
+                , { user_match_kind::relative_path, u8"*\\*" }
+                , { user_match_kind::file_name, u8"*" }
+            };
+            for (const wide_case& item : cases)
+            {
+                for (const bool medium : { false, true })
+                {
+                    user_rule_set rules {};
+                    rules.rules.push_back(make_rule(u8"US-1", item.kind, item.pattern, confidence::certain));
+                    classify_options options { with_rules(rules) };
+                    options.check_medium_by_default = medium;
+                    const classification output { classify(result, options, read_text_file {}) };
+                    check_invariants(result, output, rules);
+
+                    // 프로젝트 정의 파일과 설정 폴더 안의 파일은 넓은 조건이 잡아도 후보가 아니다.
+                    WSC_CHECK(find_verdict(output, lists) == nullptr);
+                    WSC_CHECK(find_verdict(output, settings_file) == nullptr);
+                    for (const verdict& value : output.verdicts)
+                    {
+                        const bool hand_managed {
+                            is_ancestor_or_self(result, value.node, main_file)
+                            || is_ancestor_or_self(result, value.node, foo)
+                            || is_ancestor_or_self(result, value.node, app)
+                            || is_ancestor_or_self(result, value.node, settings)
+                            || is_ancestor_or_self(result, value.node, vendor)
+                            || is_ancestor_or_self(result, src, value.node)
+                            || is_ancestor_or_self(result, foo, value.node)
+                            || is_ancestor_or_self(result, app, value.node)
+                        };
+                        if (hand_managed)
+                        {
+                            WSC_CHECK(!value.default_checked);
+                            WSC_CHECK(value.grade != confidence::certain && value.grade != confidence::high);
+                        }
+                    }
+                    // 손으로 관리하는 것이 없는 폴더·파일은 조건대로 체크한다.
+                    const verdict* const data_verdict { find_verdict(output, item.kind == user_match_kind::file_name || item.pattern == u8"*\\*" ? big : data) };
+                    WSC_CHECK(data_verdict != nullptr && data_verdict->default_checked);
+
+                    std::vector<std::size_t> checked {};
+                    for (std::size_t position { 0 }; position < output.verdicts.size(); ++position)
+                    {
+                        if (output.verdicts[position].default_checked)
+                            checked.push_back(position);
+                    }
+                    const delete_plan plan { make_delete_plan(result, output, checked) };
+                    for (const node_index kept : { lists, main_file, foo, app, settings, vendor })
+                        WSC_CHECK(!plan_touches(result, plan, kept));
+                }
+            }
+
+            // 근거에 깊은 곳의 파일을 적는다.
+            user_rule_set rules {};
+            rules.rules.push_back(make_rule(u8"US-1", user_match_kind::folder_name, u8"*"));
+            const classification output { classify(result, with_rules(rules), read_text_file {}) };
+            const verdict* const libs_verdict { find_verdict(output, libs) };
+            WSC_CHECK(libs_verdict != nullptr && has_evidence(*libs_verdict, u8"수동 파일 의심(하위): "));
+            WSC_CHECK(libs_verdict != nullptr && has_evidence(*libs_verdict, u8"foo\\CMakeLists.txt"));
+            WSC_CHECK(libs_verdict != nullptr && has_evidence(*libs_verdict, u8"foo\\foo.cpp"));
+            const verdict* const vendor_verdict { find_verdict(output, vendor) };
+            WSC_CHECK(vendor_verdict != nullptr && has_evidence(*vendor_verdict, u8"수동 파일 의심(하위): core"));
+            const verdict* const settings_verdict { find_verdict(output, settings) };
+            WSC_CHECK(settings_verdict != nullptr && has_evidence(*settings_verdict, u8"사람이 관리하는 설정 폴더(.vscode)"));
+        }
+
+        WSC_TEST("user rules: 조건이 흡수한 빌드 트리의 소스 루트가 후보 밖이어도 PR-07로 지킨다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+            const node_index build { tree.directory(0, u8"build") };
+            const node_index gen_tree { tree.directory(build, u8"gen", cmake_tree_flags) };
+            tree.file(gen_tree, u8"CMakeCache.txt", 50);
+            tree.file(gen_tree, u8"gen.exe", 3000);
+            // tools 바로 아래에는 파일이 없어 최상위 수동 파일 검사로는 걸리지 않는다.
+            const node_index tools { tree.directory(0, u8"tools") };
+            const node_index gen_source { tree.directory(tools, u8"gen", node_flag::has_cmake_lists | node_flag::has_handwritten_file) };
+            tree.file(gen_source, u8"CMakeLists.txt", 100);
+            const node_index gen_code { tree.file(gen_source, u8"gen.cpp", 400) };
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\build\\gen\\CMakeCache.txt", make_cache("C:/ws/proj/tools/gen", "C:/ws/proj/build/gen"));
+            user_rule_set rules {};
+            rules.rules.push_back(make_rule(u8"US-1", user_match_kind::folder_name, u8"build"));
+            rules.rules.push_back(make_rule(u8"US-2", user_match_kind::folder_name, u8"tools"));
+            const classification output { classify(result, with_rules(rules), files.reader()) };
+            check_invariants(result, output, rules);
+
+            const verdict* const build_verdict { find_verdict(output, build) };
+            WSC_CHECK(build_verdict != nullptr && build_verdict->rule_id == u8"US-1" && build_verdict->default_checked);
+            const verdict* const source_verdict { find_verdict(output, gen_source) };
+            WSC_CHECK(source_verdict != nullptr && source_verdict->rule_id == u8"PR-07");
+            const verdict* const tools_verdict { find_verdict(output, tools) };
+            WSC_CHECK(tools_verdict != nullptr);
+            if (tools_verdict != nullptr)
+            {
+                WSC_CHECK(tools_verdict->unit == delete_unit_kind::none);
+                WSC_CHECK(!tools_verdict->default_checked);
+                WSC_CHECK(has_evidence(*tools_verdict, u8"소스 루트 포함(gen)"));
+            }
+            // 손으로 모두 체크해도 소스는 계획에 들지 않는다.
+            const delete_plan plan { plan_everything(result, output) };
+            WSC_CHECK(!plan_touches(result, plan, gen_code));
+            WSC_CHECK(plan_touches(result, plan, gen_tree));
+        }
+
+        WSC_TEST("user rules: 범위를 둔 예외는 그 작업 영역의 상위·하위 폴더를 열어도 지킨다")
+        {
+            // 범위 작업 영역 C:\ws\alpha 안에 빌드 트리와 예외 폴더가 있다. alpha에는 .git이 없어 상위를 열면 트리가 처음부터 체크된다.
+            const auto build_alpha {
+                [](tree_builder& tree, const node_index alpha, node_index& vs2026, node_index& keep)
+                {
+                    const node_index build { tree.directory(alpha, u8"build") };
+                    vs2026 = tree.directory(build, u8"vs2026", cmake_tree_flags);
+                    tree.file(vs2026, u8"CMakeCache.txt", 50);
+                    tree.file(tree.directory(vs2026, u8"bin"), u8"app.exe", 3000);
+                    keep = tree.directory(vs2026, u8"keep");
+                    tree.file(keep, u8"important.txt", 500);
+                }
+            };
+            fake_files files {};
+            files.add(L"C:\\ws\\alpha\\build\\vs2026\\CMakeCache.txt", make_cache("C:/ws/alpha", "C:/ws/alpha/build/vs2026"));
+            files.add(L"C:\\ws\\beta\\build\\vs2026\\CMakeCache.txt", make_cache("C:/ws/beta", "C:/ws/beta/build/vs2026"));
+
+            tree_builder parent { L"C:\\ws" };
+            const node_index alpha { parent.directory(0, u8"alpha", node_flag::has_cmake_lists) };
+            parent.file(alpha, u8"CMakeLists.txt", 100);
+            node_index alpha_tree { no_node };
+            node_index alpha_keep { no_node };
+            build_alpha(parent, alpha, alpha_tree, alpha_keep);
+            const node_index beta { parent.directory(0, u8"beta", node_flag::has_cmake_lists) };
+            parent.file(beta, u8"CMakeLists.txt", 100);
+            node_index beta_tree { no_node };
+            node_index beta_keep { no_node };
+            build_alpha(parent, beta, beta_tree, beta_keep);
+            const scan_result parent_result { parent.build() };
+
+            user_rule_set scoped {};
+            user_exclusion keep_rule { make_exclusion(u8"EX-1", user_match_kind::relative_path, u8"build\\vs2026\\keep") };
+            keep_rule.workspace = u8"C:\\ws\\alpha";
+            scoped.exclusions.push_back(keep_rule);
+            for (const open_mode mode : { open_mode::workspace, open_mode::folder_of_workspaces })
+            {
+                classify_options options { with_rules(scoped) };
+                options.mode = mode;
+                const classification output { classify(parent_result, options, files.reader()) };
+                check_invariants(parent_result, output, scoped);
+                const verdict* const keep_verdict { find_verdict(output, alpha_keep) };
+                WSC_CHECK(keep_verdict != nullptr && keep_verdict->rule_id == u8"EX-1");
+                // 범위 밖 이웃 작업 영역에는 번지지 않는다.
+                WSC_CHECK(find_verdict(output, beta_keep) == nullptr);
+                const delete_plan plan { plan_everything(parent_result, output) };
+                WSC_CHECK(!plan_touches(parent_result, plan, alpha_keep));
+                WSC_CHECK(plan_touches(parent_result, plan, beta_keep));
+            }
+
+            // 범위가 빈 상대 경로 예외도 상위를 열면 안쪽 작업 영역 루트(바로 아래 CMakeLists.txt) 기준으로 맞춘다.
+            user_rule_set global {};
+            global.exclusions.push_back(make_exclusion(u8"EX-1", user_match_kind::relative_path, u8"build\\vs2026\\keep"));
+            const classification global_output { classify(parent_result, with_rules(global), files.reader()) };
+            check_invariants(parent_result, global_output, global);
+            WSC_CHECK(find_verdict(global_output, alpha_keep) != nullptr);
+            WSC_CHECK(find_verdict(global_output, beta_keep) != nullptr);
+
+            // 절대 경로로 적은 예외는 그 경로만 지킨다.
+            user_rule_set absolute {};
+            absolute.exclusions.push_back(make_exclusion(u8"EX-1", user_match_kind::relative_path, u8"c:/WS/alpha/build/vs2026/keep/"));
+            const classification absolute_output { classify(parent_result, with_rules(absolute), files.reader()) };
+            check_invariants(parent_result, absolute_output, absolute);
+            WSC_CHECK(find_verdict(absolute_output, alpha_keep) != nullptr);
+            WSC_CHECK(find_verdict(absolute_output, beta_keep) == nullptr);
+
+            // 작업 영역의 하위 폴더(build)를 열어도 범위 작업 영역 기준 경로로 맞춘다.
+            tree_builder inner { L"C:\\ws\\alpha\\build" };
+            const node_index inner_tree { inner.directory(0, u8"vs2026", cmake_tree_flags) };
+            inner.file(inner_tree, u8"CMakeCache.txt", 50);
+            inner.file(inner.directory(inner_tree, u8"bin"), u8"app.exe", 3000);
+            const node_index inner_keep { inner.directory(inner_tree, u8"keep") };
+            inner.file(inner_keep, u8"important.txt", 500);
+            const scan_result inner_result { inner.build() };
+            const classification inner_output { classify(inner_result, with_rules(scoped), files.reader()) };
+            check_invariants(inner_result, inner_output, scoped);
+            WSC_CHECK(find_verdict(inner_output, inner_keep) != nullptr);
+            WSC_CHECK(!plan_touches(inner_result, plan_everything(inner_result, inner_output), inner_keep));
+
+            // 예외 폴더 자신을 열면 안의 모든 것이 보호다.
+            tree_builder kept { L"C:\\ws\\alpha\\build\\vs2026\\keep" };
+            const node_index kept_file { kept.file(0, u8"important.txt", 500) };
+            const scan_result kept_result { kept.build() };
+            user_rule_set by_name {};
+            user_exclusion name_rule { make_exclusion(u8"EX-1", user_match_kind::folder_name, u8"keep") };
+            name_rule.workspace = u8"C:\\ws\\alpha";
+            by_name.exclusions.push_back(name_rule);
+            by_name.rules.push_back(make_rule(u8"US-1", user_match_kind::file_name, u8"*.txt"));
+            for (const user_rule_set& rules : { scoped, by_name })
+            {
+                user_rule_set with_candidate { rules };
+                with_candidate.rules = by_name.rules;
+                const classification kept_output { classify(kept_result, with_rules(with_candidate), files.reader()) };
+                check_invariants(kept_result, kept_output, with_candidate);
+                const verdict* const value { find_verdict(kept_output, kept_file) };
+                WSC_CHECK(value != nullptr && value->rule_id == u8"EX-1");
+            }
         }
     }
 }

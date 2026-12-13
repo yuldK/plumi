@@ -6,6 +6,7 @@
 #include "domain/user_rules.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -342,6 +343,142 @@ WSC_TEST("delete_plan: 분류 결과를 모두 체크해도 보호·예외 노�
         has_exe = has_exe || item.node == exe;
     }
     WSC_CHECK(has_objects && has_exe);
+}
+
+WSC_TEST("delete_plan: 판정이 보호 노드를 품거나 예외 아래를 가리켜도 그 단위는 넣지 않는다")
+{
+    using namespace wsc;
+    using namespace wsc::classifier_test;
+
+    tree_builder tree { L"C:\\ws\\proj" };
+    const node_index out { tree.directory(0, u8"out") };
+    const node_index objects { tree.directory(out, u8"obj") };
+    tree.file(objects, u8"a.obj", 5000);
+    const node_index keep { tree.directory(out, u8"keep") };
+    const node_index keep_file { tree.file(keep, u8"important.txt", 500) };
+    const node_index tools { tree.directory(0, u8"tools") };
+    const node_index source { tree.directory(tools, u8"gen") };
+    tree.file(source, u8"gen.cpp", 300);
+    const node_index scratch { tree.directory(tools, u8"scratch") };
+    tree.file(scratch, u8"x.bin", 700);
+    const scan_result scan { tree.build() };
+
+    // 분류기가 나누지 못한 판정(계약 위반)을 손으로 만든다: 예외를 품은 통째 후보, 예외 안 후보, 소스 루트를 품은 통째 후보.
+    classification classes {};
+    const auto candidate {
+        [](const node_index node)
+        {
+            verdict value {};
+            value.node = node;
+            value.rule_id = u8"US-1";
+            value.grade = confidence::high;
+            value.unit = delete_unit_kind::whole;
+            value.evidence.push_back(u8"test");
+            return value;
+        }
+    };
+    const auto guard {
+        [](const node_index node, const std::u8string_view rule_id)
+        {
+            verdict value {};
+            value.node = node;
+            value.rule_id = std::u8string { rule_id };
+            value.grade = confidence::protected_;
+            value.unit = delete_unit_kind::none;
+            value.evidence.push_back(u8"test");
+            return value;
+        }
+    };
+    classes.verdicts.push_back(candidate(out));                // 0
+    classes.verdicts.push_back(candidate(keep_file));          // 1
+    classes.verdicts.push_back(candidate(tools));              // 2
+    classes.verdicts.push_back(candidate(scratch));            // 3
+    classes.verdicts.push_back(guard(keep, u8"EX-1"));         // 4
+    classes.verdicts.push_back(guard(source, u8"PR-07"));      // 5
+    verdict split { candidate(out) };
+    split.unit = delete_unit_kind::split;
+    split.split_units = { objects, keep };
+    classes.verdicts.push_back(split);                         // 6
+
+    const delete_plan plan { make_delete_plan(scan, classes, { 0, 1, 2, 3, 6 }) };
+    for (const delete_item& item : plan.items)
+    {
+        WSC_CHECK(!is_ancestor_or_self(scan, item.node, keep_file));
+        WSC_CHECK(!is_ancestor_or_self(scan, item.node, source));
+    }
+    // 보호를 품지 않은 단위(소스 루트 옆의 폴더, 예외를 피한 분할 단위)는 그대로 들어간다.
+    WSC_CHECK_EQ(std::size_t { 2 }, plan.items.size());
+    bool has_scratch { false };
+    bool has_objects { false };
+    for (const delete_item& item : plan.items)
+    {
+        has_scratch = has_scratch || item.node == scratch;
+        has_objects = has_objects || item.node == objects;
+    }
+    WSC_CHECK(has_scratch && has_objects);
+}
+
+WSC_TEST("delete_plan: 마커 없는 폴더 단위는 종류와 바로 아래 이름을 들고 가고, 새 이름을 찾는다")
+{
+    using namespace wsc;
+    using namespace wsc::classifier_test;
+
+    tree_builder tree { L"C:\\ws\\proj" };
+    const node_index out { tree.directory(0, u8"gen_out") };
+    tree.file(out, u8"a.bin", 500);
+    tree.file(tree.directory(out, u8"Sub"), u8"b.bin", 300);
+    const node_index pdb { tree.file(0, u8"app.pdb", 900) };
+    const node_index build { tree.directory(0, u8"build") };
+    const node_index vs2026 { tree.directory(build, u8"vs2026", cmake_tree_flags) };
+    tree.file(vs2026, u8"CMakeCache.txt", 50);
+    const scan_result scan { tree.build() };
+
+    classification classes {};
+    verdict folder {};
+    folder.node = out;
+    folder.rule_id = u8"US-1";
+    folder.grade = confidence::high;
+    folder.evidence.push_back(u8"test");
+    classes.verdicts.push_back(folder);
+    verdict file { folder };
+    file.node = pdb;
+    classes.verdicts.push_back(file);
+    verdict tree_verdict { folder };
+    tree_verdict.node = vs2026;
+    tree_verdict.rule_id = u8"CM-01";
+    tree_verdict.expected_marker = u8"build\\vs2026\\CMakeCache.txt";
+    classes.verdicts.push_back(tree_verdict);
+
+    const delete_plan plan { make_delete_plan(scan, classes, { 0, 1, 2 }) };
+    WSC_CHECK_EQ(std::size_t { 3 }, plan.items.size());
+    for (const delete_item& item : plan.items)
+    {
+        if (item.node == out)
+        {
+            WSC_CHECK(item.expected_kind == delete_item_kind::directory);
+            WSC_CHECK(item.verify_children);
+            WSC_CHECK_EQ(std::size_t { 2 }, item.expected_children.size());
+            // 이름이 사라지거나 대소문자만 다르면 괜찮고, 새 이름이 보이면 그 이름을 돌려준다.
+            WSC_CHECK(!find_unexpected_child(item, { L"a.bin" }).has_value());
+            WSC_CHECK(!find_unexpected_child(item, { L"SUB", L"A.BIN" }).has_value());
+            WSC_CHECK(!find_unexpected_child(item, {}).has_value());
+            const std::optional<std::wstring> added { find_unexpected_child(item, { L"a.bin", L"CMakeLists.txt", L"main.cpp" }) };
+            WSC_CHECK(added.has_value() && *added == L"CMakeLists.txt");
+        }
+        else if (item.node == pdb)
+        {
+            WSC_CHECK(item.expected_kind == delete_item_kind::file);
+            WSC_CHECK(!item.verify_children);
+        }
+        else
+        {
+            // 마커로 다시 확인하는 빌드 트리는 실행 중 빌드로 이름이 늘 수 있어 이름을 들고 가지 않는다.
+            WSC_CHECK(item.node == vs2026);
+            WSC_CHECK(item.expected_kind == delete_item_kind::directory);
+            WSC_CHECK(!item.verify_children);
+            WSC_CHECK(!find_unexpected_child(item, { L"new.obj" }).has_value());
+        }
+    }
 }
 
 WSC_TEST("delete_plan: 폴더 열기의 작업 영역 루트는 지우지 않고, 루트 자신의 .git은 다른 저장소로 세지 않는다")
