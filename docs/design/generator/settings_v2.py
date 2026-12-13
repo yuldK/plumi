@@ -79,7 +79,7 @@ def body():
 <div class="qstat" role="group" aria-label="규칙·예외 요약">
 <div><b>4개</b><span>산출물 조건 · 1개 꺼짐</span></div>
 <div><b>3개</b><span>예외 폴더 · 1개 꺼짐</span></div>
-<div><b>14 / 15</b><span>기본 규칙 켜짐</span></div>
+<div title="기본 규칙 19개 가운데 18개가 켜져 있습니다. 끌 수 있는 규칙은 14개이고 보호(P) 규칙 5개는 늘 켜져 있습니다"><b>19개</b><span>기본 규칙 · 1개 꺼짐</span></div>
 </div>
 <button class="qb" style="padding:0 10px" title="설정을 닫고 규칙·예외 관리를 엽니다 (Ctrl+Shift+R)">{ci('EB12')}관리…</button>
 </div>
@@ -94,7 +94,7 @@ def body():
 <div class="qsh" id="h6">정보</div>
 <div class="qsr s">
 <div class="ql"><div>Workspace Cleaner <b style="font-weight:600">0.2.0</b> <span style="color:@fg2@">· luil · Skia</span></div></div>
-<button class="qb" style="padding:0 10px" title="로그 폴더를 탐색기에서 엽니다">{ci('EAF7')}로그 폴더 열기</button>
+<button class="qb" style="padding:0 10px" title="설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다">{ci('EAF7')}로그 폴더 열기</button>
 <button class="qb" style="padding:0 10px" title="함께 배포하는 제3자 소프트웨어 고지를 엽니다">{ci('EB14')}제3자 고지 열기</button>
 </div>
 </section>

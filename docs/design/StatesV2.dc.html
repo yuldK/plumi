@@ -154,8 +154,8 @@ body{margin:0}
 </style>
 </helmet>
 <div class="root">
-<div class="scp" style="left:12px;top:12px"><b>스캔 중(S1)</b> · 메뉴 막대 줄과 탐색 막대는 자리를 지킵니다. 다시 스캔 단추가 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다</div>
-<div class="sfr" style="left:12px;top:32px;width:622px;height:226px">
+<div class="scp" style="left:12px;top:8px"><b>스캔 중(S1)</b> · 메뉴 막대 줄과 탐색 막대는 자리를 지킵니다. 다시 스캔 단추가 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다</div>
+<div class="sfr" style="left:12px;top:26px;width:622px;height:226px">
 <div class="mbar"><div role="menubar" aria-label="메뉴 막대" style="display:flex;align-items:center"><div class="mi" role="menuitem">파일(F)</div><div class="mi" role="menuitem">편집(E)</div><div class="mi" role="menuitem">보기(V)</div><div class="mi" role="menuitem">규칙(R)</div><div class="mi" role="menuitem">도움말(H)</div></div><div style="flex:1"></div><span style="font-size:11px;color:#ffffffbf;margin-right:6px;display:flex;align-items:center;gap:6px" role="status"><i class="spin" role="img" aria-label="진행 중"></i>스캔하는 중… 12초</span>
 <button class="ib" aria-label="스캔 중지" title="스캔 중지 (Esc)"><i class="ci" aria-hidden="true">&#xEAD7;</i></button>
 <button class="ib" aria-label="규칙·예외 관리" title="규칙·예외 관리 (Ctrl+Shift+R)"><i class="ci" aria-hidden="true">&#xEB12;</i></button>
@@ -177,8 +177,8 @@ body{margin:0}
 </div>
 </div>
 </div>
-<div class="scp" style="left:646px;top:12px"><b>주의·오류(S6)</b> · 탐색 막대 아래 정보 막대. 닫을 수 있고, 다시 스캔하면 다시 판단합니다</div>
-<div class="sfr" style="left:646px;top:32px;width:622px;height:226px;padding-bottom:4px">
+<div class="scp" style="left:646px;top:8px"><b>주의·오류(S6)</b> · 탐색 막대 아래 정보 막대. 닫을 수 있고, 다시 스캔하면 다시 판단합니다</div>
+<div class="sfr" style="left:646px;top:26px;width:622px;height:226px;padding-bottom:4px">
 <div class="sib" role="status" style="border:1px solid #6fa3d6">
 <i class="ci" style="color:#6fa3d6;" aria-hidden="true">&#xEA74;</i>
 <div class="stx"><b>CMake 작업 영역이 아닙니다</b>크기만 보고, 산출물은 마커가 있는 빌드 트리만 판정합니다.</div>
@@ -205,8 +205,8 @@ body{margin:0}
 </div>
 </div>
 <!-- 상세 카드: 선택 없음 -->
-<div class="scp" style="left:12px;top:270px"><b>상세 카드 — 선택 없음</b> · 연 곳의 요약</div>
-<div class="spn" style="left:12px;top:290px;width:420px">
+<div class="scp" style="left:12px;top:260px"><b>상세 카드 — 선택 없음</b> · 연 곳의 요약</div>
+<div class="spn" style="left:12px;top:278px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
 <div style="font-size:13px;font-weight:600;margin-right:2px">luil</div>
@@ -224,9 +224,9 @@ body{margin:0}
 </section>
 </div>
 
-<!-- 상세 카드: 판정 없는 폴더 — 산출물로 지정이 켜지는 자리 -->
-<div class="scp" style="left:12px;top:444px"><b>판정 없는 폴더(기타)</b> · "산출물로 지정…"이 켜지는 곳</div>
-<div class="spn" style="left:12px;top:464px;width:420px">
+<!-- 상세 카드: 판정 없는 폴더 — 산출물로 지정이 켜지는 자리. 기본 규칙이 짐작만 한 곳(CM-06·CM-07)에서도 켜진다(MainV2) -->
+<div class="scp" style="left:12px;top:421px"><b>판정 없는 폴더(기타)</b> · "산출물로 지정…" 켜짐 — 짐작 판정(CM-06·CM-07)에서도 켜짐</div>
+<div class="spn" style="left:12px;top:439px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
 <div style="font-size:13px;font-weight:600;margin-right:2px">dist</div>
@@ -251,9 +251,28 @@ body{margin:0}
 </section>
 </div>
 
+<!-- 상세 카드: 여러 행 선택 -->
+<div class="scp" style="left:12px;top:655px"><b>여러 행 선택</b> · 합계와 세 상태 체크, 경로 복사만</div>
+<div class="spn" style="left:12px;top:673px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+<div style="display:flex;align-items:center;gap:6px;height:20px">
+<div style="font-size:13px;font-weight:600;margin-right:2px">5개 선택</div>
+<span class="bd" style="background:#ffffff14;color:#ffffffbf">2개 체크됨</span>
+<div style="flex:1"></div>
+<label style="display:flex;align-items:center;gap:6px;color:#ffffffbf" title="고른 5개 모두에 적용합니다 (Space)"><span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="고른 항목 체크"></span>체크</label>
+</div>
+<div style="display:flex;align-items:center;gap:2px;color:#ffffffbf;font-size:11px;height:22px;margin:-2px 0">
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="build\vs2026 외 4개">build\vs2026 외 4개</span>
+<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 5개 복사 (Ctrl+Shift+C)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBCC;</i></button>
+
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><div><div class="kv">할당 크기</div><div>9.4 GB</div></div><div><div class="kv">체크한 크기</div><div>6.8 GB</div></div><div><div class="kv">파일</div><div>48,210개</div></div><div><div class="kv">폴더</div><div>3,106개</div></div></div>
+</section>
+</div>
+
 <!-- 상세 카드: 예외로 보호한 폴더 — 체크 자리를 비우고, 고칠 길을 단추로 준다 -->
-<div class="scp" style="left:444px;top:270px"><b>보호 — 예외 폴더(EX-1)</b> · 체크 상자 없음, "예외 편집…"으로 되돌림</div>
-<div class="spn" style="left:444px;top:290px;width:420px">
+<div class="scp" style="left:444px;top:260px"><b>보호 — 예외 폴더(EX-1)</b> · 체크 상자 없음, "예외 편집…"으로 되돌림</div>
+<div class="spn" style="left:444px;top:278px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
 <div style="font-size:13px;font-weight:600;margin-right:2px">sdk</div>
@@ -277,33 +296,41 @@ body{margin:0}
 </section>
 </div>
 
-<!-- 상세 카드: 여러 행 선택 -->
-<div class="scp" style="left:444px;top:506px"><b>여러 행 선택</b> · 합계와 세 상태 체크, 경로 복사만</div>
-<div class="spn" style="left:444px;top:526px;width:420px">
+<!-- 상세 카드: 산출물 조건이 기본 규칙의 짐작(CM-06)을 이긴 폴더. 근거 둘째 줄에 자리를 내준 규칙이 남고,
+     "산출물로 지정…" 자리에는 그 조건을 여는 "조건 편집…"이 선다(예외 폴더의 "예외 편집…"과 같은 길) -->
+<div class="scp" style="left:444px;top:487px"><b>산출물 조건이 짐작을 이긴 폴더(US-5)</b> · 근거에 자리를 내준 규칙, "조건 편집…"</div>
+<div class="spn" style="left:444px;top:505px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
-<div style="font-size:13px;font-weight:600;margin-right:2px">5개 선택</div>
-<span class="bd" style="background:#ffffff14;color:#ffffffbf">2개 체크됨</span>
+<div style="font-size:13px;font-weight:600;margin-right:2px">video-benchmark</div>
+<span class="bd" style="background:#dcaa2d2e;color:#dcaa2d" title="후보 H — 산출물 조건이 정한 등급입니다">후보 H</span><span class="bd" style="background:#ffffff14;color:#ffffffbf" title="재생성 비용 R1 — 다시 빌드하면 생깁니다">비용 R1</span><span class="bd" style="background:#ffffff14;color:#ffffffbf">산출물 조건</span>
 <div style="flex:1"></div>
-<label style="display:flex;align-items:center;gap:6px;color:#ffffffbf" title="고른 5개 모두에 적용합니다 (Space)"><span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="고른 항목 체크"></span>체크</label>
+<label style="display:flex;align-items:center;gap:6px;color:#ffffffbf" title="휴지통으로 보낼 항목에서 뺍니다 (Space)"><span class="cb on" role="checkbox" aria-checked="true" aria-label="video-benchmark 체크"><i class="ci" aria-hidden="true">&#xEAB2;</i></span>체크</label>
 </div>
 <div style="display:flex;align-items:center;gap:2px;color:#ffffffbf;font-size:11px;height:22px;margin:-2px 0">
-<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="build\vs2026 외 4개">build\vs2026 외 4개</span>
-<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 5개 복사 (Ctrl+Shift+C)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBCC;</i></button>
-
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="S:\Lusain\luil\build\video-benchmark">S:\Lusain\luil\build\video-benchmark</span>
+<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 복사 (Ctrl+Shift+C)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBCC;</i></button>
+<button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB14;</i></button>
 </div>
-<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><div><div class="kv">할당 크기</div><div>9.4 GB</div></div><div><div class="kv">체크한 크기</div><div>6.8 GB</div></div><div><div class="kv">파일</div><div>48,210개</div></div><div><div class="kv">폴더</div><div>3,106개</div></div></div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><div><div class="kv">할당 크기</div><div>540 MB</div></div><div><div class="kv">논리 크기</div><div>533 MB</div></div><div><div class="kv">파일</div><div>846개</div></div><div><div class="kv">폴더</div><div>58개</div></div></div>
+<div aria-label="판정 근거" style="font-size:11px;line-height:17px;color:#ffffffbf;font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace;background:#1e1e1e;border-radius:3px;padding:6px 8px"><div><span style="color:#dcaa2d">US-5</span> 산출물 조건 · 벤치마크 출력 · 폴더 이름 = video-benchmark</div><div>기본 규칙 CM-06(흔한 빌드 폴더 이름)의 짐작보다 산출물 조건이 앞섭니다</div></div>
+<div style="display:flex;gap:6px">
+<button class="btn" title="이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)"><i class="ci" aria-hidden="true">&#xEB53;</i>예외로 지정…</button>
+<button class="btn" title="규칙·예외 관리에서 조건 US-5를 엽니다"><i class="ci" aria-hidden="true">&#xEA73;</i>조건 편집…</button>
+<div style="flex:1"></div>
+<button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)"><i class="ci" aria-hidden="true">&#xEB81;</i>여기로 확대</button>
+</div>
 </section>
 </div>
-<!-- 알림(토스트): 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64 -->
-<div class="scp" style="left:444px;top:660px"><b>알림(토스트)</b> · 높이 40 · 폭 420 · 동작 단추 폭 64 · 요약 막대 위 12</div>
-<div style="position:absolute;left:444px;top:680px;width:420px;display:flex;flex-direction:column;gap:8px">
+
+<!-- 알림(토스트): 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64이고 동작이 없으면 글만 쓴다 -->
+<div class="scp" style="left:444px;top:731px"><b>알림(토스트)</b> · 40×420 · 동작 단추 폭 64, 없으면 글만 · 요약 막대 위 12</div>
+<div style="position:absolute;left:444px;top:749px;width:420px">
 <div class="sto" role="status"><i class="ci" style="font-size:14px;color:#2ca483;" aria-hidden="true">&#xEBA4;</i><span class="stt">예외로 지정했습니다 — third_party\skia-prep</span><button class="qb" title="예외 EX-4를 지우고 다시 판정합니다">되돌리기</button></div>
-<div class="sto" role="status"><i class="ci" style="font-size:14px;color:#6fa3d6;" aria-hidden="true">&#xEA74;</i><span class="stt">경로 5개를 복사했습니다</span></div>
 </div>
 <!-- 표: 검색과 분류로 거른 상태 -->
-<div class="scp" style="left:876px;top:270px"><b>표 — 거르는 중</b> · 배지 "맞는 수 / 전체", 지우기 단추, 켜진 거르기</div>
-<div class="spn" style="left:876px;top:290px;width:392px">
+<div class="scp" style="left:876px;top:260px"><b>표 — 거르는 중</b> · 배지 "맞는 수 / 전체", 지우기 단추, 켜진 거르기</div>
+<div class="spn" style="left:876px;top:278px;width:392px">
 <div style="display:flex;align-items:center;height:36px;flex:none;padding:0 8px 0 14px;gap:6px">
 <div style="font-weight:600">산출물 후보</div>
 <span class="bd" style="background:#ffffff14;color:#ffffffbf;margin-right:4px" title="맞는 후보 4개 · 전체 12개">4 / 12</span>
@@ -349,12 +376,12 @@ body{margin:0}
 </div>
 
 <!-- 표: 빈 상태 둘 -->
-<div class="scp" style="left:876px;top:468px"><b>표 — 맞는 항목 없음</b> · 검색·거르기로 0개</div>
-<div class="spn" style="left:876px;top:488px;width:392px;height:112px">
+<div class="scp" style="left:876px;top:454px"><b>표 — 맞는 항목 없음</b> · 검색·거르기로 0개</div>
+<div class="spn" style="left:876px;top:472px;width:392px;height:112px">
 <div class="semp" role="status"><i class="ci" aria-hidden="true">&#xEB4E;</i><b>맞는 항목이 없습니다</b><span>"skai"와 맞는 후보가 없습니다. <a class="qlink" href="#" title="검색어와 분류 거르기를 모두 풉니다 (Esc)">거르기 풀기</a></span></div>
 </div>
-<div class="scp" style="left:876px;top:612px"><b>표 — 후보 없음</b> · 스캔은 끝났고 잡힌 것이 없을 때</div>
-<div class="spn" style="left:876px;top:632px;width:392px;height:156px">
+<div class="scp" style="left:876px;top:592px"><b>표 — 후보 없음</b> · 스캔은 끝났고 잡힌 것이 없을 때</div>
+<div class="spn" style="left:876px;top:610px;width:392px;height:156px">
 <div class="semp" role="status"><i class="ci" aria-hidden="true">&#xEBA4;</i><b>산출물 후보가 없습니다</b><span>정리할 빌드 산출물을 찾지 못했습니다.<br>기본 규칙이 놓친 폴더가 있으면 조건으로 더해 두세요.</span>
 <button class="qb" style="margin-top:6px" title="규칙·예외 관리의 산출물 조건 탭에서 새 조건을 만듭니다"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA60;</i>산출물 조건 추가…</button></div>
 </div>

@@ -60,14 +60,19 @@ CSS = main_v2.CSS + KIT_CSS + '''
 .qex{display:flex;flex-direction:column;gap:4px;min-width:0}
 '''
 
-PRIORITY_TIP = '앞의 것이 뒤의 것을 이깁니다. 예외는 무엇보다 먼저이고, 산출물 조건은 다른 규칙이 판정하지 않은 곳만 잡습니다.'
+# 우선순위 줄의 설명이다(src/domain/user_rules.h 머리 주석의 순서). 조각은 넷 그대로 두고, 조건이 짐작 판정을 이긴다는 것은 설명이 말한다.
+PRIORITY_TIP = '앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다.'
+PRIORITY_NAME = '우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다'
+# 끌 수 없는 규칙의 문구는 메뉴·표·꼬리 글이 이 한 줄을 같이 쓴다. 카탈로그 등급이 P인 규칙(PR-01·02·05·07, CM-04)이다.
+LOCK_TIP = '보호(P) 규칙은 끌 수 없습니다'
+GUESS_TIP = '마커 없이 이름·위치로 짐작한 판정입니다. 같은 곳에 맞는 산출물 조건이 있으면 조건이 앞섭니다.'
 
 
 def tabs(active):
     defs = [
         ('rules', '산출물 조건', 'EAB3', '<span class="qbd" title="조건 4개 · 1개 꺼짐">4</span>'),
         ('exclusions', '예외 폴더', 'EB53', '<span class="qbd" title="예외 3개">3</span>'),
-        ('builtin', '기본 규칙', 'EB29', '<span class="qbd w" title="기본 규칙 15개 가운데 1개를 껐습니다">1개 꺼짐</span>'),
+        ('builtin', '기본 규칙', 'EB29', '<span class="qbd w" title="끌 수 있는 기본 규칙 14개 가운데 1개를 껐습니다">1개 꺼짐</span>'),
     ]
     out = []
     for key, label, glyph, badge in defs:
@@ -83,7 +88,7 @@ def tabs(active):
 <div role="tablist" aria-label="규칙 종류" style="display:flex">
 {chr(10).join(out)}
 </div>
-<div class="qpri" role="note" aria-label="우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다" title="{PRIORITY_TIP}">우선순위 {arrow.join(chain)} {ci('EA74', 14, '@fg2@', 'margin-left:2px')}</div>
+<div class="qpri" role="note" aria-label="{PRIORITY_NAME}" title="{PRIORITY_TIP}">우선순위 {arrow.join(chain)} {ci('EA74', 14, '@fg2@', 'margin-left:2px')}</div>
 </div>'''
 
 
@@ -166,13 +171,16 @@ def rules_tab():
 <div class="qlt">
 <button class="qb" style="padding:0 10px" title="빈 조건을 더합니다 (Ctrl+N)">{ci('EA60')}조건 추가</button>
 <div style="flex:1"></div>
+<!-- 순서가 뜻을 가진다: 여러 조건이 같은 곳에 맞으면 위에 있는 켜진 조건 하나를 쓴다 -->
+<button class="ib" aria-label="위로 옮기기" title="고른 조건을 위로 옮깁니다 (Alt+↑) — 같은 곳에 여러 조건이 맞으면 위에 있는 조건을 씁니다">{ci('EAA1')}</button>
+<button class="ib" aria-label="아래로 옮기기" title="고른 조건을 아래로 옮깁니다 (Alt+↓)">{ci('EA9A')}</button>
 <button class="ib" aria-label="조건 복제" title="고른 조건 복제 (Ctrl+D)">{ci('EBCC')}</button>
 <button class="ib" aria-label="조건 삭제" title="고른 조건 삭제 (Delete)">{ci('EA81')}</button>
 </div>
 <div role="listbox" aria-label="산출물 조건" style="display:flex;flex-direction:column;gap:2px">
 {items}
 </div>
-<div class="qlf" role="status">조건 4개 · 켜짐 3개</div>
+<div class="qlf" role="status" title="같은 곳에 여러 조건이 맞으면 목록에서 위에 있는 켜진 조건 하나를 씁니다">조건 4개 · 켜짐 3개 · 위에 있는 조건이 먼저</div>
 </div>
 
 <!-- 편집 폼 -->
@@ -211,6 +219,14 @@ def rules_tab():
 <div role="list" aria-label="다른 규칙이 먼저인 곳">
 {hidden}
 </div>
+<!-- 주석: 이 조건(dist)에는 없는 두 경우의 행 모양. 실제 화면에서는 위 묶음들과 같은 자리에 선다 -->
+<div class="qann" role="note" style="position:relative;margin:26px -9px 0;padding:12px 8px 8px">
+<div class="qat" style="background:@win@">다른 조건이라면 — 이런 행도 나옵니다</div>
+<div class="qpg" style="margin-top:0"><b>짐작 판정을 대신합니다</b>1곳 · 540 MB</div>
+{prev_row('EAB2', '@acchi@', 'build\\video-benchmark', '540 MB', 'CM-06 대신', tip='기본 규칙 CM-06(흔한 빌드 폴더 이름)의 짐작보다 산출물 조건이 앞섭니다 — 검토 A에서 후보 H로 바뀌고 처음부터 체크합니다')}
+<div class="qpg" style="margin-top:4px"><b>다른 규칙이 먼저입니다</b>1곳 · 12 MB</div>
+{prev_row('EAB3', '@fg2@', 'demo\\out', '12 MB', 'US-1 먼저', dim=True, tip='목록에서 위에 있는 조건 US-1(Ninja 출력)이 먼저 잡았습니다')}
+</div>
 <div style="flex:1"></div>
 <div class="qhint" style="display:flex;gap:6px;align-items:flex-start">{ci('EA74', 14, '@fg2@', 'margin-top:1px')}<span>칠 때마다 다시 셉니다. 저장하기 전에는 판정이 바뀌지 않습니다.</span></div>
 </section>
@@ -248,7 +264,7 @@ def exclusions_tab():
 <div role="listbox" aria-label="예외 폴더" style="display:flex;flex-direction:column;gap:2px">
 {items}
 </div>
-<div class="qlf" role="status">예외 3개 · 켜짐 2개</div>
+<div class="qlf" role="status" title="같은 곳에 여러 예외가 맞으면 목록에서 위에 있는 켜진 예외가 판정 근거에 보입니다">예외 3개 · 켜짐 2개</div>
 </div>
 
 <!-- 편집 폼 -->
@@ -288,7 +304,7 @@ def exclusions_tab():
 </div>
 <div class="qhint" style="margin-top:8px">지우는 양은 102 MB 줄어듭니다. 체크는 그대로 남습니다.</div>
 <div style="flex:1"></div>
-<div class="qhint" style="display:flex;gap:6px;align-items:flex-start">{ci('EA74', 14, '@fg2@', 'margin-top:1px')}<span>줄을 누르면 크기 지도에서 그 폴더를 가리킵니다(저장한 뒤).</span></div>
+<div class="qhint" style="display:flex;gap:6px;align-items:flex-start">{ci('EA74', 14, '@fg2@', 'margin-top:1px')}<span>줄을 누르면 대화상자를 닫고 크기 지도에서 그 폴더를 선택합니다.</span></div>
 </section>
 </div>'''
 
@@ -298,7 +314,7 @@ BUILTIN = [
     (True, 'CM-01', 'CMake 빌드 트리', '빌드 트리', 'C', 'R1', '5곳 · 11.9 GB', 'CMakeCache.txt와 CMakeFiles/가 있고 캐시의 위치·소스 루트가 실제와 맞는 폴더'),
     (True, 'CM-02', '고아 빌드 트리', '빌드 트리', 'H', 'R3', '없음', 'CMAKE_HOME_DIRECTORY의 소스 루트가 없어 다시 빌드할 수 없는 빌드 트리'),
     (True, 'CM-03', '복사·이동된 빌드 트리', '빌드 트리', 'M', 'R1', '없음', 'CMAKE_CACHEFILE_DIR이 실제 위치와 달라 CMake가 다시 쓰지 않는 빌드 트리'),
-    (True, 'CM-04', '인소스 빌드', '빌드 트리', 'P', 'R1', '없음', '소스 폴더 안에서 구성한 빌드 — 통째로 지우면 소스가 사라지므로 보호합니다'),
+    (None, 'CM-04', '인소스 빌드', '빌드 트리', 'P', 'R1', '없음', '소스 폴더 안에서 구성한 빌드 — 통째로 지우면 소스가 사라지므로 보호합니다'),
     (True, 'CM-06', '흔한 빌드 폴더 이름', '컨테이너', 'A', 'R3', '2곳 · 1.3 GB', 'build·out 같은 이름의 마커 없는 폴더 아래 — 이름만으로는 알 수 없어 검토로 둡니다'),
     (True, 'CM-07', '설치 위치', '설치 산출물', 'M', 'R1', '없음', '빌드 트리의 CMAKE_INSTALL_PREFIX가 가리키는 작업 영역 안 폴더'),
     (True, 'CM-11', 'FetchContent 의존성', '의존성 캐시', 'C', 'R2', '5곳 · 1.1 GB', '빌드 트리 안 _deps/ — 네트워크에서 다시 받습니다'),
@@ -316,12 +332,16 @@ BUILTIN = [
     (None, 'PR-07', '소스 루트', '소스', 'P', '—', '1곳', '열린 작업 영역 루트와 각 빌드 트리의 소스 루트'),
 ]
 
+# 산출물 조건이 이기는 기본 판정이다(user_rule_overrides_builtin).
+GUESS = ('CM-06', 'CM-07')
+
 GRADE_COLOR = {'C': '@gradec@', 'H': '@warn@', 'M': '@fg2@', 'A': '@fg2@', 'P': '@fg2@'}
 
 
 def builtin_row(on, ident, name, category, grade, cost, hits, summary, selected=False):
+    plain = name
     if on is None:
-        toggle = f'<i class="ci" style="font-size:14px;color:@fg2@" role="img" aria-label="{ident} 항상 켜짐" title="보호 규칙은 끌 수 없습니다">&#xEA75;</i>'
+        toggle = f'<i class="ci" style="font-size:14px;color:@fg2@" role="img" aria-label="{ident} 항상 켜짐" title="{LOCK_TIP}">&#xEA75;</i>'
         cls = 'qtb'
     else:
         toggle = switch(on, f'{ident} {name} 켜짐')
@@ -331,7 +351,10 @@ def builtin_row(on, ident, name, category, grade, cost, hits, summary, selected=
     cost_color = '@warn@' if cost == 'R2' and on else '@fg2@'
     grade_color = '@fg2@' if on is False else GRADE_COLOR[grade]
     hits_style = ' style="color:@fg2@"' if hits in ('없음', '꺼짐') else ''
-    return f'''<div class="{cls}" role="row" aria-selected="{"true" if selected else "false"}" title="{ident} {name} — {summary}">
+    # 짐작 판정(user_rule_overrides_builtin이 참인 규칙)은 이름 뒤에 배지를 단다. 끈 행에서는 다른 글과 같이 보조 색이다.
+    if ident in GUESS:
+        name = f'{name} <span class="qbd" style="margin-left:4px;vertical-align:1px" title="{GUESS_TIP}">짐작</span>'
+    return f'''<div class="{cls}" role="row" aria-selected="{"true" if selected else "false"}" title="{ident} {plain} — {summary}">
 <span>{toggle}</span><span class="qid">{ident}</span><span>{name}</span><span class="qds">{category}</span><span class="qg" style="color:{grade_color}">{grade}</span><span class="qg" style="color:{cost_color}">{cost}</span><span{hits_style}>{hits}</span><span class="qds">{summary}</span>
 </div>'''
 
@@ -357,6 +380,28 @@ def builtin_tab():
 </div>'''
 
 
+def exclusions_note():
+    """예외 폴더 보드 아래 주석이다. 조건 탭과 달리 순서 단추를 두지 않는 까닭을 적는다."""
+    return '''<!-- 주석: 예외 목록에는 순서 단추가 없다 -->
+<div class="qnote" style="left:100px;top:718px">예외 목록에는 "위로·아래로"가 없습니다 — 어느 예외가 맞아도 결과는 보호(P)로 같습니다. 여럿이 맞으면 위에 있는 켜진 예외가 판정 근거에 보입니다</div>'''
+
+
+def builtin_note():
+    """기본 규칙 보드 아래 주석 띠다. 화면에서는 올리면 뜨는 설명(툴팁) 글이다."""
+    def tip(label, text, width):
+        return f'''<div style="{width};min-width:0;display:flex;flex-direction:column;gap:3px">
+<div class="qlab" style="font-size:11px;line-height:16px">{label}</div>
+<div role="tooltip" style="background:@tipbg@;border:1px solid @tipbd@;border-radius:2px;padding:3px 8px;font-size:11px;line-height:16px">{text}</div>
+</div>'''
+    return f'''<!-- 주석: 설명(툴팁) 글. 우선순위 줄의 설명은 세 탭이 같다 -->
+<div class="qann" style="left:100px;top:710px;width:1080px;height:82px;display:flex;gap:16px;align-items:flex-start;padding-top:12px">
+<div class="qat">올리면 뜨는 설명 — 우선순위 줄 · 자물쇠 · "짐작" 배지</div>
+{tip('우선순위 줄(세 탭 공통)', PRIORITY_TIP, 'flex:1')}
+{tip('자물쇠 — PR-01·02·05·07, CM-04', LOCK_TIP, 'width:182px;flex:none')}
+{tip('"짐작" 배지 — CM-06 · CM-07', GUESS_TIP, 'width:262px;flex:none')}
+</div>'''
+
+
 def board(name, title, tab, tab_body, foot, extra=''):
     body = backdrop() + f'''
 <!-- 규칙·예외 관리 대화상자: 1080×652 -->
@@ -376,8 +421,8 @@ if __name__ == '__main__':
               footer('저장하지 않은 변경 1개 — 저장하면 다시 판정합니다. 다시 스캔하지 않습니다.'), error_note())
     if 'RulesExclusions' in which:
         board('RulesExclusions', '규칙·예외 관리 — 예외 폴더', 'exclusions', exclusions_tab(),
-              footer('바꾼 내용이 없습니다.', dirty=False))
+              footer('바꾼 내용이 없습니다.', dirty=False), exclusions_note())
     if 'RulesBuiltin' in which:
         board('RulesBuiltin', '규칙·예외 관리 — 기본 규칙', 'builtin', builtin_tab(),
-              footer('바꾼 내용이 없습니다. 보호 규칙(PR)은 끌 수 없습니다.', dirty=False))
+              footer('바꾼 내용이 없습니다. ' + LOCK_TIP + '.', dirty=False), builtin_note())
     print('ok')

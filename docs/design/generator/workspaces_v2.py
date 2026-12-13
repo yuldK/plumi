@@ -351,7 +351,7 @@ def body():
 {ci('EACE', 14, '@fg2@')}<span>S: 남은 공간</span> <b>41.2 GB</b>
 <i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:@inbg@;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:@warn@"></i></i>
 </div>
-<button style="height:28px;border:0;border-radius:3px;background:@errsoft@;color:@err@;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 11개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)">{ci('EA81', 14)}휴지통으로 이동…</button>
+<button style="height:28px;border:0;border-radius:3px;background:@errsoft@;color:@errfg@;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 11개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)">{ci('EA81', 14)}휴지통으로 이동…</button>
 </div>
 </div>'''
 

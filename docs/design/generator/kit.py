@@ -90,7 +90,7 @@ KIT_CSS = '''
 .qcb.on .ci{font-size:12px}
 .qcb.mx::after{content:"";width:8px;height:2px;background:@accfg@;border-radius:1px}
 .qbd{font-size:11px;line-height:16px;height:16px;padding:0 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;background:@inbg@;color:@fg2@;flex:none}
-.qbd.w{background:@warnsoft@;color:@warn@}
+.qbd.w{background:@warnsoft@;color:@warnfg@}
 .qbd.a{background:@acctint@;color:@note@}
 .qbd.c{background:@errsoft@;color:@errfg@}
 .qlab{color:@fg2@;white-space:nowrap}

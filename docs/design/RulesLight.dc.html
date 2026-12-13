@@ -122,7 +122,7 @@ body{margin:0}
 .qcb.on .ci{font-size:12px}
 .qcb.mx::after{content:"";width:8px;height:2px;background:#ffffff;border-radius:1px}
 .qbd{font-size:11px;line-height:16px;height:16px;padding:0 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;background:#1f1f1f14;color:#1f1f1fbf;flex:none}
-.qbd.w{background:#9a670024;color:#9a6700}
+.qbd.w{background:#9a670024;color:#855900}
 .qbd.a{background:#00544024;color:#005440}
 .qbd.c{background:#c0303a33;color:#a1262f}
 .qlab{color:#1f1f1fbf;white-space:nowrap}
@@ -798,11 +798,11 @@ body{margin:0}
 <!-- 오른쪽 패널: 420 -->
 <div style="width:420px;flex:none;background:#ffffff;display:flex;flex-direction:column;min-height:0">
 
-<!-- 상세 카드 -->
+<!-- 상세 카드: 기본 규칙이 마커 없이 짐작한 항목(CM-06 검토 A). 산출물 조건이 짐작보다 앞서므로 "산출물로 지정…"이 켜진다 -->
 <section aria-label="선택한 항목" style="padding:12px 14px;border-bottom:1px solid #1f1f1f1f;display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
 <div style="font-size:13px;font-weight:600;margin-right:2px">video-benchmark</div>
-<span class="bd" style="background:#9a670024;color:#9a6700" title="신뢰도 A — 직접 확인이 필요합니다">검토 A</span>
+<span class="bd" style="background:#9a670024;color:#855900" title="신뢰도 A — 직접 확인이 필요합니다">검토 A</span>
 <span class="bd" style="background:#1f1f1f14;color:#1f1f1fbf" title="재생성 비용 R3 — 다시 만들 수 있는지 모릅니다">비용 R3</span>
 <span class="bd" style="background:#1f1f1f14;color:#1f1f1fbf">빌드 폴더 하위</span>
 <div style="flex:1"></div>
@@ -824,10 +824,10 @@ body{margin:0}
 <div>CMakeCache.txt · CMakeFiles/ 없음</div>
 <div>다른 저장소 소속(wt-nodes) — 기본으로 체크하지 않습니다</div>
 </div>
-<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#1f1f1fbf"><i class="ci" style="font-size:14px;color:#9a6700;margin-top:1px" aria-hidden="true">&#xEA61;</i><span>지워도 되면 체크하고, 남길 폴더면 예외로 지정하세요.</span></div>
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#1f1f1fbf"><i class="ci" style="font-size:14px;color:#9a6700;margin-top:1px" aria-hidden="true">&#xEA61;</i><span>산출물이면 산출물로, 남길 폴더면 예외로 지정해 두세요.</span></div>
 <div style="display:flex;gap:6px">
 <button class="btn" title="이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)"><i class="ci" aria-hidden="true">&#xEB53;</i>예외로 지정…</button>
-<button class="btn off" disabled aria-disabled="true" title="산출물로 지정할 수 없습니다 — 기본 규칙 CM-06이 이미 판정했습니다"><i class="ci" aria-hidden="true">&#xEA60;</i>산출물로 지정…</button>
+<button class="btn" title="이 폴더를 산출물로 판정하는 조건을 만듭니다 — CM-06의 짐작보다 조건이 앞섭니다 (Ctrl+M)"><i class="ci" aria-hidden="true">&#xEA60;</i>산출물로 지정…</button>
 <div style="flex:1"></div>
 <button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)"><i class="ci" aria-hidden="true">&#xEB81;</i>여기로 확대</button>
 </div>
@@ -953,7 +953,7 @@ body{margin:0}
 <i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEACE;</i><span>S: 남은 공간</span> <b>41.2 GB</b>
 <i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:#1f1f1f14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:#9a6700"></i></i>
 </div>
-<button style="height:28px;border:0;border-radius:3px;background:#c0303a33;color:#c0303a;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
+<button style="height:28px;border:0;border-radius:3px;background:#c0303a33;color:#a1262f;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
 </div>
 
 <!-- scrim: 모달 뒤를 덮는다. caption은 덮지 않는다 -->
@@ -967,9 +967,9 @@ body{margin:0}
 <div role="tablist" aria-label="규칙 종류" style="display:flex">
 <div class="qtab on" role="tab" aria-selected="true"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAB3;</i>산출물 조건<span class="qbd" title="조건 4개 · 1개 꺼짐">4</span></div>
 <div class="qtab" role="tab" aria-selected="false"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB53;</i>예외 폴더<span class="qbd" title="예외 3개">3</span></div>
-<div class="qtab" role="tab" aria-selected="false"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB29;</i>기본 규칙<span class="qbd w" title="기본 규칙 15개 가운데 1개를 껐습니다">1개 꺼짐</span></div>
+<div class="qtab" role="tab" aria-selected="false"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB29;</i>기본 규칙<span class="qbd w" title="끌 수 있는 기본 규칙 14개 가운데 1개를 껐습니다">1개 꺼짐</span></div>
 </div>
-<div class="qpri" role="note" aria-label="우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다" title="앞의 것이 뒤의 것을 이깁니다. 예외는 무엇보다 먼저이고, 산출물 조건은 다른 규칙이 판정하지 않은 곳만 잡습니다.">우선순위 <b class="">예외 폴더</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">보호 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">기본 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="me">산출물 조건</b> <i class="ci" style="font-size:14px;color:#1f1f1fbf;margin-left:2px" aria-hidden="true">&#xEA74;</i></div>
+<div class="qpri" role="note" aria-label="우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다" title="앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다.">우선순위 <b class="">예외 폴더</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">보호 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">기본 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="me">산출물 조건</b> <i class="ci" style="font-size:14px;color:#1f1f1fbf;margin-left:2px" aria-hidden="true">&#xEA74;</i></div>
 </div>
 <div class="qcols" role="tabpanel" aria-label="산출물 조건">
 
@@ -978,6 +978,9 @@ body{margin:0}
 <div class="qlt">
 <button class="qb" style="padding:0 10px" title="빈 조건을 더합니다 (Ctrl+N)"><i class="ci" aria-hidden="true">&#xEA60;</i>조건 추가</button>
 <div style="flex:1"></div>
+<!-- 순서가 뜻을 가진다: 여러 조건이 같은 곳에 맞으면 위에 있는 켜진 조건 하나를 쓴다 -->
+<button class="ib" aria-label="위로 옮기기" title="고른 조건을 위로 옮깁니다 (Alt+↑) — 같은 곳에 여러 조건이 맞으면 위에 있는 조건을 씁니다"><i class="ci" aria-hidden="true">&#xEAA1;</i></button>
+<button class="ib" aria-label="아래로 옮기기" title="고른 조건을 아래로 옮깁니다 (Alt+↓)"><i class="ci" aria-hidden="true">&#xEA9A;</i></button>
 <button class="ib" aria-label="조건 복제" title="고른 조건 복제 (Ctrl+D)"><i class="ci" aria-hidden="true">&#xEBCC;</i></button>
 <button class="ib" aria-label="조건 삭제" title="고른 조건 삭제 (Delete)"><i class="ci" aria-hidden="true">&#xEA81;</i></button>
 </div>
@@ -1011,7 +1014,7 @@ body{margin:0}
 </div>
 </div>
 </div>
-<div class="qlf" role="status">조건 4개 · 켜짐 3개</div>
+<div class="qlf" role="status" title="같은 곳에 여러 조건이 맞으면 목록에서 위에 있는 켜진 조건 하나를 씁니다">조건 4개 · 켜짐 3개 · 위에 있는 조건이 먼저</div>
 </div>
 
 <!-- 편집 폼 -->
@@ -1054,6 +1057,14 @@ body{margin:0}
 <div role="list" aria-label="다른 규칙이 먼저인 곳">
 <div class="qpr dim" role="listitem" title="기본 규칙 CM-01이 판정한 빌드 트리 안입니다. 그 후보에 이미 들어 있습니다"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEB12;</i><span class="qpp">build\vs2026\dist</span><span class="qps">22 MB</span><span class="qpt">CM-01 안</span></div>
 <div class="qpr dim" role="listitem" title="예외 EX-1이 보호합니다"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEA75;</i><span class="qpp">third_party\sdk\dist</span><span class="qps">18 MB</span><span class="qpt">예외 EX-1</span></div>
+</div>
+<!-- 주석: 이 조건(dist)에는 없는 두 경우의 행 모양. 실제 화면에서는 위 묶음들과 같은 자리에 선다 -->
+<div class="qann" role="note" style="position:relative;margin:26px -9px 0;padding:12px 8px 8px">
+<div class="qat" style="background:#f8f8f8">다른 조건이라면 — 이런 행도 나옵니다</div>
+<div class="qpg" style="margin-top:0"><b>짐작 판정을 대신합니다</b>1곳 · 540 MB</div>
+<div class="qpr" role="listitem" title="기본 규칙 CM-06(흔한 빌드 폴더 이름)의 짐작보다 산출물 조건이 앞섭니다 — 검토 A에서 후보 H로 바뀌고 처음부터 체크합니다"><i class="ci" style="font-size:14px;color:#007258;" aria-hidden="true">&#xEAB2;</i><span class="qpp">build\video-benchmark</span><span class="qps">540 MB</span><span class="qpt">CM-06 대신</span></div>
+<div class="qpg" style="margin-top:4px"><b>다른 규칙이 먼저입니다</b>1곳 · 12 MB</div>
+<div class="qpr dim" role="listitem" title="목록에서 위에 있는 조건 US-1(Ninja 출력)이 먼저 잡았습니다"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEAB3;</i><span class="qpp">demo\out</span><span class="qps">12 MB</span><span class="qpt">US-1 먼저</span></div>
 </div>
 <div style="flex:1"></div>
 <div class="qhint" style="display:flex;gap:6px;align-items:flex-start"><i class="ci" style="font-size:14px;color:#1f1f1fbf;margin-top:1px" aria-hidden="true">&#xEA74;</i><span>칠 때마다 다시 셉니다. 저장하기 전에는 판정이 바뀌지 않습니다.</span></div>

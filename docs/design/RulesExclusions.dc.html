@@ -798,7 +798,7 @@ body{margin:0}
 <!-- 오른쪽 패널: 420 -->
 <div style="width:420px;flex:none;background:#2d2d30;display:flex;flex-direction:column;min-height:0">
 
-<!-- 상세 카드 -->
+<!-- 상세 카드: 기본 규칙이 마커 없이 짐작한 항목(CM-06 검토 A). 산출물 조건이 짐작보다 앞서므로 "산출물로 지정…"이 켜진다 -->
 <section aria-label="선택한 항목" style="padding:12px 14px;border-bottom:1px solid #ffffff1f;display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
 <div style="font-size:13px;font-weight:600;margin-right:2px">video-benchmark</div>
@@ -824,10 +824,10 @@ body{margin:0}
 <div>CMakeCache.txt · CMakeFiles/ 없음</div>
 <div>다른 저장소 소속(wt-nodes) — 기본으로 체크하지 않습니다</div>
 </div>
-<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#ffffffbf"><i class="ci" style="font-size:14px;color:#dcaa2d;margin-top:1px" aria-hidden="true">&#xEA61;</i><span>지워도 되면 체크하고, 남길 폴더면 예외로 지정하세요.</span></div>
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#ffffffbf"><i class="ci" style="font-size:14px;color:#dcaa2d;margin-top:1px" aria-hidden="true">&#xEA61;</i><span>산출물이면 산출물로, 남길 폴더면 예외로 지정해 두세요.</span></div>
 <div style="display:flex;gap:6px">
 <button class="btn" title="이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)"><i class="ci" aria-hidden="true">&#xEB53;</i>예외로 지정…</button>
-<button class="btn off" disabled aria-disabled="true" title="산출물로 지정할 수 없습니다 — 기본 규칙 CM-06이 이미 판정했습니다"><i class="ci" aria-hidden="true">&#xEA60;</i>산출물로 지정…</button>
+<button class="btn" title="이 폴더를 산출물로 판정하는 조건을 만듭니다 — CM-06의 짐작보다 조건이 앞섭니다 (Ctrl+M)"><i class="ci" aria-hidden="true">&#xEA60;</i>산출물로 지정…</button>
 <div style="flex:1"></div>
 <button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)"><i class="ci" aria-hidden="true">&#xEB81;</i>여기로 확대</button>
 </div>
@@ -953,7 +953,7 @@ body{margin:0}
 <i class="ci" style="font-size:14px;color:#ffffffbf;" aria-hidden="true">&#xEACE;</i><span>S: 남은 공간</span> <b>41.2 GB</b>
 <i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:#ffffff14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:#dcaa2d"></i></i>
 </div>
-<button style="height:28px;border:0;border-radius:3px;background:#e06c7533;color:#e06c75;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
+<button style="height:28px;border:0;border-radius:3px;background:#e06c7533;color:#f1a7ad;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
 </div>
 
 <!-- scrim: 모달 뒤를 덮는다. caption은 덮지 않는다 -->
@@ -967,9 +967,9 @@ body{margin:0}
 <div role="tablist" aria-label="규칙 종류" style="display:flex">
 <div class="qtab" role="tab" aria-selected="false"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAB3;</i>산출물 조건<span class="qbd" title="조건 4개 · 1개 꺼짐">4</span></div>
 <div class="qtab on" role="tab" aria-selected="true"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB53;</i>예외 폴더<span class="qbd" title="예외 3개">3</span></div>
-<div class="qtab" role="tab" aria-selected="false"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB29;</i>기본 규칙<span class="qbd w" title="기본 규칙 15개 가운데 1개를 껐습니다">1개 꺼짐</span></div>
+<div class="qtab" role="tab" aria-selected="false"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB29;</i>기본 규칙<span class="qbd w" title="끌 수 있는 기본 규칙 14개 가운데 1개를 껐습니다">1개 꺼짐</span></div>
 </div>
-<div class="qpri" role="note" aria-label="우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다" title="앞의 것이 뒤의 것을 이깁니다. 예외는 무엇보다 먼저이고, 산출물 조건은 다른 규칙이 판정하지 않은 곳만 잡습니다.">우선순위 <b class="me">예외 폴더</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">보호 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">기본 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">산출물 조건</b> <i class="ci" style="font-size:14px;color:#ffffffbf;margin-left:2px" aria-hidden="true">&#xEA74;</i></div>
+<div class="qpri" role="note" aria-label="우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다" title="앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다.">우선순위 <b class="me">예외 폴더</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">보호 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">기본 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">산출물 조건</b> <i class="ci" style="font-size:14px;color:#ffffffbf;margin-left:2px" aria-hidden="true">&#xEA74;</i></div>
 </div>
 <div class="qcols" role="tabpanel" aria-label="예외 폴더">
 
@@ -1007,7 +1007,7 @@ body{margin:0}
 </div>
 </div>
 </div>
-<div class="qlf" role="status">예외 3개 · 켜짐 2개</div>
+<div class="qlf" role="status" title="같은 곳에 여러 예외가 맞으면 목록에서 위에 있는 켜진 예외가 판정 근거에 보입니다">예외 3개 · 켜짐 2개</div>
 </div>
 
 <!-- 편집 폼 -->
@@ -1050,7 +1050,7 @@ body{margin:0}
 </div>
 <div class="qhint" style="margin-top:8px">지우는 양은 102 MB 줄어듭니다. 체크는 그대로 남습니다.</div>
 <div style="flex:1"></div>
-<div class="qhint" style="display:flex;gap:6px;align-items:flex-start"><i class="ci" style="font-size:14px;color:#ffffffbf;margin-top:1px" aria-hidden="true">&#xEA74;</i><span>줄을 누르면 크기 지도에서 그 폴더를 가리킵니다(저장한 뒤).</span></div>
+<div class="qhint" style="display:flex;gap:6px;align-items:flex-start"><i class="ci" style="font-size:14px;color:#ffffffbf;margin-top:1px" aria-hidden="true">&#xEA74;</i><span>줄을 누르면 대화상자를 닫고 크기 지도에서 그 폴더를 선택합니다.</span></div>
 </section>
 </div>
 <div class="qft">
@@ -1060,7 +1060,8 @@ body{margin:0}
 <button class="qb pri off" disabled title="바꾼 내용이 없습니다" style="opacity:.45">저장</button>
 </div>
 </div>
-
+<!-- 주석: 예외 목록에는 순서 단추가 없다 -->
+<div class="qnote" style="left:100px;top:718px">예외 목록에는 "위로·아래로"가 없습니다 — 어느 예외가 맞아도 결과는 보호(P)로 같습니다. 여럿이 맞으면 위에 있는 켜진 예외가 판정 근거에 보입니다</div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>

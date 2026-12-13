@@ -356,11 +356,11 @@ def body():
 <!-- 오른쪽 패널: 420 -->
 <div style="width:420px;flex:none;background:@surf@;display:flex;flex-direction:column;min-height:0">
 
-<!-- 상세 카드 -->
+<!-- 상세 카드: 기본 규칙이 마커 없이 짐작한 항목(CM-06 검토 A). 산출물 조건이 짐작보다 앞서므로 "산출물로 지정…"이 켜진다 -->
 <section aria-label="선택한 항목" style="padding:12px 14px;border-bottom:1px solid @div@;display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
 <div style="font-size:13px;font-weight:600;margin-right:2px">video-benchmark</div>
-<span class="bd" style="background:@warnsoft@;color:@warn@" title="신뢰도 A — 직접 확인이 필요합니다">검토 A</span>
+<span class="bd" style="background:@warnsoft@;color:@warnfg@" title="신뢰도 A — 직접 확인이 필요합니다">검토 A</span>
 <span class="bd" style="background:@inbg@;color:@fg2@" title="재생성 비용 R3 — 다시 만들 수 있는지 모릅니다">비용 R3</span>
 <span class="bd" style="background:@inbg@;color:@fg2@">빌드 폴더 하위</span>
 <div style="flex:1"></div>
@@ -382,10 +382,10 @@ def body():
 <div>CMakeCache.txt · CMakeFiles/ 없음</div>
 <div>다른 저장소 소속(wt-nodes) — 기본으로 체크하지 않습니다</div>
 </div>
-<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:@fg2@">{ci('EA61', 14, '@warn@', 'margin-top:1px')}<span>지워도 되면 체크하고, 남길 폴더면 예외로 지정하세요.</span></div>
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:@fg2@">{ci('EA61', 14, '@warn@', 'margin-top:1px')}<span>산출물이면 산출물로, 남길 폴더면 예외로 지정해 두세요.</span></div>
 <div style="display:flex;gap:6px">
 <button class="btn" title="이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)">{ci('EB53')}예외로 지정…</button>
-<button class="btn off" disabled aria-disabled="true" title="산출물로 지정할 수 없습니다 — 기본 규칙 CM-06이 이미 판정했습니다">{ci('EA60')}산출물로 지정…</button>
+<button class="btn" title="이 폴더를 산출물로 판정하는 조건을 만듭니다 — CM-06의 짐작보다 조건이 앞섭니다 (Ctrl+M)">{ci('EA60')}산출물로 지정…</button>
 <div style="flex:1"></div>
 <button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)">{ci('EB81')}여기로 확대</button>
 </div>
@@ -428,7 +428,7 @@ def body():
 {ci('EACE', 14, '@fg2@')}<span>S: 남은 공간</span> <b>41.2 GB</b>
 <i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:@inbg@;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:@warn@"></i></i>
 </div>
-<button style="height:28px;border:0;border-radius:3px;background:@errsoft@;color:@err@;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)">{ci('EA81', 14)}휴지통으로 이동…</button>
+<button style="height:28px;border:0;border-radius:3px;background:@errsoft@;color:@errfg@;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)">{ci('EA81', 14)}휴지통으로 이동…</button>
 </div>
 </div>'''
 

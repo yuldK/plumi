@@ -19,6 +19,8 @@ CSS = main_v2.CSS + KIT_CSS + '''
 .qpv span{color:@fg2@;font-size:11px}
 .qinfo{display:flex;gap:8px;align-items:flex-start;border-radius:4px;border:1px solid @div@;background:@warnsoft@;padding:8px 10px}
 .qinfo b{font-weight:600;display:block;line-height:18px}
+.qcmd{display:grid;grid-template-columns:78px 34px minmax(0,1fr);column-gap:6px;align-items:start}
+.qcmd>.qbd{justify-self:start}
 '''
 
 
@@ -89,7 +91,7 @@ def notes():
 <div class="qnote" style="left:156px;top:58px">우클릭 ▸ 같은 이름 모두 산출물로… — 처음부터 "같은 이름 모두"로 열립니다</div>
 <div class="qnote" style="left:656px;top:58px">우클릭 ▸ 예외로 지정… (Ctrl+E) — 실제로는 한 번에 하나만 뜹니다</div>
 
-<!-- 주석: 직접 입력을 골랐을 때와 꺼진 명령 -->
+<!-- 주석: 직접 입력을 골랐을 때, 명령이 켜지는 곳과 꺼지는 곳 -->
 <div class="qann" style="left:156px;top:668px;width:468px;height:104px">
 <div class="qat">"직접 입력"을 골랐을 때 — 맞출 것과 패턴이 켜지고, 오류는 칸 아래 한 줄</div>
 <label class="qopt">{radio(True, '직접 입력')}<span>직접 입력</span></label>
@@ -97,10 +99,12 @@ def notes():
 <div class="qerr" role="alert" style="margin:2px 0 0 140px">이름에는 \\ 를 쓸 수 없습니다</div>
 <div class="qhint" style="position:absolute;right:14px;top:12px">"조건 만들기" 꺼짐</div>
 </div>
-<div class="qann" style="left:656px;top:668px;width:468px;height:104px;display:flex;flex-direction:column;gap:6px">
-<div class="qat">명령이 꺼지는 곳 — 메뉴 항목은 흐리게, 상세 카드 단추는 툴팁으로 이유를 말합니다</div>
-<div style="display:flex;align-items:center;gap:8px;margin-top:2px"><span class="qbd">산출물로 지정</span><span class="qhint">기본 규칙이 이미 판정한 폴더 · 보호(P) · 작업 영역 루트 · 여러 개 선택</span></div>
-<div style="display:flex;align-items:center;gap:8px"><span class="qbd">예외로 지정</span><span class="qhint">이미 보호(PR-*·EX-*) · 작업 영역 루트 · 여러 개 선택</span></div>
+<!-- 켜고 끄는 기준은 등급이 아니라 규칙이다(user_rule_overrides_builtin): 짐작 판정 CM-06·CM-07에서는 켜지고, 확인한 판정에서는 꺼진다 -->
+<div class="qann" style="left:656px;top:638px;width:468px;height:134px;display:flex;flex-direction:column;gap:5px">
+<div class="qat">명령이 켜지는 곳·꺼지는 곳 — 메뉴 항목은 흐리게, 단추는 툴팁으로 이유를 말합니다</div>
+<div class="qcmd" style="margin-top:2px"><span class="qbd">산출물로 지정</span><span class="qbd a">켜짐</span><span class="qhint">판정 없는 폴더 · 기본 규칙이 짐작만 한 곳(CM-06·CM-07)</span></div>
+<div class="qcmd"><span></span><span class="qbd">꺼짐</span><span class="qhint">확인한 기본 판정(CM-01~03·11·12, VS, OT — 등급과 상관없이) · 보호(P) · 조건이 이미 잡은 곳 · 작업 영역 루트 · 여러 개 선택</span></div>
+<div class="qcmd"><span class="qbd">예외로 지정</span><span class="qbd">꺼짐</span><span class="qhint">이미 보호(PR-*·EX-*) · 작업 영역 루트 · 여러 개 선택</span></div>
 <div role="tooltip" style="align-self:flex-start;margin-top:2px;background:@tipbg@;border:1px solid @tipbd@;border-radius:2px;padding:3px 8px;font-size:11px;line-height:16px;white-space:nowrap;box-shadow:0 4px 12px @shadow@">산출물로 지정할 수 없습니다 — 기본 규칙 CM-01이 이미 판정했습니다</div>
 </div>'''
 

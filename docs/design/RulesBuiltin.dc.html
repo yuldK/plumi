@@ -798,7 +798,7 @@ body{margin:0}
 <!-- 오른쪽 패널: 420 -->
 <div style="width:420px;flex:none;background:#2d2d30;display:flex;flex-direction:column;min-height:0">
 
-<!-- 상세 카드 -->
+<!-- 상세 카드: 기본 규칙이 마커 없이 짐작한 항목(CM-06 검토 A). 산출물 조건이 짐작보다 앞서므로 "산출물로 지정…"이 켜진다 -->
 <section aria-label="선택한 항목" style="padding:12px 14px;border-bottom:1px solid #ffffff1f;display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
 <div style="font-size:13px;font-weight:600;margin-right:2px">video-benchmark</div>
@@ -824,10 +824,10 @@ body{margin:0}
 <div>CMakeCache.txt · CMakeFiles/ 없음</div>
 <div>다른 저장소 소속(wt-nodes) — 기본으로 체크하지 않습니다</div>
 </div>
-<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#ffffffbf"><i class="ci" style="font-size:14px;color:#dcaa2d;margin-top:1px" aria-hidden="true">&#xEA61;</i><span>지워도 되면 체크하고, 남길 폴더면 예외로 지정하세요.</span></div>
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#ffffffbf"><i class="ci" style="font-size:14px;color:#dcaa2d;margin-top:1px" aria-hidden="true">&#xEA61;</i><span>산출물이면 산출물로, 남길 폴더면 예외로 지정해 두세요.</span></div>
 <div style="display:flex;gap:6px">
 <button class="btn" title="이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)"><i class="ci" aria-hidden="true">&#xEB53;</i>예외로 지정…</button>
-<button class="btn off" disabled aria-disabled="true" title="산출물로 지정할 수 없습니다 — 기본 규칙 CM-06이 이미 판정했습니다"><i class="ci" aria-hidden="true">&#xEA60;</i>산출물로 지정…</button>
+<button class="btn" title="이 폴더를 산출물로 판정하는 조건을 만듭니다 — CM-06의 짐작보다 조건이 앞섭니다 (Ctrl+M)"><i class="ci" aria-hidden="true">&#xEA60;</i>산출물로 지정…</button>
 <div style="flex:1"></div>
 <button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)"><i class="ci" aria-hidden="true">&#xEB81;</i>여기로 확대</button>
 </div>
@@ -953,7 +953,7 @@ body{margin:0}
 <i class="ci" style="font-size:14px;color:#ffffffbf;" aria-hidden="true">&#xEACE;</i><span>S: 남은 공간</span> <b>41.2 GB</b>
 <i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:#ffffff14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:#dcaa2d"></i></i>
 </div>
-<button style="height:28px;border:0;border-radius:3px;background:#e06c7533;color:#e06c75;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
+<button style="height:28px;border:0;border-radius:3px;background:#e06c7533;color:#f1a7ad;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
 </div>
 
 <!-- scrim: 모달 뒤를 덮는다. caption은 덮지 않는다 -->
@@ -967,9 +967,9 @@ body{margin:0}
 <div role="tablist" aria-label="규칙 종류" style="display:flex">
 <div class="qtab" role="tab" aria-selected="false"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAB3;</i>산출물 조건<span class="qbd" title="조건 4개 · 1개 꺼짐">4</span></div>
 <div class="qtab" role="tab" aria-selected="false"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB53;</i>예외 폴더<span class="qbd" title="예외 3개">3</span></div>
-<div class="qtab on" role="tab" aria-selected="true"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB29;</i>기본 규칙<span class="qbd w" title="기본 규칙 15개 가운데 1개를 껐습니다">1개 꺼짐</span></div>
+<div class="qtab on" role="tab" aria-selected="true"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB29;</i>기본 규칙<span class="qbd w" title="끌 수 있는 기본 규칙 14개 가운데 1개를 껐습니다">1개 꺼짐</span></div>
 </div>
-<div class="qpri" role="note" aria-label="우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다" title="앞의 것이 뒤의 것을 이깁니다. 예외는 무엇보다 먼저이고, 산출물 조건은 다른 규칙이 판정하지 않은 곳만 잡습니다.">우선순위 <b class="">예외 폴더</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">보호 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="me">기본 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">산출물 조건</b> <i class="ci" style="font-size:14px;color:#ffffffbf;margin-left:2px" aria-hidden="true">&#xEA74;</i></div>
+<div class="qpri" role="note" aria-label="우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다" title="앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다.">우선순위 <b class="">예외 폴더</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">보호 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="me">기본 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b class="">산출물 조건</b> <i class="ci" style="font-size:14px;color:#ffffffbf;margin-left:2px" aria-hidden="true">&#xEA74;</i></div>
 </div>
 <div role="tabpanel" aria-label="기본 규칙" style="flex:1;min-height:0;display:flex;flex-direction:column">
 
@@ -995,13 +995,13 @@ body{margin:0}
 <span><span class="qsw on" role="switch" aria-checked="true" aria-label="CM-03 복사·이동된 빌드 트리 켜짐"></span></span><span class="qid">CM-03</span><span>복사·이동된 빌드 트리</span><span class="qds">빌드 트리</span><span class="qg" style="color:#ffffffbf">M</span><span class="qg" style="color:#ffffffbf">R1</span><span style="color:#ffffffbf">없음</span><span class="qds">CMAKE_CACHEFILE_DIR이 실제 위치와 달라 CMake가 다시 쓰지 않는 빌드 트리</span>
 </div>
 <div class="qtb" role="row" aria-selected="false" title="CM-04 인소스 빌드 — 소스 폴더 안에서 구성한 빌드 — 통째로 지우면 소스가 사라지므로 보호합니다">
-<span><span class="qsw on" role="switch" aria-checked="true" aria-label="CM-04 인소스 빌드 켜짐"></span></span><span class="qid">CM-04</span><span>인소스 빌드</span><span class="qds">빌드 트리</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">R1</span><span style="color:#ffffffbf">없음</span><span class="qds">소스 폴더 안에서 구성한 빌드 — 통째로 지우면 소스가 사라지므로 보호합니다</span>
+<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="CM-04 항상 켜짐" title="보호(P) 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">CM-04</span><span>인소스 빌드</span><span class="qds">빌드 트리</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">R1</span><span style="color:#ffffffbf">없음</span><span class="qds">소스 폴더 안에서 구성한 빌드 — 통째로 지우면 소스가 사라지므로 보호합니다</span>
 </div>
 <div class="qtb" role="row" aria-selected="false" title="CM-06 흔한 빌드 폴더 이름 — build·out 같은 이름의 마커 없는 폴더 아래 — 이름만으로는 알 수 없어 검토로 둡니다">
-<span><span class="qsw on" role="switch" aria-checked="true" aria-label="CM-06 흔한 빌드 폴더 이름 켜짐"></span></span><span class="qid">CM-06</span><span>흔한 빌드 폴더 이름</span><span class="qds">컨테이너</span><span class="qg" style="color:#ffffffbf">A</span><span class="qg" style="color:#ffffffbf">R3</span><span>2곳 · 1.3 GB</span><span class="qds">build·out 같은 이름의 마커 없는 폴더 아래 — 이름만으로는 알 수 없어 검토로 둡니다</span>
+<span><span class="qsw on" role="switch" aria-checked="true" aria-label="CM-06 흔한 빌드 폴더 이름 켜짐"></span></span><span class="qid">CM-06</span><span>흔한 빌드 폴더 이름 <span class="qbd" style="margin-left:4px;vertical-align:1px" title="마커 없이 이름·위치로 짐작한 판정입니다. 같은 곳에 맞는 산출물 조건이 있으면 조건이 앞섭니다.">짐작</span></span><span class="qds">컨테이너</span><span class="qg" style="color:#ffffffbf">A</span><span class="qg" style="color:#ffffffbf">R3</span><span>2곳 · 1.3 GB</span><span class="qds">build·out 같은 이름의 마커 없는 폴더 아래 — 이름만으로는 알 수 없어 검토로 둡니다</span>
 </div>
 <div class="qtb" role="row" aria-selected="false" title="CM-07 설치 위치 — 빌드 트리의 CMAKE_INSTALL_PREFIX가 가리키는 작업 영역 안 폴더">
-<span><span class="qsw on" role="switch" aria-checked="true" aria-label="CM-07 설치 위치 켜짐"></span></span><span class="qid">CM-07</span><span>설치 위치</span><span class="qds">설치 산출물</span><span class="qg" style="color:#ffffffbf">M</span><span class="qg" style="color:#ffffffbf">R1</span><span style="color:#ffffffbf">없음</span><span class="qds">빌드 트리의 CMAKE_INSTALL_PREFIX가 가리키는 작업 영역 안 폴더</span>
+<span><span class="qsw on" role="switch" aria-checked="true" aria-label="CM-07 설치 위치 켜짐"></span></span><span class="qid">CM-07</span><span>설치 위치 <span class="qbd" style="margin-left:4px;vertical-align:1px" title="마커 없이 이름·위치로 짐작한 판정입니다. 같은 곳에 맞는 산출물 조건이 있으면 조건이 앞섭니다.">짐작</span></span><span class="qds">설치 산출물</span><span class="qg" style="color:#ffffffbf">M</span><span class="qg" style="color:#ffffffbf">R1</span><span style="color:#ffffffbf">없음</span><span class="qds">빌드 트리의 CMAKE_INSTALL_PREFIX가 가리키는 작업 영역 안 폴더</span>
 </div>
 <div class="qtb" role="row" aria-selected="false" title="CM-11 FetchContent 의존성 — 빌드 트리 안 _deps/ — 네트워크에서 다시 받습니다">
 <span><span class="qsw on" role="switch" aria-checked="true" aria-label="CM-11 FetchContent 의존성 켜짐"></span></span><span class="qid">CM-11</span><span>FetchContent 의존성</span><span class="qds">의존성 캐시</span><span class="qg" style="color:#f1a7ad">C</span><span class="qg" style="color:#dcaa2d">R2</span><span>5곳 · 1.1 GB</span><span class="qds">빌드 트리 안 _deps/ — 네트워크에서 다시 받습니다</span>
@@ -1031,27 +1031,42 @@ body{margin:0}
 <span><span class="qsw" role="switch" aria-checked="false" aria-label="OT-09 Python 캐시 켜짐"></span></span><span class="qid">OT-09</span><span>Python 캐시</span><span class="qds">중간 산출물</span><span class="qg" style="color:#ffffffbf">H</span><span class="qg" style="color:#ffffffbf">R0</span><span style="color:#ffffffbf">꺼짐</span><span class="qds">__pycache__/ — 실행하면 저절로 다시 생깁니다</span>
 </div>
 <div class="qtb" role="row" aria-selected="false" title="PR-01 git 메타데이터 — .git과 그 안 — 절대 대상이 아닙니다">
-<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="PR-01 항상 켜짐" title="보호 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">PR-01</span><span>git 메타데이터</span><span class="qds">소스</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">—</span><span>1곳 · 1.6 GB</span><span class="qds">.git과 그 안 — 절대 대상이 아닙니다</span>
+<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="PR-01 항상 켜짐" title="보호(P) 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">PR-01</span><span>git 메타데이터</span><span class="qds">소스</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">—</span><span>1곳 · 1.6 GB</span><span class="qds">.git과 그 안 — 절대 대상이 아닙니다</span>
 </div>
 <div class="qtb" role="row" aria-selected="false" title="PR-02 중첩 저장소 경계 — 서브모듈·worktree·중첩 저장소 — 상위를 통째로 지우지 못하게 막습니다">
-<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="PR-02 항상 켜짐" title="보호 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">PR-02</span><span>중첩 저장소 경계</span><span class="qds">경계</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">—</span><span>3곳 · 7.4 GB</span><span class="qds">서브모듈·worktree·중첩 저장소 — 상위를 통째로 지우지 못하게 막습니다</span>
+<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="PR-02 항상 켜짐" title="보호(P) 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">PR-02</span><span>중첩 저장소 경계</span><span class="qds">경계</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">—</span><span>3곳 · 7.4 GB</span><span class="qds">서브모듈·worktree·중첩 저장소 — 상위를 통째로 지우지 못하게 막습니다</span>
 </div>
 <div class="qtb" role="row" aria-selected="false" title="PR-05 재분석 지점 — 정션·심볼릭 링크 — 따라가지 않고, 크기에 넣지 않고, 대상을 지우지 않습니다">
-<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="PR-05 항상 켜짐" title="보호 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">PR-05</span><span>재분석 지점</span><span class="qds">링크</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">—</span><span style="color:#ffffffbf">없음</span><span class="qds">정션·심볼릭 링크 — 따라가지 않고, 크기에 넣지 않고, 대상을 지우지 않습니다</span>
+<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="PR-05 항상 켜짐" title="보호(P) 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">PR-05</span><span>재분석 지점</span><span class="qds">링크</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">—</span><span style="color:#ffffffbf">없음</span><span class="qds">정션·심볼릭 링크 — 따라가지 않고, 크기에 넣지 않고, 대상을 지우지 않습니다</span>
 </div>
 <div class="qtb" role="row" aria-selected="false" title="PR-07 소스 루트 — 열린 작업 영역 루트와 각 빌드 트리의 소스 루트">
-<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="PR-07 항상 켜짐" title="보호 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">PR-07</span><span>소스 루트</span><span class="qds">소스</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">—</span><span>1곳</span><span class="qds">열린 작업 영역 루트와 각 빌드 트리의 소스 루트</span>
+<span><i class="ci" style="font-size:14px;color:#ffffffbf" role="img" aria-label="PR-07 항상 켜짐" title="보호(P) 규칙은 끌 수 없습니다">&#xEA75;</i></span><span class="qid">PR-07</span><span>소스 루트</span><span class="qds">소스</span><span class="qg" style="color:#ffffffbf">P</span><span class="qg" style="color:#ffffffbf">—</span><span>1곳</span><span class="qds">열린 작업 영역 루트와 각 빌드 트리의 소스 루트</span>
 </div>
 </div>
 </div>
 <div class="qft">
-<div style="display:flex;align-items:center;gap:6px;color:#ffffffbf;font-size:11px;min-width:0"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA74;</i><span>바꾼 내용이 없습니다. 보호 규칙(PR)은 끌 수 없습니다.</span></div>
+<div style="display:flex;align-items:center;gap:6px;color:#ffffffbf;font-size:11px;min-width:0"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA74;</i><span>바꾼 내용이 없습니다. 보호(P) 규칙은 끌 수 없습니다.</span></div>
 <div style="flex:1"></div>
 <button class="qb" title="바꾼 내용을 버리고 닫습니다 (Esc)">취소</button>
 <button class="qb pri off" disabled title="바꾼 내용이 없습니다" style="opacity:.45">저장</button>
 </div>
 </div>
-
+<!-- 주석: 설명(툴팁) 글. 우선순위 줄의 설명은 세 탭이 같다 -->
+<div class="qann" style="left:100px;top:710px;width:1080px;height:82px;display:flex;gap:16px;align-items:flex-start;padding-top:12px">
+<div class="qat">올리면 뜨는 설명 — 우선순위 줄 · 자물쇠 · "짐작" 배지</div>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+<div class="qlab" style="font-size:11px;line-height:16px">우선순위 줄(세 탭 공통)</div>
+<div role="tooltip" style="background:#252526;border:1px solid #5a5a5c;border-radius:2px;padding:3px 8px;font-size:11px;line-height:16px">앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다.</div>
+</div>
+<div style="width:182px;flex:none;min-width:0;display:flex;flex-direction:column;gap:3px">
+<div class="qlab" style="font-size:11px;line-height:16px">자물쇠 — PR-01·02·05·07, CM-04</div>
+<div role="tooltip" style="background:#252526;border:1px solid #5a5a5c;border-radius:2px;padding:3px 8px;font-size:11px;line-height:16px">보호(P) 규칙은 끌 수 없습니다</div>
+</div>
+<div style="width:262px;flex:none;min-width:0;display:flex;flex-direction:column;gap:3px">
+<div class="qlab" style="font-size:11px;line-height:16px">"짐작" 배지 — CM-06 · CM-07</div>
+<div role="tooltip" style="background:#252526;border:1px solid #5a5a5c;border-radius:2px;padding:3px 8px;font-size:11px;line-height:16px">마커 없이 이름·위치로 짐작한 판정입니다. 같은 곳에 맞는 산출물 조건이 있으면 조건이 앞섭니다.</div>
+</div>
+</div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>

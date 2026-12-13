@@ -178,7 +178,8 @@ def body():
         item('Visual Studio 출력', 'O', 'VS-07·08', kind='check', checked=True),
         item('Python 캐시', 'P', 'OT-09', kind='check'),
         item('규칙별로 켜고 끄기…', 'R', sep=True),
-        item('보호 규칙(PR)은 끌 수 없습니다', '', '', 'EA75', off=True, sep=True),
+        # 끌 수 없는 규칙은 카탈로그 등급이 P인 규칙(PR-01·02·05·07, CM-04)이다. 관리 화면의 자물쇠 설명과 같은 글이다.
+        item('보호(P) 규칙은 끌 수 없습니다', '', '', 'EA75', off=True, sep=True),
     ]
     help_items = [
         item('단축키', 'K', 'F1', 'EA65'),
@@ -237,6 +238,8 @@ def body():
 
     out.append(f'<div class="tab" style="left:404px;top:{row2 - 26}px" aria-hidden="true">규칙(R)</div>')
     out.append(menu(rule_items, '규칙', f'left:404px;top:{row2}px;width:282px'))
+    # 산출물로 지정 두 명령이 켜지는 곳이다(user_rule_overrides_builtin과 같은 기준). 보드는 MainV2의 선택(CM-06 검토 A)이라 켜져 있다.
+    out.append(f'<div class="cp" style="left:698px;top:{row2 + item_top(rule_items, 2) + 5}px"><b>산출물로 지정</b> — 판정 없는 폴더와<br>짐작 판정(CM-06·CM-07)에서 켜짐</div>')
     out.append(menu(builtin_items, '기본 규칙', f'left:682px;top:{788 - menu_height(builtin_items)}px;width:262px'))
     out.append(f'<div class="cp" style="left:698px;top:{788 - menu_height(builtin_items) - 20}px">묶음 단위로 켜고 끔 · 오른쪽은 규칙 ID</div>')
 

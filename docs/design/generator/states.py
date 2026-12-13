@@ -1,5 +1,7 @@
 # StatesV2 보드: 다른 보드가 한 상태만 보여서 빠진 상태를 한 장에 모은 문서용 보드다.
-# 스캔 중의 윗줄, 주의·오류 정보 막대, 상세 카드의 네 경우, 표의 거른 상태와 빈 상태, 알림(토스트).
+# 스캔 중의 윗줄, 주의·오류 정보 막대, 상세 카드의 다섯 경우, 표의 거른 상태와 빈 상태, 알림(토스트).
+# 자리가 빠듯하다(1280×800에 세 열). 윗줄은 TOP, 아래 세 열은 Y0에서 시작하고 카드 높이는 HEIGHT에 적어 두고 쌓는다.
+# 카드의 줄 수를 바꾸면 HEIGHT도 고친다(미리보기 PNG에서 잰 값이다).
 from kit import KIT_CSS, MONO, PAL, ci, shoot, write_board
 import main_v2
 from main_v2 import legend_chip, table_row
@@ -27,6 +29,26 @@ CSS = main_v2.CSS + KIT_CSS + '''
 .lg.dis,.lg.dis *{color:@fg3@}
 .spin{width:14px;height:14px;box-sizing:border-box;border-radius:7px;border:2px solid @inbd@;border-top-color:@acchi@;display:inline-block;flex:none}
 '''
+
+
+TOP = 8      # 윗줄 설명 글의 위쪽
+FRAME = 226  # 윗줄 두 틀의 높이
+Y0 = 260     # 아래 세 열의 첫 설명 글 위쪽
+CAP = 18     # 설명 글에서 카드까지
+GAP = 8      # 카드에서 다음 설명 글까지
+HEIGHT = {'none': 135, 'plain': 208, 'multi': 112, 'excluded': 201, 'user': 218, 'toast': 40, 'table': 168, 'empty': 112, 'blank': 156}
+
+
+def stack(names):
+    """한 열에 쌓는 카드들의 (설명 글 위쪽, 카드 위쪽)을 돌려준다."""
+    out = {}
+    top = Y0
+    for name in names:
+        out[name] = (top, top + CAP)
+        top += CAP + HEIGHT[name] + GAP
+    if top - GAP > 792:
+        raise SystemExit(f'StatesV2: 열이 넘친다 {names} {top - GAP}')
+    return out
 
 
 def info_bar(glyph, tone, title, message, action='', tip=''):
@@ -83,7 +105,7 @@ def scanning():
     chips = ''.join(
         legend_chip(cls, name, '—' if cls != 'o' else '', f'{name} — 스캔이 끝나면 크기가 보입니다').replace('class="lg"', 'class="lg dis" disabled aria-disabled="true"', 1)
         for cls, name in [('c', '확실'), ('h', '후보'), ('m', '검토'), ('d', '의존성'), ('p', '보호'), ('o', '기타')])
-    return f'''<div class="sfr" style="left:12px;top:32px;width:622px;height:226px">
+    return f'''<div class="sfr" style="left:12px;top:{TOP + CAP}px;width:622px;height:{FRAME}px">
 <div class="mbar"><div role="menubar" aria-label="메뉴 막대" style="display:flex;align-items:center">{menus}</div><div style="flex:1"></div>{tools}</div>
 <div class="nav">
 <button class="ib off" disabled aria-label="뒤로" title="뒤로 (Alt+←) — 스캔하는 중입니다">{ci('EA9B')}</button>
@@ -104,7 +126,7 @@ def scanning():
 
 
 def notices():
-    return f'''<div class="sfr" style="left:646px;top:32px;width:622px;height:226px;padding-bottom:4px">
+    return f'''<div class="sfr" style="left:646px;top:{TOP + CAP}px;width:622px;height:{FRAME}px;padding-bottom:4px">
 {info_bar('EA74', '@blue@', 'CMake 작업 영역이 아닙니다', '크기만 보고, 산출물은 마커가 있는 빌드 트리만 판정합니다.')}
 {info_bar('EA6C', '@warn@', '일부 폴더를 열지 못했습니다', '폴더 3개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다.', '목록 보기', '열지 못한 폴더와 이유를 봅니다')}
 {info_bar('EA6C', '@warn@', '고정 드라이브가 아닙니다', '휴지통을 쓸 수 없는 드라이브라 "휴지통으로 이동"을 껐습니다.')}
@@ -114,11 +136,14 @@ def notices():
 
 def cards():
     unchecked = '<label style="display:flex;align-items:center;gap:6px;color:@fg2@" title="휴지통으로 보낼 항목에 넣습니다 (Space)"><span class="cb" role="checkbox" aria-checked="false" aria-label="{} 체크"></span>체크</label>'
+    checked = '<label style="display:flex;align-items:center;gap:6px;color:@fg2@" title="휴지통으로 보낼 항목에서 뺍니다 (Space)"><span class="cb on" role="checkbox" aria-checked="true" aria-label="{} 체크">' + ci('EAB2') + '</span>체크</label>'
     mixed = '<label style="display:flex;align-items:center;gap:6px;color:@fg2@" title="고른 5개 모두에 적용합니다 (Space)"><span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="고른 항목 체크"></span>체크</label>'
     neutral = '<span class="bd" style="background:@inbg@;color:@fg2@">{}</span>'
+    left = stack(['none', 'plain', 'multi'])
+    mid = stack(['excluded', 'user', 'toast'])
     return f'''<!-- 상세 카드: 선택 없음 -->
-<div class="scp" style="left:12px;top:270px"><b>상세 카드 — 선택 없음</b> · 연 곳의 요약</div>
-<div class="spn" style="left:12px;top:290px;width:420px">
+<div class="scp" style="left:12px;top:{left['none'][0]}px"><b>상세 카드 — 선택 없음</b> · 연 곳의 요약</div>
+<div class="spn" style="left:12px;top:{left['none'][1]}px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 {card_head('luil', neutral.format('CMake 작업 영역') + neutral.format('git'))}
 {path_line('S:\\Lusain\\luil')}
@@ -127,9 +152,9 @@ def cards():
 </section>
 </div>
 
-<!-- 상세 카드: 판정 없는 폴더 — 산출물로 지정이 켜지는 자리 -->
-<div class="scp" style="left:12px;top:444px"><b>판정 없는 폴더(기타)</b> · "산출물로 지정…"이 켜지는 곳</div>
-<div class="spn" style="left:12px;top:464px;width:420px">
+<!-- 상세 카드: 판정 없는 폴더 — 산출물로 지정이 켜지는 자리. 기본 규칙이 짐작만 한 곳(CM-06·CM-07)에서도 켜진다(MainV2) -->
+<div class="scp" style="left:12px;top:{left['plain'][0]}px"><b>판정 없는 폴더(기타)</b> · "산출물로 지정…" 켜짐 — 짐작 판정(CM-06·CM-07)에서도 켜짐</div>
+<div class="spn" style="left:12px;top:{left['plain'][1]}px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 {card_head('dist', neutral.format('기타') + neutral.format('판정 없음'))}
 {path_line('S:\\Lusain\\luil\\tools\\packager\\dist')}
@@ -145,9 +170,19 @@ def cards():
 </section>
 </div>
 
+<!-- 상세 카드: 여러 행 선택 -->
+<div class="scp" style="left:12px;top:{left['multi'][0]}px"><b>여러 행 선택</b> · 합계와 세 상태 체크, 경로 복사만</div>
+<div class="spn" style="left:12px;top:{left['multi'][1]}px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+{card_head('5개 선택', neutral.format('2개 체크됨'), mixed)}
+{path_line('build\\vs2026 외 4개', '경로 5개 복사 (Ctrl+Shift+C)', reveal=False)}
+{numbers([('할당 크기', '9.4 GB'), ('체크한 크기', '6.8 GB'), ('파일', '48,210개'), ('폴더', '3,106개')])}
+</section>
+</div>
+
 <!-- 상세 카드: 예외로 보호한 폴더 — 체크 자리를 비우고, 고칠 길을 단추로 준다 -->
-<div class="scp" style="left:444px;top:270px"><b>보호 — 예외 폴더(EX-1)</b> · 체크 상자 없음, "예외 편집…"으로 되돌림</div>
-<div class="spn" style="left:444px;top:290px;width:420px">
+<div class="scp" style="left:444px;top:{mid['excluded'][0]}px"><b>보호 — 예외 폴더(EX-1)</b> · 체크 상자 없음, "예외 편집…"으로 되돌림</div>
+<div class="spn" style="left:444px;top:{mid['excluded'][1]}px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 {card_head('sdk', '<span class="bd" style="background:@inbg@;color:@fg2@">' + ci('EA75', 12) + '보호 P</span>' + neutral.format('예외 폴더'))}
 {path_line('S:\\Lusain\\luil\\third_party\\sdk')}
@@ -162,14 +197,28 @@ def cards():
 </section>
 </div>
 
-<!-- 상세 카드: 여러 행 선택 -->
-<div class="scp" style="left:444px;top:506px"><b>여러 행 선택</b> · 합계와 세 상태 체크, 경로 복사만</div>
-<div class="spn" style="left:444px;top:526px;width:420px">
+<!-- 상세 카드: 산출물 조건이 기본 규칙의 짐작(CM-06)을 이긴 폴더. 근거 둘째 줄에 자리를 내준 규칙이 남고,
+     "산출물로 지정…" 자리에는 그 조건을 여는 "조건 편집…"이 선다(예외 폴더의 "예외 편집…"과 같은 길) -->
+<div class="scp" style="left:444px;top:{mid['user'][0]}px"><b>산출물 조건이 짐작을 이긴 폴더(US-5)</b> · 근거에 자리를 내준 규칙, "조건 편집…"</div>
+<div class="spn" style="left:444px;top:{mid['user'][1]}px;width:420px">
 <section class="scard" aria-label="선택한 항목">
-{card_head('5개 선택', neutral.format('2개 체크됨'), mixed)}
-{path_line('build\\vs2026 외 4개', '경로 5개 복사 (Ctrl+Shift+C)', reveal=False)}
-{numbers([('할당 크기', '9.4 GB'), ('체크한 크기', '6.8 GB'), ('파일', '48,210개'), ('폴더', '3,106개')])}
+{card_head('video-benchmark', '<span class="bd" style="background:@warnsoft@;color:@warnfg@" title="후보 H — 산출물 조건이 정한 등급입니다">후보 H</span>' + '<span class="bd" style="background:@inbg@;color:@fg2@" title="재생성 비용 R1 — 다시 빌드하면 생깁니다">비용 R1</span>' + neutral.format('산출물 조건'), checked.format('video-benchmark'))}
+{path_line('S:\\Lusain\\luil\\build\\video-benchmark')}
+{numbers([('할당 크기', '540 MB'), ('논리 크기', '533 MB'), ('파일', '846개'), ('폴더', '58개')])}
+{evidence(['<span style="color:@warn@">US-5</span> 산출물 조건 · 벤치마크 출력 · 폴더 이름 = video-benchmark', '기본 규칙 CM-06(흔한 빌드 폴더 이름)의 짐작보다 산출물 조건이 앞섭니다'])}
+<div style="display:flex;gap:6px">
+<button class="btn" title="이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)">{ci('EB53')}예외로 지정…</button>
+<button class="btn" title="규칙·예외 관리에서 조건 US-5를 엽니다">{ci('EA73')}조건 편집…</button>
+<div style="flex:1"></div>
+<button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)">{ci('EB81')}여기로 확대</button>
+</div>
 </section>
+</div>
+
+<!-- 알림(토스트): 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64이고 동작이 없으면 글만 쓴다 -->
+<div class="scp" style="left:444px;top:{mid['toast'][0]}px"><b>알림(토스트)</b> · 40×420 · 동작 단추 폭 64, 없으면 글만 · 요약 막대 위 12</div>
+<div style="position:absolute;left:444px;top:{mid['toast'][1]}px;width:420px">
+{toast('EBA4', '@acchi@', '예외로 지정했습니다 — third_party\\skia-prep', '되돌리기', '예외 EX-4를 지우고 다시 판정합니다')}
 </div>'''
 
 
@@ -180,9 +229,10 @@ def tables():
         table_row(False, 'build\\wt-merge\\third_party\\skia-prep', '336 MB', 11, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08'),
         table_row(False, 'third_party\\skia-prep-archives', '170 MB', 5, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08'),
     ]).replace('grid-template', 'grid-template')
+    right = stack(['table', 'empty', 'blank'])
     return f'''<!-- 표: 검색과 분류로 거른 상태 -->
-<div class="scp" style="left:876px;top:270px"><b>표 — 거르는 중</b> · 배지 "맞는 수 / 전체", 지우기 단추, 켜진 거르기</div>
-<div class="spn" style="left:876px;top:290px;width:392px">
+<div class="scp" style="left:876px;top:{right['table'][0]}px"><b>표 — 거르는 중</b> · 배지 "맞는 수 / 전체", 지우기 단추, 켜진 거르기</div>
+<div class="spn" style="left:876px;top:{right['table'][1]}px;width:392px">
 <div style="display:flex;align-items:center;height:36px;flex:none;padding:0 8px 0 14px;gap:6px">
 <div style="font-weight:600">산출물 후보</div>
 <span class="bd" style="background:@inbg@;color:@fg2@;margin-right:4px" title="맞는 후보 4개 · 전체 12개">4 / 12</span>
@@ -205,34 +255,24 @@ def tables():
 </div>
 
 <!-- 표: 빈 상태 둘 -->
-<div class="scp" style="left:876px;top:468px"><b>표 — 맞는 항목 없음</b> · 검색·거르기로 0개</div>
-<div class="spn" style="left:876px;top:488px;width:392px;height:112px">
+<div class="scp" style="left:876px;top:{right['empty'][0]}px"><b>표 — 맞는 항목 없음</b> · 검색·거르기로 0개</div>
+<div class="spn" style="left:876px;top:{right['empty'][1]}px;width:392px;height:{HEIGHT['empty']}px">
 <div class="semp" role="status">{ci('EB4E')}<b>맞는 항목이 없습니다</b><span>"skai"와 맞는 후보가 없습니다. <a class="qlink" href="#" title="검색어와 분류 거르기를 모두 풉니다 (Esc)">거르기 풀기</a></span></div>
 </div>
-<div class="scp" style="left:876px;top:612px"><b>표 — 후보 없음</b> · 스캔은 끝났고 잡힌 것이 없을 때</div>
-<div class="spn" style="left:876px;top:632px;width:392px;height:156px">
+<div class="scp" style="left:876px;top:{right['blank'][0]}px"><b>표 — 후보 없음</b> · 스캔은 끝났고 잡힌 것이 없을 때</div>
+<div class="spn" style="left:876px;top:{right['blank'][1]}px;width:392px;height:{HEIGHT['blank']}px">
 <div class="semp" role="status">{ci('EBA4')}<b>산출물 후보가 없습니다</b><span>정리할 빌드 산출물을 찾지 못했습니다.<br>기본 규칙이 놓친 폴더가 있으면 조건으로 더해 두세요.</span>
 <button class="qb" style="margin-top:6px" title="규칙·예외 관리의 산출물 조건 탭에서 새 조건을 만듭니다">{ci('EA60', 14)}산출물 조건 추가…</button></div>
 </div>'''
 
 
-def toasts():
-    return f'''<!-- 알림(토스트): 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64 -->
-<div class="scp" style="left:444px;top:660px"><b>알림(토스트)</b> · 높이 40 · 폭 420 · 동작 단추 폭 64 · 요약 막대 위 12</div>
-<div style="position:absolute;left:444px;top:680px;width:420px;display:flex;flex-direction:column;gap:8px">
-{toast('EBA4', '@acchi@', '예외로 지정했습니다 — third_party\\skia-prep', '되돌리기', '예외 EX-4를 지우고 다시 판정합니다')}
-{toast('EA74', '@blue@', '경로 5개를 복사했습니다')}
-</div>'''
-
-
 def body():
     return f'''<div class="root">
-<div class="scp" style="left:12px;top:12px"><b>스캔 중(S1)</b> · 메뉴 막대 줄과 탐색 막대는 자리를 지킵니다. 다시 스캔 단추가 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다</div>
+<div class="scp" style="left:12px;top:{TOP}px"><b>스캔 중(S1)</b> · 메뉴 막대 줄과 탐색 막대는 자리를 지킵니다. 다시 스캔 단추가 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다</div>
 {scanning()}
-<div class="scp" style="left:646px;top:12px"><b>주의·오류(S6)</b> · 탐색 막대 아래 정보 막대. 닫을 수 있고, 다시 스캔하면 다시 판단합니다</div>
+<div class="scp" style="left:646px;top:{TOP}px"><b>주의·오류(S6)</b> · 탐색 막대 아래 정보 막대. 닫을 수 있고, 다시 스캔하면 다시 판단합니다</div>
 {notices()}
 {cards()}
-{toasts()}
 {tables()}
 </div>'''
 

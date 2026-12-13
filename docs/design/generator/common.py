@@ -27,7 +27,7 @@ DARK = {
     'hov': '#ffffff1a', 'prs': '#ffffff2d',
     'tipbg': '#252526', 'tipbd': '#5a5a5c', 'raised': '#38383c',
     'acc': '#009070', 'accfg': '#000000', 'accsel': '#91ddc22e', 'acctint': '#91ddc240', 'acchi': '#2ca483',
-    'warn': '#dcaa2d', 'warnsoft': '#dcaa2d2e', 'err': '#e06c75', 'errsoft': '#e06c7533', 'errfg': '#f1a7ad',
+    'warn': '#dcaa2d', 'warnsoft': '#dcaa2d2e', 'warnfg': '#dcaa2d', 'err': '#e06c75', 'errsoft': '#e06c7533', 'errfg': '#f1a7ad',
     'blue': '#6fa3d6', 'bluesoft': '#3f7ebb4d',
     'cbg': '#e06c7561', 'cbd': '#e06c75e6', 'c2bg': '#e06c753d', 'c2bd': '#e06c7580',
     'hbg': '#dcaa2d59', 'hbd': '#dcaa2d', 'h2bg': '#dcaa2d38', 'h2bd': '#dcaa2d8c',
@@ -46,7 +46,7 @@ LIGHT = {
     'hov': '#00000014', 'prs': '#00000024',
     'tipbg': '#ffffff', 'tipbd': '#c8c8c8', 'raised': '#f0f0f0',
     'acc': '#007258', 'accfg': '#ffffff', 'accsel': '#0054402e', 'acctint': '#00544024', 'acchi': '#007258',
-    'warn': '#9a6700', 'warnsoft': '#9a670024', 'err': '#c0303a', 'errsoft': '#c0303a33', 'errfg': '#a1262f',
+    'warn': '#9a6700', 'warnsoft': '#9a670024', 'warnfg': '#855900', 'err': '#c0303a', 'errsoft': '#c0303a33', 'errfg': '#a1262f',
     'blue': '#0062ab', 'bluesoft': '#0062ab24',
     'cbg': '#c0303a24', 'cbd': '#c0303a', 'c2bg': '#c0303a12', 'c2bd': '#c0303a8c',
     'hbg': '#9a670024', 'hbd': '#9a6700', 'h2bg': '#9a670012', 'h2bd': '#9a67008c',
@@ -58,6 +58,8 @@ LIGHT = {
     'dim': '#f8f8f8b8',
 }
 
+# warnfg·errfg는 옅은 주의·오류 바탕(warnsoft·errsoft) 위에 쓰는 글자색이다. 라이트의 warn(#9a6700)은 warnsoft 위에서 4.05:1,
+# err는 errsoft 위에서 다크 3.6:1·라이트 3.7:1이라 글자로 쓰지 않는다(읽어야 하는 글은 4.5:1 이상).
 _TOKEN = re.compile(r'@([a-z0-9]+)@')
 
 
