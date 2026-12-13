@@ -5,6 +5,7 @@
 #include <cwctype>
 #include <optional>
 #include <string_view>
+#include <unordered_set>
 
 namespace wsc {
     namespace {
@@ -263,7 +264,32 @@ namespace wsc {
             return from_root;
         }
 
-        [[nodiscard]] bool is_foreign_repository(const scan_result& result, const verdict& value)
+        // 폴더 열기(S8)에서 찾은 작업 영역 루트들이다. 각 루트는 연 폴더처럼 다룬다: 루트와 그 조상은 지울 수 없고,
+        // 루트 자신의 .git은 그 작업 영역의 저장소라 다른 저장소 소속을 셀 때 경계로 보지 않는다.
+        struct workspace_roots
+        {
+            std::unordered_set<node_index> roots {};
+            std::unordered_set<node_index> roots_and_ancestors {};
+        };
+
+        [[nodiscard]] workspace_roots collect_workspace_roots(const scan_result& result, const classification& classes)
+        {
+            workspace_roots output {};
+            for (const discovered_workspace& workspace : classes.workspaces)
+            {
+                if (workspace.node >= result.nodes.size())
+                    continue;
+                output.roots.insert(workspace.node);
+                for (node_index current { workspace.node }; current != no_node && current < result.nodes.size(); current = result.nodes[current].parent)
+                {
+                    if (!output.roots_and_ancestors.insert(current).second)
+                        break;
+                }
+            }
+            return output;
+        }
+
+        [[nodiscard]] bool is_foreign_repository(const scan_result& result, const verdict& value, const workspace_roots& workspaces)
         {
             // "다른 저장소의 경계"(PR-02 보호 근거)와 섞이지 않게 "소속"까지 맞춘다.
             constexpr std::u8string_view foreign_prefix { u8"다른 저장소 소속" };
@@ -277,7 +303,8 @@ namespace wsc {
             node_index current { result.nodes[value.node].parent };
             while (current != no_node
                 && current < result.nodes.size()
-                && current != 0)
+                && current != 0
+                && !workspaces.roots.contains(current))
             {
                 if (result.nodes[current].has(node_flag::has_git_marker))
                     return true;
@@ -298,6 +325,7 @@ namespace wsc {
                 return plan;
 
             const std::wstring root_key { path_key(result.root_path) };
+            const workspace_roots workspaces { collect_workspace_roots(result, classes) };
             std::vector<bool> seen_verdicts(classes.verdicts.size(), false);
             std::vector<pending_item> candidates {};
 
@@ -311,7 +339,8 @@ namespace wsc {
                 const verdict& value { classes.verdicts[position] };
                 if (value.unit == delete_unit_kind::none
                     || value.grade == confidence::protected_
-                    || value.node >= result.nodes.size())
+                    || value.node >= result.nodes.size()
+                    || workspaces.roots_and_ancestors.contains(value.node))
                     continue;
 
                 const std::wstring node_path { absolute_path_of(result, value.node) };
@@ -331,7 +360,8 @@ namespace wsc {
                 for (const node_index unit : units)
                 {
                     if (unit >= result.nodes.size()
-                        || is_blocked_node(result.nodes[unit]))
+                        || is_blocked_node(result.nodes[unit])
+                        || workspaces.roots_and_ancestors.contains(unit))
                         continue;
 
                     std::wstring path { absolute_path_of(result, unit) };
@@ -395,7 +425,7 @@ namespace wsc {
                 if (value.cost == regen_cost::r2_redownload
                     || value.contains_redownload)
                     ++plan.redownload_count;
-                if (is_foreign_repository(result, value))
+                if (is_foreign_repository(result, value, workspaces))
                     ++plan.foreign_repository_count;
             }
             return plan;

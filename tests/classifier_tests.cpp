@@ -1,3 +1,4 @@
+#include "classifier_test_tree.h"
 #include "test_support.h"
 
 #include "domain/artifact_model.h"
@@ -17,218 +18,7 @@
 
 namespace wsc {
     namespace {
-        // 손으로 짓는 가짜 스캔 트리다. 스캐너가 세우는 것과 같은 모양(자식 구간·크기 롤업·할당 크기
-        // 내림차순 정렬)을 만들어 분류기가 실제 결과와 같은 입력을 받게 한다.
-        class tree_builder
-        {
-        public:
-            explicit tree_builder(std::wstring root_path)
-            {
-                result_.root_path = std::move(root_path);
-                scan_node root {};
-                root.flags = node_flag::directory;
-                result_.nodes.push_back(std::move(root));
-                children_.emplace_back();
-            }
-
-            node_index directory(const node_index parent, const std::u8string_view name, const std::uint32_t flags = 0)
-            {
-                return add(parent, name, flags | node_flag::directory, 0);
-            }
-
-            node_index file(const node_index parent, const std::u8string_view name, const std::uint64_t bytes = 4096)
-            {
-                return add(parent, name, 0, bytes);
-            }
-
-            // 재분석 지점 폴더다. 스캐너처럼 크기 0, 자식 없음으로 둔다.
-            node_index link(const node_index parent, const std::u8string_view name)
-            {
-                return add(parent, name, node_flag::directory | node_flag::reparse_point, 0);
-            }
-
-            void set_flags(const node_index index, const std::uint32_t flags)
-            {
-                result_.nodes[index].flags |= flags;
-            }
-
-            [[nodiscard]] scan_result build()
-            {
-                roll_up(0);
-                result_.child_indices.clear();
-                for (std::size_t index { 0 }; index < result_.nodes.size(); ++index)
-                {
-                    std::vector<node_index> list { children_[index] };
-                    std::sort(list.begin(), list.end(), [&](const node_index a, const node_index b)
-                    {
-                        if (result_.nodes[a].allocated_bytes != result_.nodes[b].allocated_bytes)
-                            return result_.nodes[a].allocated_bytes > result_.nodes[b].allocated_bytes;
-                        return result_.nodes[a].name < result_.nodes[b].name;
-                    });
-                    result_.nodes[index].first_child = static_cast<std::uint32_t>(result_.child_indices.size());
-                    result_.nodes[index].child_count = static_cast<std::uint32_t>(list.size());
-                    result_.child_indices.insert(result_.child_indices.end(), list.begin(), list.end());
-                }
-                return result_;
-            }
-
-        private:
-            node_index add(const node_index parent, const std::u8string_view name, const std::uint32_t flags, const std::uint64_t bytes)
-            {
-                scan_node value {};
-                value.parent = parent;
-                value.name = std::u8string { name };
-                value.flags = flags;
-                value.logical_bytes = bytes;
-                value.allocated_bytes = bytes;
-                const auto index { static_cast<node_index>(result_.nodes.size()) };
-                result_.nodes.push_back(std::move(value));
-                children_.emplace_back();
-                children_[parent].push_back(index);
-                // 스캐너는 .git을 만나면 부모에 표식을 세운다.
-                if (name == u8".git")
-                    result_.nodes[parent].flags |= node_flag::has_git_marker;
-                return index;
-            }
-
-            void roll_up(const node_index index)
-            {
-                scan_node& value { result_.nodes[index] };
-                if (!value.is_directory())
-                    return;
-                std::uint64_t total { 0 };
-                for (const node_index child : children_[index])
-                {
-                    roll_up(child);
-                    const scan_node& child_node { result_.nodes[child] };
-                    total += child_node.allocated_bytes;
-                    if (child_node.has(node_flag::reparse_point)
-                        || child_node.has(node_flag::contains_reparse_point))
-                        result_.nodes[index].flags |= node_flag::contains_reparse_point;
-                    if (child_node.has(node_flag::has_git_marker)
-                        || child_node.has(node_flag::contains_git_marker))
-                        result_.nodes[index].flags |= node_flag::contains_git_marker;
-                }
-                result_.nodes[index].allocated_bytes = total;
-                result_.nodes[index].logical_bytes = total;
-            }
-
-            scan_result result_ {};
-            std::vector<std::vector<node_index>> children_ {};
-        };
-
-        // 경로 → 내용 표로 read_text_file을 흉내 낸다. 경로는 same_path로 찾아 대소문자·구분자 차이를 견딘다.
-        class fake_files
-        {
-        public:
-            void add(std::wstring path, std::string content)
-            {
-                files_.emplace_back(std::move(path), std::move(content));
-            }
-
-            [[nodiscard]] read_text_file reader() const
-            {
-                return [this](const std::wstring& path) -> std::optional<std::string>
-                {
-                    for (const auto& [stored_path, content] : files_)
-                    {
-                        if (same_path(stored_path, path))
-                            return content;
-                    }
-                    return std::nullopt;
-                };
-            }
-
-        private:
-            std::vector<std::pair<std::wstring, std::string>> files_ {};
-        };
-
-        [[nodiscard]] std::string make_cache(const std::string_view home, const std::string_view cache_directory)
-        {
-            std::string text {};
-            text += "# This is the CMakeCache file.\r\n";
-            text += "// Install path prefix\r\n";
-            text += "CMAKE_INSTALL_PREFIX:PATH=C:/ws/proj/bin\r\n\r\n";
-            text += "CMAKE_CACHEFILE_DIR:INTERNAL=";
-            text += cache_directory;
-            text += "\r\n";
-            text += "CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026\r\n";
-            text += "CMAKE_HOME_DIRECTORY:INTERNAL=";
-            text += home;
-            text += "\r\n";
-            return text;
-        }
-
-        constexpr std::uint32_t cmake_tree_flags { node_flag::has_cmake_cache | node_flag::has_cmake_files };
-
-        [[nodiscard]] const verdict* find_verdict(const classification& output, const node_index node)
-        {
-            for (const verdict& value : output.verdicts)
-            {
-                if (value.node == node)
-                    return &value;
-            }
-            return nullptr;
-        }
-
-        [[nodiscard]] bool has_evidence(const verdict& value, const std::u8string_view part)
-        {
-            return std::any_of(value.evidence.begin(), value.evidence.end(), [&](const std::u8string& line)
-            {
-                return line.find(part) != std::u8string::npos;
-            });
-        }
-
-        [[nodiscard]] bool contains(const std::vector<node_index>& list, const node_index value)
-        {
-            return std::find(list.begin(), list.end(), value) != list.end();
-        }
-
-        [[nodiscard]] bool is_ancestor_or_self(const scan_result& result, const node_index ancestor, node_index index)
-        {
-            for (; index != no_node; index = result.nodes[index].parent)
-            {
-                if (index == ancestor)
-                    return true;
-            }
-            return false;
-        }
-
-        // 모든 판정에 공통인 불변식이다: 표 순서, 노드 → 판정 색인, 카탈로그 문자열.
-        void check_invariants(const scan_result& result, const classification& output)
-        {
-            WSC_CHECK_EQ(result.nodes.size(), output.node_classes.size());
-            WSC_CHECK_EQ(result.nodes.size(), output.node_verdicts.size());
-            for (std::size_t position { 1 }; position < output.verdicts.size(); ++position)
-            {
-                WSC_CHECK(result.nodes[output.verdicts[position - 1].node].allocated_bytes
-                    >= result.nodes[output.verdicts[position].node].allocated_bytes
-                );
-            }
-            for (std::size_t index { 0 }; index < output.node_verdicts.size(); ++index)
-            {
-                const std::int32_t slot { output.node_verdicts[index] };
-                if (slot < 0)
-                {
-                    WSC_CHECK(output.node_classes[index] == display_class::other);
-                    continue;
-                }
-                WSC_CHECK(static_cast<std::size_t>(slot) < output.verdicts.size());
-                const verdict& value { output.verdicts[static_cast<std::size_t>(slot)] };
-                WSC_CHECK(is_ancestor_or_self(result, value.node, static_cast<node_index>(index)));
-                WSC_CHECK(output.node_classes[index] == display_class_of(value));
-            }
-            for (const verdict& value : output.verdicts)
-            {
-                const artifact_rule* const rule { find_rule(value.rule_id) };
-                WSC_CHECK(rule != nullptr);
-                if (rule != nullptr)
-                    WSC_CHECK(rule->id == value.rule_id);
-                WSC_CHECK(!value.evidence.empty());
-                if (value.grade == confidence::protected_)
-                    WSC_CHECK(!value.default_checked);
-            }
-        }
+        using namespace classifier_test;
 
         WSC_TEST("cmake_cache: 주석·빈 줄·CRLF·BOM·따옴표 키를 푼다")
         {
@@ -898,7 +688,7 @@ namespace wsc {
         WSC_TEST("카탈로그와 이름 함수")
         {
             constexpr std::u8string_view used_ids[] {
-                u8"CM-01", u8"CM-02", u8"CM-03", u8"CM-04", u8"CM-06", u8"CM-11", u8"CM-12"
+                u8"CM-01", u8"CM-02", u8"CM-03", u8"CM-04", u8"CM-06", u8"CM-07", u8"CM-11", u8"CM-12"
                 , u8"VS-03", u8"VS-04", u8"VS-07", u8"VS-08", u8"OT-08", u8"OT-09", u8"PR-01", u8"PR-02", u8"PR-05"
             };
             for (const std::u8string_view id : used_ids)
@@ -1087,6 +877,112 @@ namespace wsc {
                 WSC_CHECK(denied_verdict->unit == delete_unit_kind::none);
                 WSC_CHECK(!denied_verdict->default_checked);
             }
+        }
+
+        WSC_TEST("CM-07: 작업 영역 안의 설치 위치는 검토·기본 해제, 루트·소스·트리와 겹치거나 .git·CMakeLists.txt를 품으면 후보가 아니다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+            const node_index build { tree.directory(0, u8"build") };
+            const auto make_tree {
+                [&](const std::u8string_view name)
+                {
+                    const node_index index { tree.directory(build, name, cmake_tree_flags) };
+                    tree.file(index, u8"CMakeCache.txt", 50);
+                    tree.file(index, u8"x.obj", 1000);
+                    return index;
+                }
+            };
+            const node_index vs2026 { make_tree(u8"vs2026") };
+            make_tree(u8"rel");
+            make_tree(u8"dbg");
+            make_tree(u8"rootp");
+            make_tree(u8"gitp");
+            make_tree(u8"listp");
+            const node_index inner { make_tree(u8"inner") };
+            make_tree(u8"outside");
+            make_tree(u8"apps-build");
+
+            const node_index install { tree.directory(0, u8"install") };
+            tree.file(tree.directory(install, u8"bin"), u8"app.exe", 9000);
+            const node_index stage { tree.directory(build, u8"stage") };
+            tree.file(stage, u8"app.exe", 800);
+            const node_index inner_stage { tree.directory(inner, u8"stage") };
+            tree.file(inner_stage, u8"app.exe", 800);
+            const node_index vendor { tree.directory(0, u8"vendor") };
+            const node_index vendor_lib { tree.directory(vendor, u8"lib") };
+            tree.file(vendor_lib, u8".git", 40);
+            const node_index sdk { tree.directory(0, u8"sdk") };
+            const node_index sdk_part { tree.directory(sdk, u8"part", node_flag::has_cmake_lists) };
+            tree.file(sdk_part, u8"CMakeLists.txt", 100);
+            const node_index apps { tree.directory(0, u8"apps") };
+            const node_index core { tree.directory(apps, u8"core", node_flag::has_cmake_lists) };
+            tree.file(core, u8"CMakeLists.txt", 100);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            const auto add_cache {
+                [&](const std::string_view name, const std::string_view home, const std::string_view prefix)
+                {
+                    const std::string directory { "C:/ws/proj/build/" + std::string { name } };
+                    std::wstring path { L"C:\\ws\\proj\\build\\" };
+                    path.append(name.begin(), name.end());
+                    files.add(path + L"\\CMakeCache.txt", make_cache(home, directory, prefix));
+                }
+            };
+            add_cache("vs2026", "C:/ws/proj", "C:/ws/proj/install");
+            add_cache("rel", "C:/ws/proj", "c:\\WS\\proj\\install\\");
+            add_cache("dbg", "C:/ws/proj", "C:/ws/proj/build/stage");
+            add_cache("rootp", "C:/ws/proj", "C:/ws/proj");
+            add_cache("gitp", "C:/ws/proj", "C:/ws/proj/vendor");
+            add_cache("listp", "C:/ws/proj", "C:/ws/proj/sdk");
+            add_cache("inner", "C:/ws/proj", "C:/ws/proj/build/inner/stage");
+            add_cache("outside", "C:/ws/proj", "C:/Program Files/proj");
+            add_cache("apps-build", "C:/ws/proj/apps/core", "C:/ws/proj/apps");
+            const classification output { classify(result, {}, files.reader()) };
+            check_invariants(result, output);
+
+            const verdict* const value { find_verdict(output, install) };
+            WSC_CHECK(value != nullptr);
+            if (value != nullptr)
+            {
+                WSC_CHECK(value->rule_id == u8"CM-07");
+                WSC_CHECK(value->category == artifact_category::install_output);
+                WSC_CHECK(value->grade == confidence::medium);
+                WSC_CHECK(value->cost == regen_cost::r1_rebuild);
+                WSC_CHECK(value->unit == delete_unit_kind::whole);
+                WSC_CHECK(!value->default_checked);
+                WSC_CHECK(value->evidence.front().starts_with(u8"CMAKE_INSTALL_PREFIX = "));
+                WSC_CHECK(has_evidence(*value, u8"빌드 트리(build\\"));
+                WSC_CHECK(has_evidence(*value, u8"설치하는 빌드 트리가 2개"));
+                WSC_CHECK(display_class_of(*value) == display_class::review);
+            }
+            // 컨테이너(build) 바로 아래라도 설치 위치로 알면 A(CM-06)가 아니라 CM-07이다.
+            const verdict* const stage_verdict { find_verdict(output, stage) };
+            WSC_CHECK(stage_verdict != nullptr && stage_verdict->rule_id == u8"CM-07");
+            WSC_CHECK(find_verdict(output, inner_stage) == nullptr);
+            WSC_CHECK(find_verdict(output, 0) == nullptr);
+            WSC_CHECK(find_verdict(output, vendor) == nullptr);
+            WSC_CHECK(find_verdict(output, vendor_lib) != nullptr && find_verdict(output, vendor_lib)->rule_id == u8"PR-02");
+            WSC_CHECK(find_verdict(output, sdk) == nullptr);
+            WSC_CHECK(find_verdict(output, apps) == nullptr);
+            WSC_CHECK(find_verdict(output, core) != nullptr && find_verdict(output, core)->rule_id == u8"PR-07");
+            const verdict* const tree_verdict { find_verdict(output, vs2026) };
+            WSC_CHECK(tree_verdict != nullptr && tree_verdict->rule_id == u8"CM-01" && tree_verdict->default_checked);
+
+            classify_options medium {};
+            medium.check_medium_by_default = true;
+            const classification checked { classify(result, medium, files.reader()) };
+            WSC_CHECK(find_verdict(checked, install) != nullptr && find_verdict(checked, install)->default_checked);
+
+            classify_options disabled {};
+            disabled.user_rules.disabled_rules.push_back(u8"CM-07");
+            const classification without { classify(result, disabled, files.reader()) };
+            check_invariants(result, without, disabled.user_rules);
+            WSC_CHECK(find_verdict(without, install) == nullptr);
+            // 끄면 컨테이너 하위 규칙(CM-06)이 그 자리를 이어 받는다.
+            WSC_CHECK(find_verdict(without, stage) != nullptr && find_verdict(without, stage)->rule_id == u8"CM-06");
         }
     }
 }

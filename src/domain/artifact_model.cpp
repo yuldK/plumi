@@ -6,7 +6,7 @@ namespace wsc {
     namespace {
         // 정적 카탈로그다. 판정 함수(classifier.cpp)와 떼어 두어 나중에 JSON 규칙 파일로 넓힐 때 표만 바꾸면 되게 한다.
         // verdict::rule_id는 이 배열의 문자열을 가리키므로 프로그램 수명 내내 살아 있어야 한다.
-        constexpr std::array<artifact_rule, 18> rule_catalog {
+        constexpr std::array<artifact_rule, 19> rule_catalog {
             artifact_rule {
                 u8"CM-01", u8"CMake 빌드 트리", artifact_category::build_tree, confidence::certain, regen_cost::r1_rebuild
                 , u8"CMakeCache.txt와 CMakeFiles/가 있고 캐시의 위치·소스 루트가 실제와 맞는 폴더"
@@ -26,6 +26,10 @@ namespace wsc {
             , artifact_rule {
                 u8"CM-06", u8"흔한 빌드 폴더 이름", artifact_category::container, confidence::needs_ai, regen_cost::r3_irreplaceable
                 , u8"build·out 같은 이름의 마커 없는 폴더 아래. 이름만으로는 산출물인지 알 수 없다"
+            }
+            , artifact_rule {
+                u8"CM-07", u8"설치 위치", artifact_category::install_output, confidence::medium, regen_cost::r1_rebuild
+                , u8"빌드 트리의 CMAKE_INSTALL_PREFIX가 가리키는 작업 영역 안 폴더. 손으로 둔 파일이 섞였을 수 있어 검토로 둔다"
             }
             , artifact_rule {
                 u8"CM-11", u8"FetchContent 의존성", artifact_category::dependency_cache, confidence::certain, regen_cost::r2_redownload

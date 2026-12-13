@@ -1,6 +1,9 @@
+#include "classifier_test_tree.h"
 #include "test_support.h"
 
+#include "domain/classifier.h"
 #include "domain/delete_plan.h"
+#include "domain/user_rules.h"
 
 #include <cstddef>
 #include <string>
@@ -287,4 +290,104 @@ WSC_TEST("delete_progress: 총수와 완료 수를 센다")
     progress.set_total(1);
     WSC_CHECK_EQ(std::uint32_t { 0 }, progress.completed());
     WSC_CHECK(!wsc::delete_outcome_name(wsc::delete_outcome::permanent_fallback).empty());
+}
+
+WSC_TEST("delete_plan: 분류 결과를 모두 체크해도 보호·예외 노드와 그 아래는 계획에 들지 않는다")
+{
+    using namespace wsc;
+    using namespace wsc::classifier_test;
+
+    tree_builder tree { L"C:\\ws\\proj" };
+    const node_index x64 { tree.directory(0, u8"x64") };
+    const node_index debug { tree.directory(x64, u8"Debug", node_flag::has_msbuild_marker) };
+    const node_index objects { tree.directory(debug, u8"obj") };
+    tree.file(objects, u8"a.obj", 5000);
+    const node_index golden { tree.directory(debug, u8"golden") };
+    const node_index golden_file { tree.file(golden, u8"expected.bin", 900) };
+    const node_index nested { tree.directory(debug, u8"nested") };
+    tree.file(nested, u8".git", 40);
+    tree.file(nested, u8"lib.cpp", 300);
+    const node_index exe { tree.file(debug, u8"app.exe", 800) };
+    const node_index git { tree.directory(0, u8".git") };
+    tree.file(git, u8"HEAD", 10);
+    const scan_result scan { tree.build() };
+
+    user_rule_set rules {};
+    user_exclusion keep {};
+    keep.id = u8"EX-1";
+    keep.kind = user_match_kind::folder_name;
+    keep.pattern = u8"golden";
+    rules.exclusions.push_back(keep);
+    classify_options options {};
+    options.user_rules = rules;
+    const classification classes { classify(scan, options, read_text_file {}) };
+    check_invariants(scan, classes, rules);
+
+    std::vector<std::size_t> everything(classes.verdicts.size());
+    for (std::size_t position { 0 }; position < everything.size(); ++position)
+        everything[position] = position;
+    const delete_plan plan { make_delete_plan(scan, classes, everything) };
+
+    WSC_CHECK_EQ(std::size_t { 2 }, plan.items.size());
+    bool has_objects { false };
+    bool has_exe { false };
+    for (const delete_item& item : plan.items)
+    {
+        WSC_CHECK(!is_ancestor_or_self(scan, golden, item.node));
+        WSC_CHECK(!is_ancestor_or_self(scan, item.node, golden_file));
+        WSC_CHECK(!is_ancestor_or_self(scan, nested, item.node));
+        WSC_CHECK(!is_ancestor_or_self(scan, git, item.node));
+        WSC_CHECK(item.rule_id == u8"VS-07");
+        has_objects = has_objects || item.node == objects;
+        has_exe = has_exe || item.node == exe;
+    }
+    WSC_CHECK(has_objects && has_exe);
+}
+
+WSC_TEST("delete_plan: 폴더 열기의 작업 영역 루트는 지우지 않고, 루트 자신의 .git은 다른 저장소로 세지 않는다")
+{
+    using namespace wsc;
+    using namespace wsc::classifier_test;
+
+    tree_builder tree { L"C:\\ws" };
+    const node_index alpha { tree.directory(0, u8"alpha") };
+    tree.file(tree.directory(alpha, u8".git"), u8"HEAD", 10);
+    const node_index x64 { tree.directory(alpha, u8"x64") };
+    const node_index debug { tree.directory(x64, u8"Debug", node_flag::has_msbuild_marker) };
+    tree.file(debug, u8"app.exe", 800);
+    const node_index sub { tree.directory(alpha, u8"sub") };
+    tree.file(sub, u8".git", 40);
+    const node_index cache { tree.directory(sub, u8"__pycache__") };
+    tree.file(cache, u8"a.pyc", 300);
+    const node_index cmake_only { tree.directory(0, u8"beta", node_flag::has_cmake_lists) };
+    tree.file(cmake_only, u8"CMakeLists.txt", 100);
+    tree.file(cmake_only, u8"notes.bin", 1000);
+    const scan_result scan { tree.build() };
+
+    classify_options options {};
+    options.mode = open_mode::folder_of_workspaces;
+    classification classes { classify(scan, options, read_text_file {}) };
+    check_invariants(scan, classes);
+    WSC_CHECK_EQ(std::size_t { 2 }, classes.workspaces.size());
+
+    std::vector<std::size_t> everything(classes.verdicts.size());
+    for (std::size_t position { 0 }; position < everything.size(); ++position)
+        everything[position] = position;
+    const delete_plan plan { make_delete_plan(scan, classes, everything) };
+    WSC_CHECK_EQ(std::size_t { 2 }, plan.items.size());
+    WSC_CHECK_EQ(std::uint32_t { 1 }, plan.foreign_repository_count);
+
+    // 작업 영역 루트(.git이 없어 경계 검사로는 걸리지 않는 CMake 폴더)를 가리키는 판정이 끼어도 계획에 넣지 않는다.
+    verdict forged {};
+    forged.node = cmake_only;
+    forged.rule_id = u8"US-1";
+    forged.grade = confidence::high;
+    forged.unit = delete_unit_kind::whole;
+    forged.evidence.push_back(u8"test");
+    classes.verdicts.push_back(forged);
+    verdict ancestor { forged };
+    ancestor.node = 0;
+    classes.verdicts.push_back(ancestor);
+    const delete_plan guarded { make_delete_plan(scan, classes, { classes.verdicts.size() - 2, classes.verdicts.size() - 1 }) };
+    WSC_CHECK(guarded.items.empty());
 }

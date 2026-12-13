@@ -1,9 +1,52 @@
+#include "classifier_test_tree.h"
 #include "test_support.h"
 
+#include "domain/artifact_model.h"
+#include "domain/classifier.h"
 #include "domain/user_rules.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <utility>
 
 namespace wsc {
     namespace {
+        using namespace classifier_test;
+
+        [[nodiscard]] user_artifact_rule make_rule(
+            const std::u8string_view id
+            , const user_match_kind kind
+            , const std::u8string_view pattern
+            , const confidence grade = confidence::high
+            , const bool checked = true
+        )
+        {
+            user_artifact_rule rule {};
+            rule.id = std::u8string { id };
+            rule.kind = kind;
+            rule.pattern = std::u8string { pattern };
+            rule.grade = grade;
+            rule.default_checked = checked;
+            return rule;
+        }
+
+        [[nodiscard]] user_exclusion make_exclusion(const std::u8string_view id, const user_match_kind kind, const std::u8string_view pattern)
+        {
+            user_exclusion item {};
+            item.id = std::u8string { id };
+            item.kind = kind;
+            item.pattern = std::u8string { pattern };
+            return item;
+        }
+
+        [[nodiscard]] classify_options with_rules(user_rule_set rules)
+        {
+            classify_options options {};
+            options.user_rules = std::move(rules);
+            return options;
+        }
+
         WSC_TEST("user rules: name wildcard")
         {
             WSC_CHECK(match_wildcard(u8"cmake-build-*", u8"cmake-build-debug", false));
@@ -44,6 +87,428 @@ namespace wsc {
             WSC_CHECK(can_disable_builtin_rule(u8"OT-09"));
             WSC_CHECK(!can_disable_builtin_rule(u8"PR-01"));
             WSC_CHECK(!can_disable_builtin_rule(u8"ZZ-99"));
+        }
+
+        WSC_TEST("user rules: 조건은 .git·소스 루트·링크·예외를 넘지 않는다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+
+            // 조건 "artifacts"가 잡는 폴더 안에 중첩 저장소, 링크, 예외 폴더, 빌드 트리와 그 소스가 있다.
+            const node_index artifacts { tree.directory(0, u8"artifacts") };
+            const node_index objects { tree.directory(artifacts, u8"obj") };
+            tree.file(objects, u8"a.obj", 5000);
+            const node_index repo { tree.directory(artifacts, u8"vendored") };
+            tree.file(tree.directory(repo, u8".git"), u8"HEAD", 10);
+            tree.file(repo, u8"lib.cpp", 300);
+            const node_index link { tree.link(artifacts, u8"shared") };
+            const node_index keep { tree.directory(artifacts, u8"keep") };
+            tree.file(keep, u8"sdk.zip", 2000);
+            const node_index bench { tree.directory(artifacts, u8"bench", node_flag::has_cmake_lists) };
+            tree.file(bench, u8"CMakeLists.txt", 100);
+            const node_index bench_tree { tree.directory(bench, u8"bin", cmake_tree_flags) };
+            tree.file(bench_tree, u8"CMakeCache.txt", 50);
+            tree.file(bench_tree, u8"bench.exe", 700);
+
+            // 조건이 경계 자신, 링크 자신, 예외 안, 소스 루트 자신을 직접 가리켜도 후보가 되지 않는다.
+            const node_index boundary { tree.directory(0, u8"third_party") };
+            const node_index submodule { tree.directory(boundary, u8"sub") };
+            tree.file(submodule, u8".git", 40);
+            const node_index outer_link { tree.link(0, u8"artifacts-link") };
+            const node_index guarded { tree.directory(0, u8"guarded") };
+            const node_index guarded_artifacts { tree.directory(guarded, u8"artifacts") };
+            tree.file(guarded_artifacts, u8"x.bin", 900);
+            const node_index source { tree.directory(0, u8"tool-src", node_flag::has_cmake_lists) };
+            tree.file(source, u8"CMakeLists.txt", 100);
+            const node_index source_tree { tree.directory(0, u8"tool-build", cmake_tree_flags) };
+            tree.file(source_tree, u8"CMakeCache.txt", 50);
+            tree.file(source_tree, u8"tool.exe", 600);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\artifacts\\bench\\bin\\CMakeCache.txt", make_cache("C:/ws/proj/artifacts/bench", "C:/ws/proj/artifacts/bench/bin"));
+            files.add(L"C:\\ws\\proj\\tool-build\\CMakeCache.txt", make_cache("C:/ws/proj/tool-src", "C:/ws/proj/tool-build"));
+
+            user_rule_set rules {};
+            rules.rules.push_back(make_rule(u8"US-1", user_match_kind::folder_name, u8"artifacts"));
+            rules.rules.push_back(make_rule(u8"US-2", user_match_kind::folder_name, u8"sub"));
+            rules.rules.push_back(make_rule(u8"US-3", user_match_kind::relative_path, u8"artifacts-link"));
+            rules.rules.push_back(make_rule(u8"US-4", user_match_kind::folder_name, u8"tool-src"));
+            rules.exclusions.push_back(make_exclusion(u8"EX-1", user_match_kind::folder_name, u8"keep"));
+            rules.exclusions.push_back(make_exclusion(u8"EX-2", user_match_kind::relative_path, u8"guarded"));
+            const classify_options options { with_rules(rules) };
+            const classification output { classify(result, options, files.reader()) };
+            check_invariants(result, output, rules);
+
+            const verdict* const value { find_verdict(output, artifacts) };
+            WSC_CHECK(value != nullptr);
+            if (value != nullptr)
+            {
+                WSC_CHECK(value->rule_id == u8"US-1");
+                WSC_CHECK(value->unit == delete_unit_kind::split);
+                WSC_CHECK(contains(value->split_units, objects));
+                WSC_CHECK(contains(value->blockers, repo));
+                WSC_CHECK(contains(value->blockers, link));
+                WSC_CHECK(contains(value->blockers, keep));
+                WSC_CHECK(contains(value->blockers, bench));
+                WSC_CHECK(!contains(value->split_units, repo));
+                WSC_CHECK(!contains(value->split_units, link));
+                WSC_CHECK(!contains(value->split_units, keep));
+                WSC_CHECK(!contains(value->split_units, bench));
+                WSC_CHECK(has_evidence(*value, u8"하위에 git 저장소 1개(vendored)"));
+                WSC_CHECK(has_evidence(*value, u8"사용자 예외 1개(keep)"));
+                WSC_CHECK(has_evidence(*value, u8"소스 루트 포함(bench)"));
+            }
+            const verdict* const keep_verdict { find_verdict(output, keep) };
+            WSC_CHECK(keep_verdict != nullptr && keep_verdict->rule_id == u8"EX-1");
+            WSC_CHECK(output.node_classes[keep] == display_class::protected_);
+            const verdict* const bench_verdict { find_verdict(output, bench) };
+            WSC_CHECK(bench_verdict != nullptr && bench_verdict->rule_id == u8"PR-07");
+            WSC_CHECK(find_verdict(output, repo) != nullptr && find_verdict(output, repo)->rule_id == u8"PR-02");
+
+            const verdict* const submodule_verdict { find_verdict(output, submodule) };
+            WSC_CHECK(submodule_verdict != nullptr && submodule_verdict->rule_id == u8"PR-02");
+            const verdict* const link_verdict { find_verdict(output, outer_link) };
+            WSC_CHECK(link_verdict != nullptr && link_verdict->rule_id == u8"PR-05");
+            const verdict* const guarded_verdict { find_verdict(output, guarded) };
+            WSC_CHECK(guarded_verdict != nullptr && guarded_verdict->rule_id == u8"EX-2");
+            WSC_CHECK(find_verdict(output, guarded_artifacts) == nullptr);
+            WSC_CHECK(output.node_classes[guarded_artifacts] == display_class::protected_);
+
+            // 소스 루트를 가리킨 조건은 PR-07로 바뀌고 지울 수 없다.
+            const verdict* const source_verdict { find_verdict(output, source) };
+            WSC_CHECK(source_verdict != nullptr);
+            if (source_verdict != nullptr)
+            {
+                WSC_CHECK(source_verdict->rule_id == u8"PR-07");
+                WSC_CHECK(source_verdict->unit == delete_unit_kind::none);
+                WSC_CHECK(!source_verdict->default_checked);
+            }
+        }
+
+        WSC_TEST("user rules: 예외가 내장 후보 안에 있으면 후보를 나눈다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            const node_index x64 { tree.directory(0, u8"x64") };
+            const node_index debug { tree.directory(x64, u8"Debug", node_flag::has_msbuild_marker) };
+            const node_index objects { tree.directory(debug, u8"obj") };
+            tree.file(objects, u8"a.obj", 5000);
+            const node_index keep { tree.directory(debug, u8"golden") };
+            tree.file(keep, u8"expected.bin", 900);
+            const node_index pdb { tree.file(debug, u8"app.pdb", 3000) };
+            const node_index exe { tree.file(debug, u8"app.exe", 800) };
+            const scan_result result { tree.build() };
+
+            user_rule_set rules {};
+            user_exclusion golden { make_exclusion(u8"EX-1", user_match_kind::relative_path, u8"x64\\*\\golden") };
+            golden.note = u8"손으로 고른 기대 출력";
+            rules.exclusions.push_back(std::move(golden));
+            rules.exclusions.push_back(make_exclusion(u8"EX-2", user_match_kind::file_name, u8"*.pdb"));
+            const classification output { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, output, rules);
+
+            const verdict* const value { find_verdict(output, debug) };
+            WSC_CHECK(value != nullptr);
+            if (value != nullptr)
+            {
+                WSC_CHECK(value->rule_id == u8"VS-07");
+                WSC_CHECK(value->unit == delete_unit_kind::split);
+                WSC_CHECK(contains(value->split_units, objects));
+                WSC_CHECK(contains(value->split_units, exe));
+                WSC_CHECK(!contains(value->split_units, keep));
+                WSC_CHECK(!contains(value->split_units, pdb));
+                WSC_CHECK(has_evidence(*value, u8"사용자 예외 2개"));
+                WSC_CHECK(value->default_checked);
+            }
+            const verdict* const keep_verdict { find_verdict(output, keep) };
+            WSC_CHECK(keep_verdict != nullptr);
+            if (keep_verdict != nullptr)
+            {
+                WSC_CHECK(keep_verdict->grade == confidence::protected_);
+                WSC_CHECK(keep_verdict->unit == delete_unit_kind::none);
+                WSC_CHECK(keep_verdict->evidence.front() == u8"사용자 예외 · 상대 경로 x64\\*\\golden");
+                WSC_CHECK(has_evidence(*keep_verdict, u8"메모: 손으로 고른 기대 출력"));
+            }
+            const verdict* const pdb_verdict { find_verdict(output, pdb) };
+            WSC_CHECK(pdb_verdict != nullptr && pdb_verdict->rule_id == u8"EX-2");
+            WSC_CHECK(pdb_verdict != nullptr && pdb_verdict->evidence.front() == u8"사용자 예외 · 파일 이름 *.pdb");
+            WSC_CHECK(output.node_classes[pdb] == display_class::protected_);
+            WSC_CHECK(output.node_classes[objects] == display_class::candidate);
+
+            // 꺼 둔 예외는 없는 것과 같다.
+            rules.exclusions[0].enabled = false;
+            rules.exclusions[1].enabled = false;
+            const classification plain { classify(result, with_rules(rules), read_text_file {}) };
+            const verdict* const whole { find_verdict(plain, debug) };
+            WSC_CHECK(whole != nullptr && whole->unit == delete_unit_kind::whole);
+            WSC_CHECK(find_verdict(plain, keep) == nullptr);
+        }
+
+        WSC_TEST("user rules: 범위가 다른 작업 영역인 조건·예외는 효과가 없다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            const node_index out { tree.directory(0, u8"artifacts") };
+            tree.file(out, u8"a.bin", 1000);
+            const node_index x64 { tree.directory(0, u8"x64") };
+            const node_index debug { tree.directory(x64, u8"Debug", node_flag::has_msbuild_marker) };
+            tree.file(debug, u8"app.exe", 800);
+            const scan_result result { tree.build() };
+
+            user_rule_set rules {};
+            user_artifact_rule rule { make_rule(u8"US-1", user_match_kind::folder_name, u8"artifacts") };
+            rule.workspace = u8"C:\\ws\\other";
+            rules.rules.push_back(rule);
+            user_exclusion exclusion { make_exclusion(u8"EX-1", user_match_kind::folder_name, u8"Debug") };
+            exclusion.workspace = u8"C:\\ws\\other";
+            rules.exclusions.push_back(exclusion);
+            const classification elsewhere { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, elsewhere, rules);
+            WSC_CHECK(find_verdict(elsewhere, out) == nullptr);
+            const verdict* const debug_verdict { find_verdict(elsewhere, debug) };
+            WSC_CHECK(debug_verdict != nullptr && debug_verdict->rule_id == u8"VS-07");
+
+            // 같은 작업 영역이면 대소문자·구분자·끝 구분자가 달라도 쓴다(same_path).
+            rules.rules[0].workspace = u8"c:/WS/proj/";
+            rules.exclusions[0].workspace = u8"C:\\WS\\PROJ";
+            const classification here { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, here, rules);
+            const verdict* const out_verdict { find_verdict(here, out) };
+            WSC_CHECK(out_verdict != nullptr && out_verdict->rule_id == u8"US-1");
+            const verdict* const excluded { find_verdict(here, debug) };
+            WSC_CHECK(excluded != nullptr && excluded->rule_id == u8"EX-1");
+        }
+
+        WSC_TEST("user rules: 끈 내장 규칙은 판정을 내지 않고, 보호 규칙은 꺼지지 않는다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index cache { tree.directory(0, u8"__pycache__") };
+            tree.file(cache, u8"a.pyc", 100);
+            const node_index vs { tree.directory(0, u8".vs") };
+            const node_index ipch { tree.directory(vs, u8"ipch") };
+            tree.file(ipch, u8"x.ipch", 4000);
+            const node_index git { tree.directory(0, u8".git") };
+            tree.file(git, u8"HEAD", 10);
+            const node_index sub { tree.directory(0, u8"sub") };
+            tree.file(sub, u8".git", 40);
+            const node_index link { tree.link(0, u8"media") };
+            // CM-01을 꺼도 그 트리의 소스 루트(PR-07)는 지킨다.
+            const node_index build { tree.directory(0, u8"build") };
+            const node_index bench { tree.directory(build, u8"bench", node_flag::has_cmake_lists) };
+            tree.file(bench, u8"CMakeLists.txt", 100);
+            const node_index bench_tree { tree.directory(bench, u8"bin", cmake_tree_flags) };
+            tree.file(bench_tree, u8"CMakeCache.txt", 50);
+            const node_index in_source { tree.directory(0, u8"inplace", cmake_tree_flags | node_flag::has_cmake_lists) };
+            tree.file(in_source, u8"CMakeCache.txt", 50);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\build\\bench\\bin\\CMakeCache.txt", make_cache("C:/ws/proj/build/bench", "C:/ws/proj/build/bench/bin"));
+            files.add(L"C:\\ws\\proj\\inplace\\CMakeCache.txt", make_cache("C:/ws/proj/inplace", "C:/ws/proj/inplace"));
+
+            user_rule_set rules {};
+            rules.disabled_rules = { u8"OT-09", u8"VS-03", u8"CM-01", u8"CM-06", u8"PR-01", u8"PR-02", u8"PR-05", u8"PR-07", u8"CM-04" };
+            const classification output { classify(result, with_rules(rules), files.reader()) };
+            check_invariants(result, output, rules);
+
+            WSC_CHECK(find_verdict(output, cache) == nullptr);
+            WSC_CHECK(output.node_classes[cache] == display_class::other);
+            // .vs를 끄면 그 안을 이어서 보아 ipch(VS-04)가 따로 잡힌다.
+            WSC_CHECK(find_verdict(output, vs) == nullptr);
+            const verdict* const ipch_verdict { find_verdict(output, ipch) };
+            WSC_CHECK(ipch_verdict != nullptr && ipch_verdict->rule_id == u8"VS-04");
+            WSC_CHECK(find_verdict(output, bench_tree) == nullptr);
+            const verdict* const bench_verdict { find_verdict(output, bench) };
+            WSC_CHECK(bench_verdict != nullptr && bench_verdict->rule_id == u8"PR-07");
+
+            WSC_CHECK(find_verdict(output, git) != nullptr && find_verdict(output, git)->rule_id == u8"PR-01");
+            WSC_CHECK(find_verdict(output, sub) != nullptr && find_verdict(output, sub)->rule_id == u8"PR-02");
+            WSC_CHECK(find_verdict(output, link) != nullptr && find_verdict(output, link)->rule_id == u8"PR-05");
+            const verdict* const in_source_verdict { find_verdict(output, in_source) };
+            WSC_CHECK(in_source_verdict != nullptr && in_source_verdict->rule_id == u8"CM-04");
+            WSC_CHECK(in_source_verdict != nullptr && in_source_verdict->grade == confidence::protected_);
+            WSC_CHECK(!can_disable_builtin_rule(u8"PR-07"));
+        }
+
+        WSC_TEST("user rules: 같은 노드에 내장 판정이 있으면 내장을 쓰고, CM-06을 끄면 조건이 맞는다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            const node_index vs { tree.directory(0, u8".vs") };
+            tree.file(vs, u8"Browse.VC.db", 900);
+            const node_index x64 { tree.directory(0, u8"x64") };
+            const node_index debug { tree.directory(x64, u8"Debug", node_flag::has_msbuild_marker) };
+            tree.file(debug, u8"app.exe", 800);
+            const node_index build { tree.directory(0, u8"build") };
+            const node_index trial { tree.directory(build, u8"trial") };
+            tree.file(trial, u8"run.log", 300);
+            const scan_result result { tree.build() };
+
+            user_rule_set rules {};
+            rules.rules.push_back(make_rule(u8"US-1", user_match_kind::folder_name, u8".vs", confidence::medium, false));
+            rules.rules.push_back(make_rule(u8"US-2", user_match_kind::relative_path, u8"x64\\Debug", confidence::medium, false));
+            rules.rules.push_back(make_rule(u8"US-3", user_match_kind::contains_file, u8"*.log"));
+            const classification output { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, output, rules);
+            WSC_CHECK(find_verdict(output, vs) != nullptr && find_verdict(output, vs)->rule_id == u8"VS-03");
+            WSC_CHECK(find_verdict(output, debug) != nullptr && find_verdict(output, debug)->rule_id == u8"VS-07");
+            WSC_CHECK(find_verdict(output, trial) != nullptr && find_verdict(output, trial)->rule_id == u8"CM-06");
+
+            rules.disabled_rules.push_back(u8"CM-06");
+            const classification without_container { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, without_container, rules);
+            const verdict* const trial_verdict { find_verdict(without_container, trial) };
+            WSC_CHECK(trial_verdict != nullptr);
+            if (trial_verdict != nullptr)
+            {
+                WSC_CHECK(trial_verdict->rule_id == u8"US-3");
+                WSC_CHECK(trial_verdict->grade == confidence::high);
+                WSC_CHECK(trial_verdict->default_checked);
+                WSC_CHECK(trial_verdict->evidence.front() == u8"사용자 조건 · *.log · 안에 든 파일 = *.log");
+            }
+        }
+
+        WSC_TEST("user rules: 등급·비용 범위, 기본 체크, 파일 조건, 다른 저장소 소속, 수동 파일 의심")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            const node_index logs { tree.directory(0, u8"logs") };
+            tree.file(logs, u8"a.log", 300);
+            const node_index cache { tree.directory(0, u8"downloads") };
+            tree.file(cache, u8"pkg.zip", 3000);
+            const node_index pdb { tree.file(0, u8"app.pdb", 2000) };
+            const node_index sub { tree.directory(0, u8"sub") };
+            tree.file(sub, u8".git", 40);
+            const node_index sub_pdb { tree.file(sub, u8"lib.pdb", 1000) };
+            const node_index generated { tree.directory(0, u8"generated") };
+            tree.file(generated, u8"api.h", 200);
+            tree.file(generated, u8"api.bin", 2000);
+            const node_index script { tree.file(0, u8"tool.py", 100) };
+            const scan_result result { tree.build() };
+
+            user_rule_set rules {};
+            user_artifact_rule weird { make_rule(u8"US-1", user_match_kind::folder_name, u8"logs", confidence::protected_) };
+            weird.name = u8"로그";
+            weird.cost = regen_cost::r3_irreplaceable;
+            rules.rules.push_back(weird);
+            user_artifact_rule downloads { make_rule(u8"US-2", user_match_kind::folder_name, u8"downloads", confidence::certain) };
+            downloads.cost = regen_cost::r2_redownload;
+            downloads.category = artifact_category::dependency_cache;
+            rules.rules.push_back(downloads);
+            rules.rules.push_back(make_rule(u8"US-3", user_match_kind::file_name, u8"*.pdb", confidence::certain));
+            user_artifact_rule build_like { make_rule(u8"US-4", user_match_kind::folder_name, u8"generated", confidence::certain) };
+            build_like.category = artifact_category::build_tree;
+            rules.rules.push_back(build_like);
+            rules.rules.push_back(make_rule(u8"US-5", user_match_kind::file_name, u8"*.py", confidence::certain));
+            const classification output { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, output, rules);
+
+            const verdict* const logs_verdict { find_verdict(output, logs) };
+            WSC_CHECK(logs_verdict != nullptr);
+            if (logs_verdict != nullptr)
+            {
+                // A·P·R3는 사용자 후보가 가질 수 없어 M·R1로 읽는다.
+                WSC_CHECK(logs_verdict->grade == confidence::medium);
+                WSC_CHECK(logs_verdict->cost == regen_cost::r1_rebuild);
+                WSC_CHECK(logs_verdict->default_checked);
+                WSC_CHECK(logs_verdict->evidence.front() == u8"사용자 조건 · 로그 · 폴더 이름 = logs");
+            }
+            const verdict* const downloads_verdict { find_verdict(output, cache) };
+            WSC_CHECK(downloads_verdict != nullptr);
+            if (downloads_verdict != nullptr)
+            {
+                WSC_CHECK(downloads_verdict->cost == regen_cost::r2_redownload);
+                WSC_CHECK(!downloads_verdict->default_checked);
+                WSC_CHECK(display_class_of(*downloads_verdict) == display_class::dependency);
+            }
+            const verdict* const pdb_verdict { find_verdict(output, pdb) };
+            WSC_CHECK(pdb_verdict != nullptr);
+            if (pdb_verdict != nullptr)
+            {
+                WSC_CHECK(pdb_verdict->grade == confidence::certain);
+                WSC_CHECK(pdb_verdict->unit == delete_unit_kind::whole);
+                WSC_CHECK(pdb_verdict->default_checked);
+            }
+            const verdict* const sub_pdb_verdict { find_verdict(output, sub_pdb) };
+            WSC_CHECK(sub_pdb_verdict != nullptr);
+            if (sub_pdb_verdict != nullptr)
+            {
+                WSC_CHECK(sub_pdb_verdict->grade == confidence::high);
+                WSC_CHECK(!sub_pdb_verdict->default_checked);
+                WSC_CHECK(has_evidence(*sub_pdb_verdict, u8"다른 저장소 소속(sub)"));
+            }
+            // 분류를 빌드 트리로 골라도 마커로 확인한 트리가 아니므로 수동 파일 의심에 걸리면 M으로 내리고 해제한다.
+            const verdict* const generated_verdict { find_verdict(output, generated) };
+            WSC_CHECK(generated_verdict != nullptr);
+            if (generated_verdict != nullptr)
+            {
+                WSC_CHECK(generated_verdict->grade == confidence::medium);
+                WSC_CHECK(!generated_verdict->default_checked);
+                WSC_CHECK(has_evidence(*generated_verdict, u8"수동 파일 의심: api.h"));
+            }
+            const verdict* const script_verdict { find_verdict(output, script) };
+            WSC_CHECK(script_verdict != nullptr && script_verdict->grade == confidence::medium && !script_verdict->default_checked);
+
+            classify_options generous { with_rules(rules) };
+            generous.check_redownload_by_default = true;
+            generous.check_medium_by_default = true;
+            const classification checked { classify(result, generous, read_text_file {}) };
+            WSC_CHECK(find_verdict(checked, cache) != nullptr && find_verdict(checked, cache)->default_checked);
+            WSC_CHECK(find_verdict(checked, generated) != nullptr && find_verdict(checked, generated)->default_checked);
+            // 조건이 처음부터 체크하지 않기로 했으면 설정이 켜도 해제다.
+            rules.rules[0].default_checked = false;
+            const classification unchecked { classify(result, with_rules(rules), read_text_file {}) };
+            WSC_CHECK(find_verdict(unchecked, logs) != nullptr && !find_verdict(unchecked, logs)->default_checked);
+        }
+
+        WSC_TEST("user rules: 작업 영역 루트 자신은 조건·예외가 잡지 않는다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            const node_index out { tree.directory(0, u8"out") };
+            tree.file(out, u8"x.bin", 300);
+            const scan_result result { tree.build() };
+
+            user_rule_set rules {};
+            rules.rules.push_back(make_rule(u8"US-1", user_match_kind::relative_path, u8"**"));
+            rules.rules.push_back(make_rule(u8"US-2", user_match_kind::folder_name, u8"proj"));
+            const classification output { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, output, rules);
+            WSC_CHECK(find_verdict(output, 0) == nullptr);
+            const verdict* const out_verdict { find_verdict(output, out) };
+            WSC_CHECK(out_verdict != nullptr && out_verdict->rule_id == u8"US-1");
+        }
+
+        WSC_TEST("user rules: CM-01을 끄면 트리를 없는 것으로 보고 안을 이어서 판정한다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index tree_root { tree.directory(0, u8"cmake-out", cmake_tree_flags) };
+            tree.file(tree_root, u8"CMakeCache.txt", 50);
+            const node_index deps { tree.directory(tree_root, u8"_deps") };
+            tree.file(tree.directory(deps, u8"fmt-src"), u8"format.cc", 900);
+            const node_index debug { tree.directory(tree_root, u8"Debug", node_flag::has_msbuild_marker) };
+            tree.file(debug, u8"app.exe", 3000);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\cmake-out\\CMakeCache.txt", make_cache("C:/ws/proj", "C:/ws/proj/cmake-out"));
+            user_rule_set rules {};
+            rules.disabled_rules.push_back(u8"CM-01");
+            const classification output { classify(result, with_rules(rules), files.reader()) };
+            check_invariants(result, output, rules);
+
+            // 계약("끈 규칙은 없는 것으로 본다")대로 트리 행은 없고, 안의 Debug는 이름 규칙(VS-08)으로 따로 잡힌다.
+            // _deps는 트리 안에서만 뜻이 있는 규칙(CM-11)이라 따로 행이 생기지 않는다.
+            WSC_CHECK(find_verdict(output, tree_root) == nullptr);
+            const verdict* const debug_verdict { find_verdict(output, debug) };
+            WSC_CHECK(debug_verdict != nullptr);
+            if (debug_verdict != nullptr)
+            {
+                WSC_CHECK(debug_verdict->rule_id == u8"VS-08");
+                WSC_CHECK(debug_verdict->grade == confidence::high);
+                WSC_CHECK(debug_verdict->default_checked);
+            }
+            WSC_CHECK(find_verdict(output, deps) == nullptr);
+            WSC_CHECK(output.node_classes[deps] == display_class::other);
         }
     }
 }

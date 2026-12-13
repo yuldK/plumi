@@ -40,6 +40,7 @@ namespace wsc {
     // 체크된 verdict 인덱스 목록으로 계획을 만든다.
     // unit == split이면 split_units 각각을, none이면 아무것도 넣지 않는다. 보호(P) 판정은 넣지 않는다.
     // 절대 대상이 아닌 경로(드라이브 루트, 작업 영역 루트와 그 조상, 작업 영역 밖, .git과 그 안, 사용자 프로필 루트)와
+    // 폴더 열기에서 찾은 작업 영역 루트(classes.workspaces)와 그 조상,
     // 재분석 지점·바로 아래 .git이 있는 노드는 걸러 낸다. 겹치는 항목은 바깥 것만 남긴다.
     // verdict.expected_marker는 루트 기준 상대 경로로 읽는다. 풀어 낸 마커가 판정 노드 아래가 아니면 그 판정은 넣지 않는다.
     [[nodiscard]] delete_plan make_delete_plan(
