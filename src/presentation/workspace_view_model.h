@@ -42,6 +42,24 @@ namespace wsc {
     // 처음 체크할 행의 키다(판정의 default_checked, 체크할 수 있는 행만).
     [[nodiscard]] std::set<std::u8string> default_checked_keys(const std::vector<artifact_row>& rows, const classification& classes);
 
+    // 체크한 행의 삭제 계획이다. 확인 대화상자·요약 막대·작업 영역별 체크 몫이 모두 이 하나로 센다 — 길이 갈리면 확인 목록과
+    // 요약 막대의 수치가 어긋난다. 체크할 수 있는 행만 든다(겹친 항목·걸러 낸 경로는 make_delete_plan이 뺀다).
+    [[nodiscard]] delete_plan checked_delete_plan(
+        const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+    );
+
+    // plan은 checked_delete_plan(result, classes, rows, checked)의 값이다. 체크가 바뀔 때 driver가 한 번 지어 이것과
+    // apply_workspace_checks에 함께 넘긴다.
+    [[nodiscard]] workspace_totals compute_totals(
+        const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , const delete_plan& plan
+        , size_basis basis = size_basis::allocated
+    );
     [[nodiscard]] workspace_totals compute_totals(
         const scan_result& result
         , const classification& classes

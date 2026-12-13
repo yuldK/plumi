@@ -2625,13 +2625,8 @@ namespace wsc {
             return;
         if (state_.result == nullptr || state_.classes == nullptr || state_.rows == nullptr)
             return;
-        std::vector<std::size_t> checked_verdicts {};
-        for (const artifact_row& row : *state_.rows)
-        {
-            if (row.checkable && state_.checked.contains(row.key))
-                checked_verdicts.push_back(row.verdict_index);
-        }
-        auto plan { std::make_shared<const delete_plan>(make_delete_plan(*state_.result, *state_.classes, checked_verdicts)) };
+        // 요약 막대가 센 것과 같은 길(checked_delete_plan)로 짓는다. 확인 목록과 합계는 체크한 행과 정확히 같다.
+        auto plan { std::make_shared<const delete_plan>(checked_delete_plan(*state_.result, *state_.classes, *state_.rows, state_.checked)) };
         if (plan->items.empty())
             return;
         state_.menu.reset();
@@ -3348,7 +3343,9 @@ namespace wsc {
             refresh_table_summary();
             return;
         }
-        state_.totals = compute_totals(*state_.result, *state_.classes, *state_.rows, state_.checked, state_.settings.basis);
+        // 체크한 행의 삭제 계획은 한 번만 짓는다. 요약 막대와 작업 영역별 체크 몫이 같은 계획을 나눠 센다(체크 한 번에 두 번 짓지 않는다).
+        const delete_plan plan { checked_delete_plan(*state_.result, *state_.classes, *state_.rows, state_.checked) };
+        state_.totals = compute_totals(*state_.result, *state_.classes, *state_.rows, plan, state_.settings.basis);
         // 폴더 열기면 작업 영역별 수치도 같은 때 센다(사이드바·작업 영역 칸·카드·요약 막대). frame마다 세지 않는다.
         if (state_.mode == open_mode::folder_of_workspaces)
         {
@@ -3370,7 +3367,7 @@ namespace wsc {
             }
             auto overview { std::make_shared<workspace_overview>(*overview_base_) };
             if (state_.result->nodes.empty() == false)
-                apply_workspace_checks(*overview, overview_slots_, *state_.result, *state_.classes, *state_.rows, state_.checked, state_.settings.basis);
+                apply_workspace_checks(*overview, overview_slots_, *state_.result, *state_.classes, plan, state_.settings.basis);
             state_.overview = std::move(overview);
         }
         else

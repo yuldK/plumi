@@ -128,11 +128,38 @@ namespace wsc {
         return keys;
     }
 
+    delete_plan checked_delete_plan(
+        const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+    )
+    {
+        std::vector<std::size_t> checked_verdicts {};
+        for (const artifact_row& row : rows)
+        {
+            if (row.checkable && checked.contains(row.key))
+                checked_verdicts.push_back(row.verdict_index);
+        }
+        return make_delete_plan(result, classes, checked_verdicts);
+    }
+
     workspace_totals compute_totals(
         const scan_result& result
         , const classification& classes
         , const std::vector<artifact_row>& rows
         , const std::set<std::u8string>& checked
+        , const size_basis basis
+    )
+    {
+        return compute_totals(result, classes, rows, checked_delete_plan(result, classes, rows, checked), basis);
+    }
+
+    workspace_totals compute_totals(
+        const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , const delete_plan& plan
         , const size_basis basis
     )
     {
@@ -165,7 +192,6 @@ namespace wsc {
             + totals.class_bytes[class_slot(display_class::dependency)]
         ;
 
-        std::vector<std::size_t> checked_verdicts {};
         for (const artifact_row& row : rows)
         {
             if (row.checkable)
@@ -173,11 +199,8 @@ namespace wsc {
                 ++totals.candidate_count;
                 totals.candidate_bytes += row.bytes;
             }
-            if (row.checkable && checked.contains(row.key))
-                checked_verdicts.push_back(row.verdict_index);
         }
         // 선택은 삭제 계획으로 센다. 겹친 항목·걸러 낸 경로가 빠져 확인 대화상자의 수치와 같다.
-        const delete_plan plan { make_delete_plan(result, classes, checked_verdicts) };
         // 크기 기준이 할당 크기면 계획의 합계 그대로다. 논리 크기면 같은 항목을 논리 크기로 다시 센다.
         totals.selected_bytes = plan.total_bytes;
         if (basis == size_basis::logical)

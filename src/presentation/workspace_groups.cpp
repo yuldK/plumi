@@ -292,6 +292,18 @@ namespace wsc {
         , const size_basis basis
     )
     {
+        apply_workspace_checks(overview, slots, result, classes, checked_delete_plan(result, classes, rows, checked), basis);
+    }
+
+    void apply_workspace_checks(
+        workspace_overview& overview
+        , const std::vector<std::int32_t>& slots
+        , const scan_result& result
+        , const classification& classes
+        , const delete_plan& plan
+        , const size_basis basis
+    )
+    {
         overview.checked_workspaces = 0;
         for (workspace_summary& summary : overview.workspaces)
         {
@@ -310,16 +322,8 @@ namespace wsc {
                 return nullptr;
             return &overview.workspaces[static_cast<std::size_t>(summary_of[static_cast<std::size_t>(slot)])];
         };
-        std::vector<std::size_t> checked_verdicts {};
-        for (const artifact_row& row : rows)
-        {
-            if (row.checkable && checked.contains(row.key))
-                checked_verdicts.push_back(row.verdict_index);
-        }
-        if (checked_verdicts.empty() == false)
         {
             // 요약 막대와 같은 계획이다. 겹친 항목·걸러 낸 경로가 빠진 항목을 그 항목이 든 작업 영역에 나눈다.
-            const delete_plan plan { make_delete_plan(result, classes, checked_verdicts) };
             for (const delete_item& item : plan.items)
             {
                 if (item.node >= slots.size())

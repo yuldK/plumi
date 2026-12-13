@@ -1354,6 +1354,130 @@ namespace wsc {
         }
     }
 
+    WSC_TEST("fix: 확인 목록과 요약 막대·작업 영역별 체크 몫은 체크한 행의 한 계획이다(나눠 지우는 후보·의심 행·사이드바 거르기)")
+    {
+        const scratch_folder folder { L"wsc-fix-one-plan" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        const auto slashed = [](const std::filesystem::path& path)
+        {
+            const std::u8string wide { to_utf8(path.native()) };
+            std::string text { wide.begin(), wide.end() };
+            std::ranges::replace(text, '\\', '/');
+            return text;
+        };
+        // ws-a: 빌드 트리 안에 중첩 작업 트리(wt\.git 파일)가 있어 나눠 지운다. ws-b: 손으로 쓴 글이 든 산출물 조건 후보(의심)와 .vs.
+        const std::filesystem::path alpha { root / L"ws-a" };
+        const std::filesystem::path tree { alpha / L"build" / L"vs2026" };
+        write_file(alpha / L"CMakeLists.txt", "project(a)");
+        write_file(alpha / L".git" / L"HEAD", "ref: refs/heads/main");
+        write_file(tree / L"CMakeCache.txt", "CMAKE_CACHEFILE_DIR:INTERNAL=" + slashed(tree) + "\r\nCMAKE_HOME_DIRECTORY:INTERNAL=" + slashed(alpha) + "\r\n");
+        write_file(tree / L"CMakeFiles" / L"cmake.check_cache", "x");
+        write_file(tree / L"app.lib", std::string(7000, 'l'));
+        write_file(tree / L"tools" / L"out" / L"t.exe", std::string(3000, 't'));
+        write_file(tree / L"tools" / L"wt" / L".git", "gitdir: elsewhere");
+        write_file(tree / L"tools" / L"wt" / L"keep.cpp", "int keep;");
+        write_file(alpha / L".vs" / L"Browse.VC.db", std::string(4000, 'v'));
+        const std::filesystem::path beta { root / L"ws-b" };
+        write_file(beta / L"CMakeLists.txt", "project(b)");
+        write_file(beta / L".git" / L"HEAD", "ref: refs/heads/main");
+        write_file(beta / L".vs" / L"Browse.VC.db", std::string(5000, 'w'));
+        write_file(beta / L"gen" / L"out.bin", std::string(6000, 'g'));
+        write_file(beta / L"gen" / L"notes.md", "hand-written");
+        saved_settings seed {};
+        seed.user_rules.rules.push_back(quick_user_rule(u8"US-1", user_match_kind::folder_name, u8"gen", confidence::high, true));
+        const std::wstring settings_path { (folder.path() / L"settings.json").native() };
+        WSC_CHECK(save_settings(settings_path, seed));
+        cleaner_options options {};
+        options.settings_path = settings_path;
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(root.native()), open_mode::folder_of_workspaces } });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        const app_state& state { driver.state() };
+        if (state.rows == nullptr || state.overview == nullptr)
+        {
+            WSC_CHECK(false);
+            driver.stop_workers();
+            return;
+        }
+        // 확인 목록 · 요약 막대 · 작업 영역별 몫이 체크한 행의 계획 하나와 같은지 본다.
+        const auto agrees = [&driver, &state]
+        {
+            const delete_plan expected { checked_delete_plan(*state.result, *state.classes, *state.rows, state.checked) };
+            WSC_CHECK_EQ(expected.items.size(), state.totals.selected_count);
+            WSC_CHECK_EQ(expected.total_bytes, state.totals.selected_bytes);
+            std::size_t count { 0 };
+            std::uint64_t bytes { 0 };
+            for (const workspace_summary& summary : state.overview->workspaces)
+            {
+                count += summary.checked_count;
+                bytes += summary.checked_bytes;
+            }
+            WSC_CHECK_EQ(expected.items.size(), count);
+            WSC_CHECK_EQ(expected.total_bytes, bytes);
+            // 계획의 항목은 모두 체크한 행(체크할 수 있는 행) 안이고, 체크한 행은 모두 계획에 한 항목 이상을 낸다(서로 품지 않으면).
+            std::set<std::u8string> checked_rows {};
+            for (const artifact_row& row : *state.rows)
+            {
+                if (row.checkable && state.checked.contains(row.key))
+                    checked_rows.insert(row.key);
+            }
+            for (const delete_item& item : expected.items)
+            {
+                const std::u8string key { node_relative_path(*state.result, item.node) };
+                const bool inside { std::ranges::any_of(checked_rows, [&key](const std::u8string& row) { return key == row || key.starts_with(row + u8"\\"); }) };
+                WSC_CHECK(inside);
+            }
+            for (const std::u8string& row : checked_rows)
+            {
+                const bool has_item { std::ranges::any_of(expected.items, [&](const delete_item& item)
+                    {
+                        const std::u8string key { node_relative_path(*state.result, item.node) };
+                        return key == row || key.starts_with(row + u8"\\");
+                    })
+                };
+                WSC_CHECK(has_item);
+            }
+            if (expected.items.empty())
+                return;
+            driver.handle(luil::app_message { request_delete_intent {} });
+            WSC_CHECK(state.modal == modal_kind::confirm_delete && state.confirm.has_value() && state.confirm->plan != nullptr);
+            if (state.confirm.has_value() && state.confirm->plan != nullptr)
+            {
+                WSC_CHECK_EQ(expected.items.size(), state.confirm->plan->items.size());
+                WSC_CHECK_EQ(expected.total_bytes, state.confirm->plan->total_bytes);
+                for (std::size_t index = 0; index < expected.items.size() && index < state.confirm->plan->items.size(); ++index)
+                    WSC_CHECK(expected.items[index].node == state.confirm->plan->items[index].node);
+            }
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            WSC_CHECK(state.modal == modal_kind::none);
+        };
+
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::check_all } } });
+        // 나눠 지우는 후보가 들었는지 본다(이 시험이 그 길을 탄다).
+        const artifact_row* const split { find_row(*state.rows, u8"ws-a\\build\\vs2026") };
+        WSC_CHECK(split != nullptr && split->checkable && state.checked.contains(u8"ws-a\\build\\vs2026"));
+        if (split != nullptr)
+            WSC_CHECK(state.classes->verdicts[split->verdict_index].unit == delete_unit_kind::split);
+        // 의심 행은 일괄로 체크되지 않는다.
+        const artifact_row* const suspect { find_row(*state.rows, u8"ws-b\\gen") };
+        WSC_CHECK(suspect != nullptr && suspect->handwritten_suspect && state.checked.contains(u8"ws-b\\gen") == false);
+        agrees();
+        // 의심 행을 한 행 체크로 더한다.
+        driver.handle(luil::app_message { toggle_check_intent { u8"ws-b\\gen" } });
+        WSC_CHECK(state.checked.contains(u8"ws-b\\gen"));
+        agrees();
+        // 사이드바로 ws-a만 보아도 체크와 확인 목록은 그대로다(보이지 않는 ws-b 행도 든다).
+        driver.handle(luil::app_message { select_workspace_intent { u8"ws-a" } });
+        WSC_CHECK(state.workspace_filter == u8"ws-a");
+        agrees();
+        // 한 행을 풀면 셋이 함께 준다.
+        driver.handle(luil::app_message { toggle_check_intent { u8"ws-a\\build\\vs2026" } });
+        WSC_CHECK(state.checked.contains(u8"ws-a\\build\\vs2026") == false);
+        agrees();
+        driver.stop_workers();
+    }
+
     WSC_TEST("presentation: the root of a folder of workspaces says how many it found")
     {
         tree_builder tree { L"C:\\ws\\many" };

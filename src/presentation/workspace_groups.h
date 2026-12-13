@@ -6,6 +6,7 @@
 // 같은 작업 영역을 가리킨다. 그래야 사이드바가 고른 것과 규칙이 묶는 것이 어긋나지 않는다.
 
 #include "domain/artifact_model.h"
+#include "domain/delete_plan.h"
 #include "domain/scan_model.h"
 #include "presentation/app_state.h"
 
@@ -69,6 +70,15 @@ namespace wsc {
         , const classification& classes
         , const std::vector<artifact_row>& rows
         , const std::set<std::u8string>& checked
+        , size_basis basis
+    );
+    // plan은 체크한 행의 삭제 계획(checked_delete_plan)이다. 요약 막대(compute_totals)와 같은 계획을 나눠 쓴다.
+    void apply_workspace_checks(
+        workspace_overview& overview
+        , const std::vector<std::int32_t>& slots
+        , const scan_result& result
+        , const classification& classes
+        , const delete_plan& plan
         , size_basis basis
     );
 
