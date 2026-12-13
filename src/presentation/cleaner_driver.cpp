@@ -935,12 +935,15 @@ namespace wsc {
         }
         if (const auto* const scroll { message.get<sidebar_scroll_intent>() }; scroll != nullptr)
         {
-            state_.sidebar_scroll = std::max(0.0f, state_.sidebar_scroll + scroll->delta);
+            // 스캔 중에는 찾는 중 목록의 자리다. 판정의 목록 자리는 다시 스캔이 끝날 때까지 그대로 둔다.
+            float& offset { sidebar_finding(state_) ? state_.progress.sidebar_scroll : state_.sidebar_scroll };
+            offset = std::max(0.0f, offset + scroll->delta);
             return;
         }
         if (const auto* const scroll_to { message.get<sidebar_scroll_to_intent>() }; scroll_to != nullptr)
         {
-            state_.sidebar_scroll = std::max(0.0f, scroll_to->offset);
+            float& offset { sidebar_finding(state_) ? state_.progress.sidebar_scroll : state_.sidebar_scroll };
+            offset = std::max(0.0f, scroll_to->offset);
             return;
         }
         if (const auto* const group { message.get<group_check_intent>() }; group != nullptr)
@@ -2061,7 +2064,6 @@ namespace wsc {
         // 진행률과 함께 찾는 중 사이드바의 행·고른 행도 비운다. 다시 스캔·다른 곳 열기에서 앞 스캔의 행이 남지 않는다.
         state_.progress = {};
         state_.table_scroll = 0.0f;
-        state_.sidebar_scroll = 0.0f;
         state_.sidebar_sort_open = false;
         scan_started_ = std::chrono::steady_clock::now();
         state_.menu.reset();
@@ -2080,9 +2082,8 @@ namespace wsc {
         scan_generation_ = 0;
         carry_ = check_carry::defaults;
         focus_after_scan_.clear();
-        // 찾는 중 행은 끝나지 않은 스캔의 것이다. 앞 결과로 돌아가면 그 결과의 사이드바가 선다.
+        // 찾는 중 행은 끝나지 않은 스캔의 것이다. 앞 결과로 돌아가면 그 결과의 사이드바가 앞 자리 그대로 선다.
         state_.progress = {};
-        state_.sidebar_scroll = 0.0f;
         if (state_.result != nullptr)
         {
             state_.stage = app_stage::main;
@@ -2245,15 +2246,12 @@ namespace wsc {
             const std::optional<std::u8string> pick { std::exchange(state_.progress.pick, std::nullopt) };
             state_.progress.found.clear();
             state_.progress.root_workspace = false;
-            // 다시 판정만 한 것(메인 화면)은 사이드바 자리를 그대로 둔다. 스캔이 끝난 것이면 행 차례가 통째로 바뀌어 맨 위로 간다.
-            if (state_.stage == app_stage::scanning)
+            state_.progress.sidebar_scroll = 0.0f;
+            // 판정의 목록은 스캔 전 흘린 자리(sidebar_scroll)로 돌아간다. 다시 판정만 한 것(메인 화면)은 고른 것이 없다.
+            if (state_.stage == app_stage::scanning && pick.has_value())
             {
-                state_.sidebar_scroll = 0.0f;
-                if (pick.has_value())
-                {
-                    select_workspace(*pick);
-                    picked_during_scan = true;
-                }
+                select_workspace(*pick);
+                picked_during_scan = true;
             }
         }
         refresh_visible_rows();
@@ -3039,6 +3037,7 @@ namespace wsc {
             // 사이드바 목록만 거른다. 크기 지도와 표는 그대로다.
             luil::apply_text_edit(state_.sidebar_search, request);
             state_.sidebar_scroll = 0.0f;
+            state_.progress.sidebar_scroll = 0.0f;
         }
     }
 

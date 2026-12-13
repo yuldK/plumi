@@ -8,6 +8,7 @@
 #include "luil/ui/panel_element.h"
 #include "luil/ui/spinner_element.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,6 +29,11 @@ namespace wsc {
         constexpr float counts_height { 26.0f };
         constexpr float caption_height { 16.0f };
         constexpr float footer_height { 36.0f };
+        // 좁은 자리의 카드다. 수치 줄을 "파일 · 폴더"와 크기 두 줄로 나누고 글을 줄인다 — 17px 한 줄은 460 카드에서만 다 든다.
+        constexpr float card_side_margin { 16.0f };
+        constexpr float compact_counts_line { 18.0f };
+        constexpr float compact_counts_font { 13.0f };
+        constexpr float note_extra_width { 80.0f };
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> stat_column(std::u8string owner, std::u8string label, std::u8string value)
         {
@@ -37,12 +43,17 @@ namespace wsc {
             return column;
         }
 
-        [[nodiscard]] float card_height() noexcept
+        [[nodiscard]] float counts_block_height(const bool compact) noexcept
         {
-            return card_padding * 2.0f + heading_height + 10.0f + counts_height + 12.0f + caption_height + 6.0f + mono_box::height_for(1) + 14.0f + footer_height;
+            return compact ? compact_counts_line * 2.0f : counts_height;
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_card(const app_state& state)
+        [[nodiscard]] float card_height(const bool compact) noexcept
+        {
+            return card_padding * 2.0f + heading_height + 10.0f + counts_block_height(compact) + 12.0f + caption_height + 6.0f + mono_box::height_for(1) + 14.0f + footer_height;
+        }
+
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_card(const app_state& state, const bool compact)
         {
             const scan_view_progress& progress { state.progress };
             auto column { make_column(u8"scan-card-column", 0.0f, luil::edge_insets::all(card_padding)) };
@@ -55,10 +66,17 @@ namespace wsc {
             column->add(std::move(heading), heading_height);
             column->add_gap(10.0f);
 
-            const std::u8string counts {
-                u8"파일 " + format_count(progress.files) + u8"개 · 폴더 " + format_count(progress.directories) + u8"개 · " + format_bytes(progress.bytes)
-            };
-            column->add(make_label(u8"scan-counts", counts, 17.0f, luil::label_color_role::primary, luil::font_weight::bold), counts_height);
+            const std::u8string items { u8"파일 " + format_count(progress.files) + u8"개 · 폴더 " + format_count(progress.directories) + u8"개" };
+            if (compact)
+            {
+                // owner는 한 줄일 때와 같다(보조 기술·시험이 수치 줄을 같은 이름으로 찾는다). 크기는 둘째 줄이다.
+                column->add(make_label(u8"scan-counts", items, compact_counts_font, luil::label_color_role::primary, luil::font_weight::bold), compact_counts_line);
+                column->add(make_label(u8"scan-counts-bytes", format_bytes(progress.bytes), compact_counts_font, luil::label_color_role::primary, luil::font_weight::bold), compact_counts_line);
+            }
+            else
+            {
+                column->add(make_label(u8"scan-counts", items + u8" · " + format_bytes(progress.bytes), 17.0f, luil::label_color_role::primary, luil::font_weight::bold), counts_height);
+            }
             column->add_gap(12.0f);
             column->add(make_label(u8"scan-path-caption", u8"현재 경로", 11.0f, luil::label_color_role::dim), caption_height);
             column->add_gap(6.0f);
@@ -84,7 +102,7 @@ namespace wsc {
             return card;
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_note()
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_note(const bool compact)
         {
             luil::stack_config config {};
             config.direction = luil::stack_direction::row;
@@ -93,21 +111,29 @@ namespace wsc {
             config.cross_alignment = luil::stack_alignment::center;
             auto row { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"scan-note" }, config) };
             row->add(std::make_unique<glyph_mark>(u8"scan-note-glyph", luil::codicons::icon_info, 12.0f, theme_color {}), { .length = 14.0f, .cross_length = 14.0f });
-            row->add_fit(make_label(u8"scan-note-text", u8"정션과 심볼릭 링크는 따라가지 않습니다 · 클라우드 전용 파일은 내려받지 않습니다", 11.0f, luil::label_color_role::dim));
+            auto text { make_label(u8"scan-note-text", u8"정션과 심볼릭 링크는 따라가지 않습니다 · 클라우드 전용 파일은 내려받지 않습니다", 11.0f, luil::label_color_role::dim) };
+            // 좁으면 남은 폭을 받아 끝을 줄인다(전체 글은 툴팁). 넓으면 글 폭만큼 가운데에 선다.
+            if (compact)
+                row->add_flexible(std::move(text));
+            else
+                row->add_fit(std::move(text));
             return row;
         }
     }
 
-    std::unique_ptr<luil::ui_element> build_scanning_area(const app_state& state)
+    std::unique_ptr<luil::ui_element> build_scanning_area(const app_state& state, const float available_width)
     {
         luil::stack_config config {};
         config.direction = luil::stack_direction::column;
         config.main_alignment = luil::stack_main_alignment::center;
         config.cross_alignment = luil::stack_alignment::center;
         auto area { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"scan-area" }, config) };
-        area->add(make_card(state), { .length = card_height(), .cross_length = card_width });
+        const float room { std::max(0.0f, available_width - card_side_margin * 2.0f) };
+        const float width { std::min(card_width, room) };
+        const bool compact { width < card_width };
+        area->add(make_card(state, compact), { .length = card_height(compact), .cross_length = width });
         area->add_gap(12.0f);
-        area->add(make_note(), { .length = 18.0f, .cross_length = card_width + 80.0f });
+        area->add(make_note(compact || room < card_width + note_extra_width), { .length = 18.0f, .cross_length = std::min(card_width + note_extra_width, room) });
         return area;
     }
 

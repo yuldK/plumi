@@ -587,18 +587,22 @@ namespace wsc {
             const float side { sidebar_width(state) };
             if (side > 0.0f)
                 content->add(build_workspace_sidebar(state), side);
+            // 폴더 열기를 스캔하는 동안 사이드바(찾는 중 행)까지 서면 좁은 창에서 진행 카드가 설 폭이 모자란다. 그때 패널이 빈 안내
+            // ("스캔이 끝나면 …")뿐이면 그 자리를 카드에 내준다. 설정(panel_visible)은 그대로라 스캔이 끝나면 패널이 다시 선다.
+            // 휴지통으로 옮긴 뒤의 다시 스캔이면 패널에 결과 카드가 있어 내주지 않는다 — 그때는 진행 카드가 남은 폭에 맞춰 준다.
+            const bool yield_panel {
+                state.stage == app_stage::scanning
+                && side > 0.0f
+                && state.delete_result.has_value() == false
+                && width - side - panel_width - split_width < scanning_area_minimum_width
+            };
+            const bool panel { state.settings.panel_visible && yield_panel == false };
             if (state.stage == app_stage::main)
                 content->add_flexible(make_treemap_area(state, std::move(treemap)));
             else
-                content->add_flexible(build_scanning_area(state));
+                content->add_flexible(build_scanning_area(state, width - side - (panel ? panel_width + split_width : 0.0f)));
             // 보기 ▸ 오른쪽 패널(Ctrl+B)로 접으면 트리맵이 창 폭을 다 쓴다.
-            if (state.settings.panel_visible == false)
-                return content;
-            // 폴더 열기를 스캔하는 동안 사이드바(찾는 중 행)까지 서면 좁은 창에서 진행 카드가 설 폭이 모자란다. 그때 패널은 빈 안내
-            // ("스캔이 끝나면 …")뿐이라 그 자리를 카드에 내준다. 설정(panel_visible)은 그대로라 스캔이 끝나면 패널이 다시 선다.
-            if (state.stage == app_stage::scanning
-                && side > 0.0f
-                && width - side - panel_width - split_width < scanning_area_minimum_width)
+            if (panel == false)
                 return content;
 
             luil::split_handle_config split {};

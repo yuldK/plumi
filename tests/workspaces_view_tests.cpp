@@ -1063,13 +1063,14 @@ namespace wsc {
         WSC_CHECK(driver.state().stage == app_stage::welcome);
         WSC_CHECK(driver.state().progress.found.empty() && driver.state().progress.pick.has_value() == false);
 
-        // 다시 열어 끝까지 간다. 다음 단계를 위해 beta를 고른다.
+        // 다시 열어 끝까지 간다. 다음 단계를 위해 gamma를 고른다.
         gate.release(0);
         driver.handle(luil::app_message { open_workspace_intent { to_utf8(root.native()), open_mode::folder_of_workspaces } });
         gate.finish();
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.overview != nullptr; }));
-        driver.handle(luil::app_message { select_workspace_intent { u8"beta" } });
-        WSC_CHECK(driver.state().workspace_filter == u8"beta");
+        driver.handle(luil::app_message { select_workspace_intent { u8"gamma" } });
+        WSC_CHECK(driver.state().workspace_filter == u8"gamma");
+        driver.handle(luil::app_message { sidebar_scroll_to_intent { 30.0f } });
 
         // 다시 스캔: 앞 결과의 행(beta 등)은 사라지고 "찾는 중 0곳"부터 다시 는다.
         gate.release(0);
@@ -1087,16 +1088,26 @@ namespace wsc {
         // 스캔 전 frame에서 늦게 온 고르기·확대는 앞 결과로 거르기·확대를 움직이지 않는다.
         driver.handle(luil::app_message { select_workspace_intent { u8"alpha" } });
         driver.handle(luil::app_message { zoom_workspace_intent { u8"alpha" } });
-        WSC_CHECK(driver.state().workspace_filter == u8"beta");
+        WSC_CHECK(driver.state().workspace_filter == u8"gamma");
         WSC_CHECK(driver.state().zoom.empty());
+        // 찾는 중 목록은 자기 흘린 자리를 쓴다. 판정 목록의 자리(30)는 끝날 때까지 그대로다.
+        driver.handle(luil::app_message { sidebar_scroll_to_intent { 10.0f } });
+        WSC_CHECK(driver.state().sidebar_scroll == 30.0f && driver.state().progress.sidebar_scroll == 10.0f);
         WSC_CHECK(settle_found(driver, 1));
+        {
+            // 고른 행이 없으면 다시 스캔 전의 거르기(gamma)가 찾은 목록에 서는 대로 그 행이 골라져 보인다.
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const gamma { sidebar_row(*frame, u8"gamma") };
+            WSC_CHECK(gamma != nullptr && gamma->accessibility().selected);
+        }
         gate.release(2);
         WSC_CHECK(settle_found(driver, 3));
-        // 판정 뒤 빠지는 행(ghost)을 고르고 끝나면 아무것도 바꾸지 않는다 — 다시 스캔 전의 beta 거르기가 그대로다.
+        // 판정 뒤 빠지는 행(ghost)을 고르고 끝나면 아무것도 바꾸지 않는다 — 다시 스캔 전의 gamma 거르기와 흘린 자리가 그대로다.
         driver.handle(luil::app_message { pick_found_workspace_intent { u8"loose\\ghost" } });
         gate.finish();
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.overview != nullptr; }));
-        WSC_CHECK(driver.state().workspace_filter == u8"beta");
+        WSC_CHECK(driver.state().workspace_filter == u8"gamma");
+        WSC_CHECK(driver.state().sidebar_scroll == 30.0f);
         WSC_CHECK(driver.state().progress.found.empty() && driver.state().progress.pick.has_value() == false);
 
         // 다른 곳 열기: 도는 스캔의 행은 곧바로 비고 새 곳의 행만 는다.
@@ -1110,6 +1121,62 @@ namespace wsc {
         gate.finish();
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.overview != nullptr; }));
         WSC_CHECK(driver.state().progress.found.empty());
+        driver.stop_workers();
+    }
+
+    WSC_TEST("workspaces view: 휴지통 이동 뒤 다시 스캔하는 좁은 창에서도 결과 카드가 남고 진행 카드가 줄어 든다")
+    {
+        const workspaces_scratch folder { L"wsc-ws-finding-result" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        make_folder(root);
+        scan_gate gate { gate_steps() };
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.scan = gate.function();
+        // 파일을 건드리지 않는 가짜 휴지통이다.
+        options.mover = [](const std::vector<delete_item>& items, const std::wstring&, delete_progress&, std::stop_token) -> std::vector<delete_report_item>
+        {
+            std::vector<delete_report_item> report {};
+            for (const delete_item& item : items)
+                report.push_back({ .item = item, .outcome = delete_outcome::recycled });
+            return report;
+        };
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 960.0f, 600.0f, 1.0f } });
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(root.native()), open_mode::folder_of_workspaces } });
+        gate.finish();
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.overview != nullptr; }));
+        WSC_CHECK(driver.state().checked.empty() == false);
+
+        // 옮긴 뒤 다시 스캔(기본)이 찾는 중 단계에서 멈춰 있다.
+        gate.release(0);
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.modal == modal_kind::none && state.delete_result.has_value() && state.stage == app_stage::scanning; }));
+        WSC_CHECK(settle_found(driver, 1));
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            const float width { 960.0f * scale };
+            driver.handle(luil::app_message { metrics_intent { width, 600.0f * scale, scale } });
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const side { frame->tree->find({ luil::ui_element_kind::sidebar, std::u8string { sidebar_owner } }) };
+            const luil::ui_element* const panel { find_owner(*frame, u8"side-panel") };
+            const luil::ui_element* const result { find_owner(*frame, u8"result-close") };
+            const luil::ui_element* const card { find_owner(*frame, u8"scan-card") };
+            const luil::ui_element* const counts { find_owner(*frame, u8"scan-counts") };
+            WSC_CHECK(side != nullptr && panel != nullptr && result != nullptr && card != nullptr && counts != nullptr);
+            if (side == nullptr || panel == nullptr || card == nullptr || counts == nullptr)
+                continue;
+            // 결과 카드가 든 패널은 자리를 내주지 않는다. 진행 카드는 사이드바와 패널 사이에 줄어 서고 수치 줄도 그 안이다.
+            WSC_CHECK(card->bounds().x >= side->bounds().x + side->bounds().width - 0.5f);
+            WSC_CHECK(card->bounds().x + card->bounds().width <= panel->bounds().x + 0.5f);
+            WSC_CHECK(counts->bounds().x + counts->bounds().width <= card->bounds().x + card->bounds().width + 0.5f);
+            WSC_CHECK(find_owner(*frame, u8"scan-counts-bytes") != nullptr);
+        }
+        gate.finish();
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        WSC_CHECK(driver.state().delete_result.has_value());
         driver.stop_workers();
     }
 

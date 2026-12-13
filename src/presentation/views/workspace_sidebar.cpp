@@ -493,9 +493,15 @@ namespace wsc {
             list.owner = std::u8string { sidebar_list_owner };
             list.shared_items = items;
             list.row_height = row_height;
+            // 고른 행이 앞선다. 고른 것이 없으면 다시 스캔 전의 거르기(끝나면 그대로 남는다)가 찾은 목록에 섰을 때 그 행이다.
             const std::optional<std::u8string>& pick { state.progress.pick };
-            list.selected = pick.has_value() && pick->empty() == false ? *pick : std::u8string { sidebar_all_key };
-            list.scroll_offset = state.sidebar_scroll;
+            std::u8string selected { pick.value_or(state.workspace_filter) };
+            const bool listed {
+                selected.empty() == false
+                && std::ranges::any_of(shown, [&selected](const found_workspace* item) { return item->key == selected; })
+            };
+            list.selected = listed ? std::move(selected) : std::u8string { sidebar_all_key };
+            list.scroll_offset = state.progress.sidebar_scroll;
             list.build_row = [values, all](const luil::virtual_list_item& item, std::size_t, bool) -> std::unique_ptr<luil::ui_element>
             {
                 if (item.key == sidebar_separator_key)

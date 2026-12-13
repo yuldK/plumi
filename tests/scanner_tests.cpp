@@ -702,6 +702,31 @@ WSC_TEST("scanner: 연 폴더 자신이 작업 영역이면 찾는 중 목록을
         WSC_CHECK(result.nodes.size() > 10);
         WSC_CHECK(progress.workspaces_since(0).empty());
         WSC_CHECK(progress.snapshot().root_workspace == false);
+
+        // 찾기를 켠 스캔의 결과(노드·크기·표지)는 끈 것과 같다. 찾기는 진행률 쪽에만 쌓고 판정의 입력을 바꾸지 않는다.
+        wsc::scan_progress found_progress {};
+        wsc::scan_options options { other.path().native(), 4 };
+        options.find_workspaces = true;
+        const wsc::scan_result found { wsc::scan_workspace(options, found_progress, source.get_token()) };
+        WSC_CHECK(found_progress.workspaces_since(0).empty() == false);
+        WSC_CHECK_EQ(result.nodes.size(), found.nodes.size());
+        WSC_CHECK_EQ(result.error_count, found.error_count);
+        for (wsc::node_index index { 0 }; index < result.nodes.size(); ++index)
+        {
+            const wsc::scan_node& left { result.nodes[index] };
+            const wsc::node_index same { wsc::find_node_by_relative_path(found, wsc::node_relative_path(result, index)) };
+            WSC_CHECK(same != wsc::no_node);
+            if (same == wsc::no_node)
+                continue;
+
+            const wsc::scan_node& right { found.nodes[same] };
+            WSC_CHECK_EQ(left.flags, right.flags);
+            WSC_CHECK_EQ(left.allocated_bytes, right.allocated_bytes);
+            WSC_CHECK_EQ(left.logical_bytes, right.logical_bytes);
+            WSC_CHECK_EQ(left.file_count, right.file_count);
+            WSC_CHECK_EQ(left.directory_count, right.directory_count);
+            WSC_CHECK_EQ(left.child_count, right.child_count);
+        }
     }
 }
 
