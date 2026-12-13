@@ -569,7 +569,7 @@ namespace wsc {
             if (owner.checkable == false)
                 inner_line = u8"산출물 후보 " + owner_name + u8" 안 — 이 후보는 체크할 수 없습니다";
             else if (left)
-                inner_line = u8"산출물 후보 " + owner_name + u8" 안 — 이 폴더는 남습니다(나눠 지울 때 피해 갑니다)";
+                inner_line = u8"산출물 후보 " + owner_name + u8" 안 — 이 폴더는 남습니다";
             else
                 inner_line = u8"산출물 후보 " + owner_name + u8" 안 — 후보와 함께 정리됩니다";
             column->add(glyph_line(u8"detail-inner-row", u8"detail-inner-text", inner_line, luil::codicons::icon_info

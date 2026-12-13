@@ -312,7 +312,8 @@ namespace wsc {
             {
                 body.gap(hint_gap);
                 auto hint_row { make_row(u8"quick-pattern-hint-row", 0.0f) };
-                hint_row->add_gap(option_indent + kind_width);
+                // 패턴 칸의 왼쪽 끝에 맞춘다(들여쓰기 + 드롭다운 + 줄 간격 6).
+                hint_row->add_gap(option_indent + kind_width + 6.0f);
                 hint_row->add_flexible(hint_label(u8"quick-pattern-hint", broad, true));
                 body.add(std::move(hint_row), hint_height);
             }
