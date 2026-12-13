@@ -587,6 +587,8 @@ namespace wsc {
         const std::filesystem::path root { folder.path() / L"ws" };
         make_workspace(root);
         std::vector<std::wstring> asked {};
+        // 읽은 스레드다. 이름대로 UI(=시험이 handle을 부르는) 스레드가 아니어야 한다(검토 1 8절 (a)).
+        std::vector<std::thread::id> readers {};
         std::mutex asked_mutex {};
         cleaner_options options {};
         options.settings_path = (folder.path() / L"settings.json").native();
@@ -594,10 +596,11 @@ namespace wsc {
         // 931 GB 가운데 41.2 GB 남음 → 96%.
         const std::uint64_t total { 931ull * gigabyte };
         const std::uint64_t free { static_cast<std::uint64_t>(41.2 * static_cast<double>(gigabyte)) };
-        options.drive_reader = [&asked, &asked_mutex, total, free](const std::wstring& path)
+        options.drive_reader = [&asked, &readers, &asked_mutex, total, free](const std::wstring& path)
         {
             const std::scoped_lock lock { asked_mutex };
             asked.push_back(path);
+            readers.push_back(std::this_thread::get_id());
             return fake_drive(total, free);
         };
         cleaner_driver driver { options };
@@ -607,6 +610,7 @@ namespace wsc {
         {
             const std::scoped_lock lock { asked_mutex };
             WSC_CHECK(asked.empty() == false && asked.back() == root.native());
+            WSC_CHECK(readers.empty() == false && std::ranges::none_of(readers, [](const std::thread::id id) { return id == std::this_thread::get_id(); }));
         }
         const std::optional<drive_summary> summary { make_drive_summary(driver.state()) };
         WSC_CHECK(summary.has_value());
