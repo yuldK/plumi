@@ -532,6 +532,63 @@ namespace wsc {
             WSC_CHECK(find_verdict(unchecked, logs) != nullptr && !find_verdict(unchecked, logs)->default_checked);
         }
 
+        WSC_TEST("user rules: 같은 이름 조건은 확실 트리를 품은 바깥 폴더를 잡고, 다른 저장소 안의 같은 이름은 체크하지 않는다")
+        {
+            // 루트의 build는 CMake 트리(CM-01)를 품고, 서브모듈 sub 안에도 build가 있다. "build" 폴더 이름 조건을 처음부터
+            // 체크로 두면 가장 바깥 후보만 남기는 규칙(spec 5.3)대로 루트 build가 안쪽 트리를 흡수한다. 같은 노드가 아니므로
+            // "기본 규칙 > 산출물 조건" 순서와 부딪히지 않는다. 서브모듈 안의 build는 다른 저장소 소속이라 체크하지 않는다.
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+            tree.file(tree.directory(0, u8".git"), u8"HEAD", 10);
+            const node_index build { tree.directory(0, u8"build") };
+            const node_index vs2026 { tree.directory(build, u8"vs2026", cmake_tree_flags) };
+            tree.file(vs2026, u8"CMakeCache.txt", 50);
+            tree.file(tree.directory(vs2026, u8"CMakeFiles"), u8"main.obj", 4000);
+            const node_index third_party { tree.directory(0, u8"third_party") };
+            const node_index sub { tree.directory(third_party, u8"sub") };
+            tree.file(sub, u8".git", 40);
+            tree.file(sub, u8"CMakeLists.txt", 100);
+            const node_index sub_build { tree.directory(sub, u8"build") };
+            tree.file(sub_build, u8"lib.obj", 3000);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\build\\vs2026\\CMakeCache.txt", make_cache("C:/ws/proj", "C:/ws/proj/build/vs2026"));
+
+            // 조건이 없으면 안쪽 트리가 확실(C)로 체크된다. 조건이 그 트리를 잃게 하지 않는지 아래에서 본다.
+            const classification plain { classify(result, classify_options {}, files.reader()) };
+            const verdict* const tree_verdict { find_verdict(plain, vs2026) };
+            WSC_CHECK(tree_verdict != nullptr && tree_verdict->rule_id == u8"CM-01" && tree_verdict->grade == confidence::certain);
+            WSC_CHECK(tree_verdict != nullptr && tree_verdict->default_checked);
+
+            user_rule_set rules {};
+            rules.rules.push_back(make_rule(u8"US-1", user_match_kind::folder_name, u8"build"));
+            const classification output { classify(result, with_rules(rules), files.reader()) };
+            check_invariants(result, output, rules);
+
+            const verdict* const outer { find_verdict(output, build) };
+            WSC_CHECK(outer != nullptr);
+            if (outer != nullptr)
+            {
+                WSC_CHECK(outer->rule_id == u8"US-1");
+                WSC_CHECK(outer->default_checked);
+                WSC_CHECK(!outer->handwritten_suspect);
+            }
+            WSC_CHECK(find_verdict(output, vs2026) == nullptr);
+
+            const verdict* const inner { find_verdict(output, sub_build) };
+            WSC_CHECK(inner != nullptr);
+            if (inner != nullptr)
+            {
+                WSC_CHECK(inner->rule_id == u8"US-1");
+                WSC_CHECK(!inner->default_checked);
+                WSC_CHECK(has_evidence(*inner, u8"다른 저장소 소속(sub)"));
+            }
+            const verdict* const boundary { find_verdict(output, sub) };
+            WSC_CHECK(boundary != nullptr && boundary->rule_id == u8"PR-02");
+        }
+
         WSC_TEST("user rules: 작업 영역 루트 자신은 조건·예외가 잡지 않는다")
         {
             tree_builder tree { L"C:\\ws\\proj" };
