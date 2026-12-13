@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>여러 작업 영역 v0.2 — 폴더 열기의 메인 (라이트)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:codicon;src:url(/_blob/e6c63b78d54b2ddbab47a60b1daabc20) format("truetype")}
+body{margin:0}
+.ci{font-family:codicon;font-size:16px;line-height:1;font-style:normal}
+.root{width:1280px;height:800px;background:#f8f8f8;color:#1f1f1f;font-family:'Segoe UI','Malgun Gothic',system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;overflow:hidden;position:relative;word-break:keep-all}
+.cap{height:36px;flex:none;background:#f0f0f0;display:flex;align-items:center;padding-left:12px}
+.cap .ttl{font-size:14px}
+.wb{width:46px;height:36px;display:flex;align-items:center;justify-content:center;color:#1f1f1fbf}
+.mbar{height:28px;flex:none;background:#f0f0f0;display:flex;align-items:center;padding:0 8px 0 4px}
+.mi{height:24px;padding:0 10px;border-radius:3px;display:flex;align-items:center;white-space:nowrap}
+.mi.on{background:#00000024}
+.mi.hv{background:#00000014}
+.ib{width:26px;height:26px;border:0;border-radius:3px;background:transparent;color:#1f1f1fbf;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.ib.off{color:#1f1f1f73}
+.ib.on{background:#00000024;color:#1f1f1f}
+
+.nav{height:32px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid #1f1f1f1f}
+.seg{color:#1f1f1fbf;padding:3px 6px;border-radius:3px;text-decoration:none;white-space:nowrap}
+.seg.cur{color:#1f1f1f;font-weight:600}
+.chv{width:16px;height:22px;border-radius:3px;display:flex;align-items:center;justify-content:center;color:#1f1f1f73}
+.lg{height:22px;border:1px solid #1f1f1f1f;border-radius:11px;background:transparent;color:#1f1f1fbf;font:inherit;font-size:11px;display:flex;align-items:center;gap:5px;padding:0 8px 0 6px;white-space:nowrap}
+.lg b{font-weight:400;color:#1f1f1f}
+.lg i{width:10px;height:10px;border-radius:2px;box-sizing:border-box;display:inline-block}
+.t{position:absolute;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;border-radius:2px;font-size:11px;line-height:14px;color:#1f1f1f;padding:1px 5px;white-space:nowrap}
+.t b{font-weight:600}
+.t span{color:#1f1f1fbf}
+.t .ck{float:right;font-size:14px;margin-right:-2px}
+.c{background:#c0303a24;border:1px solid #c0303a}
+.c2{background:#c0303a12;border:1px solid #c0303a8c}
+.h{background:#9a670024;border:1px solid #9a6700}
+.h2{background:#9a670012;border:1px solid #9a67008c}
+.d{background:#0062ab24;border:1px solid #0062ab}
+.d2{background:#0062ab12;border:1px solid #0062ab8c}
+.m{background:repeating-linear-gradient(135deg,#9a67002e 0 4px,#9a670010 4px 8px);border:1px solid #9a6700b3}
+.p{background:#1f1f1f08;border:1px dashed #1f1f1f80}
+.o{background:#1f1f1f0f;border:1px solid #1f1f1f29}
+.bd{font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.btn{height:28px;border:0;border-radius:3px;background:#1f1f1f14;color:#1f1f1f;font:inherit;padding:0 10px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.btn .ci{font-size:14px;color:#1f1f1fbf}
+.btn.off,.btn.off .ci{color:#1f1f1f73}
+.cb{width:14px;height:14px;box-sizing:border-box;border:1px solid #1f1f1f8c;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.cb.on,.cb.mx{background:#007258;border-color:#007258;color:#ffffff}
+.cb.on .ci{font-size:12px}
+.cb.mx::after{content:"";width:8px;height:2px;background:#ffffff;border-radius:1px}
+.row{display:grid;grid-template-columns:30px minmax(0,1fr) 92px 36px 34px 50px;align-items:center;height:24px;padding-right:10px;font-size:12px}
+.row>*:first-child{justify-self:center}
+.row .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .sz{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+.row .sz i{height:4px;border-radius:2px;display:inline-block}
+.row .g{text-align:center}
+.row .r{color:#1f1f1fbf;font-size:11px;padding-left:6px}
+.hd{height:28px;color:#1f1f1fbf;font-size:11px;border-bottom:1px solid #1f1f1f1f}
+.hd>span{height:100%;display:flex;align-items:center;border-left:1px solid #1f1f1f1f;padding:0 6px;box-sizing:border-box}
+.hd>span.he{justify-content:flex-end;gap:2px}
+.hd>span.hm{justify-content:center;padding:0}
+.pr{color:#1f1f1fbf}
+.kv{font-size:11px;color:#1f1f1fbf}
+.kv+div{font-size:13px;font-weight:600}
+.sum b{font-weight:600}
+.sum span{color:#1f1f1fbf}
+
+.mbar.qoff>*{opacity:.42}
+.qscrim{position:absolute;left:0;top:36px;right:0;bottom:0;background:#00000059}
+.qdlg{position:absolute;box-sizing:border-box;background:#ffffff;border:1px solid #1f1f1f1f;border-radius:8px;box-shadow:0 8px 24px #00000033;display:flex;flex-direction:column;overflow:hidden}
+.qhd{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 4px 0 14px;border-bottom:1px solid #1f1f1f1f}
+.qhd .qtt{flex:1;font-size:13px;font-weight:600}
+.qft{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;border-top:1px solid #1f1f1f1f;box-sizing:border-box}
+.qb{height:28px;min-width:64px;box-sizing:border-box;border:0;border-radius:3px;background:#1f1f1f14;color:#1f1f1f;font:inherit;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.qb .ci{font-size:14px;color:#1f1f1fbf}
+.qb.pri{background:#007258;color:#ffffff;font-weight:600}
+.qb.pri .ci{color:#ffffff}
+.qb.off{color:#1f1f1f73}
+.qb.off .ci{color:#1f1f1f73}
+.qb.dfl{box-shadow:0 0 0 1px #ffffff,0 0 0 2px #007258}
+.qlink{color:#007258;white-space:nowrap}
+.qin{height:28px;box-sizing:border-box;border:1px solid #1f1f1f59;border-radius:3px;background:#1f1f1f14;color:#1f1f1f;display:flex;align-items:center;gap:5px;padding:0 8px;white-space:nowrap;overflow:hidden}
+.qin.mono{font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace;font-size:12px}
+.qin.ph{color:#1f1f1f73}
+.qin.err{border-color:#c0303a}
+.qin.wrn{border-color:#9a6700}
+.qin.foc{border-color:#007258;box-shadow:inset 0 -1px 0 #007258}
+.qin.dis{border-color:#1f1f1f1f;color:#1f1f1f73}
+.qin .car{width:1px;height:15px;background:#1f1f1f;margin-left:-4px}
+.qerr{font-size:11px;line-height:16px;color:#a1262f;white-space:nowrap}
+.qwrn{font-size:11px;line-height:16px;color:#9a6700;white-space:nowrap}
+.qhint{font-size:11px;line-height:16px;color:#1f1f1fbf}
+.qhint code,.qmono{font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace}
+.qdd{height:28px;box-sizing:border-box;border:1px solid #1f1f1f59;border-radius:3px;background:#1f1f1f14;color:#1f1f1f;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 4px 0 8px;white-space:nowrap}
+.qdd .ci{font-size:14px;color:#1f1f1fbf}
+.qdd.dis{border-color:#1f1f1f1f;color:#1f1f1f73}
+.qdd.dis .ci{color:#1f1f1f73}
+.qseg{height:26px;box-sizing:border-box;border-radius:4px;background:#1f1f1f14;padding:2px;display:inline-flex;gap:2px}
+.qseg>span{height:22px;border-radius:3px;padding:0 14px;display:flex;align-items:center;justify-content:center;color:#1f1f1fbf;white-space:nowrap;flex:none}
+.qseg.fill{display:flex}
+.qseg.fill>span{flex:1;padding:0 4px}
+.qseg>span.on{background:#ffffff;color:#1f1f1f;box-shadow:0 1px 2px #0000001f}
+.qseg>span.dis{color:#1f1f1f73}
+.qseg.dis>span{color:#1f1f1f73}
+.qseg.dis>span.on{background:#1f1f1f14;box-shadow:none}
+.qsw{width:30px;height:16px;box-sizing:border-box;border-radius:8px;border:1px solid #1f1f1f8c;display:inline-block;position:relative;flex:none}
+.qsw::after{content:"";position:absolute;left:3px;top:3px;width:8px;height:8px;border-radius:4px;background:#1f1f1f8c}
+.qsw.on{background:#007258;border-color:#007258}
+.qsw.on::after{left:17px;background:#ffffff}
+.qsw.dis{border-color:#1f1f1f73}
+.qsw.dis::after{background:#1f1f1f73}
+.qrd{width:14px;height:14px;box-sizing:border-box;border-radius:7px;border:1px solid #1f1f1f8c;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.qrd.on{border-color:#007258}
+.qrd.on::after{content:"";width:8px;height:8px;border-radius:4px;background:#007258}
+.qrd.dis{border-color:#1f1f1f73}
+.qcb{width:14px;height:14px;box-sizing:border-box;border:1px solid #1f1f1f8c;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.qcb.on,.qcb.mx{background:#007258;border-color:#007258;color:#ffffff}
+.qcb.on .ci{font-size:12px}
+.qcb.mx::after{content:"";width:8px;height:2px;background:#ffffff;border-radius:1px}
+.qbd{font-size:11px;line-height:16px;height:16px;padding:0 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;background:#1f1f1f14;color:#1f1f1fbf;flex:none}
+.qbd.w{background:#9a670024;color:#9a6700}
+.qbd.a{background:#00544024;color:#005440}
+.qbd.c{background:#c0303a33;color:#a1262f}
+.qlab{color:#1f1f1fbf;white-space:nowrap}
+.qann{position:absolute;box-sizing:border-box;border:1px dashed #1f1f1f59;border-radius:6px;background:#f8f8f8f2;padding:10px 14px}
+.qann>.qat{position:absolute;left:12px;top:-9px;background:#f8f8f8;border-radius:3px;padding:0 6px;font-size:11px;line-height:16px;color:#1f1f1fbf;white-space:nowrap}
+.qnote{position:absolute;font-size:11px;line-height:16px;color:#1f1f1fbf;white-space:nowrap;background:#f8f8f8f2;border:1px dashed #1f1f1f59;border-radius:10px;padding:1px 10px}
+
+.qside{width:248px;flex:none;box-sizing:border-box;border-right:1px solid #1f1f1f1f;background:#ffffff;display:flex;flex-direction:column;min-height:0}
+.qsh2{height:36px;flex:none;display:flex;align-items:center;gap:6px;padding:0 6px 0 12px}
+.qwr{height:42px;margin:0 6px;padding:0 8px;border-radius:4px;display:flex;flex-direction:column;justify-content:center;gap:3px}
+.qwr.sel{background:#0054402e;box-shadow:inset 3px 0 0 #007258}
+.qwr.hv{background:#00000014}
+.qwr .w1{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.qwr .w1 .ci{font-size:14px;color:#1f1f1fbf;flex:none}
+.qwr .w1 b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.qwr .w1 .k{font-size:11px;color:#1f1f1fbf}
+.qwr .w1 .z{margin-left:auto;padding-left:6px}
+.qwr .w2{display:flex;align-items:center;gap:6px;font-size:11px;color:#1f1f1fbf;white-space:nowrap;padding-left:20px}
+.qwr .w2 .tr{width:72px;height:4px;flex:none;display:block;position:relative}
+.qwr .w2 .tr i{position:absolute;left:0;top:0;height:4px;border-radius:2px;display:block}
+.qwr .w2 .ck{margin-left:auto;display:flex;align-items:center;gap:3px}
+.qwr .w2 .ck .ci{font-size:12px;color:#007258}
+.qws{background:transparent;border:1px solid #1f1f1f59}
+.qws .ci{font-size:12px;vertical-align:-2px;color:#1f1f1fbf}
+.qout{background:transparent;border:1px dashed #1f1f1f59;color:#1f1f1fbf}
+.qtri{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;color:#1f1f1fbf;flex:none}
+.row.grp{font-weight:600}
+.row.grp .n span{font-weight:400;color:#1f1f1fbf}
+.row .n.ind{padding-left:16px}
+</style>
+</helmet>
+<div class="root">
+
+<!-- caption: 36. 앱 글리프 + 제목, 오른쪽은 창 단추만 둔다 -->
+<div class="cap">
+<i class="ci" style="color:#007258;margin-right:8px" aria-hidden="true">&#xEB46;</i>
+<div class="ttl">Workspace Cleaner — Lusain</div>
+<div style="flex:1"></div>
+<div class="wb" role="button" aria-label="최소화" title="최소화"><i class="ci" aria-hidden="true">&#xEABA;</i></div>
+<div class="wb" role="button" aria-label="최대화" title="최대화"><i class="ci" aria-hidden="true">&#xEAB9;</i></div>
+<div class="wb" role="button" aria-label="닫기" title="닫기"><i class="ci" aria-hidden="true">&#xEAB8;</i></div>
+</div>
+
+<!-- 메뉴 막대: 28. caption과 같은 바탕, 항목 글 양옆 10 -->
+<div class="mbar">
+<div role="menubar" aria-label="메뉴 막대" style="display:flex;align-items:center">
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+F" title="파일 (Alt+F)">파일(F)</div>
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+E" title="편집 (Alt+E)">편집(E)</div>
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+V" title="보기 (Alt+V)">보기(V)</div>
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+R" title="규칙 (Alt+R)">규칙(R)</div>
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+H" title="도움말 (Alt+H)">도움말(H)</div>
+</div>
+<div style="flex:1"></div>
+<span style="font-size:11px;color:#1f1f1fbf;margin-right:6px" title="마지막 스캔 14:32 · 11.4초">방금 스캔</span>
+<button class="ib" aria-label="다시 스캔" title="다시 스캔 (F5)"><i class="ci" aria-hidden="true">&#xEB37;</i></button>
+<button class="ib" aria-label="규칙·예외 관리" title="규칙·예외 관리 (Ctrl+Shift+R)"><i class="ci" aria-hidden="true">&#xEB12;</i></button>
+<button class="ib on" aria-label="작업 영역 목록" aria-pressed="true" title="작업 영역 목록 (Ctrl+Shift+B)"><i class="ci" aria-hidden="true">&#xEBF3;</i></button>
+<button class="ib on" aria-label="오른쪽 패널" aria-pressed="true" title="오른쪽 패널 (Ctrl+B)"><i class="ci" aria-hidden="true">&#xEBF4;</i></button>
+<button class="ib" aria-label="설정" title="설정 (Ctrl+,)"><i class="ci" aria-hidden="true">&#xEB51;</i></button>
+</div>
+
+<!-- 탐색 막대: 32. 맨 위 단계에서는 경로 뒤에 머리 요약을 둔다 -->
+<div class="nav">
+<button class="ib off" disabled aria-label="뒤로" title="뒤로 (Alt+←) — 갈 곳이 없습니다"><i class="ci" aria-hidden="true">&#xEA9B;</i></button>
+<button class="ib off" disabled aria-label="앞으로" title="앞으로 (Alt+→) — 갈 곳이 없습니다"><i class="ci" aria-hidden="true">&#xEA9C;</i></button>
+<button class="ib off" disabled aria-label="위로" title="위로 (Alt+↑) — 연 폴더입니다" style="margin-right:4px"><i class="ci" aria-hidden="true">&#xEAA1;</i></button>
+<nav aria-label="경로" style="display:flex;align-items:center;min-width:0">
+<span class="seg cur" aria-current="location" aria-label="Lusain · 현재 위치" style="display:flex;align-items:center;gap:5px"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEBDF;</i>Lusain</span>
+<span class="chv" role="button" aria-label="Lusain · 작업 영역" title="Lusain · 작업 영역 고르기"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAB6;</i></span>
+</nav>
+<span role="status" style="color:#1f1f1fbf;font-size:11px;margin-left:6px;white-space:nowrap" title="S:\Lusain 아래에서 찾은 작업 영역과 그 합계입니다">작업 영역 <b style="color:#1f1f1f;font-weight:600">12개</b> · 전체 <b style="color:#1f1f1f;font-weight:600">48.2 GB</b> · 산출물 <b style="color:#1f1f1f;font-weight:600">29.9 GB</b></span>
+<div style="flex:1;min-width:8px"></div>
+<div role="group" aria-label="분류 강조" style="display:flex;align-items:center;gap:4px">
+<button class="lg" role="switch" aria-checked="false" aria-label="확실 15.5 GB 강조" title="확실 — 마커로 확인한 빌드 트리. 누르면 이 분류만 강조합니다 (Ctrl+1)"><i class="c"></i>확실 <b>15.5 GB</b></button>
+<button class="lg" role="switch" aria-checked="false" aria-label="후보 7.4 GB 강조" title="후보 — 근거가 충분한 산출물. 누르면 이 분류만 강조합니다 (Ctrl+2)"><i class="h"></i>후보 <b>7.4 GB</b></button>
+<button class="lg" role="switch" aria-checked="false" aria-label="검토 3.4 GB 강조" title="검토 — 직접 확인이 필요한 폴더. 누르면 이 분류만 강조합니다 (Ctrl+3)"><i class="m"></i>검토 <b>3.4 GB</b></button>
+<button class="lg" role="switch" aria-checked="false" aria-label="의존성 3.7 GB 강조" title="의존성 — 다시 받아야 하는 캐시. 누르면 이 분류만 강조합니다 (Ctrl+4)"><i class="d"></i>의존성 <b>3.7 GB</b></button>
+<button class="lg" role="switch" aria-checked="false" aria-label="보호 14.2 GB 강조" title="보호 — 지우지 않는 곳. 누르면 이 분류만 강조합니다 (Ctrl+5)"><i class="p"></i>보호 <b>14.2 GB</b></button>
+<button class="lg" role="switch" aria-checked="false" aria-label="기타 강조" title="기타 — 소스와 그 밖의 파일. 누르면 이 분류만 강조합니다 (Ctrl+6)"><i class="o"></i>기타</button>
+</div>
+</div>
+
+<!-- 본문: 664 -->
+<div style="flex:1;display:flex;min-height:0">
+
+<!-- 사이드바: 248. 찾은 작업 영역 목록 -->
+<aside class="qside" aria-label="작업 영역 목록">
+<div class="qsh2">
+<div style="font-weight:600">작업 영역</div>
+<span class="qbd" title="찾은 작업 영역 12개">12</span>
+<div style="flex:1"></div>
+<button class="ib" aria-label="정렬" aria-haspopup="true" title="정렬 — 크기 큰 순 (이름 · 산출물 · 체크 · 종류로 바꿀 수 있습니다)"><i class="ci" aria-hidden="true">&#xEB55;</i></button>
+<button class="ib" aria-label="작업 영역 목록 접기" title="작업 영역 목록 접기 (Ctrl+Shift+B)"><i class="ci" aria-hidden="true">&#xEBF3;</i></button>
+</div>
+<div style="padding:0 8px 6px"><div class="qin ph" role="search" style="height:26px" title="이름으로 작업 영역을 거릅니다"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA6D;</i><span aria-label="작업 영역 찾기">작업 영역 찾기</span></div></div>
+<div role="listbox" aria-label="작업 영역" style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column">
+<div class="qwr sel" role="option" aria-selected="true" aria-label="전체, 작업 영역 12개, 48.2 GB, 산출물 29.9 GB, 체크 17.8 GB" title="S:\Lusain — 모든 작업 영역의 후보를 함께 봅니다">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBDF;</i><b>전체</b><span class="k">S:\Lusain</span><span class="z">48.2 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 62%"><i style="width:72px;background:#1f1f1f59"></i><i style="width:45px;background:#007258"></i></span><span>산출물 62%</span><span class="ck" title="체크 17.8 GB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>17.8 GB</span></div>
+</div>
+<div role="separator" style="height:1px;background:#1f1f1f1f;margin:4px 12px"></div>
+<div class="qwr" role="option" aria-selected="false" aria-label="luil, CMake 작업 영역, 전체 18.6 GB, 산출물 15.0 GB 81%, 체크 7.0 GB" title="S:\Lusain\luil — CMake 작업 영역 · 후보 12개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB6D;</i><b>luil</b><span class="k">CMake</span><span class="z">18.6 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 81%"><i style="width:72px;background:#1f1f1f59"></i><i style="width:58px;background:#007258"></i></span><span>산출물 81%</span><span class="ck" title="체크 7.0 GB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>7.0 GB</span></div>
+</div>
+<div class="qwr" role="option" aria-selected="false" aria-label="ahc-audio-manager, CMake 작업 영역, 전체 5.1 GB, 산출물 3.3 GB 65%, 체크 2.9 GB" title="S:\Lusain\ahc-audio-manager — CMake 작업 영역 · 후보 2개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB6D;</i><b>ahc-audio-manager</b><span class="k">CMake</span><span class="z">5.1 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 65%"><i style="width:20px;background:#1f1f1f59"></i><i style="width:13px;background:#007258"></i></span><span>산출물 65%</span><span class="ck" title="체크 2.9 GB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>2.9 GB</span></div>
+</div>
+<div class="qwr" role="option" aria-selected="false" aria-label="ahc, Visual Studio 작업 영역, 전체 4.6 GB, 산출물 2.4 GB 52%, 체크 1.8 GB" title="S:\Lusain\ahc — Visual Studio 작업 영역 · 후보 3개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBD2;</i><b>ahc</b><span class="k">VS</span><span class="z">4.6 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 52%"><i style="width:18px;background:#1f1f1f59"></i><i style="width:9px;background:#007258"></i></span><span>산출물 52%</span><span class="ck" title="체크 1.8 GB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>1.8 GB</span></div>
+</div>
+<div class="qwr" role="option" aria-selected="false" aria-label="ahc-video-nodes, CMake 작업 영역, 전체 3.9 GB, 산출물 2.6 GB 67%, 체크 2.1 GB" title="S:\Lusain\ahc-video-nodes — CMake 작업 영역 · 후보 2개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB6D;</i><b>ahc-video-nodes</b><span class="k">CMake</span><span class="z">3.9 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 67%"><i style="width:15px;background:#1f1f1f59"></i><i style="width:10px;background:#007258"></i></span><span>산출물 67%</span><span class="ck" title="체크 2.1 GB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>2.1 GB</span></div>
+</div>
+<div class="qwr" role="option" aria-selected="false" aria-label="workspace-cleaner, CMake 작업 영역, 전체 3.8 GB, 산출물 3.1 GB 82%, 체크 2.2 GB" title="S:\Lusain\workspace-cleaner — CMake 작업 영역 · 후보 4개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB6D;</i><b>workspace-cleaner</b><span class="k">CMake</span><span class="z">3.8 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 82%"><i style="width:15px;background:#1f1f1f59"></i><i style="width:12px;background:#007258"></i></span><span>산출물 82%</span><span class="ck" title="체크 2.2 GB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>2.2 GB</span></div>
+</div>
+<div class="qwr" role="option" aria-selected="false" aria-label="cyella, CMake 작업 영역, 전체 2.4 GB, 산출물 1.7 GB 72%, 체크 925 MB" title="S:\Lusain\cyella — CMake 작업 영역 · 후보 4개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB6D;</i><b>cyella</b><span class="k">CMake</span><span class="z">2.4 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 72%"><i style="width:9px;background:#1f1f1f59"></i><i style="width:7px;background:#007258"></i></span><span>산출물 72%</span><span class="ck" title="체크 925 MB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>925 MB</span></div>
+</div>
+<div class="qwr" role="option" aria-selected="false" aria-label="legacy-tools, Visual Studio 작업 영역, 전체 2.2 GB, 산출물 900 MB 41%, 체크 0.0 MB" title="S:\Lusain\legacy-tools — Visual Studio 작업 영역 · 후보 2개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBD2;</i><b>legacy-tools</b><span class="k">VS</span><span class="z">2.2 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 41%"><i style="width:9px;background:#1f1f1f59"></i><i style="width:4px;background:#007258"></i></span><span>산출물 41%</span><span class="ck" title="체크한 항목이 없습니다">—</span></div>
+</div>
+<div class="qwr none" role="option" aria-selected="false" aria-label="ai-post-skill, 저장소, 전체 1.4 GB, 산출물 0.0 MB 0%, 체크 0.0 MB" title="S:\Lusain\ai-post-skill — 저장소 · 후보 0개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA62;</i><b>ai-post-skill</b><span class="k">저장소</span><span class="z">1.4 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 0%"><i style="width:5px;background:#1f1f1f59"></i><i style="width:0px;background:#007258"></i></span><span>산출물 없음</span><span class="ck" title="체크한 항목이 없습니다">—</span></div>
+</div>
+<div class="qwr" role="option" aria-selected="false" aria-label="bench-data, CMake 작업 영역, 전체 1.2 GB, 산출물 600 MB 50%, 체크 600 MB" title="S:\Lusain\bench-data — CMake 작업 영역 · 후보 1개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB6D;</i><b>bench-data</b><span class="k">CMake</span><span class="z">1.2 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 50%"><i style="width:5px;background:#1f1f1f59"></i><i style="width:2px;background:#007258"></i></span><span>산출물 50%</span><span class="ck" title="체크 600 MB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>600 MB</span></div>
+</div>
+<div class="qwr none" role="option" aria-selected="false" aria-label="homepage, 저장소, 전체 1.1 GB, 산출물 0.0 MB 0%, 체크 0.0 MB" title="S:\Lusain\homepage — 저장소 · 후보 0개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA62;</i><b>homepage</b><span class="k">저장소</span><span class="z">1.1 GB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 0%"><i style="width:4px;background:#1f1f1f59"></i><i style="width:0px;background:#007258"></i></span><span>산출물 없음</span><span class="ck" title="체크한 항목이 없습니다">—</span></div>
+</div>
+<div class="qwr" role="option" aria-selected="false" aria-label="scratch-ui, Visual Studio 작업 영역, 전체 500 MB, 산출물 300 MB 60%, 체크 300 MB" title="S:\Lusain\scratch-ui — Visual Studio 작업 영역 · 후보 1개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBD2;</i><b>scratch-ui</b><span class="k">VS</span><span class="z">500 MB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 60%"><i style="width:4px;background:#1f1f1f59"></i><i style="width:2px;background:#007258"></i></span><span>산출물 60%</span><span class="ck" title="체크 300 MB"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB2;</i>300 MB</span></div>
+</div>
+<div class="qwr none" role="option" aria-selected="false" aria-label="dotfiles, 저장소, 전체 300 MB, 산출물 0.0 MB 0%, 체크 0.0 MB" title="S:\Lusain\dotfiles — 저장소 · 후보 0개">
+<div class="w1"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA62;</i><b>dotfiles</b><span class="k">저장소</span><span class="z">300 MB</span></div>
+<div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 0%"><i style="width:4px;background:#1f1f1f59"></i><i style="width:0px;background:#007258"></i></span><span>산출물 없음</span><span class="ck" title="체크한 항목이 없습니다">—</span></div>
+</div>
+</div>
+<div style="flex:none;border-top:1px solid #1f1f1f1f;padding:6px 12px 7px;font-size:11px;line-height:16px;color:#1f1f1fbf">
+<div style="display:flex;align-items:center;gap:6px;white-space:nowrap"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEA83;</i><span>작업 영역 밖 3곳</span><span style="margin-left:auto">3.1 GB</span></div>
+</div>
+</aside>
+
+<!-- 크기 지도: 첫 단계는 작업 영역 칸. 작업 영역 밖 폴더는 흐리게 -->
+<div role="list" aria-label="크기 지도" style="flex:1;position:relative;margin:8px">
+<div class="t qws" role="listitem" aria-label="luil 18.6 GB, CMake 작업 영역, 산출물 15.0 GB" style="left:0px;top:0px;width:478px;height:318px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEB6D;</i> <b>luil</b> <span>18.6 GB · CMake · 산출물 81%</span></div>
+<div class="t o" role="listitem" aria-label="build 14.9 GB" style="left:3px;top:20px;width:378px;height:295px"><b>build</b> <span>14.9 GB</span></div>
+<div class="t c" role="listitem" aria-label="vs2026 4.2 GB" style="left:6px;top:40px;width:201px;height:140px"><b>vs2026</b> <span>4.2 GB · CMake 빌드 트리</span><i class="ci ck" aria-label="체크됨">&#xEAB2;</i></div>
+<div class="t c2" role="listitem" aria-label="src 2.1 GB" style="left:9px;top:60px;width:97px;height:117px"><b>src</b> <span>2.1 GB</span></div>
+<div class="t c2" role="listitem" aria-label="luil.dir 1.9 GB" style="left:12px;top:80px;width:91px;height:84px"><b>luil.dir</b></div>
+<div class="t c2" role="listitem" aria-label="Debug 1.2 GB" style="left:15px;top:100px;width:53px;height:61px"><b>Debug</b></div>
+<div class="t c2" style="left:18px;top:120px;width:15px;height:38px"></div>
+<div class="t c2" style="left:35px;top:120px;width:12px;height:10px;padding:0"></div>
+<div class="t c2" style="left:49px;top:120px;width:8px;height:10px;padding:0"></div>
+<div class="t c2" style="left:59px;top:120px;width:6px;height:10px;padding:0"></div>
+<div class="t c2" style="left:35px;top:132px;width:4px;height:13px;padding:0"></div>
+<div class="t c2" style="left:35px;top:147px;width:4px;height:11px;padding:0"></div>
+<div class="t c2" style="left:41px;top:132px;width:24px;height:26px;padding:0;font-size:9px;text-align:center;line-height:24px">+20</div>
+<div class="t c2" style="left:70px;top:100px;width:30px;height:61px"></div>
+<div class="t c2" style="left:12px;top:166px;width:66px;height:8px;padding:0"></div>
+<div class="t c2" style="left:80px;top:166px;width:15px;height:8px;padding:0"></div>
+<div class="t c2" style="left:97px;top:166px;width:6px;height:8px;padding:0"></div>
+<div class="t c2" role="listitem" aria-label="third_party 1.2 GB" style="left:108px;top:60px;width:96px;height:66px"><b>third_party</b></div>
+<div class="t c2" role="listitem" aria-label="skia.dir 820 MB" style="left:111px;top:80px;width:61px;height:43px"><b>skia.dir</b><br><span>820 MB</span></div>
+<div class="t c2" style="left:174px;top:80px;width:27px;height:26px"></div>
+<div class="t c2" style="left:174px;top:108px;width:15px;height:15px"></div>
+<div class="t c2" style="left:191px;top:108px;width:10px;height:15px;padding:0"></div>
+<div class="t c2" role="listitem" aria-label="tests 520 MB" style="left:108px;top:128px;width:54px;height:49px"><b>tests</b><br><span>520 MB</span></div>
+<div class="t d" style="left:164px;top:128px;width:40px;height:40px"></div>
+<div class="t c2" style="left:164px;top:170px;width:22px;height:7px;padding:0"></div>
+<div class="t c2" style="left:188px;top:170px;width:10px;height:7px;padding:0"></div>
+<div class="t c2" style="left:200px;top:170px;width:4px;height:7px;padding:0"></div>
+<div class="t p" role="listitem" aria-label="wt-nodes 3.9 GB" style="left:6px;top:182px;width:201px;height:130px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>wt-nodes</b> <span>3.9 GB</span></div>
+<div class="t o" role="listitem" aria-label="build 3.1 GB" style="left:9px;top:202px;width:154px;height:107px"><b>build</b> <span>3.1 GB</span></div>
+<div class="t h" role="listitem" aria-label="vs2026-tests 2.3 GB" style="left:12px;top:222px;width:110px;height:84px"><b>vs2026-tests</b></div>
+<div class="t h2" role="listitem" aria-label="src 1.1 GB" style="left:15px;top:242px;width:51px;height:61px"><b>src</b></div>
+<div class="t h2" style="left:18px;top:262px;width:40px;height:38px"></div>
+<div class="t h2" style="left:60px;top:262px;width:3px;height:27px;padding:0"></div>
+<div class="t h2" style="left:60px;top:291px;width:3px;height:9px;padding:0"></div>
+<div class="t h2" role="listitem" aria-label="third_party 657 MB" style="left:68px;top:242px;width:51px;height:34px"><b>third_party</b></div>
+<div class="t h2" style="left:68px;top:278px;width:29px;height:25px"></div>
+<div class="t d" style="left:99px;top:278px;width:20px;height:20px"></div>
+<div class="t h2" style="left:99px;top:300px;width:10px;height:3px;padding:0"></div>
+<div class="t h2" style="left:111px;top:300px;width:8px;height:3px;padding:0"></div>
+<div class="t m" style="left:124px;top:222px;width:36px;height:84px"></div>
+<div class="t o" style="left:165px;top:202px;width:39px;height:83px"></div>
+<div class="t d" style="left:168px;top:222px;width:33px;height:48px"></div>
+<div class="t o" style="left:168px;top:272px;width:16px;height:10px;padding:0"></div>
+<div class="t o" style="left:186px;top:272px;width:8px;height:10px;padding:0"></div>
+<div class="t o" style="left:196px;top:272px;width:5px;height:10px;padding:0"></div>
+<div class="t o" style="left:165px;top:287px;width:16px;height:22px"></div>
+<div class="t o" style="left:183px;top:287px;width:11px;height:13px;padding:0"></div>
+<div class="t o" style="left:196px;top:287px;width:8px;height:13px;padding:0"></div>
+<div class="t o" style="left:183px;top:302px;width:12px;height:7px;padding:0"></div>
+<div class="t o" style="left:197px;top:302px;width:7px;height:7px;padding:0"></div>
+<div class="t c" role="listitem" aria-label="video-vs 2.6 GB" style="left:209px;top:40px;width:169px;height:103px"><b>video-vs</b> <span>2.6 GB</span><i class="ci ck" aria-label="체크됨">&#xEAB2;</i></div>
+<div class="t c2" role="listitem" aria-label="src 1.3 GB" style="left:212px;top:60px;width:80px;height:80px"><b>src</b> <span>1.3 GB</span></div>
+<div class="t c2" role="listitem" aria-label="luil.dir 1.2 GB" style="left:215px;top:80px;width:66px;height:57px"><b>luil.dir</b></div>
+<div class="t c2" style="left:218px;top:100px;width:37px;height:34px"></div>
+<div class="t c2" style="left:257px;top:100px;width:21px;height:34px"></div>
+<div class="t c2" style="left:283px;top:80px;width:6px;height:41px;padding:0"></div>
+<div class="t c2" style="left:283px;top:123px;width:6px;height:9px;padding:0"></div>
+<div class="t c2" style="left:283px;top:134px;width:6px;height:3px;padding:0"></div>
+<div class="t c2" style="left:294px;top:60px;width:46px;height:80px"></div>
+<div class="t c2" style="left:297px;top:80px;width:40px;height:38px"></div>
+<div class="t c2" style="left:297px;top:120px;width:25px;height:17px"></div>
+<div class="t c2" style="left:324px;top:120px;width:13px;height:9px;padding:0"></div>
+<div class="t c2" style="left:324px;top:131px;width:13px;height:6px;padding:0"></div>
+<div class="t c2" style="left:342px;top:60px;width:33px;height:45px"></div>
+<div class="t d" style="left:342px;top:107px;width:26px;height:33px"></div>
+<div class="t c2" style="left:370px;top:107px;width:5px;height:18px;padding:0"></div>
+<div class="t c2" style="left:370px;top:127px;width:5px;height:8px;padding:0"></div>
+<div class="t c2" style="left:370px;top:137px;width:5px;height:3px;padding:0"></div>
+<div class="t p" role="listitem" aria-label="wt-merge 2.4 GB" style="left:209px;top:145px;width:96px;height:167px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>wt-merge</b></div>
+<div class="t o" role="listitem" aria-label="build 1.9 GB" style="left:212px;top:165px;width:90px;height:114px"><b>build</b> <span>1.9 GB</span></div>
+<div class="t h" role="listitem" aria-label="vs2026 1.9 GB" style="left:215px;top:185px;width:84px;height:91px"><b>vs2026</b></div>
+<div class="t h2" style="left:218px;top:205px;width:41px;height:68px"></div>
+<div class="t h2" style="left:261px;top:205px;width:35px;height:45px"></div>
+<div class="t h2" style="left:261px;top:252px;width:31px;height:21px"></div>
+<div class="t o" role="listitem" aria-label="third_party 420 MB" style="left:212px;top:281px;width:75px;height:28px"><b>third_party</b></div>
+<div class="t o" style="left:289px;top:281px;width:13px;height:11px;padding:0"></div>
+<div class="t o" style="left:289px;top:294px;width:7px;height:9px;padding:0"></div>
+<div class="t o" style="left:298px;top:294px;width:4px;height:9px;padding:0"></div>
+<div class="t o" style="left:289px;top:305px;width:13px;height:4px;padding:0"></div>
+<div class="t p" role="listitem" aria-label="wt-mac 1.1 GB" style="left:307px;top:145px;width:71px;height:101px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>wt-mac</b></div>
+<div class="t o" role="listitem" aria-label="build 900 MB" style="left:310px;top:165px;width:65px;height:63px"><b>build</b></div>
+<div class="t h" role="listitem" aria-label="vs2026 900 MB" style="left:313px;top:185px;width:59px;height:40px"><b>vs2026</b><br><span>900 MB</span></div>
+<div class="t o" style="left:310px;top:230px;width:58px;height:13px"></div>
+<div class="t o" style="left:370px;top:230px;width:5px;height:13px;padding:0"></div>
+<div class="t m" role="listitem" aria-label="video-benchmark 540 MB" style="left:307px;top:248px;width:54px;height:64px"><b>video-benchmark</b></div>
+<div class="t h" style="left:363px;top:248px;width:15px;height:64px"></div>
+<div class="t o" role="listitem" aria-label="third_party 1.9 GB" style="left:383px;top:20px;width:92px;height:151px"><b>third_party</b></div>
+<div class="t o" role="listitem" aria-label="skia 700 MB" style="left:386px;top:40px;width:86px;height:46px"><b>skia</b> <span>700 MB</span></div>
+<div class="t d" style="left:386px;top:88px;width:44px;height:80px"></div>
+<div class="t o" style="left:432px;top:88px;width:40px;height:56px"></div>
+<div class="t d" style="left:432px;top:146px;width:40px;height:22px"></div>
+<div class="t p" role="listitem" aria-label=".git 1.6 GB" style="left:383px;top:173px;width:92px;height:126px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>.git</b> <span>1.6 GB</span></div>
+<div class="t o" style="left:383px;top:301px;width:35px;height:14px"></div>
+<div class="t o" style="left:420px;top:301px;width:17px;height:14px"></div>
+<div class="t o" style="left:439px;top:301px;width:12px;height:14px"></div>
+<div class="t o" style="left:453px;top:301px;width:13px;height:14px"></div>
+<div class="t o" style="left:468px;top:301px;width:7px;height:14px;padding:0"></div>
+<div class="t qws" role="listitem" aria-label="ahc-audio-manager 5.1 GB, CMake 작업 영역, 산출물 3.3 GB" style="left:480px;top:0px;width:130px;height:318px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEB6D;</i> <b>ahc-audio-manager</b></div>
+<div class="t o" role="listitem" aria-label="build 2.9 GB" style="left:483px;top:20px;width:124px;height:167px"><b>build</b> <span>2.9 GB</span></div>
+<div class="t c" role="listitem" aria-label="vs2026 2.9 GB" style="left:486px;top:40px;width:118px;height:144px"><b>vs2026</b> <span>2.9 GB</span><i class="ci ck" aria-label="체크됨">&#xEAB2;</i></div>
+<div class="t c2" role="listitem" aria-label="src 1.4 GB" style="left:489px;top:60px;width:112px;height:60px"><b>src</b> <span>1.4 GB</span></div>
+<div class="t c2" role="listitem" aria-label="luil.dir 1.3 GB" style="left:492px;top:80px;width:95px;height:37px"><b>luil.dir</b><br><span>1.3 GB</span></div>
+<div class="t c2" style="left:589px;top:80px;width:9px;height:26px;padding:0"></div>
+<div class="t c2" style="left:589px;top:108px;width:5px;height:9px;padding:0"></div>
+<div class="t c2" role="listitem" aria-label="third_party 828 MB" style="left:489px;top:122px;width:63px;height:59px"><b>third_party</b></div>
+<div class="t c2" style="left:492px;top:142px;width:38px;height:36px"></div>
+<div class="t c2" style="left:532px;top:142px;width:17px;height:22px"></div>
+<div class="t c2" style="left:532px;top:166px;width:9px;height:12px;padding:0"></div>
+<div class="t c2" style="left:543px;top:166px;width:6px;height:12px;padding:0"></div>
+<div class="t c2" style="left:554px;top:122px;width:47px;height:33px"></div>
+<div class="t d" style="left:554px;top:157px;width:38px;height:24px"></div>
+<div class="t c2" style="left:594px;top:157px;width:7px;height:13px;padding:0"></div>
+<div class="t c2" style="left:594px;top:172px;width:7px;height:5px;padding:0"></div>
+<div class="t p" role="listitem" aria-label=".git 900 MB" style="left:483px;top:189px;width:69px;height:91px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>.git</b><br><span>900 MB</span></div>
+<div class="t o" role="listitem" aria-label="third_party 700 MB" style="left:554px;top:189px;width:53px;height:91px"><b>third_party</b></div>
+<div class="t d" style="left:557px;top:209px;width:47px;height:38px"></div>
+<div class="t o" style="left:557px;top:249px;width:47px;height:28px"></div>
+<div class="t o" role="listitem" aria-label="src 400 MB" style="left:483px;top:282px;width:82px;height:33px"><b>src</b> <span>400 MB</span></div>
+<div class="t o" style="left:567px;top:282px;width:40px;height:33px"></div>
+<div class="t qws" role="listitem" aria-label="ahc 4.6 GB, Visual Studio 작업 영역, 산출물 2.4 GB" style="left:0px;top:320px;width:210px;height:176px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEBD2;</i> <b>ahc</b> <span>4.6 GB · VS · 산출물 52%</span></div>
+<div class="t o" role="listitem" aria-label="x64 1.8 GB" style="left:3px;top:340px;width:79px;height:153px"><b>x64</b> <span>1.8 GB</span></div>
+<div class="t h" role="listitem" aria-label="Debug 1.1 GB" style="left:6px;top:360px;width:73px;height:79px"><b>Debug</b><br><span>1.1 GB</span><i class="ci ck" aria-label="체크됨">&#xEAB2;</i></div>
+<div class="t h" role="listitem" aria-label="Release 700 MB" style="left:6px;top:441px;width:73px;height:49px"><b>Release</b><br><span>700 MB</span></div>
+<div class="t o" role="listitem" aria-label="src 900 MB" style="left:84px;top:340px;width:64px;height:92px"><b>src</b><br><span>900 MB</span></div>
+<div class="t p" role="listitem" aria-label=".git 800 MB" style="left:150px;top:340px;width:57px;height:92px"><b>.git</b><br><span>800 MB</span></div>
+<div class="t m" role="listitem" aria-label=".vs 600 MB" style="left:84px;top:434px;width:66px;height:59px"><b>.vs</b> <span>600 MB</span></div>
+<div class="t o" role="listitem" aria-label="packages 500 MB" style="left:152px;top:434px;width:55px;height:59px"><b>packages</b></div>
+<div class="t qws" role="listitem" aria-label="ahc-video-nodes 3.9 GB, CMake 작업 영역, 산출물 2.6 GB" style="left:0px;top:498px;width:210px;height:150px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEB6D;</i> <b>ahc-video-nodes</b> <span>3.9 GB</span></div>
+<div class="t o" role="listitem" aria-label="build 2.6 GB" style="left:3px;top:518px;width:135px;height:127px"><b>build</b> <span>2.6 GB</span></div>
+<div class="t c" role="listitem" aria-label="vs2026 2.1 GB" style="left:6px;top:538px;width:104px;height:104px"><b>vs2026</b> <span>2.1 GB</span><i class="ci ck" aria-label="체크됨">&#xEAB2;</i></div>
+<div class="t c2" role="listitem" aria-label="src 1.1 GB" style="left:9px;top:558px;width:52px;height:81px"><b>src</b></div>
+<div class="t c2" style="left:12px;top:578px;width:46px;height:52px"></div>
+<div class="t c2" style="left:12px;top:632px;width:33px;height:4px;padding:0"></div>
+<div class="t c2" style="left:47px;top:632px;width:11px;height:4px;padding:0"></div>
+<div class="t c2" style="left:63px;top:558px;width:44px;height:54px"></div>
+<div class="t c2" style="left:63px;top:614px;width:39px;height:25px"></div>
+<div class="t c2" style="left:104px;top:614px;width:3px;height:13px;padding:0"></div>
+<div class="t c2" style="left:104px;top:629px;width:3px;height:10px;padding:0"></div>
+<div class="t m" style="left:112px;top:538px;width:23px;height:104px"></div>
+<div class="t p" role="listitem" aria-label=".git 700 MB" style="left:140px;top:518px;width:67px;height:67px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>.git</b><br><span>700 MB</span></div>
+<div class="t o" style="left:140px;top:587px;width:44px;height:58px"></div>
+<div class="t o" style="left:186px;top:587px;width:21px;height:58px"></div>
+<div class="t qws" role="listitem" aria-label="workspace-cleaner 3.8 GB, CMake 작업 영역, 산출물 3.1 GB" style="left:212px;top:320px;width:153px;height:200px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEB6D;</i> <b>workspace-cleaner</b></div>
+<div class="t o" role="listitem" aria-label="build 2.3 GB" style="left:215px;top:340px;width:147px;height:106px"><b>build</b> <span>2.3 GB</span></div>
+<div class="t c" role="listitem" aria-label="vs2026 2.2 GB" style="left:218px;top:360px;width:135px;height:83px"><b>vs2026</b> <span>2.2 GB</span><i class="ci ck" aria-label="체크됨">&#xEAB2;</i></div>
+<div class="t c2" role="listitem" aria-label="src 1.1 GB" style="left:221px;top:380px;width:69px;height:60px"><b>src</b> <span>1.1 GB</span></div>
+<div class="t c2" role="listitem" aria-label="luil.dir 985 MB" style="left:224px;top:400px;width:56px;height:37px"><b>luil.dir</b></div>
+<div class="t c2" style="left:282px;top:400px;width:5px;height:26px;padding:0"></div>
+<div class="t c2" style="left:282px;top:428px;width:5px;height:9px;padding:0"></div>
+<div class="t c2" role="listitem" aria-label="third_party 629 MB" style="left:292px;top:380px;width:58px;height:40px"><b>third_party</b></div>
+<div class="t c2" role="listitem" aria-label="tests 272 MB" style="left:292px;top:422px;width:51px;height:18px"><b>tests</b></div>
+<div class="t c2" style="left:345px;top:422px;width:5px;height:9px;padding:0"></div>
+<div class="t c2" style="left:345px;top:433px;width:5px;height:7px;padding:0"></div>
+<div class="t m" style="left:355px;top:360px;width:4px;height:83px;padding:0"></div>
+<div class="t o" role="listitem" aria-label="third_party 1.2 GB" style="left:215px;top:448px;width:117px;height:69px"><b>third_party</b></div>
+<div class="t p" role="listitem" aria-label="luil 1.2 GB" style="left:218px;top:468px;width:111px;height:46px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>luil</b> <span>1.2 GB</span></div>
+<div class="t d" role="listitem" aria-label="skia-prep 629 MB" style="left:221px;top:488px;width:54px;height:23px"><b>skia-prep</b></div>
+<div class="t o" style="left:277px;top:488px;width:34px;height:23px"></div>
+<div class="t d" style="left:313px;top:488px;width:13px;height:23px"></div>
+<div class="t p" style="left:334px;top:448px;width:28px;height:45px"></div>
+<div class="t o" style="left:334px;top:495px;width:28px;height:22px"></div>
+<div class="t qws" role="listitem" aria-label="cyella 2.4 GB, CMake 작업 영역, 산출물 1.7 GB" style="left:212px;top:522px;width:153px;height:126px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEB6D;</i> <b>cyella</b> <span>2.4 GB</span></div>
+<div class="t o" role="listitem" aria-label="build 925 MB" style="left:215px;top:542px;width:55px;height:103px"><b>build</b></div>
+<div class="t c" role="listitem" aria-label="vs2026 925 MB" style="left:218px;top:562px;width:49px;height:80px"><b>vs2026</b></div>
+<div class="t c2" style="left:221px;top:582px;width:43px;height:30px"></div>
+<div class="t c2" style="left:221px;top:614px;width:28px;height:25px"></div>
+<div class="t c2" style="left:251px;top:614px;width:13px;height:22px"></div>
+<div class="t o" role="listitem" aria-label="third_party 867 MB" style="left:272px;top:542px;width:90px;height:60px"><b>third_party</b></div>
+<div class="t p" role="listitem" aria-label="luil 867 MB" style="left:275px;top:562px;width:84px;height:37px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>luil</b><br><span>867 MB</span></div>
+<div class="t p" role="listitem" aria-label=".git 520 MB" style="left:272px;top:604px;width:77px;height:41px"><i class="ci" style="font-size:12px;vertical-align:-2px" aria-hidden="true">&#xEA75;</i> <b>.git</b><br><span>520 MB</span></div>
+<div class="t o" style="left:351px;top:604px;width:11px;height:34px;padding:0"></div>
+<div class="t m" style="left:351px;top:640px;width:11px;height:5px;padding:0"></div>
+<div class="t qws" role="listitem" aria-label="legacy-tools 2.2 GB, Visual Studio 작업 영역, 산출물 900 MB" style="left:367px;top:320px;width:148px;height:119px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEBD2;</i> <b>legacy-tools</b> <span>2.2 GB</span></div>
+<div class="t o" role="listitem" aria-label="src 1.0 GB" style="left:370px;top:340px;width:63px;height:96px"><b>src</b><br><span>1.0 GB</span></div>
+<div class="t m" role="listitem" aria-label="Debug 500 MB" style="left:435px;top:340px;width:77px;height:39px"><b>Debug</b><br><span>500 MB</span></div>
+<div class="t m" style="left:435px;top:381px;width:43px;height:55px"></div>
+<div class="t p" style="left:480px;top:381px;width:32px;height:55px"></div>
+<div class="t qws" role="listitem" aria-label="ai-post-skill 1.4 GB, 저장소, 산출물 0.0 MB" style="left:517px;top:320px;width:93px;height:119px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEA62;</i> <b>ai-post-skill</b></div>
+<div class="t o" role="listitem" aria-label="data 600 MB" style="left:520px;top:340px;width:51px;height:68px"><b>data</b><br><span>600 MB</span></div>
+<div class="t p" style="left:573px;top:340px;width:34px;height:68px"></div>
+<div class="t o" role="listitem" aria-label="src 400 MB" style="left:520px;top:410px;width:87px;height:26px"><b>src</b> <span>400 MB</span></div>
+<div class="t qws" role="listitem" aria-label="bench-data 1.2 GB, CMake 작업 영역, 산출물 600 MB" style="left:367px;top:441px;width:89px;height:107px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEB6D;</i> <b>bench-data</b></div>
+<div class="t c" role="listitem" aria-label="build 600 MB" style="left:370px;top:461px;width:83px;height:41px"><b>build</b> <span>600 MB</span><i class="ci ck" aria-label="체크됨">&#xEAB2;</i></div>
+<div class="t o" role="listitem" aria-label="data 500 MB" style="left:370px;top:504px;width:69px;height:41px"><b>data</b><br><span>500 MB</span></div>
+<div class="t p" style="left:441px;top:504px;width:12px;height:41px"></div>
+<div class="t qws" role="listitem" aria-label="homepage 1.1 GB, 저장소, 산출물 0.0 MB" style="left:367px;top:550px;width:89px;height:98px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEA62;</i> <b>homepage</b></div>
+<div class="t o" style="left:370px;top:570px;width:37px;height:75px"></div>
+<div class="t p" style="left:409px;top:570px;width:44px;height:36px"></div>
+<div class="t o" style="left:409px;top:608px;width:44px;height:37px"></div>
+<div class="t qws" role="listitem" aria-label="scratch-ui 500 MB, Visual Studio 작업 영역, 산출물 300 MB" style="left:458px;top:441px;width:94px;height:41px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEBD2;</i> <b>scratch-ui</b></div>
+<div class="t qws" role="listitem" aria-label="dotfiles 300 MB, 저장소, 산출물 0.0 MB" style="left:554px;top:441px;width:56px;height:41px"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEA62;</i> <b>dotfiles</b></div>
+<div class="t o qout" role="listitem" aria-label="작업 영역 밖 downloads 2.2 GB" style="left:458px;top:484px;width:152px;height:116px"><b>downloads</b> <span>2.2 GB</span></div>
+<div class="t o qout" role="listitem" aria-label="작업 영역 밖 notes 600 MB" style="left:458px;top:602px;width:101px;height:46px"><b>notes</b> <span>600 MB</span></div>
+<div class="t o qout" role="listitem" aria-label="작업 영역 밖 _archive 300 MB" style="left:561px;top:602px;width:49px;height:46px"><b>_archive</b></div>
+<div aria-hidden="true" style="position:absolute;left:0px;top:320px;width:210px;height:176px;box-sizing:border-box;border:2px solid #1f1f1f;border-radius:2px;pointer-events:none"></div>
+<div role="tooltip" style="position:absolute;left:96px;top:432px;width:264px;box-sizing:border-box;background:#ffffff;border:1px solid #c8c8c8;border-radius:2px;padding:6px 8px;font-size:11px;line-height:16px;box-shadow:0 4px 12px #0000001f">
+<div><b style="font-weight:600">ahc</b> · 4.6 GB</div>
+<div style="color:#1f1f1fbf">Visual Studio 작업 영역 · 후보 3개</div>
+<div style="color:#1f1f1fbf">산출물 2.4 GB (52%) · 체크 1.8 GB</div>
+</div>
+</div>
+
+<!-- 분할 손잡이: 6 -->
+<div role="separator" aria-orientation="vertical" aria-label="패널 폭 조절" title="끌어서 패널 폭 조절 · 두 번 눌러 처음 폭으로" style="width:6px;flex:none;border-left:1px solid #1f1f1f1f"></div>
+
+<!-- 오른쪽 패널: 400 (사용자가 줄인 폭) -->
+<div style="width:400px;flex:none;background:#ffffff;display:flex;flex-direction:column;min-height:0">
+
+<!-- 상세 카드: 고른 것이 없으면 연 폴더 요약 -->
+<section aria-label="선택한 항목" style="padding:12px 14px;border-bottom:1px solid #1f1f1f1f;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;gap:6px;height:20px">
+<div style="font-size:13px;font-weight:600;margin-right:2px">Lusain</div>
+<span class="bd" style="background:#1f1f1f14;color:#1f1f1fbf">여러 작업 영역</span>
+<span class="bd" style="background:#1f1f1f14;color:#1f1f1fbf" title="CMake 6 · Visual Studio 3 · 저장소 3">CMake 6 · VS 3 · 저장소 3</span>
+</div>
+<div style="display:flex;align-items:center;gap:2px;color:#1f1f1fbf;font-size:11px;height:22px;margin:-2px 0">
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="S:\Lusain">S:\Lusain</span>
+<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 복사 (Ctrl+Shift+C)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBCC;</i></button>
+<button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB14;</i></button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+<div><div class="kv">작업 영역</div><div>12개</div></div>
+<div><div class="kv">전체</div><div>48.2 GB</div></div>
+<div><div class="kv">산출물</div><div>29.9 GB</div></div>
+<div><div class="kv">작업 영역 밖</div><div>3.1 GB</div></div>
+</div>
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#1f1f1fbf"><i class="ci" style="font-size:14px;color:#1f1f1fbf;margin-top:1px" aria-hidden="true">&#xEA74;</i><span>작업 영역을 누르면 그 안의 후보만 봅니다. 작업 영역 밖 폴더는 판정하지 않습니다.</span></div>
+</section>
+
+<!-- 표 머리 막대: 36 -->
+<div style="display:flex;align-items:center;height:36px;flex:none;padding:0 8px 0 14px;gap:6px">
+<div style="font-weight:600">산출물 후보</div>
+<span class="bd" style="background:#1f1f1f14;color:#1f1f1fbf;margin-right:4px" title="후보 31개 · 작업 영역 9곳">31</span>
+<div role="search" style="flex:1;height:26px;box-sizing:border-box;border:1px solid #1f1f1f59;border-radius:3px;background:#1f1f1f14;display:flex;align-items:center;gap:5px;padding:0 8px;color:#1f1f1f73" title="이름이나 경로로 거릅니다 (Ctrl+F)">
+<i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA6D;</i><span aria-label="산출물 찾기" style="flex:1">이름·경로 찾기 (Ctrl+F)</span>
+</div>
+<button class="ib" aria-label="분류 거르기" aria-haspopup="true" title="분류 거르기 — 모든 분류를 보이는 중"><i class="ci" aria-hidden="true">&#xEAF1;</i></button>
+<button class="ib on" aria-label="보호 행 숨기기" aria-pressed="true" title="보호 행 숨기기 — 켜짐 (Ctrl+H)"><i class="ci" aria-hidden="true">&#xEA75;</i></button>
+</div>
+
+<!-- 산출물 표: 작업 영역마다 묶음 행(세 상태 체크), 그 아래 후보 -->
+<div role="treegrid" aria-label="산출물 후보" style="flex:1;min-height:0;overflow:hidden;position:relative">
+<div class="row hd" role="row">
+<span class="hm" style="border-left:0"><span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="모두 체크" title="모두 체크 — 지금 31개 중 11개"></span></span>
+<span>이름</span>
+<span class="he" aria-sort="descending" title="크기 — 큰 것부터. 묶음도 그 안의 행도 같은 순서입니다">크기<i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB4;</i></span>
+<span class="hm" title="신뢰도 등급">등급</span><span class="hm" title="재생성 비용">비용</span><span title="판정한 규칙">규칙</span>
+</div>
+<div class="row grp" role="row" aria-expanded="true" aria-level="1">
+<span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="luil 모두 체크"></span>
+<span class="n" style="display:flex;align-items:center;gap:2px"><i class="qtri" aria-hidden="true"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB4;</i></i>luil&nbsp;<span>12개</span></span>
+<span class="sz">15.0 GB</span>
+<span></span><span></span><span></span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb on" role="checkbox" aria-checked="true" aria-label="build\vs2026 체크"><i class="ci" aria-hidden="true">&#xEAB2;</i></span>
+<span class="n ind" title="build\vs2026">build\vs2026</span>
+<span class="sz"><i style="width:36px;background:#c0303a"></i>4.2 GB</span>
+<span class="g" style="color:#c0303a">C</span><span class="g" style="color:#1f1f1fbf">R1</span><span class="r">CM-01</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb on" role="checkbox" aria-checked="true" aria-label="build\video-vs 체크"><i class="ci" aria-hidden="true">&#xEAB2;</i></span>
+<span class="n ind" title="build\video-vs">build\video-vs</span>
+<span class="sz"><i style="width:22px;background:#c0303a"></i>2.6 GB</span>
+<span class="g" style="color:#c0303a">C</span><span class="g" style="color:#1f1f1fbf">R1</span><span class="r">CM-01</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\wt-nodes\build\vs2026-tests 체크"></span>
+<span class="n ind" title="build\wt-nodes\build\vs2026-tests">build\wt…s2026-tests</span>
+<span class="sz"><i style="width:20px;background:#9a6700"></i>2.3 GB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#1f1f1fbf">R1</span><span class="r">CM-01</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\wt-merge\build\vs2026 체크"></span>
+<span class="n ind" title="build\wt-merge\build\vs2026">build\wt…uild\vs2026</span>
+<span class="sz"><i style="width:16px;background:#9a6700"></i>1.9 GB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#1f1f1fbf">R1</span><span class="r">CM-01</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\wt-mac\build\vs2026 체크"></span>
+<span class="n ind" title="build\wt-mac\build\vs2026">build\wt…uild\vs2026</span>
+<span class="sz"><i style="width:8px;background:#9a6700"></i>900 MB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#1f1f1fbf">R1</span><span class="r">CM-01</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\wt-nodes\build\video-benchmark 체크"></span>
+<span class="n ind" title="build\wt-nodes\build\video-benchmark">build\wt…o-benchmark</span>
+<span class="sz"><i style="width:7px;background:#9a6700"></i>780 MB</span>
+<span class="g" style="color:#1f1f1fbf">A</span><span class="g" style="color:#1f1f1fbf">R3</span><span class="r">CM-06</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="third_party\skia-prep 체크"></span>
+<span class="n ind" title="third_party\skia-prep">third_pa…y\skia-prep</span>
+<span class="sz"><i style="width:5px;background:#0062ab"></i>629 MB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#9a6700">R2</span><span class="r">OT-08</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\video-benchmark 체크"></span>
+<span class="n ind" title="build\video-benchmark">build\vi…o-benchmark</span>
+<span class="sz"><i style="width:5px;background:#9a6700"></i>540 MB</span>
+<span class="g" style="color:#1f1f1fbf">A</span><span class="g" style="color:#1f1f1fbf">R3</span><span class="r">CM-06</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\wt-nodes\third_party\skia-prep 체크"></span>
+<span class="n ind" title="build\wt-nodes\third_party\skia-prep">build\wt…y\skia-prep</span>
+<span class="sz"><i style="width:4px;background:#0062ab"></i>517 MB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#9a6700">R2</span><span class="r">OT-08</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\wt-merge\third_party\skia-prep 체크"></span>
+<span class="n ind" title="build\wt-merge\third_party\skia-prep">build\wt…y\skia-prep</span>
+<span class="sz"><i style="width:3px;background:#0062ab"></i>336 MB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#9a6700">R2</span><span class="r">OT-08</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="third_party\skia-prep-archives 체크"></span>
+<span class="n ind" title="third_party\skia-prep-archives">third_pa…ep-archives</span>
+<span class="sz"><i style="width:2px;background:#0062ab"></i>170 MB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#9a6700">R2</span><span class="r">OT-08</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb on" role="checkbox" aria-checked="true" aria-label="build\out 체크"><i class="ci" aria-hidden="true">&#xEAB2;</i></span>
+<span class="n ind" title="build\out">build\out</span>
+<span class="sz"><i style="width:2px;background:#9a6700"></i>160 MB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#1f1f1fbf">R1</span><span class="r">US-1</span>
+</div>
+<div class="row grp" role="row" aria-expanded="true" aria-level="1">
+<span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="ahc-audio-manager 모두 체크"></span>
+<span class="n" style="display:flex;align-items:center;gap:2px"><i class="qtri" aria-hidden="true"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB4;</i></i>ahc-audio-manager&nbsp;<span>2개</span></span>
+<span class="sz">3.3 GB</span>
+<span></span><span></span><span></span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb on" role="checkbox" aria-checked="true" aria-label="build\vs2026 체크"><i class="ci" aria-hidden="true">&#xEAB2;</i></span>
+<span class="n ind" title="build\vs2026">build\vs2026</span>
+<span class="sz"><i style="width:25px;background:#c0303a"></i>2.9 GB</span>
+<span class="g" style="color:#c0303a">C</span><span class="g" style="color:#1f1f1fbf">R1</span><span class="r">CM-01</span>
+</div>
+<div class="row" role="row" aria-level="2">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="third_party\skia-prep 체크"></span>
+<span class="n ind" title="third_party\skia-prep">third_pa…y\skia-prep</span>
+<span class="sz"><i style="width:3px;background:#0062ab"></i>400 MB</span>
+<span class="g" style="color:#9a6700">H</span><span class="g" style="color:#9a6700">R2</span><span class="r">OT-08</span>
+</div>
+<div class="row grp" role="row" aria-expanded="false" aria-level="1">
+<span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="workspace-cleaner 모두 체크"></span>
+<span class="n" style="display:flex;align-items:center;gap:2px"><i class="qtri" aria-hidden="true"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i></i>workspace-cleaner&nbsp;<span>4개</span></span>
+<span class="sz">3.1 GB</span>
+<span></span><span></span><span></span>
+</div>
+<div class="row grp" role="row" aria-expanded="false" aria-level="1">
+<span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="ahc-video-nodes 모두 체크"></span>
+<span class="n" style="display:flex;align-items:center;gap:2px"><i class="qtri" aria-hidden="true"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i></i>ahc-video-nodes&nbsp;<span>2개</span></span>
+<span class="sz">2.6 GB</span>
+<span></span><span></span><span></span>
+</div>
+<div class="row grp" role="row" aria-expanded="false" aria-level="1">
+<span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="ahc 모두 체크"></span>
+<span class="n" style="display:flex;align-items:center;gap:2px"><i class="qtri" aria-hidden="true"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i></i>ahc&nbsp;<span>3개</span></span>
+<span class="sz">2.4 GB</span>
+<span></span><span></span><span></span>
+</div>
+<div aria-hidden="true" style="position:absolute;right:2px;top:30px;width:6px;height:230px;border-radius:3px;background:#1f1f1f59;opacity:.6"></div>
+</div>
+</div>
+</div>
+
+<!-- 상태·요약 막대: 40 -->
+<div class="sum" role="status" style="height:40px;flex:none;border-top:1px solid #1f1f1f1f;background:#f0f0f0;display:flex;align-items:center;gap:18px;padding:0 12px 0 14px;white-space:nowrap">
+<div><span>전체</span> <b>48.2 GB</b> <span>· 작업 영역 12개 · 파일 612,300개</span></div>
+<div><span>산출물</span> <b>29.9 GB</b> <span>(62%)</span></div>
+<div style="display:flex;align-items:center;gap:8px"><span>체크</span> <b>17.8 GB</b> <span>· 11개 · 작업 영역 8곳</span>
+<i role="img" aria-label="산출물 가운데 체크한 비율 60%" style="width:160px;height:6px;border-radius:3px;background:#1f1f1f14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:60%;background:#007258"></i></i>
+</div>
+<div style="flex:1"></div>
+<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 — 931 GB 가운데 41.2 GB 남음. 휴지통을 비워야 공간이 늘어납니다">
+<i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEACE;</i><span>S: 남은 공간</span> <b>41.2 GB</b>
+<i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:#1f1f1f14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:#9a6700"></i></i>
+</div>
+<button style="height:28px;border:0;border-radius:3px;background:#c0303a33;color:#c0303a;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 11개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA81;</i>휴지통으로 이동…</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

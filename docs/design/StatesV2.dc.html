@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>상태 모음 v0.2 — 스캔 중·정보 막대·상세 카드·표·알림</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:codicon;src:url(/_blob/e6c63b78d54b2ddbab47a60b1daabc20) format("truetype")}
+body{margin:0}
+.ci{font-family:codicon;font-size:16px;line-height:1;font-style:normal}
+.root{width:1280px;height:800px;background:#1e1e1e;color:#ffffff;font-family:'Segoe UI','Malgun Gothic',system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;overflow:hidden;position:relative;word-break:keep-all}
+.cap{height:36px;flex:none;background:#252526;display:flex;align-items:center;padding-left:12px}
+.cap .ttl{font-size:14px}
+.wb{width:46px;height:36px;display:flex;align-items:center;justify-content:center;color:#ffffffbf}
+.mbar{height:28px;flex:none;background:#252526;display:flex;align-items:center;padding:0 8px 0 4px}
+.mi{height:24px;padding:0 10px;border-radius:3px;display:flex;align-items:center;white-space:nowrap}
+.mi.on{background:#ffffff2d}
+.mi.hv{background:#ffffff1a}
+.ib{width:26px;height:26px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.ib.off{color:#ffffff73}
+.ib.on{background:#ffffff2d;color:#ffffff}
+
+.nav{height:32px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid #ffffff1f}
+.seg{color:#ffffffbf;padding:3px 6px;border-radius:3px;text-decoration:none;white-space:nowrap}
+.seg.cur{color:#ffffff;font-weight:600}
+.chv{width:16px;height:22px;border-radius:3px;display:flex;align-items:center;justify-content:center;color:#ffffff73}
+.lg{height:22px;border:1px solid #ffffff1f;border-radius:11px;background:transparent;color:#ffffffbf;font:inherit;font-size:11px;display:flex;align-items:center;gap:5px;padding:0 8px 0 6px;white-space:nowrap}
+.lg b{font-weight:400;color:#ffffff}
+.lg i{width:10px;height:10px;border-radius:2px;box-sizing:border-box;display:inline-block}
+.t{position:absolute;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;border-radius:2px;font-size:11px;line-height:14px;color:#ffffff;padding:1px 5px;white-space:nowrap}
+.t b{font-weight:600}
+.t span{color:#ffffffbf}
+.t .ck{float:right;font-size:14px;margin-right:-2px}
+.c{background:#e06c7561;border:1px solid #e06c75e6}
+.c2{background:#e06c753d;border:1px solid #e06c7580}
+.h{background:#dcaa2d59;border:1px solid #dcaa2d}
+.h2{background:#dcaa2d38;border:1px solid #dcaa2d8c}
+.d{background:#3f7ebb80;border:1px solid #6fa3d6}
+.d2{background:#3f7ebb4d;border:1px solid #6fa3d699}
+.m{background:repeating-linear-gradient(135deg,#dcaa2d2e 0 4px,#dcaa2d14 4px 8px);border:1px solid #dcaa2d99}
+.p{background:#ffffff0a;border:1px dashed #ffffff4d}
+.o{background:#ffffff1a;border:1px solid #ffffff1f}
+.bd{font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.btn{height:28px;border:0;border-radius:3px;background:#ffffff14;color:#ffffff;font:inherit;padding:0 10px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.btn .ci{font-size:14px;color:#ffffffbf}
+.btn.off,.btn.off .ci{color:#ffffff73}
+.cb{width:14px;height:14px;box-sizing:border-box;border:1px solid #ffffff8c;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.cb.on,.cb.mx{background:#009070;border-color:#009070;color:#000000}
+.cb.on .ci{font-size:12px}
+.cb.mx::after{content:"";width:8px;height:2px;background:#000000;border-radius:1px}
+.row{display:grid;grid-template-columns:30px minmax(0,1fr) 92px 36px 34px 50px;align-items:center;height:24px;padding-right:10px;font-size:12px}
+.row>*:first-child{justify-self:center}
+.row .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .sz{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+.row .sz i{height:4px;border-radius:2px;display:inline-block}
+.row .g{text-align:center}
+.row .r{color:#ffffffbf;font-size:11px;padding-left:6px}
+.hd{height:28px;color:#ffffffbf;font-size:11px;border-bottom:1px solid #ffffff1f}
+.hd>span{height:100%;display:flex;align-items:center;border-left:1px solid #ffffff1f;padding:0 6px;box-sizing:border-box}
+.hd>span.he{justify-content:flex-end;gap:2px}
+.hd>span.hm{justify-content:center;padding:0}
+.pr{color:#ffffffbf}
+.kv{font-size:11px;color:#ffffffbf}
+.kv+div{font-size:13px;font-weight:600}
+.sum b{font-weight:600}
+.sum span{color:#ffffffbf}
+
+.mbar.qoff>*{opacity:.42}
+.qscrim{position:absolute;left:0;top:36px;right:0;bottom:0;background:#00000073}
+.qdlg{position:absolute;box-sizing:border-box;background:#2d2d30;border:1px solid #ffffff1f;border-radius:8px;box-shadow:0 8px 24px #00000080;display:flex;flex-direction:column;overflow:hidden}
+.qhd{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 4px 0 14px;border-bottom:1px solid #ffffff1f}
+.qhd .qtt{flex:1;font-size:13px;font-weight:600}
+.qft{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;border-top:1px solid #ffffff1f;box-sizing:border-box}
+.qb{height:28px;min-width:64px;box-sizing:border-box;border:0;border-radius:3px;background:#ffffff14;color:#ffffff;font:inherit;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.qb .ci{font-size:14px;color:#ffffffbf}
+.qb.pri{background:#009070;color:#000000;font-weight:600}
+.qb.pri .ci{color:#000000}
+.qb.off{color:#ffffff73}
+.qb.off .ci{color:#ffffff73}
+.qb.dfl{box-shadow:0 0 0 1px #2d2d30,0 0 0 2px #2ca483}
+.qlink{color:#2ca483;white-space:nowrap}
+.qin{height:28px;box-sizing:border-box;border:1px solid #ffffff59;border-radius:3px;background:#ffffff14;color:#ffffff;display:flex;align-items:center;gap:5px;padding:0 8px;white-space:nowrap;overflow:hidden}
+.qin.mono{font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace;font-size:12px}
+.qin.ph{color:#ffffff73}
+.qin.err{border-color:#e06c75}
+.qin.wrn{border-color:#dcaa2d}
+.qin.foc{border-color:#2ca483;box-shadow:inset 0 -1px 0 #2ca483}
+.qin.dis{border-color:#ffffff1f;color:#ffffff73}
+.qin .car{width:1px;height:15px;background:#ffffff;margin-left:-4px}
+.qerr{font-size:11px;line-height:16px;color:#f1a7ad;white-space:nowrap}
+.qwrn{font-size:11px;line-height:16px;color:#dcaa2d;white-space:nowrap}
+.qhint{font-size:11px;line-height:16px;color:#ffffffbf}
+.qhint code,.qmono{font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace}
+.qdd{height:28px;box-sizing:border-box;border:1px solid #ffffff59;border-radius:3px;background:#ffffff14;color:#ffffff;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 4px 0 8px;white-space:nowrap}
+.qdd .ci{font-size:14px;color:#ffffffbf}
+.qdd.dis{border-color:#ffffff1f;color:#ffffff73}
+.qdd.dis .ci{color:#ffffff73}
+.qseg{height:26px;box-sizing:border-box;border-radius:4px;background:#ffffff14;padding:2px;display:inline-flex;gap:2px}
+.qseg>span{height:22px;border-radius:3px;padding:0 14px;display:flex;align-items:center;justify-content:center;color:#ffffffbf;white-space:nowrap;flex:none}
+.qseg.fill{display:flex}
+.qseg.fill>span{flex:1;padding:0 4px}
+.qseg>span.on{background:#ffffff2d;color:#ffffff;box-shadow:0 1px 2px #00000066}
+.qseg>span.dis{color:#ffffff73}
+.qseg.dis>span{color:#ffffff73}
+.qseg.dis>span.on{background:#ffffff14;box-shadow:none}
+.qsw{width:30px;height:16px;box-sizing:border-box;border-radius:8px;border:1px solid #ffffff8c;display:inline-block;position:relative;flex:none}
+.qsw::after{content:"";position:absolute;left:3px;top:3px;width:8px;height:8px;border-radius:4px;background:#ffffff8c}
+.qsw.on{background:#009070;border-color:#009070}
+.qsw.on::after{left:17px;background:#000000}
+.qsw.dis{border-color:#ffffff73}
+.qsw.dis::after{background:#ffffff73}
+.qrd{width:14px;height:14px;box-sizing:border-box;border-radius:7px;border:1px solid #ffffff8c;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.qrd.on{border-color:#009070}
+.qrd.on::after{content:"";width:8px;height:8px;border-radius:4px;background:#009070}
+.qrd.dis{border-color:#ffffff73}
+.qcb{width:14px;height:14px;box-sizing:border-box;border:1px solid #ffffff8c;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.qcb.on,.qcb.mx{background:#009070;border-color:#009070;color:#000000}
+.qcb.on .ci{font-size:12px}
+.qcb.mx::after{content:"";width:8px;height:2px;background:#000000;border-radius:1px}
+.qbd{font-size:11px;line-height:16px;height:16px;padding:0 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;background:#ffffff14;color:#ffffffbf;flex:none}
+.qbd.w{background:#dcaa2d2e;color:#dcaa2d}
+.qbd.a{background:#91ddc240;color:#91ddc2}
+.qbd.c{background:#e06c7533;color:#f1a7ad}
+.qlab{color:#ffffffbf;white-space:nowrap}
+.qann{position:absolute;box-sizing:border-box;border:1px dashed #ffffff59;border-radius:6px;background:#1e1e1ef2;padding:10px 14px}
+.qann>.qat{position:absolute;left:12px;top:-9px;background:#1e1e1e;border-radius:3px;padding:0 6px;font-size:11px;line-height:16px;color:#ffffffbf;white-space:nowrap}
+.qnote{position:absolute;font-size:11px;line-height:16px;color:#ffffffbf;white-space:nowrap;background:#1e1e1ef2;border:1px dashed #ffffff59;border-radius:10px;padding:1px 10px}
+
+.scp{position:absolute;font-size:11px;line-height:16px;color:#ffffffbf;white-space:nowrap}
+.scp b{font-weight:600;color:#ffffff}
+.sfr{position:absolute;box-sizing:border-box;border:1px solid #ffffff1f;border-radius:4px;overflow:hidden;display:flex;flex-direction:column}
+.spn{position:absolute;box-sizing:border-box;border:1px solid #ffffff1f;border-radius:4px;overflow:hidden;background:#2d2d30;display:flex;flex-direction:column}
+.scard{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.sib{box-sizing:border-box;min-height:40px;border-radius:6px;background:#38383c;display:flex;align-items:flex-start;gap:8px;padding:8px 6px 8px 12px;margin:4px 8px 0}
+.sib>.ci{margin-top:1px;flex:none}
+.sib .stx{flex:1;min-width:0;line-height:17px}
+.sib .stx b{font-weight:600;display:block}
+.sib .sx{width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:#ffffffbf;flex:none}
+.sib .qb{flex:none;align-self:center}
+.semp{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:14px 16px;text-align:center}
+.semp .ci{font-size:20px;color:#ffffffbf;margin-bottom:2px}
+.semp b{font-weight:600}
+.semp span{font-size:11px;line-height:16px;color:#ffffffbf}
+.sto{height:40px;box-sizing:border-box;border-radius:6px;background:#38383c;border:1px solid #5a5a5c;display:flex;align-items:center;gap:8px;padding:0 8px 0 10px;box-shadow:0 4px 12px #00000066;white-space:nowrap}
+.sto .stt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sto .qb{height:24px;min-width:64px;width:64px;padding:0}
+/* 꺼진 칩: 통째로 흐리게 하지 않고 글만 꺼진 색으로 그린다 */
+.lg.dis,.lg.dis *{color:#ffffff73}
+.spin{width:14px;height:14px;box-sizing:border-box;border-radius:7px;border:2px solid #ffffff59;border-top-color:#2ca483;display:inline-block;flex:none}
+</style>
+</helmet>
+<div class="root">
+<div class="scp" style="left:12px;top:12px"><b>스캔 중(S1)</b> · 메뉴 막대 줄과 탐색 막대는 자리를 지킵니다. 다시 스캔 단추가 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다</div>
+<div class="sfr" style="left:12px;top:32px;width:622px;height:226px">
+<div class="mbar"><div role="menubar" aria-label="메뉴 막대" style="display:flex;align-items:center"><div class="mi" role="menuitem">파일(F)</div><div class="mi" role="menuitem">편집(E)</div><div class="mi" role="menuitem">보기(V)</div><div class="mi" role="menuitem">규칙(R)</div><div class="mi" role="menuitem">도움말(H)</div></div><div style="flex:1"></div><span style="font-size:11px;color:#ffffffbf;margin-right:6px;display:flex;align-items:center;gap:6px" role="status"><i class="spin" role="img" aria-label="진행 중"></i>스캔하는 중… 12초</span>
+<button class="ib" aria-label="스캔 중지" title="스캔 중지 (Esc)"><i class="ci" aria-hidden="true">&#xEAD7;</i></button>
+<button class="ib" aria-label="규칙·예외 관리" title="규칙·예외 관리 (Ctrl+Shift+R)"><i class="ci" aria-hidden="true">&#xEB12;</i></button>
+<button class="ib on" aria-label="오른쪽 패널" aria-pressed="true" title="오른쪽 패널 (Ctrl+B)"><i class="ci" aria-hidden="true">&#xEBF4;</i></button>
+<button class="ib" aria-label="설정" title="설정 (Ctrl+,)"><i class="ci" aria-hidden="true">&#xEB51;</i></button></div>
+<div class="nav">
+<button class="ib off" disabled aria-label="뒤로" title="뒤로 (Alt+←) — 스캔하는 중입니다"><i class="ci" aria-hidden="true">&#xEA9B;</i></button>
+<button class="ib off" disabled aria-label="앞으로" title="앞으로 (Alt+→) — 스캔하는 중입니다"><i class="ci" aria-hidden="true">&#xEA9C;</i></button>
+<button class="ib off" disabled aria-label="위로" title="위로 (Alt+↑) — 스캔하는 중입니다" style="margin-right:4px"><i class="ci" aria-hidden="true">&#xEAA1;</i></button>
+<span class="seg cur" aria-current="location">luil</span>
+<div style="flex:1;min-width:8px"></div>
+<div role="group" aria-label="분류 강조" aria-disabled="true" style="display:flex;align-items:center;gap:4px"><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="확실 — 강조" title="확실 — 스캔이 끝나면 크기가 보입니다"><i class="c"></i>확실 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="후보 — 강조" title="후보 — 스캔이 끝나면 크기가 보입니다"><i class="h"></i>후보 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="검토 — 강조" title="검토 — 스캔이 끝나면 크기가 보입니다"><i class="m"></i>검토 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="의존성 — 강조" title="의존성 — 스캔이 끝나면 크기가 보입니다"><i class="d"></i>의존성 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="보호 — 강조" title="보호 — 스캔이 끝나면 크기가 보입니다"><i class="p"></i>보호 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="기타 강조" title="기타 — 스캔이 끝나면 크기가 보입니다"><i class="o"></i>기타</button></div>
+</div>
+<div style="flex:1;display:flex;align-items:center;justify-content:center">
+<div role="status" style="width:420px;box-sizing:border-box;background:#2d2d30;border:1px solid #ffffff1f;border-radius:8px;padding:14px 18px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;gap:8px"><i class="spin" role="img" aria-label="진행 중"></i><b style="font-weight:600">스캔하는 중…</b><span style="color:#ffffffbf">파일 166,392개 · 폴더 14,938개 · 49.9 GB</span></div>
+<div style="font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace;font-size:11px;line-height:17px;background:#1e1e1e;border-radius:3px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="지금 읽는 폴더">S:\Lusain\luil\build\vs2026\third_party\skia.dir\Debug</div>
+<div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:#ffffffbf">경과 12초 · 스레드 8개</span><div style="flex:1"></div><button class="qb" title="스캔 중지 (Esc)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAD7;</i>취소</button></div>
+</div>
+</div>
+</div>
+<div class="scp" style="left:646px;top:12px"><b>주의·오류(S6)</b> · 탐색 막대 아래 정보 막대. 닫을 수 있고, 다시 스캔하면 다시 판단합니다</div>
+<div class="sfr" style="left:646px;top:32px;width:622px;height:226px;padding-bottom:4px">
+<div class="sib" role="status" style="border:1px solid #6fa3d6">
+<i class="ci" style="color:#6fa3d6;" aria-hidden="true">&#xEA74;</i>
+<div class="stx"><b>CMake 작업 영역이 아닙니다</b>크기만 보고, 산출물은 마커가 있는 빌드 트리만 판정합니다.</div>
+
+<span class="sx" role="button" aria-label="닫기" title="닫기"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA76;</i></span>
+</div>
+<div class="sib" role="status" style="border:1px solid #dcaa2d">
+<i class="ci" style="color:#dcaa2d;" aria-hidden="true">&#xEA6C;</i>
+<div class="stx"><b>일부 폴더를 열지 못했습니다</b>폴더 3개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다.</div>
+<button class="qb" style="height:24px" title="열지 못한 폴더와 이유를 봅니다">목록 보기</button>
+<span class="sx" role="button" aria-label="닫기" title="닫기"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA76;</i></span>
+</div>
+<div class="sib" role="status" style="border:1px solid #dcaa2d">
+<i class="ci" style="color:#dcaa2d;" aria-hidden="true">&#xEA6C;</i>
+<div class="stx"><b>고정 드라이브가 아닙니다</b>휴지통을 쓸 수 없는 드라이브라 "휴지통으로 이동"을 껐습니다.</div>
+
+<span class="sx" role="button" aria-label="닫기" title="닫기"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA76;</i></span>
+</div>
+<div class="sib" role="status" style="border:1px solid #e06c75">
+<i class="ci" style="color:#e06c75;" aria-hidden="true">&#xEA87;</i>
+<div class="stx"><b>스캔하지 못했습니다</b>S:\Lusain\old-project — 폴더를 찾을 수 없습니다.</div>
+<button class="qb" style="height:24px" title="같은 폴더를 다시 스캔합니다 (F5)">다시 시도</button>
+<span class="sx" role="button" aria-label="닫기" title="닫기"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA76;</i></span>
+</div>
+</div>
+<!-- 상세 카드: 선택 없음 -->
+<div class="scp" style="left:12px;top:270px"><b>상세 카드 — 선택 없음</b> · 연 곳의 요약</div>
+<div class="spn" style="left:12px;top:290px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+<div style="display:flex;align-items:center;gap:6px;height:20px">
+<div style="font-size:13px;font-weight:600;margin-right:2px">luil</div>
+<span class="bd" style="background:#ffffff14;color:#ffffffbf">CMake 작업 영역</span><span class="bd" style="background:#ffffff14;color:#ffffffbf">git</span>
+<div style="flex:1"></div>
+
+</div>
+<div style="display:flex;align-items:center;gap:2px;color:#ffffffbf;font-size:11px;height:22px;margin:-2px 0">
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="S:\Lusain\luil">S:\Lusain\luil</span>
+<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 복사 (Ctrl+Shift+C)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBCC;</i></button>
+<button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB14;</i></button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><div><div class="kv">전체</div><div>18.6 GB</div></div><div><div class="kv">산출물</div><div>15.0 GB</div></div><div><div class="kv">체크</div><div>7.0 GB</div></div><div><div class="kv">후보</div><div>12개</div></div></div>
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#ffffffbf"><i class="ci" style="font-size:14px;color:#ffffffbf;margin-top:1px" aria-hidden="true">&#xEA74;</i><span>칸이나 행을 누르면 판정 근거가 보입니다.</span></div>
+</section>
+</div>
+
+<!-- 상세 카드: 판정 없는 폴더 — 산출물로 지정이 켜지는 자리 -->
+<div class="scp" style="left:12px;top:444px"><b>판정 없는 폴더(기타)</b> · "산출물로 지정…"이 켜지는 곳</div>
+<div class="spn" style="left:12px;top:464px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+<div style="display:flex;align-items:center;gap:6px;height:20px">
+<div style="font-size:13px;font-weight:600;margin-right:2px">dist</div>
+<span class="bd" style="background:#ffffff14;color:#ffffffbf">기타</span><span class="bd" style="background:#ffffff14;color:#ffffffbf">판정 없음</span>
+<div style="flex:1"></div>
+
+</div>
+<div style="display:flex;align-items:center;gap:2px;color:#ffffffbf;font-size:11px;height:22px;margin:-2px 0">
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="S:\Lusain\luil\tools\packager\dist">S:\Lusain\luil\tools\packager\dist</span>
+<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 복사 (Ctrl+Shift+C)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBCC;</i></button>
+<button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB14;</i></button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><div><div class="kv">할당 크기</div><div>310 MB</div></div><div><div class="kv">논리 크기</div><div>306 MB</div></div><div><div class="kv">파일</div><div>212개</div></div><div><div class="kv">폴더</div><div>9개</div></div></div>
+<div aria-label="판정 근거" style="font-size:11px;line-height:17px;color:#ffffffbf;font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace;background:#1e1e1e;border-radius:3px;padding:6px 8px"><div>어떤 규칙도 이 폴더를 판정하지 않았습니다</div></div>
+<div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:#ffffffbf"><i class="ci" style="font-size:14px;color:#dcaa2d;margin-top:1px" aria-hidden="true">&#xEA61;</i><span>빌드가 만든 폴더면 산출물로 지정하세요. 다음부터 자동으로 찾습니다.</span></div>
+<div style="display:flex;gap:6px">
+<button class="btn" title="이 폴더와 그 아래를 지우지 않게 보호합니다 (Ctrl+E)"><i class="ci" aria-hidden="true">&#xEB53;</i>예외로 지정…</button>
+<button class="btn" title="이 폴더를 산출물로 판정하는 조건을 만듭니다 (Ctrl+M)"><i class="ci" aria-hidden="true">&#xEA60;</i>산출물로 지정…</button>
+<div style="flex:1"></div>
+<button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)"><i class="ci" aria-hidden="true">&#xEB81;</i>여기로 확대</button>
+</div>
+</section>
+</div>
+
+<!-- 상세 카드: 예외로 보호한 폴더 — 체크 자리를 비우고, 고칠 길을 단추로 준다 -->
+<div class="scp" style="left:444px;top:270px"><b>보호 — 예외 폴더(EX-1)</b> · 체크 상자 없음, "예외 편집…"으로 되돌림</div>
+<div class="spn" style="left:444px;top:290px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+<div style="display:flex;align-items:center;gap:6px;height:20px">
+<div style="font-size:13px;font-weight:600;margin-right:2px">sdk</div>
+<span class="bd" style="background:#ffffff14;color:#ffffffbf"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEA75;</i>보호 P</span><span class="bd" style="background:#ffffff14;color:#ffffffbf">예외 폴더</span>
+<div style="flex:1"></div>
+
+</div>
+<div style="display:flex;align-items:center;gap:2px;color:#ffffffbf;font-size:11px;height:22px;margin:-2px 0">
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="S:\Lusain\luil\third_party\sdk">S:\Lusain\luil\third_party\sdk</span>
+<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 복사 (Ctrl+Shift+C)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBCC;</i></button>
+<button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEB14;</i></button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><div><div class="kv">할당 크기</div><div>2.1 GB</div></div><div><div class="kv">논리 크기</div><div>2.1 GB</div></div><div><div class="kv">파일</div><div>8,412개</div></div><div><div class="kv">폴더</div><div>377개</div></div></div>
+<div aria-label="판정 근거" style="font-size:11px;line-height:17px;color:#ffffffbf;font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace;background:#1e1e1e;border-radius:3px;padding:6px 8px"><div><span style="color:#ffffff">EX-1</span> 예외 폴더 · 상대 경로 = third_party\sdk</div><div>메모: 손으로 받은 SDK</div></div>
+<div style="display:flex;gap:6px">
+<button class="btn" title="규칙·예외 관리에서 예외 EX-1을 엽니다"><i class="ci" aria-hidden="true">&#xEA73;</i>예외 편집…</button>
+<button class="btn off" disabled aria-disabled="true" title="산출물로 지정할 수 없습니다 — 보호하는 폴더입니다"><i class="ci" aria-hidden="true">&#xEA60;</i>산출물로 지정…</button>
+<div style="flex:1"></div>
+<button class="btn" title="이 폴더를 크기 지도에 크게 보입니다 (Enter)"><i class="ci" aria-hidden="true">&#xEB81;</i>여기로 확대</button>
+</div>
+</section>
+</div>
+
+<!-- 상세 카드: 여러 행 선택 -->
+<div class="scp" style="left:444px;top:506px"><b>여러 행 선택</b> · 합계와 세 상태 체크, 경로 복사만</div>
+<div class="spn" style="left:444px;top:526px;width:420px">
+<section class="scard" aria-label="선택한 항목">
+<div style="display:flex;align-items:center;gap:6px;height:20px">
+<div style="font-size:13px;font-weight:600;margin-right:2px">5개 선택</div>
+<span class="bd" style="background:#ffffff14;color:#ffffffbf">2개 체크됨</span>
+<div style="flex:1"></div>
+<label style="display:flex;align-items:center;gap:6px;color:#ffffffbf" title="고른 5개 모두에 적용합니다 (Space)"><span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="고른 항목 체크"></span>체크</label>
+</div>
+<div style="display:flex;align-items:center;gap:2px;color:#ffffffbf;font-size:11px;height:22px;margin:-2px 0">
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="build\vs2026 외 4개">build\vs2026 외 4개</span>
+<button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 5개 복사 (Ctrl+Shift+C)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBCC;</i></button>
+
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><div><div class="kv">할당 크기</div><div>9.4 GB</div></div><div><div class="kv">체크한 크기</div><div>6.8 GB</div></div><div><div class="kv">파일</div><div>48,210개</div></div><div><div class="kv">폴더</div><div>3,106개</div></div></div>
+</section>
+</div>
+<!-- 알림(토스트): 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64 -->
+<div class="scp" style="left:444px;top:660px"><b>알림(토스트)</b> · 높이 40 · 폭 420 · 동작 단추 폭 64 · 요약 막대 위 12</div>
+<div style="position:absolute;left:444px;top:680px;width:420px;display:flex;flex-direction:column;gap:8px">
+<div class="sto" role="status"><i class="ci" style="font-size:14px;color:#2ca483;" aria-hidden="true">&#xEBA4;</i><span class="stt">예외로 지정했습니다 — third_party\skia-prep</span><button class="qb" title="예외 EX-4를 지우고 다시 판정합니다">되돌리기</button></div>
+<div class="sto" role="status"><i class="ci" style="font-size:14px;color:#6fa3d6;" aria-hidden="true">&#xEA74;</i><span class="stt">경로 5개를 복사했습니다</span></div>
+</div>
+<!-- 표: 검색과 분류로 거른 상태 -->
+<div class="scp" style="left:876px;top:270px"><b>표 — 거르는 중</b> · 배지 "맞는 수 / 전체", 지우기 단추, 켜진 거르기</div>
+<div class="spn" style="left:876px;top:290px;width:392px">
+<div style="display:flex;align-items:center;height:36px;flex:none;padding:0 8px 0 14px;gap:6px">
+<div style="font-weight:600">산출물 후보</div>
+<span class="bd" style="background:#ffffff14;color:#ffffffbf;margin-right:4px" title="맞는 후보 4개 · 전체 12개">4 / 12</span>
+<div role="search" style="flex:1;height:26px;box-sizing:border-box;border:1px solid #2ca483;border-radius:3px;background:#ffffff14;display:flex;align-items:center;gap:5px;padding:0 2px 0 8px" title="이름이나 경로로 거릅니다 (Ctrl+F)">
+<i class="ci" style="font-size:14px;color:#ffffffbf;" aria-hidden="true">&#xEA6D;</i><span aria-label="산출물 찾기" style="flex:1">skia</span><span role="button" aria-label="검색어 지우기" title="검색어 지우기 (Esc)" style="width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:#ffffffbf"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA76;</i></span>
+</div>
+<button class="ib on" aria-label="분류 거르기" aria-haspopup="true" title="분류 거르기 — 의존성만 보이는 중" style="color:#2ca483"><i class="ci" aria-hidden="true">&#xEBCE;</i></button>
+<button class="ib" aria-label="보호 행 숨기기" aria-pressed="false" title="보호 행 숨기기 (Ctrl+H)"><i class="ci" aria-hidden="true">&#xEA75;</i></button>
+</div>
+<div role="table" aria-label="산출물 후보">
+<div class="row hd" role="row">
+<span class="hm" style="border-left:0"><span class="cb" role="checkbox" aria-checked="false" aria-label="모두 체크" title="모두 체크 — 보이는 4개 중 0개"></span></span>
+<span>이름</span>
+<span class="he" aria-sort="descending" title="크기 — 큰 것부터">크기<i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB4;</i></span>
+<span class="hm">등급</span><span class="hm">비용</span><span>규칙</span>
+</div>
+<div class="row" role="row" style="background:#91ddc22e;box-shadow:inset 3px 0 0 #009070" aria-selected="true">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="third_party\skia-prep 체크"></span>
+<span class="n" title="third_party\skia-prep">third_party\skia-prep</span>
+<span class="sz"><i style="width:20px;background:#6fa3d6"></i>629 MB</span>
+<span class="g" style="color:#dcaa2d">H</span><span class="g" style="color:#dcaa2d">R2</span><span class="r">OT-08</span>
+</div>
+<div class="row" role="row">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\wt-nodes\third_party\skia-prep 체크"></span>
+<span class="n" title="build\wt-nodes\third_party\skia-prep">build\wt-nod…arty\skia-prep</span>
+<span class="sz"><i style="width:16px;background:#6fa3d6"></i>517 MB</span>
+<span class="g" style="color:#dcaa2d">H</span><span class="g" style="color:#dcaa2d">R2</span><span class="r">OT-08</span>
+</div>
+<div class="row" role="row">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="build\wt-merge\third_party\skia-prep 체크"></span>
+<span class="n" title="build\wt-merge\third_party\skia-prep">build\wt-mer…arty\skia-prep</span>
+<span class="sz"><i style="width:11px;background:#6fa3d6"></i>336 MB</span>
+<span class="g" style="color:#dcaa2d">H</span><span class="g" style="color:#dcaa2d">R2</span><span class="r">OT-08</span>
+</div>
+<div class="row" role="row">
+<span class="cb" role="checkbox" aria-checked="false" aria-label="third_party\skia-prep-archives 체크"></span>
+<span class="n" title="third_party\skia-prep-archives">third_party\…-prep-archives</span>
+<span class="sz"><i style="width:5px;background:#6fa3d6"></i>170 MB</span>
+<span class="g" style="color:#dcaa2d">H</span><span class="g" style="color:#dcaa2d">R2</span><span class="r">OT-08</span>
+</div>
+</div>
+<div style="height:8px"></div>
+</div>
+
+<!-- 표: 빈 상태 둘 -->
+<div class="scp" style="left:876px;top:468px"><b>표 — 맞는 항목 없음</b> · 검색·거르기로 0개</div>
+<div class="spn" style="left:876px;top:488px;width:392px;height:112px">
+<div class="semp" role="status"><i class="ci" aria-hidden="true">&#xEB4E;</i><b>맞는 항목이 없습니다</b><span>"skai"와 맞는 후보가 없습니다. <a class="qlink" href="#" title="검색어와 분류 거르기를 모두 풉니다 (Esc)">거르기 풀기</a></span></div>
+</div>
+<div class="scp" style="left:876px;top:612px"><b>표 — 후보 없음</b> · 스캔은 끝났고 잡힌 것이 없을 때</div>
+<div class="spn" style="left:876px;top:632px;width:392px;height:156px">
+<div class="semp" role="status"><i class="ci" aria-hidden="true">&#xEBA4;</i><b>산출물 후보가 없습니다</b><span>정리할 빌드 산출물을 찾지 못했습니다.<br>기본 규칙이 놓친 폴더가 있으면 조건으로 더해 두세요.</span>
+<button class="qb" style="margin-top:6px" title="규칙·예외 관리의 산출물 조건 탭에서 새 조건을 만듭니다"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA60;</i>산출물 조건 추가…</button></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

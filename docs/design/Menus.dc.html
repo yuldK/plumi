@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>메뉴 — 메뉴 막대와 우클릭 메뉴</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:codicon;src:url(/_blob/e6c63b78d54b2ddbab47a60b1daabc20) format("truetype")}
+body{margin:0}
+.ci{font-family:codicon;font-size:16px;line-height:1;font-style:normal}
+.root{width:1280px;height:800px;background:#1e1e1e;color:#ffffff;font-family:'Segoe UI','Malgun Gothic',system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;overflow:hidden;position:relative;word-break:keep-all}
+.cap{height:36px;flex:none;background:#252526;display:flex;align-items:center;padding-left:12px}
+.cap .ttl{font-size:14px}
+.wb{width:46px;height:36px;display:flex;align-items:center;justify-content:center;color:#ffffffbf}
+.mbar{height:28px;flex:none;background:#252526;display:flex;align-items:center;padding:0 8px 0 4px}
+.mi{height:24px;padding:0 10px;border-radius:3px;display:flex;align-items:center;white-space:nowrap}
+.mi.on{background:#ffffff2d}
+.mi.hv{background:#ffffff1a}
+.ib{width:26px;height:26px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.ib.off{color:#ffffff73}
+.ib.on{background:#ffffff2d;color:#ffffff}
+
+.menu{position:absolute;display:inline-flex;flex-direction:column;box-sizing:border-box;padding:4px;background:#2d2d30;border:1px solid #ffffff2e;border-radius:8px;box-shadow:0 8px 24px #00000080}
+.mr{height:26px;border-radius:3px;display:flex;align-items:center;padding:0 8px;white-space:nowrap}
+.mr.hl{background:#ffffff1a}
+.mr.off,.mr.off .ic,.mr.off .sc{color:#ffffff73}
+.ic{width:16px;margin-right:6px;display:flex;align-items:center;justify-content:center;color:#ffffffbf;flex:none}
+.lb{flex:1}
+.sc{margin-left:16px;color:#ffffffbf}
+.ar{width:18px;display:flex;align-items:center;justify-content:center;margin-right:-2px}
+.ms{height:9px;position:relative}
+.ms::after{content:"";position:absolute;left:0;right:0;top:4px;height:1px;background:#ffffff1f}
+.dot{width:6px;height:6px;border-radius:3px;background:#ffffff;display:block}
+.tab{position:absolute;height:24px;padding:0 10px;border-radius:3px;background:#ffffff2d;display:flex;align-items:center;white-space:nowrap}
+.cp{position:absolute;font-size:11px;line-height:16px;color:#ffffffbf;white-space:nowrap}
+.cp b{font-weight:600;color:#ffffff}
+.seg{color:#ffffffbf;padding:3px 6px;border-radius:3px;white-space:nowrap}
+.seg.cur{color:#ffffff;font-weight:600}
+.chv{width:16px;height:22px;display:flex;align-items:center;justify-content:center;color:#ffffff73}
+.lg{height:22px;border:1px solid #ffffff1f;border-radius:11px;color:#ffffffbf;font-size:11px;display:flex;align-items:center;gap:5px;padding:0 8px 0 6px;white-space:nowrap;box-sizing:border-box}
+.lg b{font-weight:400;color:#ffffff}
+.lg i{width:10px;height:10px;border-radius:2px;box-sizing:border-box;display:inline-block}
+.lg.on{background:#91ddc240;border-color:#009070;color:#ffffff}
+</style>
+</helmet>
+<div class="root">
+<div class="tab" style="left:12px;top:12px" aria-hidden="true">파일(F)</div>
+<div class="menu" role="menu" aria-label="파일" style="left:12px;top:38px;width:296px">
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+O"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAF7;</i></span><span class="lb">작업 영역 열기…(O)</span><span class="sc">Ctrl+O</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+O"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEBDF;</i></span><span class="lb">폴더 열기(여러 작업 영역)…(F)</span><span class="sc">Ctrl+Shift+O</span></div>
+<div class="mr hl" role="menuitem" aria-haspopup="true"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA82;</i></span><span class="lb">최근 작업 영역(R)</span><span class="ar"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB6;</i></span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="F5"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB37;</i></span><span class="lb">다시 스캔(S)</span><span class="sc">F5</span></div>
+<div class="mr off" role="menuitem" aria-disabled="true" aria-keyshortcuts="Esc"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAD7;</i></span><span class="lb">스캔 중지(T)</span><span class="sc">Esc</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+Delete"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA81;</i></span><span class="lb">휴지통으로 이동…(D)</span><span class="sc">Ctrl+Shift+Delete</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB14;</i></span><span class="lb">탐색기에서 열기(E)</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+W"><span class="ic"></span><span class="lb">작업 영역 닫기(C)</span><span class="sc">Ctrl+W</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+,"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB51;</i></span><span class="lb">설정…(P)</span><span class="sc">Ctrl+,</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Alt+F4"><span class="ic"></span><span class="lb">끝내기(X)</span><span class="sc">Alt+F4</span></div>
+</div>
+<div class="menu" role="menu" aria-label="최근 작업 영역" style="left:304px;top:90px;width:270px">
+<div class="mr" role="menuitem" aria-keyshortcuts="S:\Lusain"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEBA0;</i></span><span class="lb">luil(1)</span><span class="sc">S:\Lusain</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="S:\Lusain"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEBA0;</i></span><span class="lb">cyella(2)</span><span class="sc">S:\Lusain</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="S:\ · 작업 영역 12개"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEBDF;</i></span><span class="lb">Lusain(3)</span><span class="sc">S:\ · 작업 영역 12개</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="S:\Lusain"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB46;</i></span><span class="lb">ahc-audio-manager(4)</span><span class="sc">S:\Lusain</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="S:\Lusain"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB46;</i></span><span class="lb">workspace-cleaner(5)</span><span class="sc">S:\Lusain</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem"><span class="ic"></span><span class="lb">목록 지우기(C)</span></div>
+</div>
+<div class="cp" style="left:318px;top:16px">고정한 곳이 위, 그 아래가 최근 순 · 숫자가 접근 키</div>
+<div class="tab" style="left:588px;top:12px" aria-hidden="true">편집(E)</div>
+<div class="menu" role="menu" aria-label="편집" style="left:588px;top:38px;width:252px">
+<div class="mr" role="menuitem" aria-keyshortcuts="Space"><span class="ic"></span><span class="lb">선택한 항목 체크(K)</span><span class="sc">Space</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+A"><span class="ic"></span><span class="lb">모두 선택(A)</span><span class="sc">Ctrl+A</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+A"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEBB1;</i></span><span class="lb">모두 체크(C)</span><span class="sc">Ctrl+Shift+A</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+D"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEABF;</i></span><span class="lb">모두 체크 해제(U)</span><span class="sc">Ctrl+Shift+D</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+I"><span class="ic"></span><span class="lb">체크 반전(I)</span><span class="sc">Ctrl+Shift+I</span></div>
+<div class="mr hl" role="menuitem" aria-haspopup="true"><span class="ic"></span><span class="lb">분류별 체크(G)</span><span class="ar"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB6;</i></span></div>
+<div class="mr" role="menuitem"><span class="ic"></span><span class="lb">기본 체크로 되돌리기(R)</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+C"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEBCC;</i></span><span class="lb">경로 복사(P)</span><span class="sc">Ctrl+Shift+C</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+E"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB14;</i></span><span class="lb">탐색기에서 보기(E)</span><span class="sc">Ctrl+Shift+E</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+F"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA6D;</i></span><span class="lb">찾기(F)</span><span class="sc">Ctrl+F</span></div>
+</div>
+<div class="menu" role="menu" aria-label="분류별 체크" style="left:836px;top:177px;width:188px">
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="2개 · 6.8 GB"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">확실(C)</span><span class="sc">2개 · 6.8 GB</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="4개 · 5.3 GB"><span class="ic"></span><span class="lb">후보(H)</span><span class="sc">4개 · 5.3 GB</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="2개 · 1.3 GB"><span class="ic"></span><span class="lb">검토(M)</span><span class="sc">2개 · 1.3 GB</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="4개 · 1.7 GB"><span class="ic"></span><span class="lb">의존성(D)</span><span class="sc">4개 · 1.7 GB</span></div>
+</div>
+<div class="cp" style="left:850px;top:150px">그 분류를 모두 체크했으면 켜짐</div>
+<div class="tab" style="left:1036px;top:12px" aria-hidden="true">도움말(H)</div>
+<div class="menu" role="menu" aria-label="도움말" style="left:1036px;top:38px;width:232px">
+<div class="mr" role="menuitem" aria-keyshortcuts="F1"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA65;</i></span><span class="lb">단축키(K)</span><span class="sc">F1</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+P"><span class="ic"></span><span class="lb">명령 찾기…(C)</span><span class="sc">Ctrl+Shift+P</span></div>
+<div class="mr" role="menuitem"><span class="ic"></span><span class="lb">판정 방식(J)</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem"><span class="ic"></span><span class="lb">로그 폴더 열기(L)</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA74;</i></span><span class="lb">Workspace Cleaner 정보</span></div>
+</div>
+<div class="cp" style="left:1036px;top:206px"><b>보기 ▸ 크기 기준(S)</b></div>
+<div class="menu" role="menu" aria-label="크기 기준" style="left:1036px;top:224px;width:104px">
+<div class="mr" role="menuitemradio" aria-checked="true"><span class="ic"><i class="dot"></i></span><span class="lb">할당 크기(A)</span></div>
+<div class="mr" role="menuitemradio" aria-checked="false"><span class="ic"></span><span class="lb">논리 크기(L)</span></div>
+</div>
+<div class="cp" style="left:1148px;top:206px"><b>보기 ▸ 테마(T)</b></div>
+<div class="menu" role="menu" aria-label="테마" style="left:1148px;top:224px;width:120px">
+<div class="mr" role="menuitemradio" aria-checked="true"><span class="ic"><i class="dot"></i></span><span class="lb">시스템 설정(S)</span></div>
+<div class="mr" role="menuitemradio" aria-checked="false"><span class="ic"></span><span class="lb">라이트(L)</span></div>
+<div class="mr" role="menuitemradio" aria-checked="false"><span class="ic"></span><span class="lb">다크(D)</span></div>
+</div>
+<div class="tab" style="left:12px;top:354px" aria-hidden="true">보기(V)</div>
+<div class="menu" role="menu" aria-label="보기" style="left:12px;top:380px;width:222px">
+<div class="mr" role="menuitem" aria-keyshortcuts="Enter"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB81;</i></span><span class="lb">선택한 폴더로 확대(Z)</span><span class="sc">Enter</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Alt+←"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA9B;</i></span><span class="lb">뒤로(B)</span><span class="sc">Alt+←</span></div>
+<div class="mr off" role="menuitem" aria-disabled="true" aria-keyshortcuts="Alt+→"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA9C;</i></span><span class="lb">앞으로(F)</span><span class="sc">Alt+→</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Alt+↑"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAA1;</i></span><span class="lb">위로(U)</span><span class="sc">Alt+↑</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Alt+Home"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB06;</i></span><span class="lb">처음으로(H)</span><span class="sc">Alt+Home</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr hl" role="menuitem" aria-haspopup="true"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAF1;</i></span><span class="lb">분류 강조(L)</span><span class="ar"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB6;</i></span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Ctrl+H"><span class="ic"></span><span class="lb">보호 행 숨기기(P)</span><span class="sc">Ctrl+H</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-haspopup="true"><span class="ic"></span><span class="lb">크기 기준(S)</span><span class="ar"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB6;</i></span></div>
+<div class="mr" role="menuitem" aria-haspopup="true"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAC6;</i></span><span class="lb">테마(T)</span><span class="ar"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB6;</i></span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="Ctrl+B"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">오른쪽 패널(R)</span><span class="sc">Ctrl+B</span></div>
+<div class="mr off" role="menuitemcheckbox" aria-checked="false" aria-disabled="true" aria-keyshortcuts="Ctrl+Shift+B"><span class="ic"></span><span class="lb">작업 영역 목록(W)</span><span class="sc">Ctrl+Shift+B</span></div>
+</div>
+<div class="menu" role="menu" aria-label="분류 강조" style="left:230px;top:519px;width:170px">
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+0"><span class="ic"></span><span class="lb">모두 보이기(0)</span><span class="sc">Ctrl+0</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Ctrl+1"><span class="ic"></span><span class="lb">확실(1)</span><span class="sc">Ctrl+1</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Ctrl+2"><span class="ic"></span><span class="lb">후보(2)</span><span class="sc">Ctrl+2</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Ctrl+3"><span class="ic"></span><span class="lb">검토(3)</span><span class="sc">Ctrl+3</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="Ctrl+4"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">의존성(4)</span><span class="sc">Ctrl+4</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Ctrl+5"><span class="ic"></span><span class="lb">보호(5)</span><span class="sc">Ctrl+5</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Ctrl+6"><span class="ic"></span><span class="lb">기타(6)</span><span class="sc">Ctrl+6</span></div>
+</div>
+<div class="tab" style="left:404px;top:354px" aria-hidden="true">규칙(R)</div>
+<div class="menu" role="menu" aria-label="규칙" style="left:404px;top:380px;width:282px">
+<div class="mr" role="menuitem"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA60;</i></span><span class="lb">산출물 조건 추가…(A)</span></div>
+<div class="mr" role="menuitem"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB53;</i></span><span class="lb">예외 폴더 추가…(E)</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+M"><span class="ic"></span><span class="lb">선택한 폴더를 산출물로 지정…(M)</span><span class="sc">Ctrl+M</span></div>
+<div class="mr" role="menuitem"><span class="ic"></span><span class="lb">같은 이름 모두 산출물로…(N)</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+E"><span class="ic"></span><span class="lb">선택한 폴더를 예외로 지정…(X)</span><span class="sc">Ctrl+E</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+R"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB12;</i></span><span class="lb">규칙·예외 관리…(R)</span><span class="sc">Ctrl+Shift+R</span></div>
+<div class="mr hl" role="menuitem" aria-haspopup="true"><span class="ic"></span><span class="lb">기본 규칙(B)</span><span class="ar"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB6;</i></span></div>
+</div>
+<div class="menu" role="menu" aria-label="기본 규칙" style="left:682px;top:528px;width:262px">
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="CM-01~03"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">CMake 빌드 트리</span><span class="sc">CM-01~03</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="CM-06"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">빌드 폴더 이름 추정(B)</span><span class="sc">CM-06</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="CM-07"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">설치 위치(I)</span><span class="sc">CM-07</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="CM-11·12, OT-08"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">의존성 캐시(D)</span><span class="sc">CM-11·12, OT-08</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="VS-01·03·04"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">Visual Studio 캐시</span><span class="sc">VS-01·03·04</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="true" aria-keyshortcuts="VS-07·08"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEAB2;</i></span><span class="lb">Visual Studio 출력</span><span class="sc">VS-07·08</span></div>
+<div class="mr" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="OT-09"><span class="ic"></span><span class="lb">Python 캐시</span><span class="sc">OT-09</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem"><span class="ic"></span><span class="lb">규칙별로 켜고 끄기…(R)</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr off" role="menuitem" aria-disabled="true"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA75;</i></span><span class="lb">보호 규칙(PR)은 끌 수 없습니다</span></div>
+</div>
+<div class="cp" style="left:698px;top:508px">묶음 단위로 켜고 끔 · 오른쪽은 규칙 ID</div>
+<div class="cp" style="left:952px;top:358px"><b>크기 지도 칸 · 표 행 우클릭</b> (Shift+F10) — 접근 키 없음</div>
+<div class="menu" role="menu" aria-label="항목 메뉴" style="left:952px;top:380px;width:316px">
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+E"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB14;</i></span><span class="lb">탐색기에서 보기</span><span class="sc">Ctrl+Shift+E</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+C"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEBCC;</i></span><span class="lb">경로 복사</span><span class="sc">Ctrl+Shift+C</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Enter"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB81;</i></span><span class="lb">여기로 확대</span><span class="sc">Enter</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Space"><span class="ic"></span><span class="lb">체크</span><span class="sc">Space</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+E"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB53;</i></span><span class="lb">예외로 지정…</span><span class="sc">Ctrl+E</span></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+M"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA60;</i></span><span class="lb">이 폴더를 산출물로 지정…</span><span class="sc">Ctrl+M</span></div>
+<div class="mr" role="menuitem"><span class="ic"></span><span class="lb">같은 이름 모두 산출물로…</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr off" role="menuitem" aria-disabled="true"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEC10;</i></span><span class="lb">AI 판정 요청 (다음 판)</span></div>
+</div>
+<div class="cp" style="left:420px;top:602px"><b>표에서 여러 행을 골랐을 때</b> — 고른 행 전체에 적용</div>
+<div class="menu" role="menu" aria-label="여러 항목 메뉴" style="left:420px;top:622px;width:250px">
+<div class="mr" role="menuitem" aria-keyshortcuts="Space"><span class="ic"></span><span class="lb">5개 항목 체크</span><span class="sc">Space</span></div>
+<div class="mr" role="menuitem"><span class="ic"></span><span class="lb">5개 항목 체크 해제</span></div>
+<div class="ms" role="separator"></div>
+<div class="mr" role="menuitem" aria-keyshortcuts="Ctrl+Shift+C"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEBCC;</i></span><span class="lb">경로 5개 복사</span><span class="sc">Ctrl+Shift+C</span></div>
+</div>
+<div class="cp" style="left:952px;top:637px"><b>경로 막대가 넘칠 때</b> — 앞쪽을 “…”로 접음</div>
+<nav aria-label="경로" style="position:absolute;left:952px;top:655px;width:316px;height:32px;box-sizing:border-box;border:1px solid #ffffff1f;border-radius:3px;display:flex;align-items:center;padding:0 6px">
+<span class="seg" role="button" aria-label="앞 경로" aria-expanded="true" title="앞 경로" style="background:#ffffff2d;color:#ffffff">…</span>
+<span class="chv"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAB6;</i></span><span class="seg">build</span>
+<span class="chv"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAB6;</i></span><span class="seg">vs2026-tests</span>
+<span class="chv"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAB6;</i></span><span class="seg">src</span>
+<span class="chv"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAB6;</i></span><span class="seg cur" aria-current="location">luil.dir</span>
+</nav>
+<div class="menu" role="menu" aria-label="앞 경로" style="left:952px;top:687px;width:132px">
+<div class="mr" role="menuitem"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEB46;</i></span><span class="lb">luil</span></div>
+<div class="mr" role="menuitem"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA83;</i></span><span class="lb">build</span></div>
+<div class="mr" role="menuitem"><span class="ic"><i class="ci" style="font-size:13px;" aria-hidden="true">&#xEA83;</i></span><span class="lb">wt-nodes</span></div>
+</div>
+<div class="cp" style="left:12px;top:732px"><b>범례 칩 — ‘의존성’만 강조한 상태</b> · 보기 ▸ 분류 강조와 같은 값, 표도 그 분류만 보임 · 나머지 칩은 흐리게 하지 않음</div>
+<div role="group" aria-label="분류 강조" style="position:absolute;left:12px;top:754px;display:flex;align-items:center;gap:4px">
+<span class="lg" role="switch" aria-checked="false"><i style="background:#e06c7561;border:1px solid #e06c75e6"></i>확실 <b>6.8 GB</b></span>
+<span class="lg" role="switch" aria-checked="false"><i style="background:#dcaa2d59;border:1px solid #dcaa2d"></i>후보 <b>5.3 GB</b></span>
+<span class="lg" role="switch" aria-checked="false"><i style="background:#dcaa2d2e;border:1px solid #dcaa2d99"></i>검토 <b>1.3 GB</b></span>
+<span class="lg on" role="switch" aria-checked="true"><i style="background:#3f7ebb80;border:1px solid #6fa3d6"></i>의존성 <b>1.7 GB</b></span>
+<span class="lg" role="switch" aria-checked="false"><i style="background:#ffffff0a;border:1px dashed #ffffff4d"></i>보호 <b>1.9 GB</b></span>
+<span class="lg" role="switch" aria-checked="false"><i style="background:#ffffff1a;border:1px solid #ffffff1f"></i>기타</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

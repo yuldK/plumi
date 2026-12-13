@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>시작 v0.2 — 열기 둘과 최근 목록</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:codicon;src:url(/_blob/e6c63b78d54b2ddbab47a60b1daabc20) format("truetype")}
+body{margin:0}
+.ci{font-family:codicon;font-size:16px;line-height:1;font-style:normal}
+.root{width:1280px;height:800px;background:#1e1e1e;color:#ffffff;font-family:'Segoe UI','Malgun Gothic',system-ui,sans-serif;font-size:12px;display:flex;flex-direction:column;overflow:hidden;position:relative;word-break:keep-all}
+.cap{height:36px;flex:none;background:#252526;display:flex;align-items:center;padding-left:12px}
+.cap .ttl{font-size:14px}
+.wb{width:46px;height:36px;display:flex;align-items:center;justify-content:center;color:#ffffffbf}
+.mbar{height:28px;flex:none;background:#252526;display:flex;align-items:center;padding:0 8px 0 4px}
+.mi{height:24px;padding:0 10px;border-radius:3px;display:flex;align-items:center;white-space:nowrap}
+.mi.on{background:#ffffff2d}
+.mi.hv{background:#ffffff1a}
+.ib{width:26px;height:26px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.ib.off{color:#ffffff73}
+.ib.on{background:#ffffff2d;color:#ffffff}
+
+.pb{height:40px;border:0;border-radius:3px;font:inherit;font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;white-space:nowrap;width:100%;box-sizing:border-box}
+.ds kbd{font:inherit;color:#ffffff;margin-left:6px}
+.pb.a{background:#009070;color:#000000;font-weight:600}
+.pb.n{background:#ffffff14;color:#ffffff}
+.ds{margin:6px 2px 0;font-size:11px;line-height:16px;color:#ffffffbf}
+.rw{display:grid;grid-template-columns:32px 190px minmax(0,1fr) 84px 190px 96px 60px;align-items:center;height:32px;border-radius:4px;font-size:12px}
+.rw>*:first-child{justify-self:center;color:#ffffffbf}
+.rw b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rw .pt{color:#ffffffbf;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:12px}
+.rw .nm{text-align:right;padding-right:16px}
+.rw .ar{display:flex;align-items:center;gap:8px;font-size:11px;color:#ffffffbf}
+.rw .ar .br{width:64px;height:4px;border-radius:2px;background:#ffffff14;display:inline-block;position:relative;overflow:hidden;flex:none}
+.rw .ar .br i{position:absolute;left:0;top:0;bottom:0;background:#009070}
+.rw .dt{color:#ffffffbf;font-size:11px}
+.rw .ac{display:flex;justify-content:flex-end;gap:2px;padding-right:4px}
+.rw.hv{background:#ffffff1a}
+.rw.hd{height:26px;font-size:11px;color:#ffffffbf;border-bottom:1px solid #ffffff1f;border-radius:0}
+.rw.gone b,.rw.gone .pt{color:#ffffffbf;font-weight:400}
+.gh{height:26px;display:flex;align-items:center;gap:6px;font-size:11px;color:#ffffffbf;padding:6px 0 0 10px;box-sizing:border-box}
+.sb{width:22px;height:22px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;display:flex;align-items:center;justify-content:center;padding:0}
+.tg{font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;background:#ffffff14;color:#ffffffbf;margin-left:8px;font-weight:400;white-space:nowrap}
+</style>
+</helmet>
+<div class="root">
+
+<!-- caption: 36. 앱 글리프 + 제목, 오른쪽은 창 단추만 둔다 -->
+<div class="cap">
+<i class="ci" style="color:#009070;margin-right:8px" aria-hidden="true">&#xEB46;</i>
+<div class="ttl">Workspace Cleaner</div>
+<div style="flex:1"></div>
+<div class="wb" role="button" aria-label="최소화" title="최소화"><i class="ci" aria-hidden="true">&#xEABA;</i></div>
+<div class="wb" role="button" aria-label="최대화" title="최대화"><i class="ci" aria-hidden="true">&#xEAB9;</i></div>
+<div class="wb" role="button" aria-label="닫기" title="닫기"><i class="ci" aria-hidden="true">&#xEAB8;</i></div>
+</div>
+
+<!-- 메뉴 막대: 28. caption과 같은 바탕, 항목 글 양옆 10 -->
+<div class="mbar">
+<div role="menubar" aria-label="메뉴 막대" style="display:flex;align-items:center">
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+F" title="파일 (Alt+F)">파일(F)</div>
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+E" title="편집 (Alt+E)">편집(E)</div>
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+V" title="보기 (Alt+V)">보기(V)</div>
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+R" title="규칙 (Alt+R)">규칙(R)</div>
+<div class="mi" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-keyshortcuts="Alt+H" title="도움말 (Alt+H)">도움말(H)</div>
+</div>
+<div style="flex:1"></div>
+<button class="ib off" disabled aria-label="다시 스캔" title="다시 스캔 (F5) — 연 작업 영역이 없습니다"><i class="ci" aria-hidden="true">&#xEB37;</i></button>
+<button class="ib" aria-label="규칙·예외 관리" title="규칙·예외 관리 (Ctrl+Shift+R)"><i class="ci" aria-hidden="true">&#xEB12;</i></button>
+<button class="ib off" disabled aria-label="오른쪽 패널" title="오른쪽 패널 (Ctrl+B) — 연 작업 영역이 없습니다"><i class="ci" aria-hidden="true">&#xEBF4;</i></button>
+<button class="ib" aria-label="설정" title="설정 (Ctrl+,)"><i class="ci" aria-hidden="true">&#xEB51;</i></button>
+</div>
+
+<main style="flex:1;min-height:0;border-top:1px solid #ffffff1f;display:flex;justify-content:center">
+<div style="width:920px;padding-top:44px;display:flex;flex-direction:column">
+
+<!-- 머리: 앱 이름과 한 줄 설명 -->
+<div style="display:flex;align-items:center;gap:14px">
+<div style="width:40px;height:40px;border-radius:4px;background:#91ddc240;display:flex;align-items:center;justify-content:center;flex:none"><i class="ci" style="font-size:24px;color:#2ca483;" aria-hidden="true">&#xEB46;</i></div>
+<div>
+<h1 style="margin:0;font-size:18px;line-height:24px;font-weight:600">Workspace Cleaner</h1>
+<p style="margin:0;line-height:18px;color:#ffffffbf">C++ 작업 영역의 빌드 산출물을 찾아 휴지통으로 정리합니다</p>
+</div>
+</div>
+
+<!-- 주 동작 둘 + 끌어 놓기 안내 -->
+<section aria-label="열기" style="margin-top:24px;display:grid;grid-template-columns:300px 300px minmax(0,1fr);gap:16px">
+<div>
+<button class="pb a" title="작업 영역 열기 (Ctrl+O)"><i class="ci" aria-hidden="true">&#xEAF7;</i>작업 영역 열기…</button>
+<p class="ds">프로젝트 폴더 하나를 엽니다 (CMakeLists.txt · .sln).<kbd>Ctrl+O</kbd></p>
+</div>
+<div>
+<button class="pb n" title="폴더 열기 — 여러 작업 영역 (Ctrl+Shift+O)"><i class="ci" aria-hidden="true">&#xEBDF;</i>폴더 열기(여러 작업 영역)…</button>
+<p class="ds">폴더 아래의 작업 영역을 모두 찾습니다.<kbd>Ctrl+Shift+O</kbd></p>
+</div>
+<div style="height:40px;box-sizing:border-box;border:1px dashed #ffffff59;border-radius:3px;display:flex;align-items:center;justify-content:center;gap:8px;color:#ffffffbf"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA83;</i>폴더를 창에 끌어 놓아도 됩니다</div>
+</section>
+
+<!-- 최근 목록: 고정 묶음이 위, 최근 묶음이 아래 -->
+<section aria-label="최근 작업 영역" style="margin-top:28px">
+<div style="display:flex;align-items:center;height:28px;gap:8px">
+<h2 style="margin:0;font-size:13px;font-weight:600">최근 작업 영역</h2>
+<span style="color:#ffffffbf;font-size:11px">7곳</span>
+<div style="flex:1"></div>
+<button style="height:24px;border:0;border-radius:3px;background:transparent;color:#ffffffbf;font:inherit;font-size:11px;padding:0 8px" title="고정한 곳은 남기고 최근 목록을 비웁니다">목록 지우기</button>
+</div>
+<div role="table" aria-label="최근 작업 영역">
+<div class="rw hd" role="row"><span></span><span>이름</span><span>경로</span><span class="nm">마지막 크기</span><span>산출물</span><span>연 날짜</span><span></span></div>
+<div class="gh"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEBA0;</i>고정</div>
+<div class="rw hv" role="row" title="S:\Lusain\luil 열기">
+<i class="ci" aria-hidden="true">&#xEB46;</i>
+<span style="display:flex;align-items:center;min-width:0"><b>luil</b></span>
+<span class="pt">S:\Lusain\luil</span>
+<span class="nm">18.6 GB</span>
+<span class="ar" title="산출물 15.0 GB · 전체의 81%"><i class="br" role="img" aria-label="산출물 81%"><i style="width:81%"></i></i>15.0 GB · 81%</span>
+<span class="dt">오늘 14:32</span>
+<span class="ac"><button class="sb" aria-label="luil 고정 해제" aria-pressed="true" title="고정 해제" style="color:#2ca483"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBA0;</i></button><button class="sb" aria-label="luil 목록에서 빼기" title="목록에서 빼기 (Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA76;</i></button></span>
+</div>
+<div class="rw" role="row" title="S:\Lusain\cyella 열기">
+<i class="ci" aria-hidden="true">&#xEB46;</i>
+<span style="display:flex;align-items:center;min-width:0"><b>cyella</b></span>
+<span class="pt">S:\Lusain\cyella</span>
+<span class="nm">2.4 GB</span>
+<span class="ar" title="산출물 1.7 GB · 전체의 72%"><i class="br" role="img" aria-label="산출물 72%"><i style="width:72%"></i></i>1.7 GB · 72%</span>
+<span class="dt">어제 21:05</span>
+<span class="ac"><button class="sb" aria-label="cyella 고정 해제" aria-pressed="true" title="고정 해제" style="color:#2ca483"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBA0;</i></button></span>
+</div>
+<div class="gh"><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEA82;</i>최근</div>
+<div class="rw" role="row" title="S:\Lusain 열기">
+<i class="ci" aria-hidden="true">&#xEBDF;</i>
+<span style="display:flex;align-items:center;min-width:0"><b>Lusain</b><span class="tg">작업 영역 12개</span></span>
+<span class="pt">S:\Lusain</span>
+<span class="nm">48.2 GB</span>
+<span class="ar" title="산출물 29.9 GB · 전체의 62%"><i class="br" role="img" aria-label="산출물 62%"><i style="width:62%"></i></i>29.9 GB · 62%</span>
+<span class="dt">12월 11일</span>
+<span class="ac"></span>
+</div>
+<div class="rw" role="row" title="S:\Lusain\ahc-audio-manager 열기">
+<i class="ci" aria-hidden="true">&#xEB46;</i>
+<span style="display:flex;align-items:center;min-width:0"><b>ahc-audio-manager</b></span>
+<span class="pt">S:\Lusain\ahc-audio-manager</span>
+<span class="nm">5.1 GB</span>
+<span class="ar" title="산출물 3.3 GB · 전체의 65%"><i class="br" role="img" aria-label="산출물 65%"><i style="width:65%"></i></i>3.3 GB · 65%</span>
+<span class="dt">12월 9일</span>
+<span class="ac"></span>
+</div>
+<div class="rw" role="row" title="S:\Lusain\workspace-cleaner 열기">
+<i class="ci" aria-hidden="true">&#xEB46;</i>
+<span style="display:flex;align-items:center;min-width:0"><b>workspace-cleaner</b></span>
+<span class="pt">S:\Lusain\workspace-cleaner</span>
+<span class="nm">3.8 GB</span>
+<span class="ar" title="산출물 3.1 GB · 전체의 82%"><i class="br" role="img" aria-label="산출물 82%"><i style="width:82%"></i></i>3.1 GB · 82%</span>
+<span class="dt">12월 8일</span>
+<span class="ac"></span>
+</div>
+<div class="rw" role="row" title="S:\Lusain\ahc 열기">
+<i class="ci" aria-hidden="true">&#xEB46;</i>
+<span style="display:flex;align-items:center;min-width:0"><b>ahc</b></span>
+<span class="pt">S:\Lusain\ahc</span>
+<span class="nm" style="color:#ffffffbf">—</span>
+<span class="ar">아직 스캔하지 않았습니다</span>
+<span class="dt">11월 30일</span>
+<span class="ac"></span>
+</div>
+<div class="rw gone" role="row" title="D:\work\ai-post-skill 열기">
+<i class="ci" aria-hidden="true">&#xEB46;</i>
+<span style="display:flex;align-items:center;min-width:0"><b>ai-post-skill</b></span>
+<span class="pt">D:\work\ai-post-skill</span>
+<span class="nm" style="color:#ffffffbf">—</span>
+<span class="ar" style="color:#dcaa2d"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA6C;</i>폴더를 찾을 수 없습니다</span>
+<span class="dt">11월 22일</span>
+<span class="ac"><button class="sb" aria-label="ai-post-skill 목록에서 빼기" title="목록에서 빼기 (Delete)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA76;</i></button></span>
+</div>
+</div>
+</section>
+
+<!-- 판정 원칙 한 줄 -->
+<div style="margin-top:18px;display:flex;align-items:center;gap:8px;font-size:11px;color:#ffffffbf">
+<i class="ci" style="font-size:14px;" aria-hidden="true">&#xEBA4;</i><span>마커로 확실한 빌드 트리만 기본으로 체크하고, 지우지 않고 휴지통으로 보냅니다.</span>
+<a href="#" style="color:#2ca483;text-decoration:none" title="판정 방식 보기">판정 방식 보기</a>
+</div>
+
+<!-- 빈 상태: 최근이 없으면 목록 자리에 이 문구만 선다 (삽화 없음) -->
+<div aria-label="최근이 없을 때의 목록 자리" style="margin-top:22px;border:1px dashed #ffffff1f;border-radius:4px;padding:12px 16px 14px;position:relative">
+<div style="position:absolute;left:12px;top:-9px;background:#1e1e1e;padding:0 6px;font-size:11px;line-height:16px;color:#ffffffbf">최근이 없을 때 — 목록 자리에 이 문구만 보입니다</div>
+<div style="font-size:13px;line-height:20px">아직 연 작업 영역이 없습니다</div>
+<div style="font-size:11px;line-height:16px;color:#ffffffbf">작업 영역을 열면 여기에 최근 목록이 쌓입니다. 자주 여는 곳은 고정해 둘 수 있습니다.</div>
+</div>
+
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
