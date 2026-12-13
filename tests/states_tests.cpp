@@ -653,7 +653,9 @@ namespace wsc {
         // 다른 곳을 열면 앞 드라이브 값을 버리고 다시 읽는다.
         const std::size_t before { asked_count() };
         run(driver, command_ids::close_workspace);
-        WSC_CHECK(driver.state().drive.has_value() == false || driver.state().stage == app_stage::welcome);
+        // 닫으면 시작 화면이고 게이지 값도 없다(둘 다 따로 본다 — 하나만 참이어도 지나던 검사였다).
+        WSC_CHECK(driver.state().stage == app_stage::welcome);
+        WSC_CHECK(driver.state().drive.has_value() == false);
         WSC_CHECK(open_and_wait(driver, root));
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.drive.has_value(); }));
         {
