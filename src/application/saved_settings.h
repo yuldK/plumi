@@ -59,6 +59,15 @@ namespace wsc {
         bool maximized { false };
     };
 
+    // 산출물 표 열 하나의 폭과 보이는지다. 열 키("size", "grade", "cost", "rule")는 화면이 정한다. 모르는 키는 화면이 버린다.
+    //  - width가 0이면 기본 폭이다(열 폭 처음으로).
+    struct saved_table_column
+    {
+        std::u8string key {};
+        float width { 0.0f };
+        bool hidden { false };
+    };
+
     struct saved_settings
     {
         theme_choice theme { theme_choice::system };
@@ -81,6 +90,8 @@ namespace wsc {
         // 화면이 기본 정렬(크기 내림차순)로 읽는다. 저장 형식이 화면의 열 목록에 묶이지 않게 글로 둔다.
         std::u8string sort_column { u8"size" };
         bool sort_descending { true };
+        // 산출물 표의 열 폭과 열 보이기다(머리글 우클릭 ▸ 열 보이기, 경계 끌기). 바꾼 열만 담는다.
+        std::vector<saved_table_column> table_columns {};
         saved_window_placement window {};
         // 폴더 대화상자가 처음 여는 자리다. 비면 대화상자 기본값이다.
         std::u8string last_browse_folder {};

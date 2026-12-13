@@ -1,0 +1,1029 @@
+#include "test_support.h"
+#include "classifier_test_tree.h"
+
+#include "domain/size_format.h"
+#include "presentation/app_state.h"
+#include "presentation/cleaner_driver.h"
+#include "presentation/commands.h"
+#include "presentation/element_kinds.h"
+#include "presentation/intents.h"
+#include "presentation/path_text.h"
+#include "presentation/treemap_model.h"
+#include "presentation/views/main_view.h"
+#include "presentation/views/workspace_sidebar.h"
+
+#include "luil/ui/breadcrumb_element.h"
+#include "luil/ui/ui_interaction.h"
+#include "luil/ui/ui_tree.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <process.h>
+#include <set>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// 경로 막대·크기 지도 상호작용의 test다: 경로 막대 기록·조각·꺾쇠 메뉴·조각 메뉴, 깊은 경로 접힘, 범례 칩 강조,
+// "+N" 묶음과 칸 상한, Ctrl·가운데 누르기 체크, 휠 한 단계, 분할 손잡이 범위·두 번 누르기, 큰 배율, 큰 트리의 확대 시간.
+namespace wsc {
+    namespace {
+        using namespace std::chrono_literals;
+
+        class nav_scratch
+        {
+        public:
+            explicit nav_scratch(const std::wstring_view name)
+            {
+                static int counter { 0 };
+                path_ = std::filesystem::temp_directory_path()
+                    / (std::wstring { name } + L"-" + std::to_wstring(_getpid()) + L"-" + std::to_wstring(++counter));
+                std::error_code error {};
+                std::filesystem::remove_all(path_, error);
+                std::filesystem::create_directories(path_, error);
+            }
+
+            nav_scratch(const nav_scratch&) = delete;
+            nav_scratch& operator=(const nav_scratch&) = delete;
+
+            ~nav_scratch()
+            {
+                std::error_code error {};
+                std::filesystem::remove_all(path_, error);
+            }
+
+            [[nodiscard]] const std::filesystem::path& path() const noexcept
+            {
+                return path_;
+            }
+
+        private:
+            std::filesystem::path path_ {};
+        };
+
+        void put(const std::filesystem::path& path, const std::string_view text)
+        {
+            std::error_code error {};
+            std::filesystem::create_directories(path.parent_path(), error);
+            std::ofstream stream { path, std::ios::binary };
+            stream << text;
+        }
+
+        [[nodiscard]] std::wstring two_digits(const int value)
+        {
+            return (value < 10 ? L"0" : L"") + std::to_wstring(value);
+        }
+
+        [[nodiscard]] std::u8string two_digits_utf8(const int value)
+        {
+            return to_utf8(two_digits(value));
+        }
+
+        [[nodiscard]] std::u8string number_utf8(const int value)
+        {
+            return to_utf8(std::to_wstring(value));
+        }
+
+        // big 아래 폴더 25개(크기가 다르다), deep 아래 30단계, 하위 폴더 없는 small, 산출물 .vs, 보호 .git, 소스 src.
+        void make_navigation_workspace(const std::filesystem::path& root)
+        {
+            for (int index = 0; index < 25; ++index)
+                put(root / L"big" / (L"sub" + two_digits(index)) / L"data.bin", std::string(static_cast<std::size_t>(index + 1) * 5000, 'b'));
+            std::filesystem::path deep { root / L"deep" };
+            for (int level = 1; level <= 30; ++level)
+                deep /= L"d" + two_digits(level);
+            put(deep / L"leaf.txt", "leaf");
+            put(root / L"small" / L"note.txt", "note");
+            put(root / L".vs" / L"Browse.VC.db", std::string(40000, 'v'));
+            put(root / L".git" / L"HEAD", "ref: refs/heads/main\n");
+            put(root / L".git" / L"objects" / L"pack" / L"p.pack", std::string(30000, 'g'));
+            put(root / L"src" / L"main.cpp", "int main() {}");
+        }
+
+        [[nodiscard]] bool settle(cleaner_driver& driver, const std::function<bool(const app_state&)>& done)
+        {
+            for (int round { 0 }; round < 1000; ++round)
+            {
+                driver.handle(luil::app_message { relay_drain_intent {} });
+                if (done(driver.state()))
+                    return true;
+                std::this_thread::sleep_for(10ms);
+            }
+            return false;
+        }
+
+        // 작업 영역을 열고 판정까지 기다린다. 실패하면 거짓이다(그 test는 일찍 끝낸다).
+        [[nodiscard]] bool open_and_wait(cleaner_driver& driver, const std::filesystem::path& root, const open_mode mode = open_mode::workspace)
+        {
+            driver.handle(luil::app_message { open_workspace_intent { to_utf8(root.native()), mode } });
+            return settle(driver, [mode](const app_state& state)
+                {
+                    return state.stage == app_stage::main && state.classes != nullptr && state.rows != nullptr
+                        && (mode == open_mode::workspace || state.overview != nullptr);
+                }
+            );
+        }
+
+        template <typename intent_type>
+        [[nodiscard]] const intent_type* find_intent(const std::vector<luil::input_action>& actions)
+        {
+            for (const luil::input_action& action : actions)
+            {
+                if (const luil::app_message* const message { std::get_if<luil::app_message>(&action) }; message != nullptr)
+                {
+                    if (const intent_type* const found { message->get<intent_type>() }; found != nullptr)
+                        return found;
+                }
+            }
+            return nullptr;
+        }
+
+        template <typename intent_type>
+        [[nodiscard]] std::size_t count_intents(const std::vector<luil::input_action>& actions)
+        {
+            std::size_t count { 0 };
+            for (const luil::input_action& action : actions)
+            {
+                if (const luil::app_message* const message { std::get_if<luil::app_message>(&action) }; message != nullptr)
+                    count += message->get<intent_type>() != nullptr ? 1 : 0;
+            }
+            return count;
+        }
+
+        // 컨트롤러가 낸 앱 메시지를 driver에 그대로 넘긴다(앱 호스트가 하는 일).
+        void deliver(cleaner_driver& driver, const std::vector<luil::input_action>& actions)
+        {
+            for (const luil::input_action& action : actions)
+            {
+                if (const luil::app_message* const message { std::get_if<luil::app_message>(&action) }; message != nullptr)
+                    driver.handle(*message);
+            }
+        }
+
+        [[nodiscard]] bool has_popup(const luil::ui_frame& frame, const std::u8string_view id)
+        {
+            return std::ranges::any_of(frame.popups, [id](const luil::ui_popup& popup) { return popup.id == id; });
+        }
+
+        [[nodiscard]] std::uint64_t node_bytes(const scan_result& result, const std::u8string_view key)
+        {
+            const node_index node { find_node_by_relative_path(result, key) };
+            return node == no_node ? 0 : result.nodes[node].allocated_bytes;
+        }
+
+        // 부모가 앞에 오는 노드 목록에서 폴더 크기·수와 자식 목록(크기 내림차순)을 채운다.
+        void finish_tree(scan_result& result)
+        {
+            for (std::size_t index { result.nodes.size() }; index-- > 1;)
+            {
+                scan_node& parent { result.nodes[result.nodes[index].parent] };
+                parent.allocated_bytes += result.nodes[index].allocated_bytes;
+                parent.logical_bytes += result.nodes[index].logical_bytes;
+                if (result.nodes[index].is_directory())
+                    ++parent.directory_count;
+                else
+                    ++parent.file_count;
+            }
+            std::vector<std::vector<node_index>> children(result.nodes.size());
+            for (std::size_t index { 1 }; index < result.nodes.size(); ++index)
+                children[result.nodes[index].parent].push_back(static_cast<node_index>(index));
+            for (std::size_t index { 0 }; index < result.nodes.size(); ++index)
+            {
+                std::vector<node_index>& list { children[index] };
+                std::ranges::stable_sort(list, [&result](const node_index left, const node_index right)
+                    {
+                        return result.nodes[left].allocated_bytes > result.nodes[right].allocated_bytes;
+                    }
+                );
+                result.nodes[index].first_child = static_cast<std::uint32_t>(result.child_indices.size());
+                result.nodes[index].child_count = static_cast<std::uint32_t>(list.size());
+                result.child_indices.insert(result.child_indices.end(), list.begin(), list.end());
+            }
+        }
+
+        node_index add_node(scan_result& result, const node_index parent, std::u8string name, const bool directory, const std::uint64_t bytes = 0)
+        {
+            scan_node node {};
+            node.parent = parent;
+            node.name = std::move(name);
+            node.flags = directory ? node_flag::directory : 0;
+            node.allocated_bytes = bytes;
+            node.logical_bytes = bytes;
+            result.nodes.push_back(std::move(node));
+            return static_cast<node_index>(result.nodes.size() - 1);
+        }
+
+        [[nodiscard]] std::shared_ptr<classification> plain_classes(const scan_result& result)
+        {
+            auto classes { std::make_shared<classification>() };
+            classes->node_classes.assign(result.nodes.size(), display_class::other);
+            classes->node_verdicts.assign(result.nodes.size(), -1);
+            return classes;
+        }
+
+        // 30단계, 키가 260자를 넘는 사슬이다. 조각마다 "folder-level-NN"(15자)이다.
+        struct deep_chain
+        {
+            std::shared_ptr<scan_result> result {};
+            std::vector<std::u8string> keys {};
+        };
+
+        [[nodiscard]] deep_chain make_deep_chain()
+        {
+            deep_chain chain {};
+            chain.result = std::make_shared<scan_result>();
+            scan_result& result { *chain.result };
+            add_node(result, no_node, u8"root", true);
+            node_index parent { 0 };
+            std::u8string key {};
+            for (int level = 1; level <= 30; ++level)
+            {
+                const std::u8string name { u8"folder-level-" + two_digits_utf8(level) };
+                parent = add_node(result, parent, name, true);
+                key = key.empty() ? name : key + u8"\\" + name;
+                chain.keys.push_back(key);
+                add_node(result, parent, u8"file.bin", false, 4096);
+            }
+            finish_tree(result);
+            return chain;
+        }
+
+        [[nodiscard]] app_state chain_state(const deep_chain& chain, const std::shared_ptr<const classification>& classes)
+        {
+            app_state state {};
+            state.stage = app_stage::main;
+            state.workspace_name = u8"root";
+            state.workspace_path = u8"C:\\ws\\root";
+            state.result = chain.result;
+            state.classes = classes;
+            state.rows = std::make_shared<const std::vector<artifact_row>>();
+            state.zoom = chain.keys.back();
+            state.zoom_back = { chain.keys[27] };
+            state.zoom_info = { .bytes = 4096, .total_bytes = 30 * 4096, .has_folders = false };
+            return state;
+        }
+
+        [[nodiscard]] std::shared_ptr<const luil::ui_tree> arrange_view(const app_state& state, const float width, const float height, const float scale)
+        {
+            const luil::size_f area { treemap_area_size(state, width, height, scale) };
+            const auto model { build_treemap_model(*state.result, *state.classes, state.zoom, area.width, area.height) };
+            return std::make_shared<const luil::ui_tree>(
+                luil::make_arranged_tree(build_workspace_view(state, width, scale, model), { 0.0f, 0.0f, width * scale, height * scale }, scale)
+            );
+        }
+
+        // 요소를 누르고 뗀 결과다. 폴더 칸은 안에 자식 칸이 서므로 머리 띠(위 6px)를 누른다.
+        [[nodiscard]] std::vector<luil::input_action> click(
+            luil::interaction_controller& controller
+            , const luil::ui_element& element
+            , const luil::pointer_button button
+            , const bool control
+            , const std::chrono::steady_clock::time_point at
+        )
+        {
+            const luil::rect_f box { element.bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + std::min(6.0f, box.height / 2.0f) };
+            luil::pointer_pressed_event pressed { x, y, button, at };
+            pressed.control = control;
+            std::vector<luil::input_action> actions { controller.process(pressed) };
+            luil::pointer_released_event released { x, y, button, at + 30ms };
+            released.control = control;
+            const std::vector<luil::input_action> up { controller.process(released) };
+            actions.insert(actions.end(), up.begin(), up.end());
+            return actions;
+        }
+    }
+
+    WSC_TEST("navigation: chevron menu lists sub folders by size, 20 at most, then N more")
+    {
+        const nav_scratch folder { L"wsc-nav-chevron" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().result == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const app_state& state { driver.state() };
+        const scan_result& result { *state.result };
+
+        // big: 25개 중 큰 20개 + "5개 더…". 오른쪽 글은 크기다.
+        const std::vector<luil::menu_item_config> big { path_children_items(state, u8"big") };
+        WSC_CHECK_EQ(std::size_t { 21 }, big.size());
+        if (big.size() == 21)
+        {
+            WSC_CHECK(big.front().key == u8"big\\sub24");
+            WSC_CHECK(big.front().label == u8"sub24");
+            WSC_CHECK(big.front().shortcut_text == format_bytes(node_bytes(result, u8"big\\sub24")));
+            for (std::size_t index = 1; index < 20; ++index)
+                WSC_CHECK(node_bytes(result, big[index - 1].key) >= node_bytes(result, big[index].key));
+            WSC_CHECK(big.back().key == path_menu_more_key);
+            WSC_CHECK(big.back().label == u8"5개 더…");
+            WSC_CHECK(big.back().separator_above);
+        }
+        // 루트: 가장 큰 폴더가 맨 위다. 파일은 늘어놓지 않는다.
+        const std::vector<luil::menu_item_config> root { path_children_items(state, u8"") };
+        WSC_CHECK(root.empty() == false && root.front().key == u8"big");
+        WSC_CHECK(std::ranges::none_of(root, [](const luil::menu_item_config& item) { return item.key.ends_with(u8".cpp"); }));
+        // 하위 폴더가 없으면 꺼진 항목 하나다.
+        const std::vector<luil::menu_item_config> small { path_children_items(state, u8"small") };
+        WSC_CHECK_EQ(std::size_t { 1 }, small.size());
+        WSC_CHECK(small.empty() == false && small.front().enabled == false && small.front().label == u8"하위 폴더가 없습니다");
+
+        // 맨 위: 루트 뒤 꺾쇠가 서고 확대 요약은 없다.
+        WSC_CHECK(state.zoom_info.has_folders);
+        WSC_CHECK(state.zoom_info.total_bytes > 0 && state.zoom_info.bytes == state.zoom_info.total_bytes);
+        std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        WSC_CHECK(frame->tree->find({ kind_button, std::u8string { path_root_chevron_owner } }) != nullptr);
+        WSC_CHECK(frame->tree->find({ kind_label, u8"navigation-zoom-summary" }) == nullptr);
+
+        // 루트 꺾쇠 → 메뉴 팝업 → "big"을 고르면 그 폴더로 확대하고 메뉴는 닫힌다.
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::children } } });
+        WSC_CHECK(driver.state().path_menu.has_value());
+        frame = driver.make_frame();
+        WSC_CHECK(has_popup(*frame, u8"path-menu"));
+        driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::children, u8"", u8"big" } });
+        WSC_CHECK(driver.state().zoom == u8"big");
+        WSC_CHECK(driver.state().path_menu.has_value() == false);
+
+        // 확대 요약: "크기 · 전체의 N%".
+        frame = driver.make_frame();
+        const luil::ui_element* const summary { frame->tree->find({ kind_label, u8"navigation-zoom-summary" }) };
+        WSC_CHECK(summary != nullptr);
+        if (summary != nullptr)
+        {
+            WSC_CHECK(summary->accessibility().name.starts_with(format_bytes(node_bytes(result, u8"big"))));
+            WSC_CHECK(summary->accessibility().name.find(u8" · 전체의 ") != std::u8string::npos);
+        }
+        // 지금 자리(big) 조각 뒤 꺾쇠가 그 폴더의 메뉴를 그 단추 아래에 연다.
+        WSC_CHECK(frame->tree->find(luil::breadcrumb_chevron_id(path_bar_owner, u8"big")) != nullptr);
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::children, .key = u8"big" } } });
+        frame = driver.make_frame();
+        WSC_CHECK(has_popup(*frame, u8"path-menu"));
+        // "N개 더…"는 그 폴더에 머문다(크기 지도에서 모두 본다).
+        driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::children, u8"big", std::u8string { path_menu_more_key } } });
+        WSC_CHECK(driver.state().zoom == u8"big");
+        driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::children, u8"big", u8"big\\sub03" } });
+        WSC_CHECK(driver.state().zoom == u8"big\\sub03");
+        // 들어갈 폴더가 없는 자리: 마지막 조각에 꺾쇠가 없다.
+        frame = driver.make_frame();
+        WSC_CHECK(driver.state().zoom_info.has_folders == false);
+        WSC_CHECK(frame->tree->find(luil::breadcrumb_chevron_id(path_bar_owner, u8"big\\sub03")) == nullptr);
+        WSC_CHECK(frame->tree->find(luil::breadcrumb_chevron_id(path_bar_owner, u8"big")) != nullptr);
+
+        // 확대가 바뀌면 열린 경로 메뉴는 닫힌다.
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::children, .key = u8"big" } } });
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::back } } });
+        WSC_CHECK(driver.state().path_menu.has_value() == false);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: back, forward, segments and the segment menu copy and reveal")
+    {
+        const nav_scratch folder { L"wsc-nav-history" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        std::vector<std::u8string> copied {};
+        std::vector<std::u8string> revealed {};
+        bool copy_works { true };
+        options.shell.copy = [&copied, &copy_works](const std::u8string& text)
+        {
+            copied.push_back(text);
+            return copy_works;
+        };
+        options.shell.reveal = [&revealed](const std::u8string& path)
+        {
+            revealed.push_back(path);
+            return true;
+        };
+        options.shell.open_folder = [](const std::u8string&) { return true; };
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().result == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const auto run = [&driver](const std::u8string_view id) { driver.handle(luil::app_message { run_command_intent { std::u8string { id } } }); };
+        const auto zoom = [&driver]() -> const std::u8string& { return driver.state().zoom; };
+
+        // 조각 누르기(navigate_intent)와 꺾쇠 고르기가 기록에 쌓인다.
+        driver.handle(luil::app_message { navigate_intent { u8"big" } });
+        driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::children, u8"big", u8"big\\sub07" } });
+        WSC_CHECK(zoom() == u8"big\\sub07");
+        // 뒤로·앞으로·위로 단추: 툴팁은 갈 곳 이름과 단축키, 꺼지면 까닭이다.
+        std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        const luil::ui_element* const back { frame->tree->find({ kind_button, u8"navigate-back" }) };
+        const luil::ui_element* const forward { frame->tree->find({ kind_button, u8"navigate-forward" }) };
+        const luil::ui_element* const up { frame->tree->find({ kind_button, u8"navigate-up" }) };
+        WSC_CHECK(back != nullptr && back->enabled());
+        WSC_CHECK(forward != nullptr && forward->enabled() == false);
+        WSC_CHECK(up != nullptr && up->enabled());
+        if (back != nullptr)
+            WSC_CHECK(back->tooltip() == u8"뒤로 — big (Alt+←)");
+        if (forward != nullptr)
+            WSC_CHECK(forward->tooltip() == u8"앞으로 (Alt+→) — 앞으로 갈 자리가 없습니다");
+        if (up != nullptr)
+            WSC_CHECK(up->tooltip() == u8"위로 — big (Alt+↑, Backspace)");
+
+        run(command_ids::back);
+        WSC_CHECK(zoom() == u8"big");
+        run(command_ids::back);
+        WSC_CHECK(zoom().empty());
+        run(command_ids::forward);
+        WSC_CHECK(zoom() == u8"big");
+        run(command_ids::forward);
+        WSC_CHECK(zoom() == u8"big\\sub07");
+        // 루트 조각을 누르면 맨 위로 간다. 새로 간 자리라 앞으로 기록은 지워진다.
+        run(command_ids::back);
+        driver.handle(luil::app_message { navigate_intent {} });
+        WSC_CHECK(zoom().empty());
+        WSC_CHECK(evaluate_command(driver.state(), command_ids::forward).enabled == false);
+        // 맨 위에서 루트 조각은 지금 자리다.
+        frame = driver.make_frame();
+        const luil::ui_element* const root_crumb { frame->tree->find({ kind_button, std::u8string { path_root_owner } }) };
+        WSC_CHECK(root_crumb != nullptr && root_crumb->accessibility().name == u8"ws · 현재 위치");
+
+        // 조각 우클릭 메뉴: 경로 복사 · 탐색기에서 보기. 포인터 자리에 뜬다.
+        driver.handle(luil::app_message { navigate_intent { u8"big\\sub07" } });
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::segment, .key = u8"big", .x = 300.0f, .y = 40.0f } } });
+        frame = driver.make_frame();
+        WSC_CHECK(has_popup(*frame, u8"path-menu"));
+        driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::segment, u8"big", std::u8string { path_menu_copy_key } } });
+        WSC_CHECK_EQ(std::size_t { 1 }, copied.size());
+        WSC_CHECK(copied.empty() == false && copied.back().ends_with(u8"\\ws\\big"));
+        WSC_CHECK(driver.state().toasts.empty() == false && driver.state().toasts.back().text == u8"경로를 복사했습니다");
+        // 복사·탐색기는 확대 자리를 바꾸지 않는다.
+        WSC_CHECK(zoom() == u8"big\\sub07");
+        driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::segment, u8"", std::u8string { path_menu_reveal_key } } });
+        WSC_CHECK_EQ(std::size_t { 1 }, revealed.size());
+        WSC_CHECK(revealed.empty() == false && revealed.back().ends_with(u8"\\ws"));
+        copy_works = false;
+        driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::segment, u8"big\\sub07", std::u8string { path_menu_copy_key } } });
+        WSC_CHECK(driver.state().toasts.empty() == false && driver.state().toasts.back().text == u8"경로를 복사하지 못했습니다");
+
+        // "…" 메뉴의 항목을 고르면 그 폴더로 간다.
+        driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::collapsed, {}, u8"big" } });
+        WSC_CHECK(zoom() == u8"big");
+        // 없는 폴더를 가리킨 메뉴는 열리지 않는다.
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::children, .key = u8"gone" } } });
+        WSC_CHECK(driver.state().path_menu.has_value() == false);
+        // 메뉴 닫기(Esc)가 경로 메뉴를 닫는다.
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::children, .key = u8"big" } } });
+        WSC_CHECK(driver.state().path_menu.has_value());
+        driver.handle(luil::app_message { close_menus_intent {} });
+        WSC_CHECK(driver.state().path_menu.has_value() == false);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: 30 levels deep, the bar folds behind the root and up and back walk one level")
+    {
+        const nav_scratch folder { L"wsc-nav-deep" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().result == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        std::vector<std::u8string> keys { u8"deep" };
+        for (int level = 1; level <= 30; ++level)
+            keys.push_back(keys.back() + u8"\\d" + two_digits_utf8(level));
+        driver.handle(luil::app_message { navigate_intent { keys.back() } });
+        WSC_CHECK(driver.state().zoom == keys.back());
+
+        // 루트·"…"·끝이 남는다.
+        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        const luil::ui_element* const root { frame->tree->find({ kind_button, std::u8string { path_root_owner } }) };
+        const luil::ui_element* const collapsed { frame->tree->find(luil::breadcrumb_collapsed_id(path_bar_owner)) };
+        const luil::ui_element* const last { frame->tree->find(luil::breadcrumb_segment_id(path_bar_owner, keys.back())) };
+        WSC_CHECK(root != nullptr && root->bounds().width > 0.0f);
+        WSC_CHECK(collapsed != nullptr && collapsed->visible());
+        WSC_CHECK(last != nullptr && last->bounds().width > 0.0f);
+
+        // "…" 메뉴는 그 단추 아래에 뜬다.
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::collapsed, .keys = { keys[0], keys[1], keys[2] } } } });
+        WSC_CHECK(has_popup(*driver.make_frame(), u8"path-menu"));
+        driver.handle(luil::app_message { close_path_menu_intent {} });
+
+        // 위로는 한 단계씩, 뒤로는 바로 앞 자리로 간다.
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::up } } });
+        WSC_CHECK(driver.state().zoom == keys[29]);
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::back } } });
+        WSC_CHECK(driver.state().zoom == keys.back());
+        for (std::size_t step = 0; step < keys.size(); ++step)
+            driver.handle(luil::app_message { navigate_up_intent {} });
+        WSC_CHECK(driver.state().zoom.empty());
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: a path longer than 260 characters keeps the root, the end and the legend at scale 1 and 1.5")
+    {
+        const deep_chain chain { make_deep_chain() };
+        WSC_CHECK(chain.keys.back().size() > 260);
+        const auto classes { plain_classes(*chain.result) };
+        app_state state { chain_state(chain, classes) };
+        for (const auto& [width, scale] : { std::pair { 1280.0f, 1.0f }, std::pair { 960.0f, 1.5f } })
+        {
+            const auto tree { arrange_view(state, width, 600.0f, scale) };
+            const luil::ui_element* const root { tree->find({ kind_button, std::u8string { path_root_owner } }) };
+            const luil::ui_element* const collapsed { tree->find(luil::breadcrumb_collapsed_id(path_bar_owner)) };
+            const luil::ui_element* const last { tree->find(luil::breadcrumb_segment_id(path_bar_owner, chain.keys.back())) };
+            const luil::ui_element* const chip { tree->find({ kind_mark, u8"legend-기타" }) };
+            WSC_CHECK(root != nullptr && root->bounds().width > 20.0f * scale);
+            WSC_CHECK(collapsed != nullptr && collapsed->visible() && collapsed->bounds().width > 0.0f);
+            WSC_CHECK(last != nullptr && last->bounds().width > 0.0f);
+            WSC_CHECK(chip != nullptr && chip->bounds().x + chip->bounds().width <= width * scale + 0.5f);
+            // 넓은 창에서는 확대 요약이 막대보다 먼저 자리를 잡는다(막대가 접혀 생긴 빈자리에 요약이 사라지지 않는다).
+            if (scale == 1.0f)
+            {
+                const luil::ui_element* const summary { tree->find({ kind_label, u8"navigation-zoom-summary" }) };
+                WSC_CHECK(summary != nullptr && summary->visible() && summary->bounds().width > 0.0f);
+                const luil::ui_element* const first_chip { tree->find({ kind_mark, u8"legend-확실" }) };
+                if (summary != nullptr && first_chip != nullptr)
+                    WSC_CHECK(summary->bounds().x + summary->bounds().width <= first_chip->bounds().x);
+            }
+            state.path_menu = path_menu_state { .kind = path_menu_kind::collapsed, .keys = { chain.keys[0], chain.keys[1] } };
+            WSC_CHECK(build_path_menu(state, *tree, scale).has_value());
+            state.path_menu.reset();
+        }
+        WSC_CHECK(evaluate_command(state, command_ids::up).enabled);
+        WSC_CHECK(evaluate_command(state, command_ids::back).enabled);
+    }
+
+    WSC_TEST("navigation: 960x600 with the widest sidebar at scale 1.5 still leaves the path bar its root")
+    {
+        const nav_scratch folder { L"wsc-nav-sidebar" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        put(root / L"alpha" / L"CMakeLists.txt", "project(alpha)");
+        put(root / L"alpha" / L"build" / L"x.bin", std::string(9000, 'a'));
+        put(root / L"beta" / L"CMakeLists.txt", "project(beta)");
+        put(root / L"beta" / L"src" / L"b.cpp", "int b;");
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root, open_mode::folder_of_workspaces));
+        if (driver.state().overview == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        driver.handle(luil::app_message { sidebar_resize_intent { 400.0f } });
+        constexpr float scale { 1.5f };
+        driver.handle(luil::app_message { metrics_intent { 960.0f * scale, 600.0f * scale, scale } });
+        driver.handle(luil::app_message { navigate_intent { u8"alpha\\build" } });
+        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        const luil::ui_element* const crumb { frame->tree->find({ kind_button, std::u8string { path_root_owner } }) };
+        const luil::ui_element* const back { frame->tree->find({ kind_button, u8"navigate-back" }) };
+        const luil::ui_element* const chip { frame->tree->find({ kind_mark, u8"legend-기타" }) };
+        WSC_CHECK(crumb != nullptr && crumb->bounds().width > 20.0f * scale);
+        WSC_CHECK(back != nullptr && std::abs(back->bounds().width - 26.0f * scale) < 1.0f);
+        WSC_CHECK(chip != nullptr && chip->bounds().x + chip->bounds().width <= 960.0f * scale + 0.5f);
+        if (crumb != nullptr)
+            WSC_CHECK(crumb->accessibility().name == u8"many");
+
+        // 실제 판의 칩 글은 GB 단위라 칩이 더 넓다. 그래도 경로 막대에 루트와 끝 조각이 남는다.
+        app_state wide { driver.state() };
+        for (std::uint64_t& bytes : wide.totals.class_bytes)
+            bytes = 14'900'000'000ULL;
+        const auto tree { arrange_view(wide, 960.0f, 600.0f, scale) };
+        const luil::ui_element* const wide_crumb { tree->find({ kind_button, std::u8string { path_root_owner } }) };
+        const luil::ui_element* const wide_last { tree->find(luil::breadcrumb_segment_id(path_bar_owner, u8"alpha\\build")) };
+        const luil::ui_element* const wide_chip { tree->find({ kind_mark, u8"legend-기타" }) };
+        WSC_CHECK(wide_crumb != nullptr && wide_crumb->bounds().width > 20.0f * scale);
+        WSC_CHECK(wide_last != nullptr && wide_last->bounds().width > 20.0f * scale);
+        WSC_CHECK(wide_chip != nullptr && wide_chip->bounds().x + wide_chip->bounds().width <= 960.0f * scale + 0.5f);
+        if (wide_crumb != nullptr && wide_last != nullptr)
+            std::printf("    960x600 x1.5, GB chips: root %.0f px, last segment %.0f px\n", wide_crumb->bounds().width, wide_last->bounds().width);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: legend chips are switches with name and size, and the table keeps only highlighted rows")
+    {
+        const nav_scratch folder { L"wsc-nav-legend" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().rows == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const auto chip_info = [&driver](const std::u8string_view name)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const chip { frame->tree->find({ kind_mark, u8"legend-" + std::u8string { name } }) };
+            return chip != nullptr ? chip->accessibility() : luil::access_info {};
+        };
+        const luil::access_info certain { chip_info(u8"확실") };
+        WSC_CHECK(certain.role == luil::access_role::button);
+        WSC_CHECK(certain.name == u8"확실 " + format_bytes(driver.state().totals.class_bytes[static_cast<std::size_t>(display_class::certain)]) + u8" 강조");
+        WSC_CHECK(certain.checked == std::optional<bool> { false });
+        // 기타는 크기를 싣지 않는다.
+        WSC_CHECK(chip_info(u8"기타").name == u8"기타 강조");
+
+        driver.handle(luil::app_message { legend_click_intent { display_class::candidate, false } });
+        WSC_CHECK(chip_info(u8"후보").checked == std::optional<bool> { true });
+        WSC_CHECK(chip_info(u8"확실").checked == std::optional<bool> { false });
+        for (const luil::virtual_list_item& item : *driver.state().row_items)
+        {
+            const artifact_row* const row { find_row(*driver.state().rows, item.key) };
+            WSC_CHECK(row != nullptr && row->kind == display_class::candidate);
+        }
+        // 다시 누르면 푼다.
+        driver.handle(luil::app_message { legend_click_intent { display_class::candidate, false } });
+        WSC_CHECK(driver.state().highlight == 0);
+        WSC_CHECK(chip_info(u8"후보").checked == std::optional<bool> { false });
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: Ctrl+click and middle click flip only the check, never the selection or the zoom")
+    {
+        const nav_scratch folder { L"wsc-nav-ctrl" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().rows == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        driver.handle(luil::app_message { select_node_intent { u8"src" } });
+        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        cleaner_policy policy {};
+        luil::interaction_controller controller { &policy };
+        controller.set_tree(frame->tree);
+        const luil::ui_element* const tile { frame->tree->find({ kind_tile, u8".vs" }) };
+        const luil::ui_element* const git { frame->tree->find({ kind_tile, u8".git" }) };
+        WSC_CHECK(tile != nullptr && git != nullptr);
+        if (tile == nullptr || git == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const std::chrono::steady_clock::time_point start {};
+        const bool before { driver.state().checked.contains(u8".vs") };
+
+        // Ctrl+누르기: 체크만 뒤집는다.
+        std::vector<luil::input_action> actions { click(controller, *tile, luil::pointer_button::left, true, start) };
+        WSC_CHECK(find_intent<tile_check_intent>(actions) != nullptr && find_intent<tile_check_intent>(actions)->key == u8".vs");
+        WSC_CHECK(find_intent<select_node_intent>(actions) == nullptr);
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().checked.contains(u8".vs") != before);
+        WSC_CHECK(driver.state().selected == u8"src");
+
+        // 빠른 두 번째 Ctrl+누르기는 luil이 두 번 누르기로 보낸다. 확대가 아니라 다시 체크 뒤집기다.
+        actions = click(controller, *tile, luil::pointer_button::left, true, start + 120ms);
+        WSC_CHECK(find_intent<zoom_into_intent>(actions) == nullptr);
+        WSC_CHECK_EQ(std::size_t { 1 }, count_intents<tile_check_intent>(actions));
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().checked.contains(u8".vs") == before);
+        WSC_CHECK(driver.state().zoom.empty());
+
+        // 가운데 누르기도 같다.
+        actions = click(controller, *tile, luil::pointer_button::middle, false, start + 2s);
+        WSC_CHECK(find_intent<tile_check_intent>(actions) != nullptr);
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().checked.contains(u8".vs") != before);
+        WSC_CHECK(driver.state().selected == u8"src");
+
+        // 보호(.git)는 체크할 수 없다.
+        deliver(driver, click(controller, *git, luil::pointer_button::left, true, start + 4s));
+        WSC_CHECK(driver.state().checked.contains(u8".git") == false);
+        WSC_CHECK(driver.state().selected == u8"src");
+
+        // 산출물 안쪽 칸은 체크 단위가 아니다(그 칸을 골라도 "선택한 항목 체크"가 꺼진다). 부모 행을 몰래 뒤집지 않는다.
+        const luil::ui_element* const inner { frame->tree->find({ kind_tile, u8".vs\\Browse.VC.db" }) };
+        WSC_CHECK(inner != nullptr);
+        if (inner != nullptr)
+        {
+            const std::set<std::u8string> checked { driver.state().checked };
+            deliver(driver, click(controller, *inner, luil::pointer_button::left, true, start + 5s));
+            WSC_CHECK(driver.state().checked == checked);
+        }
+
+        // 보통 누르기는 고른다.
+        deliver(driver, click(controller, *tile, luil::pointer_button::left, false, start + 6s));
+        WSC_CHECK(driver.state().selected == u8".vs");
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: small tiles fold into +N under the 1,500 tile cap, and Ctrl+click on +N sends no check")
+    {
+        // 폴더 하나 아래 파일 3,000개: 작은 칸이 "+N"으로 묶이고 칸 수는 1,500을 넘지 않는다.
+        auto result { std::make_shared<scan_result>() };
+        add_node(*result, no_node, u8"root", true);
+        const node_index dir { add_node(*result, 0, u8"dir", true) };
+        for (int index = 0; index < 3000; ++index)
+            add_node(*result, dir, u8"f" + number_utf8(index), false, index < 10 ? 50'000'000ULL : 4096ULL);
+        finish_tree(*result);
+        const auto classes { plain_classes(*result) };
+        app_state state {};
+        state.stage = app_stage::main;
+        state.workspace_name = u8"root";
+        state.result = result;
+        state.classes = classes;
+        state.rows = std::make_shared<const std::vector<artifact_row>>();
+        const luil::size_f area { treemap_area_size(state, 1280.0f, 800.0f, 1.0f) };
+        const auto model { build_treemap_model(*result, *classes, u8"", area.width, area.height) };
+        WSC_CHECK(model->cells.size() <= 1500);
+        const auto other { std::ranges::find_if(model->cells, [](const treemap_cell& cell) { return cell.tile.is_other; }) };
+        WSC_CHECK(other != model->cells.end());
+        if (other == model->cells.end())
+            return;
+        WSC_CHECK(other->name.starts_with(u8"+"));
+        const auto tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, 1280.0f, 1.0f, model), { 0.0f, 0.0f, 1280.0f, 800.0f }, 1.0f)) };
+        cleaner_policy policy {};
+        luil::interaction_controller controller { &policy };
+        controller.set_tree(tree);
+        const luil::ui_element* const tile { tree->find({ kind_tile, other->owner }) };
+        WSC_CHECK(tile != nullptr);
+        if (tile == nullptr)
+            return;
+        const std::vector<luil::input_action> actions { click(controller, *tile, luil::pointer_button::left, true, {}) };
+        WSC_CHECK(find_intent<tile_check_intent>(actions) == nullptr);
+        WSC_CHECK(find_intent<select_node_intent>(actions) == nullptr);
+        const std::vector<luil::input_action> middle { click(controller, *tile, luil::pointer_button::middle, false, std::chrono::steady_clock::time_point {} + 2s) };
+        WSC_CHECK(find_intent<tile_check_intent>(middle) == nullptr);
+
+        // 키보드 초점 테는 고른 칸에 두른다. 고른 칸이 없으면 크기 지도 전체다.
+        const luil::ui_element* const map { tree->find({ kind_treemap, u8"treemap" }) };
+        WSC_CHECK(map != nullptr && map->focus_ring_bounds().has_value() == false);
+        state.selected = u8"dir\\f0";
+        const auto selected_tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, 1280.0f, 1.0f, model), { 0.0f, 0.0f, 1280.0f, 800.0f }, 1.0f)) };
+        const luil::ui_element* const selected_map { selected_tree->find({ kind_treemap, u8"treemap" }) };
+        const luil::ui_element* const selected_tile { selected_tree->find({ kind_tile, u8"dir\\f0" }) };
+        WSC_CHECK(selected_map != nullptr && selected_tile != nullptr);
+        if (selected_map != nullptr && selected_tile != nullptr)
+        {
+            const std::optional<luil::rect_f> ring { selected_map->focus_ring_bounds() };
+            WSC_CHECK(ring.has_value() && ring->x == selected_tile->bounds().x && ring->width == selected_tile->bounds().width);
+        }
+    }
+
+    WSC_TEST("navigation: the wheel over the map moves one zoom step per notch")
+    {
+        const nav_scratch folder { L"wsc-nav-wheel" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().rows == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        cleaner_policy policy {};
+        luil::interaction_controller controller { &policy };
+        // 그 칸이 이번 frame에 없으면 크기 지도 가운데에 굴린다.
+        const auto wheel_at = [&driver, &controller](const std::u8string_view owner, const float delta) -> std::vector<luil::input_action>
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            controller.set_tree(frame->tree);
+            const luil::ui_element* target { frame->tree->find({ kind_tile, std::u8string { owner } }) };
+            if (target == nullptr)
+                target = frame->tree->find({ kind_treemap, u8"treemap" });
+            if (target == nullptr)
+                return {};
+            luil::mouse_wheel_event event {};
+            event.x = target->bounds().x + target->bounds().width / 2.0f;
+            event.y = target->bounds().y + target->bounds().height / 2.0f;
+            event.delta = delta;
+            return controller.process(event);
+        };
+
+        // 반 칸은 쌓기만 하고, 한 칸이 차면 한 단계다.
+        WSC_CHECK(find_intent<treemap_wheel_intent>(wheel_at(u8"big\\sub24", 60.0f)) == nullptr);
+        std::vector<luil::input_action> actions { wheel_at(u8"big\\sub24", 60.0f) };
+        WSC_CHECK(find_intent<treemap_wheel_intent>(actions) != nullptr && find_intent<treemap_wheel_intent>(actions)->up);
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().zoom == u8"big");
+        // 한 번에 세 칸이 와도 한 단계다.
+        actions = wheel_at(u8"big\\sub24", 360.0f);
+        WSC_CHECK_EQ(std::size_t { 1 }, count_intents<treemap_wheel_intent>(actions));
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().zoom == u8"big\\sub24");
+        // 더 들어갈 폴더가 없으면 그대로다.
+        deliver(driver, wheel_at(u8"big\\sub24\\data.bin", 120.0f));
+        WSC_CHECK(driver.state().zoom == u8"big\\sub24");
+        // 방향이 바뀌면 쌓인 양을 버린다.
+        WSC_CHECK(find_intent<treemap_wheel_intent>(wheel_at(u8"big\\sub24\\data.bin", 60.0f)) == nullptr);
+        WSC_CHECK(find_intent<treemap_wheel_intent>(wheel_at(u8"big\\sub24\\data.bin", -60.0f)) == nullptr);
+        actions = wheel_at(u8"big\\sub24\\data.bin", -60.0f);
+        WSC_CHECK(find_intent<treemap_wheel_intent>(actions) != nullptr && find_intent<treemap_wheel_intent>(actions)->up == false);
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().zoom == u8"big");
+        // "+N" 칸은 그 부모 쪽으로 한 단계다. 맨 위에서 아래로 굴리면 아무 일도 없다.
+        driver.handle(luil::app_message { navigate_intent {} });
+        driver.handle(luil::app_message { treemap_wheel_intent { u8"big|+", true } });
+        WSC_CHECK(driver.state().zoom == u8"big");
+        driver.handle(luil::app_message { treemap_wheel_intent { {}, false } });
+        WSC_CHECK(driver.state().zoom.empty());
+        driver.handle(luil::app_message { treemap_wheel_intent { {}, false } });
+        WSC_CHECK(driver.state().zoom.empty());
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: the panel split stays within 320 to 640 and a double click restores 420")
+    {
+        WSC_CHECK_EQ(640.0f, clamp_panel_width(2000.0f, 3000.0f));
+        WSC_CHECK_EQ(320.0f, clamp_panel_width(10.0f, 3000.0f));
+        WSC_CHECK_EQ(420.0f, default_panel_width);
+
+        const nav_scratch folder { L"wsc-nav-split" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().rows == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        driver.handle(luil::app_message { panel_resize_intent { 5000.0f } });
+        driver.handle(luil::app_message { panel_resize_finished_intent {} });
+        WSC_CHECK_EQ(640.0f, driver.state().settings.panel_width);
+        // 끌기 뒤 한 번 누르기는 두 번 누르기가 아니다.
+        driver.handle(luil::app_message { panel_resize_finished_intent {} });
+        WSC_CHECK_EQ(640.0f, driver.state().settings.panel_width);
+        // 앞의 한 번 누르기와 이어지지 않게 시간을 둔다.
+        std::this_thread::sleep_for(600ms);
+
+        // 실제 손잡이를 두 번 누른다(움직이지 않은 누름·뗌 둘).
+        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        const luil::ui_element* const handle { frame->tree->find({ kind_layout, u8"panel-split" }) };
+        WSC_CHECK(handle != nullptr);
+        if (handle != nullptr)
+        {
+            WSC_CHECK(handle->tooltip() == u8"끌어서 패널 폭 조절 · 두 번 눌러 처음 폭으로");
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            // 실제 두 번 누르기는 1px쯤 흔들린다. 누름 → 1px 이동 → 뗌을 두 번 한다.
+            const auto press_with_wobble = [&controller, handle](const std::chrono::steady_clock::time_point at, const float wobble)
+            {
+                const float x { handle->bounds().x + handle->bounds().width / 2.0f };
+                const float y { handle->bounds().y + handle->bounds().height / 2.0f };
+                std::vector<luil::input_action> actions { controller.process(luil::pointer_pressed_event { x, y, luil::pointer_button::left, at }) };
+                luil::pointer_moved_event moved {};
+                moved.x = x + wobble;
+                moved.y = y;
+                moved.time = at + 10ms;
+                const std::vector<luil::input_action> move { controller.process(moved) };
+                actions.insert(actions.end(), move.begin(), move.end());
+                const std::vector<luil::input_action> up { controller.process(luil::pointer_released_event { x + wobble, y, luil::pointer_button::left, at + 30ms }) };
+                actions.insert(actions.end(), up.begin(), up.end());
+                return actions;
+            };
+            std::size_t finishes { 0 };
+            std::size_t resizes { 0 };
+            const std::chrono::steady_clock::time_point start {};
+            for (int press = 0; press < 2; ++press)
+            {
+                const std::vector<luil::input_action> actions { press_with_wobble(start + std::chrono::milliseconds { press * 150 }, press == 0 ? 1.0f : -1.0f) };
+                finishes += count_intents<panel_resize_finished_intent>(actions);
+                resizes += count_intents<panel_resize_intent>(actions);
+                deliver(driver, actions);
+            }
+            WSC_CHECK_EQ(std::size_t { 2 }, finishes);
+            WSC_CHECK(resizes > 0);
+            WSC_CHECK_EQ(420.0f, driver.state().settings.panel_width);
+        }
+        // 끌기(10px) 뒤의 누르기는 두 번 누르기가 아니다.
+        std::this_thread::sleep_for(600ms);
+        driver.handle(luil::app_message { panel_resize_intent { 10.0f } });
+        driver.handle(luil::app_message { panel_resize_finished_intent {} });
+        driver.handle(luil::app_message { panel_resize_finished_intent {} });
+        WSC_CHECK_EQ(430.0f, driver.state().settings.panel_width);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: tooltip second line is grade and cost, and a worktree boundary says so")
+    {
+        using namespace classifier_test;
+        tree_builder tree { L"C:\\ws\\luil" };
+        tree.set_flags(0, node_flag::has_cmake_lists);
+        tree.directory(0, u8".git");
+        const node_index build { tree.directory(0, u8"build") };
+        const node_index video { tree.directory(build, u8"video-vs", cmake_tree_flags) };
+        tree.file(video, u8"x.obj", 400000);
+        const node_index worktree { tree.directory(build, u8"wt-mac", node_flag::has_cmake_lists) };
+        tree.file(worktree, u8".git", 60);
+        tree.file(worktree, u8"main.cpp", 300000);
+        const scan_result result { tree.build() };
+        fake_files files {};
+        files.add(L"C:\\ws\\luil\\build\\wt-mac\\.git", "gitdir: C:/ws/luil/.git/worktrees/wt-mac\n");
+        files.add(L"C:\\ws\\luil\\build\\video-vs\\CMakeCache.txt", make_cache("C:/ws/luil", "C:/ws/luil/build/video-vs"));
+        const classification classes { classify(result, {}, files.reader()) };
+        const auto model { build_treemap_model(result, classes, u8"build", 1200.0f, 800.0f) };
+        const auto cell_of = [&model](const std::u8string_view key) -> const treemap_cell*
+        {
+            const auto found { model->by_owner.find(std::u8string { key }) };
+            return found == model->by_owner.end() ? nullptr : &model->cells[found->second];
+        };
+        const treemap_cell* const boundary { cell_of(u8"build\\wt-mac") };
+        WSC_CHECK(boundary != nullptr && boundary->detail == u8"worktree 경계");
+        const treemap_cell* const certain { cell_of(u8"build\\video-vs") };
+        WSC_CHECK(certain != nullptr);
+        if (certain != nullptr)
+        {
+            WSC_CHECK(certain->tooltip_class.starts_with(u8"확실(C) · "));
+            WSC_CHECK(certain->tooltip_note.starts_with(u8"CM-01 "));
+        }
+    }
+
+    WSC_TEST("navigation: zooming a 300,000 node folder of workspaces stays quick")
+    {
+        // 작업 영역 10개 × 폴더 100개 × 파일 299개 ≈ 30만 노드.
+        auto result { std::make_shared<scan_result>() };
+        result->nodes.reserve(310'000);
+        add_node(*result, no_node, u8"root", true);
+        std::vector<node_index> workspaces {};
+        for (int space = 0; space < 10; ++space)
+        {
+            const node_index top { add_node(*result, 0, u8"w" + number_utf8(space), true) };
+            workspaces.push_back(top);
+            for (int dir = 0; dir < 100; ++dir)
+            {
+                const node_index folder_node { add_node(*result, top, u8"d" + number_utf8(dir), true) };
+                for (int file = 0; file < 299; ++file)
+                    add_node(*result, folder_node, u8"f" + number_utf8(file), false, 4096ULL * static_cast<std::uint64_t>(1 + (space * 7 + dir * 13 + file) % 97));
+            }
+        }
+        finish_tree(*result);
+        WSC_CHECK(result->nodes.size() > 300'000);
+        auto classes { plain_classes(*result) };
+        for (const node_index node : workspaces)
+            classes->workspaces.push_back({ .node = node, .kind = workspace_kind::cmake });
+        app_state state {};
+        state.stage = app_stage::main;
+        state.mode = open_mode::folder_of_workspaces;
+        state.workspace_name = u8"root";
+        state.result = result;
+        state.classes = classes;
+        state.rows = std::make_shared<const std::vector<artifact_row>>();
+
+        // 앱처럼 배치 캐시(`treemap_cache`)를 거친다. 처음 한 번은 작업 영역 칸 계산(노드 전체)을 하고, 확대만 바뀌면 다시 쓴다.
+        // 작업 영역 하나(칸 계산 없음)의 시간과 함께 보인다.
+        const auto plain { plain_classes(*result) };
+        treemap_cache cache {};
+        const auto first_start { std::chrono::steady_clock::now() };
+        static_cast<void>(cache.get(result, classes, u8"", 1000.0f, 600.0f));
+        std::printf("    first build with workspace index: %lld ms\n"
+            , static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - first_start).count())
+        );
+        long long slowest { 0 };
+        for (const std::u8string_view zoom : { std::u8string_view { u8"" }, std::u8string_view { u8"w3" }, std::u8string_view { u8"w3\\d5" }, std::u8string_view { u8"w3" } })
+        {
+            const auto start { std::chrono::steady_clock::now() };
+            static_cast<void>(cache.get(result, classes, std::u8string { zoom }, 1000.0f, 600.0f));
+            static_cast<void>(path_children_items(state, zoom));
+            const auto middle { std::chrono::steady_clock::now() };
+            static_cast<void>(build_treemap_model(*result, *plain, zoom, 1000.0f, 600.0f));
+            const auto end { std::chrono::steady_clock::now() };
+            const long long folder_mode { std::chrono::duration_cast<std::chrono::milliseconds>(middle - start).count() };
+            const long long single { std::chrono::duration_cast<std::chrono::milliseconds>(end - middle).count() };
+            std::printf("    zoom '%s': folder mode %lld ms, single workspace %lld ms\n", reinterpret_cast<const char*>(std::u8string { zoom }.c_str()), folder_mode, single);
+            slowest = std::max(slowest, folder_mode);
+        }
+        // Debug 빌드 기준이다. 확대·뒤로·휠 한 단계가 0.2초를 넘으면 멈칫한 것으로 보인다.
+        WSC_CHECK(slowest < 200);
+    }
+}

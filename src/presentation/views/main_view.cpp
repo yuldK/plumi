@@ -1,7 +1,9 @@
 #include "presentation/views/main_view.h"
 
 #include "domain/size_format.h"
+#include "presentation/commands.h"
 #include "presentation/intents.h"
+#include "presentation/path_text.h"
 #include "presentation/views/artifact_table.h"
 #include "presentation/ui/treemap_element.h"
 #include "presentation/views/detail_card.h"
@@ -9,9 +11,12 @@
 #include "presentation/views/scanning_view.h"
 #include "presentation/views/summary_bar.h"
 #include "presentation/views/view_parts.h"
+#include "presentation/views/workspace_sidebar.h"
+#include "presentation/workspace_groups.h"
 
 #include "luil/generated/codicons.h"
 #include "luil/ui/breadcrumb_element.h"
+#include "luil/ui/button_element.h"
 #include "luil/ui/draw_primitives.h"
 #include "luil/ui/info_bar_element.h"
 #include "luil/ui/panel_element.h"
@@ -25,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -35,7 +41,8 @@ namespace wsc {
         constexpr float navigation_height { 33.0f };
         constexpr float split_width { 6.0f };
         constexpr float treemap_margin { 8.0f };
-        constexpr float legend_spacing { 14.0f };
+        // 범례 칩 사이다(MainV2 `.lg` 사이 4).
+        constexpr float legend_spacing { 4.0f };
         // 경로 막대 줄의 치수다. 높이·꺾쇠 칸·글리프는 luil 경로 막대의 것(24·16·12)과 같게 두어 루트와 나머지 막대가
         // 한 막대처럼 읽히게 한다. 안내 글은 120 아래로 남으면 읽히지 않아 감춘다.
         constexpr float path_bar_height { 24.0f };
@@ -43,9 +50,22 @@ namespace wsc {
         constexpr float path_separator_glyph { 12.0f };
         constexpr float path_hint_gap { 8.0f };
         constexpr float path_hint_minimum { 120.0f };
+        // 확대 요약에 자리를 내주고도 확대한 경로 막대에 남길 폭이다("…" + 끝 조각 하나).
+        constexpr float path_rest_minimum { 160.0f };
         constexpr float path_font_size { 12.0f };
         constexpr float path_item_padding { 6.0f };
         constexpr float path_item_corner { 3.0f };
+        constexpr float path_glyph_size { 14.0f };
+        constexpr float path_glyph_gap { 4.0f };
+        // 탐색 막대 단추(뒤로·앞으로·위로)는 26×26이고 사이 2, 마지막 단추 뒤 4다. 확대 요약은 경로 막대 뒤 6이다.
+        constexpr float navigation_button { 26.0f };
+        constexpr float navigation_spacing { 2.0f };
+        constexpr float navigation_after_buttons { 4.0f };
+        constexpr float path_summary_gap { 6.0f };
+        // 경로 막대(와 꼬리 글)와 범례 칩 사이의 최소 간격이다(MainV2의 남는 폭, 최소 8).
+        constexpr float path_legend_gap { 8.0f };
+        // 경로 막대 메뉴 항목 이름의 글자 수 한도다. 넘으면 가운데를 줄인다.
+        constexpr std::size_t path_menu_label_limit { 60 };
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_divider(std::u8string owner)
         {
@@ -54,7 +74,24 @@ namespace wsc {
             return std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, std::move(owner) }, std::move(config));
         }
 
+        // 확대 자리 키의 마지막 이름이다(빈 키면 연 폴더 이름). 뒤로·앞으로·위로 툴팁이 갈 곳을 말한다.
+        [[nodiscard]] std::u8string place_name(const app_state& state, const std::u8string_view key)
+        {
+            if (key.empty())
+                return state.workspace_name;
+            const std::size_t slash { key.rfind(u8'\\') };
+            return std::u8string { slash == std::u8string_view::npos ? key : key.substr(slash + 1) };
+        }
+
+        // 키의 부모 키다(맨 위 조각이면 빈 키 = 루트).
+        [[nodiscard]] std::u8string_view parent_of(const std::u8string_view key)
+        {
+            const std::size_t slash { key.rfind(u8'\\') };
+            return slash == std::u8string_view::npos ? std::u8string_view {} : key.substr(0, slash);
+        }
+
         // 확대한 경로의 조각들이다(루트 다음부터). 루트 조각은 따로 선다(`path_bar_element`).
+        // 앞 조각은 모두 다음 조각(폴더)을 품으므로 꺾쇠가 선다. 마지막 조각(지금 자리)은 들어갈 폴더가 있을 때만 선다.
         [[nodiscard]] std::vector<luil::breadcrumb_segment> zoom_segments(const app_state& state)
         {
             std::vector<luil::breadcrumb_segment> segments {};
@@ -66,10 +103,17 @@ namespace wsc {
                 std::size_t end { state.zoom.find(u8'\\', start) };
                 if (end == std::u8string::npos)
                     end = state.zoom.size();
-                segments.push_back({ .key = state.zoom.substr(0, end), .label = state.zoom.substr(start, end - start), .has_children = false });
+                segments.push_back({ .key = state.zoom.substr(0, end), .label = state.zoom.substr(start, end - start), .has_children = true });
                 start = end + 1;
             }
+            if (segments.empty() == false)
+                segments.back().has_children = state.zoom_info.has_folders;
             return segments;
+        }
+
+        [[nodiscard]] luil::input_action segment_menu_action(const std::u8string& key, const luil::ui_action_context& context)
+        {
+            return luil::make_app_action(path_menu_intent { path_menu_state { .kind = path_menu_kind::segment, .key = key, .x = context.x, .y = context.y } });
         }
 
         // 경로 막대의 루트 조각이다. luil 경로 막대의 조각과 같은 글·여백·hover로 그린다.
@@ -78,18 +122,26 @@ namespace wsc {
         class root_crumb_element final : public luil::ui_element
         {
         public:
-            root_crumb_element(std::u8string label, const bool current)
-                : ui_element({ kind_button, u8"path-root" })
+            root_crumb_element(std::u8string label, const bool current, const bool menu, const char32_t glyph = 0)
+                : ui_element({ kind_button, std::u8string { path_root_owner } })
                 , label_ { std::move(label) }
                 , current_ { current }
+                , glyph_ { glyph }
             {
-                set_tooltip(label_);
-                if (current_)
+                set_tooltip(current_ ? label_ : label_ + u8"로 이동");
+                // 조각 우클릭은 경로 복사 · 탐색기에서 보기다(지금 자리도 연다).
+                if (menu)
                 {
-                    // 지금 자리도 Tab으로 서서 이름을 읽는다(luil 막대의 지금 자리와 같다).
-                    set_tab_stop(true);
-                    return;
+                    set_action(luil::ui_trigger::right_click, [](const luil::ui_action_context& context) -> std::vector<luil::input_action>
+                        {
+                            return { segment_menu_action({}, context) };
+                        }
+                    );
                 }
+                // 지금 자리도 Tab으로 서서 이름을 읽는다(luil 막대의 지금 자리와 같다).
+                set_tab_stop(true);
+                if (current_)
+                    return;
                 set_cursor(luil::ui_cursor::hand);
                 set_action(luil::ui_trigger::left_click, luil::make_message_action(navigate_intent {}));
             }
@@ -101,7 +153,10 @@ namespace wsc {
 
             [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float) const override
             {
-                return luil::size_f { context.text_width(label_, path_font_size) + path_item_padding * 2.0f, path_bar_height };
+                const float glyph { glyph_ != 0 ? path_glyph_size + path_glyph_gap : 0.0f };
+                // 지금 자리는 굵게 그리므로 굵은 글로 잰다. 보통 굵기로 재면 짧은 이름("ws")도 말줄임된다.
+                const luil::font_style face { .weight = current_ ? luil::font_weight::semibold : luil::font_weight::regular };
+                return luil::size_f { std::ceil(context.text_width(label_, path_font_size, face)) + 1.0f + path_item_padding * 2.0f + glyph, path_bar_height };
             }
 
             void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override
@@ -111,44 +166,90 @@ namespace wsc {
                 if (current_ == false)
                     luil::draw_hover_fill(context, box, id(), interaction, enabled(), path_item_corner * scale);
                 const float padding { path_item_padding * scale };
-                const luil::rect_f text { box.x + padding, box.y, std::max(0.0f, box.width - padding * 2.0f), box.height };
-                luil::draw_text_block(context, label_, text, { .font = { .size = path_font_size }, .elide = luil::text_elide::end }
+                float left { box.x + padding };
+                // 폴더 열기의 루트 조각은 folder_library 글리프가 앞에 선다(여러 작업 영역을 담은 폴더).
+                if (glyph_ != 0 && context.codicon_typeface != nullptr)
+                {
+                    const SkFont font { sk_ref_sp(context.codicon_typeface), path_glyph_size * scale };
+                    luil::draw_centered_glyph(context.canvas, glyph_, { left, box.y, path_glyph_size * scale, box.height }, font
+                        , luil::solid_paint(current_ ? context.palette.primary_foreground : context.palette.secondary_foreground)
+                    );
+                }
+                if (glyph_ != 0)
+                    left += (path_glyph_size + path_glyph_gap) * scale;
+                const luil::rect_f text { left, box.y, std::max(0.0f, box.x + box.width - padding - left), box.height };
+                // 지금 자리는 본문 색 굵게, 지나온 조각은 보조 색이다(MainV2 `.seg.cur`).
+                luil::draw_text_block(context, label_, text
+                    , { .font = { .size = path_font_size, .weight = current_ ? luil::font_weight::semibold : luil::font_weight::regular }, .elide = luil::text_elide::end }
                     , luil::solid_paint(current_ ? context.palette.primary_foreground : context.palette.secondary_foreground)
                 );
             }
 
             [[nodiscard]] luil::access_info accessibility() const override
             {
-                return { .role = luil::access_role::link, .name = label_ };
+                return { .role = luil::access_role::link, .name = current_ ? label_ + u8" · 현재 위치" : label_ };
             }
 
         private:
             std::u8string label_ {};
             bool current_ { false };
+            char32_t glyph_ { 0 };
         };
 
-        // 경로 막대 줄이다: [루트] › [확대한 경로] [안내 글].
+        // 루트 조각 뒤의 꺾쇠 단추다. luil 막대 안의 꺾쇠(글리프 12, 칸 16)와 같은 모양이고, 누르면 루트의 하위 폴더 메뉴를 연다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_root_chevron(const std::u8string& root_name)
+        {
+            luil::button_config config {};
+            config.glyph = luil::codicons::icon_chevron_right;
+            config.icon_size = path_separator_glyph;
+            config.corner_radius = path_item_corner;
+            auto chevron { std::make_unique<luil::button_element>(luil::ui_element_id { kind_button, std::u8string { path_root_chevron_owner } }, std::move(config)) };
+            chevron->set_tooltip(root_name + u8" · 하위 폴더");
+            chevron->set_access_name(root_name + u8" · 하위 폴더");
+            chevron->set_tab_stop(true);
+            chevron->set_action(luil::ui_trigger::left_click, luil::make_message_action(path_menu_intent { path_menu_state { .kind = path_menu_kind::children } }));
+            return chevron;
+        }
+
+        // 경로 막대 줄이다: [루트] › [확대한 경로] [확대 요약·안내 글].
         //
         // luil 경로 막대는 폭이 모자라면 **앞부터** 접는다(breadcrumb_element.h) — 루트가 먼저 사라진다. 깊이 들어간
         // 사용자에게는 어느 작업 영역인지(루트)와 지금 자리(끝)가 함께 보여야 하므로 루트를 조각 하나로 따로 세우고, 나머지
-        // 막대가 루트 바로 뒤(가운데)부터 "…"로 접게 해 "루트 › … › 끝"이 되게 한다.
+        // 막대가 루트 바로 뒤(가운데)부터 "…"로 접게 해 "루트 › … › 끝"이 되게 한다. 깊이에 끝이 없어도(30단계, 260자 넘는 경로)
+        // 루트·"…"·끝 몇 조각만 남는다.
         // 또 막대를 맞춤(`add_fit`)으로 담으면 원하는 폭이 그대로 slot이 되어 접히지 않고 넘친다. 그래서 이 줄이 남은 폭에서
-        // 막대의 원하는 폭과 남은 폭 중 작은 쪽을 주고, 그러고도 남는 폭에만 안내 글을 둔다.
+        // 막대의 원하는 폭과 남은 폭 중 작은 쪽을 주고, 그러고도 남는 폭에만 꼬리 글을 둔다.
+        //  - 확대 요약("14.9 GB · 전체의 80%")은 다 들어갈 때만 둔다. 반 토막 난 수치는 틀린 수치로 읽힌다.
+        //  - 안내 글은 120 이상 남으면 끝을 줄여 둔다.
         class path_bar_element final : public luil::ui_element
         {
         public:
-            path_bar_element(std::unique_ptr<luil::ui_element> root, std::unique_ptr<luil::ui_element> rest, std::unique_ptr<luil::ui_element> hint)
+            path_bar_element(
+                std::unique_ptr<luil::ui_element> root
+                , std::unique_ptr<luil::ui_element> chevron
+                , std::unique_ptr<luil::ui_element> rest
+                , std::unique_ptr<luil::ui_element> tail
+                , const bool tail_elides
+                , const float tail_gap
+            )
                 : ui_element({ kind_layout, u8"path-bar-row" })
+                , tail_elides_ { tail_elides }
+                , tail_gap_ { tail_gap }
             {
                 root_ = root.get();
                 add_child(std::move(root));
+                if (chevron != nullptr)
+                {
+                    chevron_ = chevron.get();
+                    add_child(std::move(chevron));
+                }
                 if (rest != nullptr)
                 {
                     rest_ = rest.get();
                     add_child(std::move(rest));
                 }
-                hint_ = hint.get();
-                add_child(std::move(hint));
+                tail_ = tail.get();
+                add_child(std::move(tail));
             }
 
             void arrange(const luil::arrange_context& context) override
@@ -172,74 +273,151 @@ namespace wsc {
                 };
 
                 place(*root_, wanted_width(*root_));
-                separator_ = {};
+                if (chevron_ != nullptr)
+                    place(*chevron_, path_separator_width * scale);
+                const float wanted { wanted_width(*tail_) };
                 if (rest_ != nullptr)
                 {
-                    separator_ = { x, box.y, std::min(path_separator_width * scale, std::max(0.0f, right - x)), box.height };
-                    x += separator_.width;
-                    place(*rest_, wanted_width(*rest_));
+                    // 확대 요약은 막대보다 먼저 자리를 잡는다. 막대가 남은 폭을 다 받으면 접힌 뒤에도 빈자리만 남고 요약이 사라진다.
+                    // 막대가 접혀도 "…"과 끝 조각이 설 폭(path_rest_minimum)은 남긴다.
+                    float reserve { tail_elides_ ? 0.0f : tail_gap_ * scale + wanted };
+                    if (right - x - reserve < path_rest_minimum * scale)
+                        reserve = 0.0f;
+                    place(*rest_, std::min(wanted_width(*rest_), std::max(0.0f, right - x - reserve)));
+                    // 접힌 막대는 받은 폭의 앞쪽만 쓴다. 꼬리 글은 실제로 선 마지막 조각 바로 뒤에 둔다(MainV2: 경로 뒤 6).
+                    float used { rest_->bounds().x };
+                    for (const auto& child : rest_->children())
+                    {
+                        if (child->visible() && child->bounds().width > 0.0f)
+                            used = std::max(used, child->bounds().x + child->bounds().width);
+                    }
+                    x = std::min(x, used);
                 }
-                x += path_hint_gap * scale;
-                // 안내 글은 읽힐 만큼 남을 때만 둔다. 반 토막 난 안내는 경로를 가리기만 한다.
-                const bool room { right - x >= path_hint_minimum * scale };
-                hint_->set_visible(room);
-                place(*hint_, room ? right - x : 0.0f);
+                x += tail_gap_ * scale;
+                const float room { right - x };
+                const bool shown { tail_elides_ ? room >= std::min(wanted, path_hint_minimum * scale) : room >= wanted };
+                tail_->set_visible(shown);
+                place(*tail_, shown ? std::min(wanted, room) : 0.0f);
             }
 
             void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override
             {
-                // 루트와 나머지 막대 사이의 꺾쇠다. 막대 안의 꺾쇠와 같은 글리프·크기·색으로 그어 한 막대처럼 읽히게 한다.
-                if (context.codicon_typeface != nullptr && separator_.width > 0.0f)
-                {
-                    const SkFont font { sk_ref_sp(context.codicon_typeface), path_separator_glyph * context.scale };
-                    luil::draw_centered_glyph(context.canvas, luil::codicons::icon_chevron_right, separator_, font, luil::solid_paint(context.palette.secondary_foreground));
-                }
                 draw_children(context, interaction);
             }
 
             // 루트 조각과 나머지 막대를 한 랜드마크로 묶는다. 루트만 있을 때(확대하지 않았을 때)도 경로 막대가 보조 기술에 선다.
             [[nodiscard]] luil::access_info accessibility() const override
             {
-                return { .role = luil::access_role::navigation, .name = u8"작업 영역 경로" };
+                return { .role = luil::access_role::navigation, .name = u8"경로" };
             }
 
         private:
             luil::ui_element* root_ { nullptr };
+            luil::ui_element* chevron_ { nullptr };
             luil::ui_element* rest_ { nullptr };
-            luil::ui_element* hint_ { nullptr };
-            luil::rect_f separator_ {};
+            luil::ui_element* tail_ { nullptr };
+            bool tail_elides_ { false };
+            float tail_gap_ { 0.0f };
         };
+
+        // 폴더 열기 맨 위 단계의 머리 요약이다. 11px 보조 글자이고 숫자만 본문 색 굵게다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_head_summary(const app_state& state)
+        {
+            auto row { make_row(u8"navigation-head-summary", 0.0f) };
+            row->set_hit_opaque(false);
+            const auto add = [&row](std::u8string owner, std::u8string text, const bool strong)
+            {
+                row->add_fit(make_label(std::move(owner), std::move(text), 11.0f
+                    , strong ? luil::label_color_role::primary : luil::label_color_role::dim
+                    , strong ? luil::font_weight::semibold : luil::font_weight::regular
+                ));
+            };
+            add(u8"head-workspaces-label", u8"작업 영역 ", false);
+            add(u8"head-workspaces", format_count(state.overview->workspaces.size()) + u8"개", true);
+            add(u8"head-total-label", u8" · 전체 ", false);
+            add(u8"head-total", format_bytes(state.totals.total_bytes), true);
+            add(u8"head-artifacts-label", u8" · 산출물 ", false);
+            add(u8"head-artifacts", format_bytes(state.totals.artifact_bytes), true);
+            return row;
+        }
+
+        // 확대 요약이다: "지금 폴더 크기 · 전체의 N%"(11px 보조 글자).
+        [[nodiscard]] std::u8string zoom_summary_text(const app_state& state)
+        {
+            return format_bytes(state.zoom_info.bytes) + u8" · 전체의 " + percent_text(state.zoom_info.bytes, state.zoom_info.total_bytes);
+        }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_path_bar(const app_state& state)
         {
             const bool main { state.stage == app_stage::main };
             std::vector<luil::breadcrumb_segment> rest { zoom_segments(state) };
+            const bool at_root { rest.empty() };
 
             std::unique_ptr<luil::ui_element> rest_bar {};
-            if (rest.empty() == false)
+            if (at_root == false)
             {
                 luil::breadcrumb_config crumbs {};
-                crumbs.owner = u8"path-bar";
+                crumbs.owner = std::u8string { path_bar_owner };
                 crumbs.segments = std::move(rest);
                 crumbs.name = u8"확대한 경로";
+                crumbs.current_label = u8"현재 위치";
+                crumbs.children_label = u8"하위 폴더";
+                crumbs.collapsed_label = u8"접힌 상위 폴더";
                 crumbs.navigate = [](const std::u8string& key)
                 {
                     return luil::make_app_action(navigate_intent { key });
                 };
-                // 접은 "…"은 가려진 조각 중 가장 깊은 곳(보이는 첫 조각의 부모)으로 간다. 앞 경로를 메뉴로 여는 것보다
-                // 한 번에 한 단계씩 되짚는 쪽이 "상위 폴더로"와 같은 감각이다.
+                // 꺾쇠는 그 폴더의 하위 폴더 메뉴, "…"은 접힌 앞 조각 메뉴(위에서부터), 우클릭은 경로 복사 · 탐색기에서 보기다.
+                crumbs.open_children = [](const std::u8string& key, const luil::ui_action_context&)
+                {
+                    return luil::make_app_action(path_menu_intent { path_menu_state { .kind = path_menu_kind::children, .key = key } });
+                };
                 crumbs.open_collapsed = [](const std::vector<std::u8string>& keys, const luil::ui_action_context&)
                 {
-                    return luil::make_app_action(navigate_intent { keys.empty() ? std::u8string {} : keys.back() });
+                    return luil::make_app_action(path_menu_intent { path_menu_state { .kind = path_menu_kind::collapsed, .keys = keys } });
                 };
-                crumbs.collapsed_label = u8"가려진 상위 폴더로";
+                crumbs.context_menu = [](const std::u8string& key, const luil::ui_action_context& context)
+                {
+                    return segment_menu_action(key, context);
+                };
                 rest_bar = std::make_unique<luil::breadcrumb_element>(std::move(crumbs));
             }
 
-            std::u8string hint { main ? std::u8string { u8"하위 폴더를 두 번 누르거나 Enter로 들어갑니다" } : state.workspace_path };
-            const bool at_root { rest_bar == nullptr };
-            return std::make_unique<path_bar_element>(std::make_unique<root_crumb_element>(state.workspace_name, at_root), std::move(rest_bar)
-                , make_label(u8"navigation-hint", std::move(hint), 12.0f, luil::label_color_role::dim)
+            const bool folder { state.mode == open_mode::folder_of_workspaces };
+            // 꼬리 글: 폴더 열기의 맨 위 단계는 머리 요약("작업 영역 12개 · 전체 48.2 GB · 산출물 29.9 GB"), 확대해 들어가면 확대 요약,
+            // 작업 영역 하나의 맨 위 단계는 들어가는 법을 말하는 안내 글이다. 스캔 중에는 연 경로를 보인다.
+            std::unique_ptr<luil::ui_element> tail {};
+            bool elides { false };
+            float gap { path_summary_gap };
+            if (folder && main && at_root && state.overview != nullptr)
+            {
+                tail = make_head_summary(state);
+            }
+            else if (main && at_root == false && state.zoom_info.total_bytes > 0)
+            {
+                auto summary { make_label(u8"navigation-zoom-summary", zoom_summary_text(state), 11.0f, luil::label_color_role::dim) };
+                // 툴팁이 서야 하므로 포인터를 받는다(보통 라벨은 받지 않고 흘린다).
+                summary->set_hit_opaque(true);
+                summary->set_tooltip(u8"지금 보는 폴더의 크기와 작업 영역에서 차지하는 비율");
+                tail = std::move(summary);
+            }
+            else
+            {
+                tail = make_label(u8"navigation-hint", main ? std::u8string { u8"하위 폴더를 두 번 누르거나 Enter로 들어갑니다" } : state.workspace_path, 12.0f, luil::label_color_role::dim);
+                elides = true;
+                gap = path_hint_gap;
+            }
+            // 루트 뒤 꺾쇠는 루트 아래에 폴더가 있을 때만이다. 확대해 들어가 있으면 늘 있다(지나온 폴더).
+            std::unique_ptr<luil::ui_element> chevron {};
+            if (main && (at_root == false || state.zoom_info.has_folders))
+                chevron = make_root_chevron(state.workspace_name);
+            return std::make_unique<path_bar_element>(
+                std::make_unique<root_crumb_element>(state.workspace_name, at_root, main, folder ? luil::codicons::icon_folder_library : 0)
+                , std::move(chevron)
+                , std::move(rest_bar)
+                , std::move(tail)
+                , elides
+                , gap
             );
         }
 
@@ -251,13 +429,15 @@ namespace wsc {
                 , display_class::dependency, display_class::protected_, display_class::other
             };
             auto row { make_row(u8"legend", legend_spacing) };
-            for (const display_class kind : order)
+            row->set_access_name(u8"분류 강조");
+            for (std::size_t index = 0; index < order.size(); ++index)
             {
-                std::u8string text { display_class_name(kind) };
+                const display_class kind { order[index] };
+                std::u8string size {};
                 if (kind != display_class::other)
-                    text += u8" " + (ready ? format_bytes(state.totals.class_bytes[static_cast<std::size_t>(kind)]) : std::u8string { u8"—" });
+                    size = ready ? format_bytes(state.totals.class_bytes[static_cast<std::size_t>(kind)]) : std::u8string { u8"—" };
                 // 칩을 누르면 그 분류만 강조하고(다시 누르면 푼다), Ctrl+누르기는 강조 묶음에 더하고 뺀다.
-                // 보기 ▸ 분류 강조와 같은 값(`app_state::highlight`) 하나를 쓴다. 칩 모양은 강조 여부만 바꾼다.
+                // 보기 ▸ 분류 강조와 같은 값(`app_state::highlight`) 하나를 쓴다. 강조 밖 칩은 보통 모양 그대로다(design.md 범례 칩).
                 legend_state chip {};
                 if (ready && state.modal == modal_kind::none)
                 {
@@ -267,8 +447,8 @@ namespace wsc {
                     };
                 }
                 chip.highlighted = state.highlight != 0 && highlight_shows(state.highlight, kind);
-                chip.dimmed = state.highlight != 0 && highlight_shows(state.highlight, kind) == false;
-                row->add_fit(std::make_unique<legend_item>(u8"legend-" + std::u8string { display_class_name(kind) }, kind, std::move(text), std::move(chip)));
+                chip.shortcut = u8"Ctrl+" + format_count(index + 1);
+                row->add_fit(std::make_unique<legend_item>(u8"legend-" + std::u8string { display_class_name(kind) }, kind, std::u8string { display_class_name(kind) }, std::move(size), std::move(chip)));
             }
             return row;
         }
@@ -276,14 +456,39 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_navigation(const app_state& state)
         {
             const bool main { state.stage == app_stage::main };
-            auto row { make_row(u8"navigation", 6.0f, luil::edge_insets { .left = 8.0f, .top = 0.0f, .right = 12.0f, .bottom = 1.0f }) };
-            row->add(make_icon_button(u8"navigate-up", luil::codicons::icon_arrow_up, u8"상위 폴더로"
-                    , luil::make_message_action(navigate_up_intent {}), main && state.zoom.empty() == false
-                ), { .length = 24.0f, .cross_length = 24.0f }
+            // 탐색 막대(32): 뒤로·앞으로·위로 단추 26×26(사이 2, 뒤 4) + 경로 막대 + 확대 요약 + 남는 폭 + 범례 칩 여섯(MainV2).
+            auto row { make_row(u8"navigation", navigation_spacing, luil::edge_insets { .left = 8.0f, .top = 0.0f, .right = 8.0f, .bottom = 1.0f }) };
+            const command_status back { evaluate_command(state, command_ids::back) };
+            const command_status forward { evaluate_command(state, command_ids::forward) };
+            const command_status up { evaluate_command(state, command_ids::up) };
+            // 툴팁은 갈 곳 이름과 단축키다. 꺼졌으면 까닭을 쓴다(design.md 보조 기술 이름).
+            const auto tip = [](const std::u8string_view name, const std::u8string& place, const std::u8string_view keys, const command_status& status)
+            {
+                if (status.enabled == false)
+                    return std::u8string { name } + u8" (" + std::u8string { keys } + u8") — " + status.reason;
+                return std::u8string { name } + u8" — " + place + u8" (" + std::u8string { keys } + u8")";
+            };
+            const std::u8string back_place { state.zoom_back.empty() ? std::u8string {} : place_name(state, state.zoom_back.back()) };
+            const std::u8string forward_place { state.zoom_forward.empty() ? std::u8string {} : place_name(state, state.zoom_forward.back()) };
+            const std::u8string up_place { place_name(state, parent_of(state.zoom)) };
+            const luil::stack_item button { .length = navigation_button, .cross_length = navigation_button };
+            row->add(std::make_unique<tool_button>(u8"navigate-back", luil::codicons::icon_arrow_left, u8"뒤로", tip(u8"뒤로", back_place, u8"Alt+←", back)
+                    , luil::make_message_action(run_command_intent { std::u8string { command_ids::back } }), main && back.enabled, std::nullopt
+                ), button
             );
+            row->add(std::make_unique<tool_button>(u8"navigate-forward", luil::codicons::icon_arrow_right, u8"앞으로", tip(u8"앞으로", forward_place, u8"Alt+→", forward)
+                    , luil::make_message_action(run_command_intent { std::u8string { command_ids::forward } }), main && forward.enabled, std::nullopt
+                ), button
+            );
+            row->add(std::make_unique<tool_button>(u8"navigate-up", luil::codicons::icon_arrow_up, u8"위로", tip(u8"위로", up_place, u8"Alt+↑, Backspace", up)
+                    , luil::make_message_action(navigate_up_intent {}), main && up.enabled, std::nullopt
+                ), button
+            );
+            row->add_gap(navigation_after_buttons - navigation_spacing * 2.0f);
 
             // 경로 막대는 남은 폭을 받아 그 안에서 접는다. 맞춤으로 담으면 깊은 경로가 범례를 밀어내고 넘친다.
             row->add(make_path_bar(state), { .weight = 1.0f, .cross_length = path_bar_height, .minimum = 0.0f });
+            row->add_gap(path_legend_gap - navigation_spacing * 2.0f);
             row->add_fit(make_legend(state));
 
             luil::panel_config config {};
@@ -315,6 +520,12 @@ namespace wsc {
             treemap_view view {};
             view.selected = state.selected;
             view.tooltip_owner = state.tooltip_tile;
+            view.outside_emphasis = state.outside_emphasis;
+            // 범례 강조는 배치 캐시의 키가 아니다. 칸 모델은 그대로 두고 frame에서 넘긴다(강조 밖 칸의 채움·테 알파만 35%).
+            view.highlight = state.highlight;
+            // 작업 영역 칸 툴팁의 셋째 줄 끝 "· 체크 크기"다. 체크는 배치 캐시의 키가 아니라 여기서 붙인다.
+            if (const workspace_summary* const hovered { find_workspace(state, state.tooltip_tile) }; hovered != nullptr)
+                view.tooltip_suffix = u8" · 체크 " + (hovered->checked_count > 0 ? format_bytes(hovered->checked_bytes) : std::u8string { u8"없음" });
             view.checked.resize(model->cells.size(), 0);
             for (std::size_t index = 0; index < model->cells.size(); ++index)
             {
@@ -363,6 +574,9 @@ namespace wsc {
             config.direction = luil::stack_direction::row;
             config.cross_alignment = luil::stack_alignment::stretch;
             auto content { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"content" }, config) };
+            // 폴더 열기의 작업 영역 목록이다. 접으면 폭 0이라 담지 않는다(보기 ▸ 작업 영역 목록, Ctrl+Shift+B).
+            if (const float side { sidebar_width(state) }; side > 0.0f)
+                content->add(build_workspace_sidebar(state), side);
             if (state.stage == app_stage::main)
                 content->add_flexible(make_treemap_area(state, std::move(treemap)));
             else
@@ -380,6 +594,7 @@ namespace wsc {
             split.resting_divider = true;
             auto handle { std::make_unique<luil::split_handle_element>(luil::ui_element_id { kind_layout, u8"panel-split" }, std::move(split)) };
             handle->set_access_name(u8"오른쪽 패널 폭");
+            handle->set_tooltip(u8"끌어서 패널 폭 조절 · 두 번 눌러 처음 폭으로");
             content->add(std::move(handle), split_width);
             content->add(make_right_panel(state, panel_width), panel_width);
             return content;
@@ -395,6 +610,11 @@ namespace wsc {
         config.message = notice.message;
         config.max_lines = 2;
         config.close = luil::make_message_action(dismiss_notice_intent { notice.key });
+        if (notice.action != notice_action::none && notice.action_label.empty() == false)
+        {
+            config.action_label = notice.action_label;
+            config.action = luil::make_message_action(notice_action_intent { notice.key });
+        }
         config.close_tooltip = u8"닫기";
         return config;
     }
@@ -413,6 +633,114 @@ namespace wsc {
         return notices;
     }
 
+    std::vector<luil::menu_item_config> path_children_items(const app_state& state, const std::u8string_view key)
+    {
+        std::vector<luil::menu_item_config> items {};
+        const node_index node { state.result == nullptr ? no_node : (key.empty() ? node_index { 0 } : find_node_by_relative_path(*state.result, key)) };
+        if (node == no_node || node >= state.result->nodes.size())
+            return items;
+        const scan_result& result { *state.result };
+        const treemap_measure measure { state.settings.basis == size_basis::logical ? treemap_measure::logical : treemap_measure::allocated };
+        const scan_node& parent { result.nodes[node] };
+        // 들어갈 수 있는 하위 폴더다(재분석 지점은 따라가지 않는다). 크기 큰 순, 같으면 스캔의 차례(이름순)다.
+        std::vector<node_index> folders {};
+        for (std::uint32_t position = 0; position < parent.child_count; ++position)
+        {
+            const node_index child { result.child(parent, position) };
+            const scan_node& item { result.nodes[child] };
+            if (item.is_directory() && item.has(node_flag::reparse_point) == false)
+                folders.push_back(child);
+        }
+        std::ranges::stable_sort(folders, [&result, measure](const node_index left, const node_index right)
+            {
+                return treemap_bytes(result.nodes[left], measure) > treemap_bytes(result.nodes[right], measure);
+            }
+        );
+        if (folders.empty())
+        {
+            items.push_back({ .key = std::u8string { path_menu_more_key }, .label = u8"하위 폴더가 없습니다", .enabled = false });
+            return items;
+        }
+        const std::u8string prefix { key.empty() ? std::u8string {} : std::u8string { key } + u8"\\" };
+        const std::size_t shown { std::min(folders.size(), path_children_limit) };
+        for (std::size_t index = 0; index < shown; ++index)
+        {
+            const scan_node& item { result.nodes[folders[index]] };
+            luil::menu_item_config entry {};
+            entry.key = prefix + item.name;
+            // 아주 긴 폴더 이름(255자)은 메뉴를 창보다 넓게 만든다. 가운데를 줄인다 — 고르면 경로 막대에 온전한 이름이 선다.
+            entry.label = elide_middle(item.name, path_menu_label_limit);
+            entry.icon = luil::codicons::icon_folder;
+            entry.shortcut_text = format_bytes(treemap_bytes(item, measure));
+            items.push_back(std::move(entry));
+        }
+        if (folders.size() > shown)
+        {
+            luil::menu_item_config more {};
+            more.key = std::u8string { path_menu_more_key };
+            more.label = format_count(folders.size() - shown) + u8"개 더…";
+            more.separator_above = true;
+            items.push_back(std::move(more));
+        }
+        return items;
+    }
+
+    std::optional<luil::ui_popup> build_path_menu(const app_state& state, const luil::ui_tree& tree, const float scale)
+    {
+        if (state.path_menu.has_value() == false || state.stage != app_stage::main || state.result == nullptr)
+            return std::nullopt;
+        const path_menu_state& open { *state.path_menu };
+        luil::menu_config menu {};
+        menu.owner = u8"path-menu";
+        luil::menu_popup_config popup {};
+        popup.id = u8"path-menu";
+        popup.scale = scale;
+        const luil::ui_element* anchor { nullptr };
+        switch (open.kind)
+        {
+        case path_menu_kind::children:
+            menu.items = path_children_items(state, open.key);
+            anchor = tree.find(open.key.empty()
+                ? luil::ui_element_id { kind_button, std::u8string { path_root_chevron_owner } }
+                : luil::breadcrumb_chevron_id(path_bar_owner, open.key)
+            );
+            break;
+        case path_menu_kind::collapsed:
+            // 접힌 앞 조각을 위에서부터 늘어놓는다. 고르면 그 폴더로 간다.
+            for (const std::u8string& key : open.keys)
+            {
+                luil::menu_item_config entry {};
+                entry.key = key;
+                entry.label = elide_middle(place_name(state, key), path_menu_label_limit);
+                entry.icon = luil::codicons::icon_folder;
+                menu.items.push_back(std::move(entry));
+            }
+            anchor = tree.find(luil::breadcrumb_collapsed_id(path_bar_owner));
+            break;
+        case path_menu_kind::segment:
+            menu.items.push_back({ .key = std::u8string { path_menu_copy_key }, .label = u8"경로 복사", .icon = luil::codicons::icon_copy });
+            menu.items.push_back({ .key = std::u8string { path_menu_reveal_key }, .label = u8"탐색기에서 보기", .icon = luil::codicons::icon_link_external });
+            popup.x = open.x / scale;
+            popup.y = open.y / scale;
+            break;
+        }
+        // 꺾쇠·"…"은 그 단추 아래에 연다. 단추가 이번 tree에 없으면(폭이 바뀌어 접혔다) 메뉴도 띄우지 않는다.
+        if (open.kind != path_menu_kind::segment)
+        {
+            if (anchor == nullptr)
+                return std::nullopt;
+            const luil::rect_f client { tree.root() != nullptr ? tree.root()->bounds() : luil::rect_f {} };
+            popup.below = luil::field_popup_anchor { .field = anchor->bounds(), .limit = client };
+        }
+        menu.select = [kind = open.kind, key = open.key](const std::u8string& item)
+        {
+            return luil::make_app_action(path_menu_select_intent { kind, key, item });
+        };
+        menu.after_select = luil::make_message_action(close_path_menu_intent {});
+        popup.dismiss = [](luil::popup_dismiss_reason) { return luil::make_app_action(close_path_menu_intent {}); };
+        return luil::make_menu_popup(std::move(menu), std::move(popup));
+    }
+
     float clamp_panel_width(const float panel_width, const float window_width) noexcept
     {
         const float room { std::max(minimum_panel_width, window_width - minimum_treemap_width - split_width) };
@@ -421,7 +749,9 @@ namespace wsc {
 
     luil::size_f treemap_area_size(const app_state& state, const float width, const float height, const float scale)
     {
-        const float side_width { state.settings.panel_visible ? clamp_panel_width(state.settings.panel_width, width) + split_width : 0.0f };
+        // 사이드바가 서면 그 폭만큼 좁다. build_workspace_view가 같은 값으로 담아 배치 캐시가 칸 자리와 어긋나지 않는다.
+        const float sidebar { sidebar_width(state) };
+        const float side_width { (state.settings.panel_visible ? clamp_panel_width(state.settings.panel_width, width - sidebar) + split_width : 0.0f) + sidebar };
         float notices_height { 0.0f };
         const luil::measure_context measure { .scale = scale };
         for (const workspace_notice& notice : workspace_notices(state))
@@ -440,7 +770,7 @@ namespace wsc {
         , std::shared_ptr<const treemap_model> treemap
     )
     {
-        const float panel_width { clamp_panel_width(state.settings.panel_width, width) };
+        const float panel_width { clamp_panel_width(state.settings.panel_width, width - sidebar_width(state)) };
         auto column { make_column(u8"workspace", 0.0f) };
         column->add(make_navigation(state), navigation_height);
         // 트리맵 배치 캐시가 같은 높이를 보도록 잰 높이를 그대로 고정 길이로 담는다(`treemap_area_size`).

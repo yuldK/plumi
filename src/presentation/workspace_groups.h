@@ -1,0 +1,84 @@
+#pragma once
+
+// 폴더 열기(여러 작업 영역) 화면이 읽는 작업 영역 묶음이다(docs/design.md "여러 작업 영역 메인").
+//
+// 사이드바 행, 크기 지도의 작업 영역 칸, 상세 카드, 묶음 표, 요약 막대, 규칙의 "이 작업 영역"이 모두 여기의 함수 하나로
+// 같은 작업 영역을 가리킨다. 그래야 사이드바가 고른 것과 규칙이 묶는 것이 어긋나지 않는다.
+
+#include "domain/artifact_model.h"
+#include "domain/scan_model.h"
+#include "presentation/app_state.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace wsc {
+    // 노드마다 든 작업 영역의 자리다(classification::workspaces 색인). 아래 두 값은 작업 영역이 아닌 곳이다.
+    //  - container: 작업 영역을 품은 곳(연 폴더 루트, 작업 영역을 담은 묶음 폴더). 판정하지 않고 크기 지도에서 열린 칸이다.
+    //  - outside: 작업 영역을 품지도 않고 어느 작업 영역 안에도 들지 않은 곳. 크기 지도에서 점선 칸으로 닫는다.
+    inline constexpr std::int32_t workspace_slot_container { -2 };
+    inline constexpr std::int32_t workspace_slot_outside { -1 };
+
+    [[nodiscard]] std::vector<std::int32_t> map_workspace_slots(const scan_result& result, const classification& classes);
+
+    // 지금 화면이 폴더 열기의 작업 영역 묶음을 보이는가(폴더 열기이고 판정이 끝났다).
+    [[nodiscard]] bool workspace_groups_active(const app_state& state) noexcept;
+
+    // 작업 영역 묶음 표의 묶음 행 키다. `|`는 파일 이름에 쓸 수 없어 노드 키와 겹치지 않는다.
+    // 작업 영역 밖의 보호 행 묶음은 빈 작업 영역 키("|")다.
+    [[nodiscard]] std::u8string group_row_key(std::u8string_view workspace);
+    [[nodiscard]] std::optional<std::u8string> group_of_row_key(std::u8string_view key);
+
+    // 사이드바·표·카드의 종류 글리프와 글이다.
+    [[nodiscard]] char32_t workspace_kind_glyph(workspace_kind kind) noexcept;
+    // "CMake" · "VS" · "저장소".
+    [[nodiscard]] std::u8string_view workspace_kind_short(workspace_kind kind) noexcept;
+    // "CMake 작업 영역" · "Visual Studio 작업 영역" · "저장소".
+    [[nodiscard]] std::u8string_view workspace_kind_long(workspace_kind kind) noexcept;
+
+    // 작업 영역별 수치를 센다. 체크한 크기는 삭제 계획 하나를 지어 항목마다 든 작업 영역에 나눈다(요약 막대와 같은 값).
+    [[nodiscard]] std::shared_ptr<const workspace_overview> build_workspace_overview(
+        const scan_result& result
+        , const classification& classes
+        , const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+        , size_basis basis = size_basis::allocated
+    );
+
+    // 행마다 든 작업 영역과 그 작업 영역 기준 이름을 채운다(build_artifact_rows 다음에 부른다).
+    void assign_row_workspaces(std::vector<artifact_row>& rows, const scan_result& result, const classification& classes);
+
+    // 키가 가리키는 작업 영역 요약이다(작업 영역 루트의 키). 없으면 nullptr다.
+    [[nodiscard]] const workspace_summary* find_workspace(const app_state& state, std::u8string_view key);
+    // 노드 키를 품은 작업 영역이다(루트 자신 포함). 작업 영역 밖이거나 묶음이 아니면 nullptr다.
+    [[nodiscard]] const workspace_summary* containing_workspace(const app_state& state, std::u8string_view node_key);
+    // 작업 영역 밖의 노드인가(묶음 화면에서 작업 영역에도 들지 않고 작업 영역을 품지도 않은 곳).
+    [[nodiscard]] bool is_outside_workspaces(const app_state& state, std::u8string_view node_key);
+
+    // 지금 보고 있는 작업 영역의 키다. 확대가 작업 영역 안이면 그것, 아니면 사이드바에서 고른 것이다. 비면 "전체"다.
+    [[nodiscard]] std::u8string current_workspace(const app_state& state);
+
+    // 규칙의 "이 작업 영역"이 될 작업 영역의 키다(design.md 468·693행). 대상(고른 노드)이 속한 작업 영역이 앞서고,
+    // 고른 것이 없으면 확대·사이드바가 고른 작업 영역이다. 대상이 작업 영역 밖이거나 "전체"면 없다 — 묶지 않는다(2차 A2).
+    [[nodiscard]] std::optional<std::u8string> scope_workspace_key(const app_state& state);
+
+    // 작업 영역 루트의 절대 경로다.
+    [[nodiscard]] std::u8string workspace_absolute_path(const app_state& state, std::u8string_view key);
+
+    // 사이드바 찾기 칸의 지금 질의다(IME 조합 중이면 보이는 글).
+    [[nodiscard]] std::u8string sidebar_query(const app_state& state);
+
+    // 사이드바에 보일 작업 영역이다. 찾기 글로 거르고 정렬한다. 크기 지도는 거르지 않는다.
+    [[nodiscard]] std::vector<const workspace_summary*> sidebar_workspaces(const app_state& state);
+
+    // 산출물 몫(0~1)이다. 전체가 0이면 0이다.
+    [[nodiscard]] float workspace_artifact_share(const workspace_summary& summary) noexcept;
+    // "81%"꼴이다.
+    [[nodiscard]] std::u8string percent_text(std::uint64_t part, std::uint64_t whole);
+}

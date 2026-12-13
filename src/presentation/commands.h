@@ -50,6 +50,9 @@ namespace wsc {
         inline constexpr std::u8string_view copy_path { u8"edit.copy-path" };
         inline constexpr std::u8string_view reveal { u8"edit.reveal" };
         inline constexpr std::u8string_view find { u8"edit.find" };
+        // 표에서 여러 행을 골랐을 때 우클릭 메뉴의 "N개 항목 체크" · "N개 항목 체크 해제"다(메뉴 막대·팔레트에는 없다).
+        inline constexpr std::u8string_view check_selection { u8"edit.check-selection" };
+        inline constexpr std::u8string_view uncheck_selection { u8"edit.uncheck-selection" };
 
         inline constexpr std::u8string_view zoom { u8"view.zoom" };
         inline constexpr std::u8string_view back { u8"view.back" };
@@ -180,7 +183,14 @@ namespace wsc {
     [[nodiscard]] std::vector<luil::app_command> palette_commands(const app_state& state);
 
     // 크기 지도 칸·표 행의 우클릭 메뉴다(접근 키 없음, 단축키는 오른쪽 글로만).
+    //  - 표에서 여러 행을 골랐으면 "N개 항목 체크" · "N개 항목 체크 해제" │ "경로 N개 복사"만이다(design.md 우클릭 메뉴).
     [[nodiscard]] std::vector<luil::menu_item_config> node_menu_items(const app_state& state);
+
+    // 표 머리 막대의 분류 거르기 단추 메뉴다: 분류 강조 하위 메뉴와 같은 항목 + 구분선 + 보호 행 숨기기(접근 키 없음).
+    [[nodiscard]] std::vector<luil::menu_item_config> filter_menu_items(const app_state& state);
+
+    // 표에서 여러 행(산출물 행 둘 이상)을 골랐는가(app_state::selection_summary).
+    [[nodiscard]] bool multi_selected(const app_state& state) noexcept;
 
     // 분류별 체크·분류 강조 명령이 가리키는 분류다. 그 명령이 아니면 nullopt다.
     [[nodiscard]] std::optional<display_class> command_class(std::u8string_view id) noexcept;

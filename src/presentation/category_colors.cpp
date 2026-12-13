@@ -57,12 +57,24 @@ namespace wsc {
                 ? category_paint { .fill = luil::with_alpha(palette.error_accent, alpha_of(0x61)), .border = luil::with_alpha(palette.error_accent, alpha_of(0xe6)) }
                 : category_paint { .fill = luil::with_alpha(palette.error_accent, alpha_of(0x24)), .border = palette.error_accent };
         case display_class::candidate:
+            if (inner)
+            {
+                return dark
+                    ? category_paint { .fill = luil::with_alpha(palette.warning_accent, alpha_of(0x38)), .border = luil::with_alpha(palette.warning_accent, alpha_of(0x8c)) }
+                    : category_paint { .fill = luil::with_alpha(palette.warning_accent, alpha_of(0x12)), .border = luil::with_alpha(palette.warning_accent, alpha_of(0x8c)) };
+            }
             return { .fill = luil::with_alpha(palette.warning_accent, alpha_of(dark ? 0x59 : 0x24)), .border = palette.warning_accent };
         case display_class::review:
             return dark
                 ? category_paint { .fill = luil::with_alpha(palette.warning_accent, alpha_of(0x2e)), .border = luil::with_alpha(palette.warning_accent, alpha_of(0x99)), .stripe = luil::with_alpha(palette.warning_accent, alpha_of(0x14)) }
                 : category_paint { .fill = luil::with_alpha(palette.warning_accent, alpha_of(0x2e)), .border = luil::with_alpha(palette.warning_accent, alpha_of(0xb3)), .stripe = luil::with_alpha(palette.warning_accent, alpha_of(0x10)) };
         case display_class::dependency:
+            if (inner)
+            {
+                return dark
+                    ? category_paint { .fill = luil::with_alpha(dependency_dark, alpha_of(0x4d)), .border = luil::with_alpha(dependency_dark_border, alpha_of(0x99)) }
+                    : category_paint { .fill = luil::with_alpha(dependency_light, alpha_of(0x12)), .border = luil::with_alpha(dependency_light, alpha_of(0x8c)) };
+            }
             return dark
                 ? category_paint { .fill = luil::with_alpha(dependency_dark, alpha_of(0x80)), .border = dependency_dark_border }
                 : category_paint { .fill = luil::with_alpha(dependency_light, alpha_of(0x24)), .border = dependency_light };
@@ -106,8 +118,9 @@ namespace wsc {
 
     luil::ui_color grade_color(const confidence value, const luil::color_theme theme, const luil::ui_color_palette& palette)
     {
+        // 보호(P)는 꺼진 것이 아니라 지키는 것이다. 꺼진 글자색(disabled)이 아니라 보조 글자색으로 읽히게 둔다(design.md 표).
         if (theme == luil::color_theme::high_contrast)
-            return value == confidence::protected_ ? palette.disabled_foreground : palette.primary_foreground;
+            return value == confidence::protected_ ? palette.secondary_foreground : palette.primary_foreground;
 
         switch (value)
         {
@@ -119,7 +132,7 @@ namespace wsc {
         case confidence::needs_ai:
             return palette.secondary_foreground;
         case confidence::protected_:
-            return palette.disabled_foreground;
+            return palette.secondary_foreground;
         }
         return palette.secondary_foreground;
     }

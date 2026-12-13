@@ -6,15 +6,25 @@
 #include "presentation/app_state.h"
 #include "presentation/treemap_model.h"
 
+#include "luil/app/menu_popup.h"
 #include "luil/ui/info_bar_element.h"
+#include "luil/ui/menu_element.h"
 #include "luil/ui/ui_element.h"
+#include "luil/ui/ui_tree.h"
 
+#include <cstddef>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace wsc {
     inline constexpr float minimum_panel_width { 320.0f };
     inline constexpr float maximum_panel_width { 640.0f };
+    // 분할 손잡이를 두 번 누르면 돌아가는 처음 폭이다(`saved_settings::panel_width`의 기본값과 같다).
+    inline constexpr float default_panel_width { 420.0f };
+    // 경로 막대 꺾쇠 메뉴에 늘어놓는 하위 폴더 수다. 더 있으면 끝에 "N개 더…"를 둔다.
+    inline constexpr std::size_t path_children_limit { 20 };
     // 트리맵 자리가 이보다 좁아지지 않게 패널 폭을 묶는다.
     inline constexpr float minimum_treemap_width { 300.0f };
 
@@ -39,4 +49,15 @@ namespace wsc {
 
     // 패널 폭을 범위와 창 폭에 맞춰 다듬는다. driver가 끌기를 받을 때와 그릴 때 같은 규칙을 쓴다.
     [[nodiscard]] float clamp_panel_width(float panel_width, float window_width) noexcept;
+
+    // 경로 막대 꺾쇠 메뉴의 항목이다: 그 폴더의 하위 폴더를 크기 큰 순으로 `path_children_limit`개까지(오른쪽 글에 크기),
+    // 더 있으면 "N개 더…"(`path_menu_more_key`). 들어갈 폴더가 없으면 꺼진 항목 "하위 폴더가 없습니다" 하나다.
+    [[nodiscard]] std::vector<luil::menu_item_config> path_children_items(const app_state& state, std::u8string_view key);
+    // 경로 막대의 메뉴 팝업이다(꺾쇠·"…"·조각 우클릭). 열려 있지 않거나 그 자리가 사라졌으면 비어 있다.
+    [[nodiscard]] std::optional<luil::ui_popup> build_path_menu(const app_state& state, const luil::ui_tree& tree, float scale);
+    // 경로 막대 조각의 owner다. 루트 조각은 `path-root`, 나머지는 luil 막대 `path-bar`의 조각이다.
+    inline constexpr std::u8string_view path_bar_owner { u8"path-bar" };
+    inline constexpr std::u8string_view path_root_owner { u8"path-root" };
+    // 루트 조각 뒤 꺾쇠 단추의 owner다(`kind_button`).
+    inline constexpr std::u8string_view path_root_chevron_owner { u8"path-root-chevron" };
 }

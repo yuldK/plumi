@@ -266,6 +266,16 @@ namespace wsc {
             output["sidebar_width"] = settings.sidebar_width;
             output["sort_column"] = plain(settings.sort_column);
             output["sort_descending"] = settings.sort_descending;
+            json columns = json::array();
+            for (const saved_table_column& column : settings.table_columns)
+            {
+                json item = json::object();
+                item["key"] = plain(column.key);
+                item["width"] = column.width;
+                item["hidden"] = column.hidden;
+                columns.push_back(std::move(item));
+            }
+            output["table_columns"] = std::move(columns);
             output["window"] = std::move(window);
             output["last_browse_folder"] = plain(settings.last_browse_folder);
             output["recents"] = std::move(recents);
@@ -474,6 +484,22 @@ namespace wsc {
             read_width(object, "sidebar_width", settings.sidebar_width);
             read_string(object, "sort_column", settings.sort_column);
             read_bool(object, "sort_descending", settings.sort_descending);
+            // 키가 빈 열은 가리킬 곳이 없어 건너뛴다. 폭은 패널 폭과 같은 규칙(read_width)으로 읽는다.
+            if (const json* const columns { member(object, "table_columns") }; columns != nullptr && columns->is_array())
+            {
+                for (const json& item : *columns)
+                {
+                    if (!item.is_object())
+                        continue;
+
+                    saved_table_column column {};
+                    read_string(item, "key", column.key);
+                    read_width(item, "width", column.width);
+                    read_bool(item, "hidden", column.hidden);
+                    if (!column.key.empty())
+                        settings.table_columns.push_back(std::move(column));
+                }
+            }
 
             if (const json* const window { member(object, "window") }; window != nullptr && window->is_object())
             {

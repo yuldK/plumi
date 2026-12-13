@@ -1,6 +1,7 @@
 #include "presentation/treemap_model.h"
 
 #include "domain/size_format.h"
+#include "presentation/workspace_groups.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,17 +45,31 @@ namespace wsc {
             return u8"검토";
         }
 
+        // 툴팁 둘째 줄이다: "후보(H) · 재빌드(R1)"(MainV2 툴팁). 종류는 첫 줄의 칸 이름과 셋째 줄의 근거가 말한다.
+        // 체크 여부(" · 체크됨")는 배치 캐시 밖의 상태라 그리는 쪽이 붙인다.
         [[nodiscard]] std::u8string class_line(const verdict& value)
         {
             const regen_cost cost { shown_cost(value) };
-            return std::u8string { category_name(value.category) }
-                + u8" · " + std::u8string { grade_word(value.grade) } + u8"(" + std::u8string { confidence_letter(value.grade) } + u8")"
+            return std::u8string { grade_word(value.grade) } + u8"(" + std::u8string { confidence_letter(value.grade) } + u8")"
                 + u8" · " + std::u8string { regen_cost_name(cost) } + u8"(" + std::u8string { regen_cost_label(cost) } + u8")"
             ;
         }
 
+        // 경계 판정(PR-02)의 라벨 설명이다. 규칙 이름("중첩 저장소 경계") 대신 무엇의 경계인지 말한다(MainV2 "· worktree 경계").
+        [[nodiscard]] std::u8string boundary_detail(const verdict& value)
+        {
+            const std::u8string_view first { value.evidence.empty() ? std::u8string_view {} : std::u8string_view { value.evidence.front() } };
+            if (first.starts_with(u8"git worktree"))
+                return u8"worktree 경계";
+            if (first.starts_with(u8"git 서브모듈"))
+                return u8"서브모듈 경계";
+            return u8"저장소 경계";
+        }
+
         [[nodiscard]] std::u8string verdict_detail(const verdict& value)
         {
+            if (value.rule_id == u8"PR-02")
+                return boundary_detail(value);
             const artifact_rule* const rule { find_rule(value.rule_id) };
             std::u8string text { rule != nullptr ? std::u8string { rule->name } : std::u8string { value.rule_id } };
             if (value.grade != confidence::protected_ && shown_cost(value) == regen_cost::r2_redownload)
@@ -135,11 +150,13 @@ namespace wsc {
         //    보호 판정(서브모듈 경계) 안은 그대로 펼친다 — 그 안에 따로 판정된 후보(skia-prep)가 있다.
         //  - 그 판정의 노드로, 또는 그 안으로 확대해 들어왔으면 닫지 않는다. 사용자가 일부러 들어온 곳의 안을 보려는 것이다.
         //    더 안쪽에 따로 선 판정(산출물 안의 .git 등)은 그 노드가 확대 루트 아래에 있으므로 여전히 닫는다.
+        //  - 폴더 열기의 작업 영역 밖은 가장 바깥 칸 하나로 닫는다. 판정하지 않는 곳이라 안이 잡음이다. 그 안으로 확대하면 연다.
         class closed_rule
         {
         public:
-            closed_rule(const scan_result& result, const classification& classes, node_index zoom)
+            closed_rule(const scan_result& result, const classification& classes, node_index zoom, std::shared_ptr<const std::vector<std::int32_t>> slots)
                 : classes_ { classes }
+                , slots_ { std::move(slots) }
             {
                 // 확대 루트와 그 조상이다. 판정 노드가 이 안에 있으면 확대 루트가 그 판정 안에 있다는 뜻이다.
                 while (zoom != no_node && zoom < result.nodes.size())
@@ -151,6 +168,12 @@ namespace wsc {
 
             [[nodiscard]] bool operator()(const node_index node) const
             {
+                if (slots_ != nullptr
+                    && node < slots_->size()
+                    && (*slots_)[node] == workspace_slot_outside
+                    && std::ranges::find(zoom_path_, node) == zoom_path_.end()
+                    && zoom_inside_outside() == false)
+                    return true;
                 const verdict* const value { covering_verdict(classes_, node) };
                 if (value == nullptr
                     || std::ranges::find(zoom_path_, value->node) != zoom_path_.end())
@@ -161,9 +184,76 @@ namespace wsc {
             }
 
         private:
+            // 확대 루트가 작업 영역 밖 안이다. 사용자가 일부러 들어온 곳이라 그 안을 닫지 않는다.
+            [[nodiscard]] bool zoom_inside_outside() const
+            {
+                return zoom_path_.empty() == false
+                    && zoom_path_.front() < slots_->size()
+                    && (*slots_)[zoom_path_.front()] == workspace_slot_outside
+                ;
+            }
+
             const classification& classes_;
+            std::shared_ptr<const std::vector<std::int32_t>> slots_ {};
             std::vector<node_index> zoom_path_ {};
         };
+
+        [[nodiscard]] treemap_workspace_index::figures count_workspaces(const scan_result& result, const classification& classes, const std::vector<std::int32_t>& slots, const treemap_measure measure)
+        {
+            treemap_workspace_index::figures figures {};
+            figures.artifact_bytes.assign(classes.workspaces.size(), 0);
+            figures.candidates.assign(classes.workspaces.size(), 0);
+            if (classes.node_classes.size() != result.nodes.size())
+                return figures;
+            for (std::size_t index = 0; index < result.nodes.size(); ++index)
+            {
+                const std::int32_t slot { slots[index] };
+                if (slot < 0)
+                    continue;
+                const display_class kind { classes.node_classes[index] };
+                if (kind == display_class::protected_ || kind == display_class::other)
+                    continue;
+                const scan_node& node { result.nodes[index] };
+                std::uint64_t own { treemap_bytes(node, measure) };
+                for (std::uint32_t position = 0; position < node.child_count; ++position)
+                {
+                    const std::uint64_t child { treemap_bytes(result.nodes[result.child(node, position)], measure) };
+                    own = own > child ? own - child : 0;
+                }
+                figures.artifact_bytes[static_cast<std::size_t>(slot)] += own;
+            }
+            for (const verdict& value : classes.verdicts)
+            {
+                if (value.node >= slots.size() || slots[value.node] < 0)
+                    continue;
+                if (value.grade != confidence::protected_ && value.unit != delete_unit_kind::none)
+                    ++figures.candidates[static_cast<std::size_t>(slots[value.node])];
+            }
+            return figures;
+        }
+
+        void describe_workspace(treemap_cell& cell, const discovered_workspace& workspace, const std::uint64_t total, const std::uint64_t artifacts, const std::size_t candidates)
+        {
+            cell.role = treemap_role::workspace;
+            cell.workspace = workspace.kind;
+            const std::u8string share { percent_text(artifacts, total) };
+            cell.detail = std::u8string { workspace_kind_short(workspace.kind) } + (artifacts > 0 ? u8" · 산출물 " + share : std::u8string { u8" · 산출물 없음" });
+            cell.tooltip_class = std::u8string { workspace_kind_long(workspace.kind) } + u8" · 후보 " + format_count(candidates) + u8"개";
+            cell.tooltip_note = artifacts > 0 ? u8"산출물 " + format_bytes(artifacts) + u8" (" + share + u8")" : std::u8string { u8"산출물 없음" };
+            cell.access_name = cell.name + u8", " + std::u8string { workspace_kind_long(workspace.kind) } + u8", " + cell.size_text
+                + (artifacts > 0 ? u8", 산출물 " + share : std::u8string { u8", 산출물 없음" })
+            ;
+        }
+
+        void describe_outside(treemap_cell& cell)
+        {
+            cell.role = treemap_role::outside;
+            cell.kind = display_class::other;
+            cell.detail.clear();
+            cell.inner = false;
+            cell.tooltip_class = u8"작업 영역 밖 — 판정하지 않습니다";
+            cell.access_name = cell.name + u8", " + cell.size_text + u8", 작업 영역 밖";
+        }
 
         [[nodiscard]] bool same_size(const float left, const float right) noexcept
         {
@@ -176,6 +266,16 @@ namespace wsc {
         return std::u8string { parent_key } + u8"|+";
     }
 
+    std::shared_ptr<const treemap_workspace_index> index_workspaces(const scan_result& result, const classification& classes, const treemap_measure measure)
+    {
+        if (classes.workspaces.empty() || result.nodes.empty())
+            return nullptr;
+        auto index { std::make_shared<treemap_workspace_index>() };
+        index->slots = std::make_shared<const std::vector<std::int32_t>>(map_workspace_slots(result, classes));
+        index->counts = count_workspaces(result, classes, *index->slots, measure);
+        return index;
+    }
+
     std::shared_ptr<const treemap_model> build_treemap_model(
         const scan_result& result
         , const classification& classes
@@ -183,6 +283,19 @@ namespace wsc {
         , const float width
         , const float height
         , const treemap_measure measure
+    )
+    {
+        return build_treemap_model(result, classes, zoom_key, width, height, measure, index_workspaces(result, classes, measure).get());
+    }
+
+    std::shared_ptr<const treemap_model> build_treemap_model(
+        const scan_result& result
+        , const classification& classes
+        , const std::u8string_view zoom_key
+        , const float width
+        , const float height
+        , const treemap_measure measure
+        , const treemap_workspace_index* const workspaces
     )
     {
         auto model { std::make_shared<treemap_model>() };
@@ -195,9 +308,16 @@ namespace wsc {
         if (zoom == no_node)
             zoom = 0;
 
+        // 폴더 열기면 노드마다 든 작업 영역(앞서 센 것)을 닫기 규칙과 칸 설명이 함께 쓴다.
+        std::shared_ptr<const std::vector<std::int32_t>> slots {};
+        const treemap_workspace_index::figures empty_figures {};
+        const treemap_workspace_index::figures& figures { workspaces != nullptr ? workspaces->counts : empty_figures };
+        if (classes.workspaces.empty() == false && workspaces != nullptr && workspaces->slots != nullptr && workspaces->slots->size() == result.nodes.size())
+            slots = workspaces->slots;
+
         // 단계 수로 멈추지 않는다. 칸 크기와 칸 수 상한(treemap_layout.h의 문턱)이 깊이를 정한다.
         treemap_options options {};
-        options.keep_closed = closed_rule { result, classes, zoom };
+        options.keep_closed = closed_rule { result, classes, zoom, slots };
         options.measure = measure;
         const std::vector<treemap_tile> tiles { layout_treemap(result, zoom, layout_rect { 0.0f, 0.0f, width, height }, options) };
         model->cells.reserve(tiles.size());
@@ -210,9 +330,29 @@ namespace wsc {
             treemap_cell cell {};
             cell.tile = tile;
             if (tile.is_other)
+            {
                 describe_other(cell, result, tile.node, zoom);
+            }
             else
+            {
                 describe_node(cell, result, classes, tile.node, measure);
+                if (slots != nullptr && tile.node < slots->size())
+                {
+                    const std::int32_t slot { (*slots)[tile.node] };
+                    if (slot >= 0 && classes.workspaces[static_cast<std::size_t>(slot)].node == tile.node)
+                    {
+                        const auto position { static_cast<std::size_t>(slot) };
+                        describe_workspace(cell, classes.workspaces[position], treemap_bytes(result.nodes[tile.node], measure), figures.artifact_bytes[position], figures.candidates[position]);
+                    }
+                    else if (slot == workspace_slot_outside && tile.node != zoom)
+                    {
+                        // 가장 바깥의 밖 칸만 점선이다. 밖으로 확대해 들어왔으면 그 안은 보통 칸이다.
+                        const node_index parent { result.nodes[tile.node].parent };
+                        if (parent != no_node && parent < slots->size() && (*slots)[parent] != workspace_slot_outside)
+                            describe_outside(cell);
+                    }
+                }
+            }
             // 같은 owner가 둘이면 hover·초점이 엉뚱한 칸에 붙는다. 배치가 같은 노드를 두 번 내는 일은 없지만 지켜 둔다.
             if (model->by_owner.contains(cell.owner))
                 continue;
@@ -242,7 +382,11 @@ namespace wsc {
             && measure_ == measure)
             return model_;
 
-        model_ = build_treemap_model(*result, *classes, zoom_key, width, height, measure);
+        // 작업 영역 칸 계산(노드 전체를 한 번 훑는다)은 판·판정·크기 기준이 같으면 다시 쓴다. 확대·휠마다 30만 노드를
+        // 다시 훑으면 Debug에서 한 단계에 0.3초가 넘게 걸린다.
+        if (workspaces_ == nullptr || result_ != result || classes_ != classes || measure_ != measure)
+            workspaces_ = index_workspaces(*result, *classes, measure);
+        model_ = build_treemap_model(*result, *classes, zoom_key, width, height, measure, workspaces_.get());
         result_ = result;
         classes_ = classes;
         zoom_key_ = zoom_key;
@@ -255,6 +399,7 @@ namespace wsc {
     void treemap_cache::clear() noexcept
     {
         model_.reset();
+        workspaces_.reset();
         result_.reset();
         classes_.reset();
         zoom_key_.clear();

@@ -16,15 +16,19 @@
 #include "presentation/views/summary_bar.h"
 #include "presentation/views/toasts.h"
 #include "presentation/views/welcome_view.h"
+#include "presentation/views/workspace_sidebar.h"
+#include "presentation/workspace_groups.h"
 #include "presentation/workspace_view_model.h"
 
 #include "domain/size_format.h"
+#include "presentation/rules_editor.h"
 #include "infrastructure/win32/delete_log.h"
 #include "infrastructure/win32/drive_kind.h"
 #include "infrastructure/win32/settings_store.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <system_error>
 #include <unordered_set>
@@ -47,6 +51,12 @@ namespace wsc {
         constexpr std::chrono::milliseconds rules_preview_delay { 150 };
         // 확대 기록의 길이다. 끝없이 쌓지 않는다.
         constexpr std::size_t zoom_history_limit { 50 };
+        // 분할 손잡이 두 번 누르기의 간격이다. Windows 기본 두 번 누르기 시간(500ms)과 같다.
+        constexpr std::chrono::milliseconds panel_double_click_time { 500 };
+        // 이만큼(논리 픽셀) 움직이지 않은 누름은 누르기로 센다. 실제 두 번 누르기는 1~2px 흔들린다(Windows 두 번 누르기 칸 4px).
+        constexpr float panel_click_slop { 4.0f };
+        // 휠 한 칸의 양이다(WHEEL_DELTA).
+        constexpr float wheel_notch { 120.0f };
 
         // 빈 키(루트)와 노드가 실제로 있는 키만 남긴다.
         [[nodiscard]] bool node_exists(const scan_result& result, const std::u8string& key)
@@ -60,10 +70,25 @@ namespace wsc {
             return separator == std::u8string::npos ? std::u8string {} : key.substr(0, separator);
         }
 
-        [[nodiscard]] std::vector<workspace_notice> make_notices(const scan_result& result, const classification& classes)
+        [[nodiscard]] std::vector<workspace_notice> make_notices(const scan_result& result, const classification& classes, const open_mode mode)
         {
             std::vector<workspace_notice> notices {};
-            if (classes.root_is_cmake_project == false)
+            if (mode == open_mode::folder_of_workspaces)
+            {
+                // 폴더 열기는 루트가 CMake 작업 영역이 아닌 것이 보통이다. 대신 작업 영역을 하나도 찾지 못했을 때 말한다.
+                if (classes.workspaces.empty())
+                {
+                    notices.push_back({
+                        .key = u8"no-workspaces"
+                        , .severity = luil::ui_severity::warning
+                        , .title = u8"이 폴더 아래에서 작업 영역을 찾지 못했습니다."
+                        , .message = u8"CMakeLists.txt · *.sln · .git이 있는 폴더를 찾습니다."
+                        , .action_label = u8"작업 영역으로 열기"
+                        , .action = notice_action::open_as_workspace
+                    });
+                }
+            }
+            else if (classes.root_is_cmake_project == false)
             {
                 notices.push_back({
                     .key = u8"not-cmake"
@@ -91,6 +116,79 @@ namespace wsc {
                 });
             }
             return notices;
+        }
+
+        // F6 영역이다. container 안에 초점이 있으면 그 영역에 있는 것이고, 영역으로 옮길 때는 focus 자리로 초점을 보낸다.
+        struct focus_pane
+        {
+            std::u8string_view name;
+            luil::ui_element_id container;
+            luil::ui_element_id focus;
+            // 첫 자리가 없을 때 대신 받을 자리다(빈 표면 검색 칸).
+            luil::ui_element_id fallback {};
+        };
+
+        [[nodiscard]] std::vector<focus_pane> focus_panes()
+        {
+            return {
+                { u8"pane-sidebar", { luil::ui_element_kind::sidebar, std::u8string { sidebar_owner } }, { luil::ui_element_kind::virtual_list, std::u8string { sidebar_list_owner } } }
+                , { u8"pane-treemap", { kind_treemap, u8"treemap" }, { kind_treemap, u8"treemap" } }
+                , { u8"pane-detail", { kind_panel, u8"detail-card" }, { kind_button, u8"detail-copy" } }
+                , { u8"pane-table", { kind_panel, u8"side-panel" }, { luil::ui_element_kind::virtual_list, u8"artifacts" }, { kind_search_input, std::u8string { search_input_owner } } }
+                , { u8"pane-summary", { kind_layout, u8"summary-bar" }, { kind_button, u8"summary-trash" } }
+            };
+        }
+
+        [[nodiscard]] bool focusable(const luil::ui_tree& tree, const luil::ui_element_id& id)
+        {
+            if (id.owner.empty())
+                return false;
+            const luil::ui_element* const element { tree.find(id) };
+            return element != nullptr && element->enabled() && element->visible() && element->bounds().width > 0.0f;
+        }
+
+        // 지금 초점이 든 영역의 다음(뒤로면 앞) 영역이다. 서 있지 않거나 초점 자리가 꺼진 영역은 건너뛴다.
+        //  - 돌려주는 이름은 driver가 frame의 초점 요청으로 옮긴다(`pane_focus_id`). 대신 받는 자리면 "-fallback"을 붙인다.
+        [[nodiscard]] std::optional<std::u8string> next_focus_pane(const luil::ui_tree& tree, const luil::ui_element_id& focused, const bool backward)
+        {
+            const std::vector<focus_pane> panes { focus_panes() };
+            const std::size_t count { panes.size() };
+            std::optional<std::size_t> current {};
+            // 상세 카드는 오른쪽 패널 안이라 표보다 먼저 본다(목록 순서가 그렇다).
+            for (std::size_t index = 0; index < count && focused.owner.empty() == false; ++index)
+            {
+                if (tree.find(panes[index].container) != nullptr && tree.within(panes[index].container, focused))
+                {
+                    current = index;
+                    break;
+                }
+            }
+            for (std::size_t step = 1; step <= count; ++step)
+            {
+                std::size_t index { 0 };
+                if (current.has_value())
+                    index = backward ? (*current + count - step) % count : (*current + step) % count;
+                else
+                    index = backward ? count - step : step - 1;
+                if (focusable(tree, panes[index].focus))
+                    return std::u8string { panes[index].name };
+                if (focusable(tree, panes[index].fallback))
+                    return std::u8string { panes[index].name } + u8"-fallback";
+            }
+            return std::nullopt;
+        }
+
+        // F6 영역 이름이 가리키는 초점 자리다. 영역 이름이 아니면 없다.
+        [[nodiscard]] std::optional<luil::ui_element_id> pane_focus_id(const std::u8string_view name)
+        {
+            for (const focus_pane& pane : focus_panes())
+            {
+                if (name == pane.name)
+                    return pane.focus;
+                if (name.size() == pane.name.size() + 9 && name.starts_with(pane.name) && name.ends_with(u8"-fallback"))
+                    return pane.fallback;
+            }
+            return std::nullopt;
         }
 
         [[nodiscard]] bool folder_exists(const std::wstring& path)
@@ -150,9 +248,41 @@ namespace wsc {
 
     void cleaner_driver::handle(luil::app_message message)
     {
+        // 지금 보고 있는 작업 영역(사이드바·확대)이 바뀌면 표의 행이 바뀐다. 바꾸는 길(사이드바, 확대, 뒤로·앞으로, 선택이 따라감)이
+        // 여럿이라 메시지 하나를 다 처리한 뒤 한 번 견준다.
+        const std::u8string before { current_workspace(state_) };
+        const std::u8string selected_before { state_.selected };
+        const std::u8string zoom_before { state_.zoom };
+        table_selecting_ = false;
         // 작업 결과가 먼저다. 깨우기 메시지든 사용자 입력이든 큐에 쌓인 결과를 도착 순서대로 꺼낸다.
         relay_.drain([this](luil::app_message drained) { dispatch(std::move(drained)); });
         dispatch(std::move(message));
+        // 사이드바가 작업 영역 A를 고른 채 지도·뒤로·앞으로로 다른 작업 영역 B 안에 확대했으면 사이드바도 B를 고른다.
+        // 그러지 않으면 위로 나왔을 때 표가 보지도 않던 A로 되돌아간다. "전체"에서 확대했으면 거르기를 만들지 않는다.
+        if (state_.workspace_filter.empty() == false)
+        {
+            if (const workspace_summary* const zoomed { containing_workspace(state_, state_.zoom) }; zoomed != nullptr && zoomed->key != state_.workspace_filter)
+                state_.workspace_filter = zoomed->key;
+        }
+        if (state_.rows != nullptr && current_workspace(state_) != before)
+        {
+            state_.table_scroll = 0.0f;
+            refresh_visible_rows();
+        }
+        // 표 밖에서 고른 것이 바뀌었으면 표의 여러 행 선택을 그 하나로 접는다(크기 지도 칸, 사이드바, 표에서 보기).
+        if (state_.selected != selected_before && table_selecting_ == false)
+            sync_table_to_selected();
+        // 대화상자가 뜨면 표 머리의 메뉴는 닫는다. 대화상자 아래에 남으면 누를 수 없는 메뉴가 된다.
+        if (state_.modal != modal_kind::none)
+        {
+            state_.filter_menu_open = false;
+            state_.column_menu.reset();
+            state_.path_menu.reset();
+        }
+        // 경로 막대 메뉴는 연 자리(조각)에 매인다. 확대가 바뀌면 그 조각이 없거나 다른 자리라 닫는다. 메인이 아니면 막대가 없다.
+        if (state_.zoom != zoom_before || state_.stage != app_stage::main)
+            state_.path_menu.reset();
+        refresh_zoom_info();
     }
 
     const app_state& cleaner_driver::state() const noexcept
@@ -211,6 +341,7 @@ namespace wsc {
             if (state_.menu_bar.open)
             {
                 state_.menu.reset();
+                state_.path_menu.reset();
                 state_.palette_open = false;
             }
             return;
@@ -236,6 +367,12 @@ namespace wsc {
             }
             if (state_.palette_open)
                 state_.palette_open = false;
+            else if (state_.path_menu.has_value())
+                state_.path_menu.reset();
+            else if (state_.filter_menu_open)
+                state_.filter_menu_open = false;
+            else if (state_.column_menu.has_value())
+                state_.column_menu.reset();
             else if (state_.menu.has_value())
                 state_.menu.reset();
             else if (state_.menu_bar_submenu.empty() == false)
@@ -294,6 +431,14 @@ namespace wsc {
             if (state_.file_dialog.has_value() == false || state_.file_dialog->id != result->id)
                 return;
             state_.file_dialog.reset();
+            if (dialog_add_exclusion_)
+            {
+                // 편집 ▸ 예외 폴더 추가…다. 취소하면 아무 일도 없다.
+                dialog_add_exclusion_ = false;
+                if (result->status == luil::file_dialog_status::chosen && result->paths.empty() == false)
+                    finish_add_exclusion(result->paths.front());
+                return;
+            }
             if (dialog_for_exclusion_)
             {
                 // 예외 폴더 고르기다. 작업 영역을 열지 않고, 다음 "작업 영역 열기"의 시작 폴더도 고치지 않는다.
@@ -412,13 +557,198 @@ namespace wsc {
         }
         if (const auto* const select { message.get<select_node_intent>() }; select != nullptr)
         {
-            if (state_.modal == modal_kind::none && state_.result != nullptr && node_exists(*state_.result, select->key))
-                state_.selected = select->key;
+            select_node(select->key);
+            return;
+        }
+        if (const auto* const pick { message.get<table_pick_intent>() }; pick != nullptr)
+        {
+            if (table_ready())
+            {
+                luil::ui_action_context context {};
+                context.control = pick->control;
+                context.shift = pick->shift;
+                set_table_selection(luil::selection_pick(state_.table_selection, *state_.row_items, pick->key, context));
+            }
+            return;
+        }
+        if (const auto* const move { message.get<table_move_intent>() }; move != nullptr)
+        {
+            if (table_ready())
+            {
+                const luil::virtual_list_move_context context { .extend = move->extend, .keep_selection = move->keep_selection };
+                set_table_selection(luil::selection_move(state_.table_selection, *state_.row_items, move->key, context));
+            }
+            return;
+        }
+        if (const auto* const toggle { message.get<table_toggle_select_intent>() }; toggle != nullptr)
+        {
+            if (table_ready())
+                set_table_selection(luil::selection_toggle(state_.table_selection, *state_.row_items, toggle->key));
+            return;
+        }
+        if (const auto* const twice { message.get<table_double_click_intent>() }; twice != nullptr)
+        {
+            double_click_row(twice->key);
+            return;
+        }
+        if (message.get<table_header_check_intent>() != nullptr)
+        {
+            if (table_ready())
+                commit_bulk_check(apply_header_check(state_));
+            return;
+        }
+        if (const auto* const filter { message.get<filter_menu_intent>() }; filter != nullptr)
+        {
+            state_.filter_menu_open = filter->open && state_.stage == app_stage::main && state_.modal == modal_kind::none && state_.rows != nullptr;
+            if (state_.filter_menu_open)
+            {
+                state_.menu.reset();
+                state_.path_menu.reset();
+                state_.column_menu.reset();
+                state_.palette_open = false;
+                state_.menu_bar = {};
+            }
+            return;
+        }
+        if (const auto* const column_menu { message.get<column_menu_intent>() }; column_menu != nullptr)
+        {
+            if (column_menu->open && state_.stage == app_stage::main && state_.modal == modal_kind::none && state_.rows != nullptr)
+            {
+                state_.column_menu = column_menu_state { column_menu->x, column_menu->y };
+                state_.menu.reset();
+                state_.path_menu.reset();
+                state_.filter_menu_open = false;
+                state_.palette_open = false;
+                state_.menu_bar = {};
+            }
+            else
+            {
+                state_.column_menu.reset();
+            }
+            return;
+        }
+        if (const auto* const toggle_column { message.get<toggle_column_intent>() }; toggle_column != nullptr)
+        {
+            toggle_table_column(state_.settings.table_columns, toggle_column->column);
+            state_.table_scroll_x = std::clamp(state_.table_scroll_x, 0.0f, table_scroll_limit(state_, table_panel_width()));
+            persist();
+            return;
+        }
+        if (message.get<reset_column_widths_intent>() != nullptr)
+        {
+            reset_table_column_widths(state_.settings.table_columns);
+            state_.table_scroll_x = std::clamp(state_.table_scroll_x, 0.0f, table_scroll_limit(state_, table_panel_width()));
+            persist();
+            return;
+        }
+        if (const auto* const resize { message.get<column_resize_intent>() }; resize != nullptr)
+        {
+            // 끄는 동안은 화면만 따라간다. 저장은 끌기가 끝날 때 한 번이다.
+            resize_table_column(state_.settings.table_columns, resize->column, resize->delta);
+            return;
+        }
+        if (message.get<column_resize_finished_intent>() != nullptr)
+        {
+            persist();
+            return;
+        }
+        if (const auto* const scroll { message.get<table_scroll_x_intent>() }; scroll != nullptr)
+        {
+            state_.table_scroll_x = std::clamp(state_.table_scroll_x + scroll->delta, 0.0f, table_scroll_limit(state_, table_panel_width()));
+            return;
+        }
+        if (const auto* const scroll_to { message.get<table_scroll_x_to_intent>() }; scroll_to != nullptr)
+        {
+            state_.table_scroll_x = std::clamp(scroll_to->offset, 0.0f, table_scroll_limit(state_, table_panel_width()));
+            return;
+        }
+        if (const auto* const pick { message.get<select_workspace_intent>() }; pick != nullptr)
+        {
+            select_workspace(pick->key);
+            return;
+        }
+        if (const auto* const zoom { message.get<zoom_workspace_intent>() }; zoom != nullptr)
+        {
+            if (state_.modal != modal_kind::none || find_workspace(state_, zoom->key) == nullptr)
+                return;
+            select_workspace(zoom->key);
+            set_zoom(zoom->key);
+            return;
+        }
+        if (const auto* const menu { message.get<sidebar_sort_menu_intent>() }; menu != nullptr)
+        {
+            state_.sidebar_sort_open = menu->open && sidebar_shown(state_) && state_.modal == modal_kind::none;
+            if (state_.sidebar_sort_open)
+                state_.path_menu.reset();
+            return;
+        }
+        if (const auto* const sort { message.get<sidebar_sort_intent>() }; sort != nullptr)
+        {
+            state_.sidebar_order = sort->order;
+            state_.sidebar_sort_open = false;
+            return;
+        }
+        if (message.get<toggle_outside_emphasis_intent>() != nullptr)
+        {
+            if (state_.overview != nullptr && state_.overview->outside_keys.empty() == false)
+                state_.outside_emphasis = state_.outside_emphasis == false;
+            return;
+        }
+        if (const auto* const resize { message.get<sidebar_resize_intent>() }; resize != nullptr)
+        {
+            // 끄는 동안은 화면만 따라간다. 저장은 끌기가 끝날 때 한 번이다.
+            state_.settings.sidebar_width = clamp_sidebar_width(clamp_sidebar_width(state_.settings.sidebar_width) + resize->delta);
+            return;
+        }
+        if (message.get<sidebar_resize_finished_intent>() != nullptr)
+        {
+            persist();
+            return;
+        }
+        if (const auto* const scroll { message.get<sidebar_scroll_intent>() }; scroll != nullptr)
+        {
+            state_.sidebar_scroll = std::max(0.0f, state_.sidebar_scroll + scroll->delta);
+            return;
+        }
+        if (const auto* const scroll_to { message.get<sidebar_scroll_to_intent>() }; scroll_to != nullptr)
+        {
+            state_.sidebar_scroll = std::max(0.0f, scroll_to->offset);
+            return;
+        }
+        if (const auto* const group { message.get<group_check_intent>() }; group != nullptr)
+        {
+            check_group(group->workspace);
+            return;
+        }
+        if (const auto* const expand { message.get<group_expand_intent>() }; expand != nullptr)
+        {
+            if (expand->expanded)
+                state_.collapsed_groups.erase(expand->workspace);
+            else
+                state_.collapsed_groups.insert(expand->workspace);
+            refresh_visible_rows();
+            return;
+        }
+        if (const auto* const action { message.get<notice_action_intent>() }; action != nullptr)
+        {
+            run_notice_action(action->key);
+            return;
+        }
+        if (const auto* const pane { message.get<focus_pane_intent>() }; pane != nullptr)
+        {
+            if (state_.modal != modal_kind::none || pane->target.empty())
+                return;
+            state_.focus_target = pane->target;
+            ++state_.focus_revision;
             return;
         }
         if (const auto* const toggle { message.get<toggle_check_intent>() }; toggle != nullptr)
         {
-            toggle_check(toggle->key);
+            // 고른 여러 행 가운데 하나의 상자를 누르면 고른 행 모두에 그 상자의 새 값을 준다(design.md 체크 상자).
+            if (multi_selected(state_) && luil::selection_contains(state_.table_selection, toggle->key))
+                check_selection(state_.checked.contains(toggle->key) == false);
+            else
+                toggle_check(toggle->key);
             return;
         }
         if (const auto* const navigate { message.get<navigate_intent>() }; navigate != nullptr)
@@ -430,6 +760,33 @@ namespace wsc {
         if (message.get<navigate_up_intent>() != nullptr)
         {
             run_command(command_ids::up, false);
+            return;
+        }
+        if (const auto* const path_menu { message.get<path_menu_intent>() }; path_menu != nullptr)
+        {
+            open_path_menu(path_menu->menu);
+            return;
+        }
+        if (message.get<close_path_menu_intent>() != nullptr)
+        {
+            state_.path_menu.reset();
+            return;
+        }
+        if (const auto* const picked { message.get<path_menu_select_intent>() }; picked != nullptr)
+        {
+            select_path_menu(*picked);
+            return;
+        }
+        if (const auto* const tile { message.get<tile_check_intent>() }; tile != nullptr)
+        {
+            // 선택은 그대로 두고 그 칸 하나의 체크만 뒤집는다. 의심 행 규칙은 한 행 체크(`toggle_check`)와 같다.
+            if (state_.stage == app_stage::main)
+                toggle_check(tile->key);
+            return;
+        }
+        if (const auto* const wheel { message.get<treemap_wheel_intent>() }; wheel != nullptr)
+        {
+            wheel_treemap(wheel->owner, wheel->up);
             return;
         }
         if (const auto* const zoom { message.get<zoom_into_intent>() }; zoom != nullptr)
@@ -450,8 +807,19 @@ namespace wsc {
             if (state_.stage != app_stage::main || state_.modal != modal_kind::none || state_.result == nullptr || node_exists(*state_.result, open_menu->key) == false)
                 return;
             // 우클릭한 것을 먼저 고른다. 메뉴의 명령은 모두 "선택한 항목"에 대해 하므로, 메뉴가 가리키는 것이 곧 선택이다.
-            state_.selected = open_menu->key;
-            state_.menu = node_menu_state { open_menu->key, open_menu->x, open_menu->y };
+            //  - 표에서 고른 여러 행 가운데 하나를 우클릭하면 선택을 둔 채 여러 행 메뉴를 연다. 고르지 않은 행이면 그 행만 고른다.
+            const bool keep { open_menu->row.empty() == false && multi_selected(state_) && luil::selection_contains(state_.table_selection, open_menu->row) };
+            if (keep == false)
+            {
+                if (open_menu->row.empty() == false && table_ready())
+                    set_table_selection(luil::item_selection { .anchor = open_menu->row, .cursor = open_menu->row, .keys = { open_menu->row } });
+                else
+                    state_.selected = open_menu->key;
+            }
+            state_.filter_menu_open = false;
+            state_.column_menu.reset();
+            state_.menu = node_menu_state { keep ? state_.selected : open_menu->key, open_menu->x, open_menu->y };
+            state_.path_menu.reset();
             state_.menu_bar = {};
             state_.palette_open = false;
             return;
@@ -465,12 +833,13 @@ namespace wsc {
         {
             const float scale { metrics_.scale > 0.0f ? metrics_.scale : 1.0f };
             // 끄는 동안은 화면만 따라간다. 저장은 끌기가 끝날 때 한 번이다(`panel_resize_finished_intent`).
-            state_.settings.panel_width = clamp_panel_width(state_.settings.panel_width + resize->delta, metrics_.width / scale);
+            state_.settings.panel_width = clamp_panel_width(state_.settings.panel_width + resize->delta, metrics_.width / scale - sidebar_width(state_));
+            panel_moved_ += std::fabs(resize->delta);
             return;
         }
         if (message.get<panel_resize_finished_intent>() != nullptr)
         {
-            persist();
+            finish_panel_resize();
             return;
         }
         if (const auto* const scroll { message.get<table_scroll_intent>() }; scroll != nullptr)
@@ -1016,8 +1385,7 @@ namespace wsc {
         }
         if (id == ids::add_exclusion)
         {
-            open_rules(rules_tab::exclusions, {});
-            add_rules_item(rules_tab::exclusions);
+            add_exclusion_by_folder();
             return;
         }
         if (id == ids::settings)
@@ -1038,18 +1406,36 @@ namespace wsc {
         }
         if (id == ids::check_selected)
         {
-            toggle_check(state_.selected);
+            // 여러 행이면 고른 행 모두에 같은 값이다. 아직 체크할 수 있는 행이 남았으면 체크, 다 체크돼 있으면 해제다.
+            if (multi_selected(state_))
+                check_selection((state_.selection_summary.open == 0 && state_.selection_summary.checked > 0) == false);
+            else
+                toggle_check(state_.selected);
+            return;
+        }
+        if (id == ids::check_selection || id == ids::uncheck_selection)
+        {
+            check_selection(id == ids::check_selection);
+            return;
+        }
+        if (id == ids::select_all)
+        {
+            if (table_ready() == false)
+                return;
+            // 묶음 행은 산출물이 아니라 고르지 않는다(묶음 체크 상자가 그 몫이다).
+            luil::item_selection all { luil::selection_select_all(state_.table_selection, *state_.row_items) };
+            std::erase_if(all.keys, [](const std::u8string& key) { return group_of_row_key(key).has_value(); });
+            if (all.keys.empty() == false && (all.cursor.empty() || luil::selection_contains(all, all.cursor) == false))
+                all.cursor = all.keys.front();
+            if (all.anchor.empty())
+                all.anchor = all.cursor;
+            set_table_selection(std::move(all));
             return;
         }
         if (id == ids::check_all || id == ids::invert_checks)
         {
             // 보이는 행에만 하고, 수동 파일 의심 행은 새로 체크하지 않는다(apply_bulk_check).
-            const std::set<std::u8string> before { state_.checked };
-            const std::set<std::u8string> before_manual { state_.manual_checks };
-            bulk_check_result bulk { apply_bulk_check(state_, id == ids::check_all ? bulk_check_kind::check_all : bulk_check_kind::invert) };
-            set_checks(std::move(bulk.checked), bulk.touched);
-            notify_bulk_check(before, before_manual);
-            notify_held_back(bulk.held_back);
+            commit_bulk_check(apply_bulk_check(state_, id == ids::check_all ? bulk_check_kind::check_all : bulk_check_kind::invert));
             return;
         }
         if (id == ids::uncheck_all)
@@ -1176,6 +1562,14 @@ namespace wsc {
         if (id == ids::panel)
         {
             state_.settings.panel_visible = state_.settings.panel_visible == false;
+            persist();
+            return;
+        }
+        if (id == ids::sidebar)
+        {
+            // 켜짐은 위에서 evaluate_command가 봤다(폴더 열기 화면에서만). 바뀔 때 저장해 다음 실행에 되살린다.
+            state_.settings.sidebar_visible = state_.settings.sidebar_visible == false;
+            state_.sidebar_sort_open = false;
             persist();
             return;
         }
@@ -1333,6 +1727,12 @@ namespace wsc {
             state_.checked.clear();
             state_.manual_checks.clear();
             state_.selected.clear();
+            state_.table_selection = {};
+            state_.selection_summary = {};
+            state_.table_check = luil::check_state::unchecked;
+            state_.table_scroll_x = 0.0f;
+            state_.filter_menu_open = false;
+            state_.column_menu.reset();
             state_.zoom.clear();
             state_.zoom_back.clear();
             state_.zoom_forward.clear();
@@ -1345,6 +1745,12 @@ namespace wsc {
             state_.menu.reset();
             state_.tooltip_tile.clear();
             state_.last_scan_time.reset();
+            state_.overview.reset();
+            state_.workspace_filter.clear();
+            state_.outside_emphasis = false;
+            state_.sidebar_scroll = 0.0f;
+            state_.collapsed_groups.clear();
+            state_.sidebar_sort_open = false;
             treemap_.clear();
             carry_ = check_carry::defaults;
             // 앞 작업 영역의 체크를 든 되돌리기가 이곳 행에 체크를 되살리지 않게 한다.
@@ -1382,6 +1788,9 @@ namespace wsc {
             , .rule_undos = std::move(state_.rule_undos)
             , .recents_undos = std::move(state_.recents_undos)
             , .judgment_undos = std::move(state_.judgment_undos)
+            // 사이드바의 정렬·찾기 글은 실행하는 동안 기억한다(design.md "여러 작업 영역 메인").
+            , .sidebar_order = state_.sidebar_order
+            , .sidebar_search = std::move(state_.sidebar_search)
         };
         treemap_.clear();
         carry_ = check_carry::defaults;
@@ -1548,9 +1957,12 @@ namespace wsc {
         if (state_.selected.empty() && state_.mode == open_mode::workspace)
             state_.selected = rows->empty() ? std::u8string {} : rows->front().key;
 
-        state_.notices = make_notices(*state_.result, *state_.classes);
-        refresh_visible_rows();
+        state_.notices = make_notices(*state_.result, *state_.classes, state_.mode);
+        // 묶음 표·사이드바 거르기는 작업 영역 수치(overview)를 읽는다. 수치를 먼저 센다.
         refresh_totals();
+        if (find_workspace(state_, state_.workspace_filter) == nullptr)
+            state_.workspace_filter.clear();
+        refresh_visible_rows();
         state_.stage = app_stage::main;
         update_progress(std::chrono::steady_clock::now());
         // 시작 화면 최근 목록의 "마지막 크기"와 산출물 막대다. 다시 판정만 해도 산출물 크기가 바뀌므로 매번 맞춘다.
@@ -1874,6 +2286,7 @@ namespace wsc {
         state_.palette_query = {};
         state_.palette_composition.reset();
         state_.menu.reset();
+        state_.path_menu.reset();
         state_.menu_bar = {};
         state_.focus_target = u8"palette";
         ++state_.focus_revision;
@@ -1901,6 +2314,13 @@ namespace wsc {
             luil::apply_text_edit(state_.search, request);
             state_.table_scroll = 0.0f;
             refresh_visible_rows();
+            return;
+        }
+        if (request.target == target_sidebar_search)
+        {
+            // 사이드바 목록만 거른다. 크기 지도와 표는 그대로다.
+            luil::apply_text_edit(state_.sidebar_search, request);
+            state_.sidebar_scroll = 0.0f;
         }
     }
 
@@ -1923,6 +2343,8 @@ namespace wsc {
             slot = &state_.palette_composition;
         else if (event.target == target_search)
             slot = &state_.search_composition;
+        else if (event.target == target_sidebar_search)
+            slot = &state_.sidebar_search_composition;
         if (slot == nullptr)
             return;
         if (event.composing)
@@ -2005,6 +2427,23 @@ namespace wsc {
 
     void cleaner_driver::copy_selected_path()
     {
+        if (multi_selected(state_))
+        {
+            // 여러 행은 표 순서대로 한 줄에 하나씩 잇는다(design.md 경로 복사).
+            const std::vector<const artifact_row*> rows { selected_artifact_rows(state_) };
+            std::u8string text {};
+            for (const artifact_row* row : rows)
+            {
+                if (text.empty() == false)
+                    text += u8"\r\n";
+                text += absolute_path(row->key);
+            }
+            if (options_.shell.copy(text))
+                push_toast(u8"경로 " + format_count(rows.size()) + u8"개를 복사했습니다", luil::ui_severity::success);
+            else
+                push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+            return;
+        }
         if (options_.shell.copy(absolute_path(state_.selected)))
             push_toast(u8"경로를 복사했습니다", luil::ui_severity::success);
         else
@@ -2015,6 +2454,157 @@ namespace wsc {
     {
         if (options_.shell.reveal(absolute_path(state_.selected)) == false)
             push_toast(u8"탐색기에서 보지 못했습니다", luil::ui_severity::error);
+    }
+
+    void cleaner_driver::open_path_menu(path_menu_state menu)
+    {
+        if (state_.stage != app_stage::main || state_.modal != modal_kind::none || state_.result == nullptr)
+            return;
+        // 조각이 가리키는 폴더가 지금 판에 없으면 열지 않는다(막대는 확대 자리에서 나오므로 보통은 있다).
+        if (menu.kind != path_menu_kind::collapsed && node_exists(*state_.result, menu.key) == false)
+            return;
+        if (menu.kind == path_menu_kind::collapsed && menu.keys.empty())
+            return;
+        // 한 번에 메뉴 하나다.
+        state_.menu.reset();
+        state_.filter_menu_open = false;
+        state_.column_menu.reset();
+        state_.sidebar_sort_open = false;
+        state_.palette_open = false;
+        state_.menu_bar = {};
+        state_.menu_bar_submenu.clear();
+        state_.path_menu = std::move(menu);
+    }
+
+    void cleaner_driver::select_path_menu(const path_menu_select_intent& selected)
+    {
+        state_.path_menu.reset();
+        if (state_.stage != app_stage::main || state_.modal != modal_kind::none || state_.result == nullptr)
+            return;
+        switch (selected.kind)
+        {
+        case path_menu_kind::children:
+            // "N개 더…"는 그 폴더로 들어가 크기 지도에서 모두 보게 한다. 하위 폴더는 그 폴더로 확대한다(파일·빈 폴더는 zoom_into가 거른다).
+            if (selected.item == path_menu_more_key)
+            {
+                if (node_exists(*state_.result, selected.key))
+                    set_zoom(selected.key);
+                return;
+            }
+            zoom_into(selected.item);
+            return;
+        case path_menu_kind::collapsed:
+            if (node_exists(*state_.result, selected.item))
+                set_zoom(selected.item);
+            return;
+        case path_menu_kind::segment:
+            if (node_exists(*state_.result, selected.key) == false)
+                return;
+            if (selected.item == path_menu_copy_key)
+            {
+                if (options_.shell.copy(absolute_path(selected.key)))
+                    push_toast(u8"경로를 복사했습니다", luil::ui_severity::success);
+                else
+                    push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+            }
+            else if (selected.item == path_menu_reveal_key)
+            {
+                if (options_.shell.reveal(absolute_path(selected.key)) == false)
+                    push_toast(u8"탐색기에서 보지 못했습니다", luil::ui_severity::error);
+            }
+            return;
+        }
+    }
+
+    void cleaner_driver::wheel_treemap(const std::u8string& owner, const bool up)
+    {
+        if (state_.stage != app_stage::main || state_.modal != modal_kind::none || state_.result == nullptr)
+            return;
+        if (up == false)
+        {
+            // 아래로 굴리면 위로 한 단계다. 맨 위면 아무 일도 없다.
+            if (state_.zoom.empty() == false)
+                set_zoom(parent_key(state_.zoom));
+            return;
+        }
+        // 위로 굴리면 포인터 아래 칸까지 가는 길에서 지금 확대 자리 바로 아래의 폴더로 한 단계 들어간다.
+        // "+N" 칸(owner = 부모 키 + `|+`)은 그 부모 쪽이다. 칸 사이 틈이면 owner가 비어 있어 아무 일도 없다.
+        std::u8string key { owner };
+        if (key.ends_with(u8"|+"))
+            key.resize(key.size() - 2);
+        if (key.empty())
+            return;
+        const std::u8string& zoom { state_.zoom };
+        std::size_t start { 0 };
+        if (zoom.empty() == false)
+        {
+            if (key.size() <= zoom.size() || key.starts_with(zoom) == false || key[zoom.size()] != u8'\\')
+                return;
+            start = zoom.size() + 1;
+        }
+        const std::size_t end { key.find(u8'\\', start) };
+        const std::u8string next { end == std::u8string::npos ? key : key.substr(0, end) };
+        const node_index node { find_node_by_relative_path(*state_.result, next) };
+        if (node == no_node)
+            return;
+        // 파일·빈 폴더·재분석 지점은 들어갈 것이 없다. 휠은 확대만 하므로 부모로 가지 않고 그대로 둔다.
+        const scan_node& item { state_.result->nodes[node] };
+        if (item.is_directory() == false || item.has(node_flag::reparse_point) || item.child_count == 0)
+            return;
+        set_zoom(next);
+    }
+
+    void cleaner_driver::finish_panel_resize()
+    {
+        const auto now { std::chrono::steady_clock::now() };
+        const bool clicked { panel_moved_ < panel_click_slop };
+        panel_moved_ = 0.0f;
+        if (clicked && last_panel_click_.has_value() && now - *last_panel_click_ <= panel_double_click_time)
+        {
+            // 두 번 눌렀다: 처음 폭(420)으로 돌린다. 창이 좁으면 그 폭에 맞춰 다듬는다.
+            const float scale { metrics_.scale > 0.0f ? metrics_.scale : 1.0f };
+            const float window { metrics_.width > 0.0f ? metrics_.width / scale : 1280.0f };
+            state_.settings.panel_width = clamp_panel_width(default_panel_width, window - sidebar_width(state_));
+            last_panel_click_.reset();
+        }
+        else
+        {
+            last_panel_click_ = clicked ? std::optional { now } : std::nullopt;
+        }
+        persist();
+    }
+
+    void cleaner_driver::refresh_zoom_info()
+    {
+        if (state_.result == nullptr || state_.result->nodes.empty())
+        {
+            state_.zoom_info = {};
+            zoom_info_result_.reset();
+            zoom_info_key_.clear();
+            return;
+        }
+        if (zoom_info_result_ == state_.result && zoom_info_key_ == state_.zoom && zoom_info_basis_ == state_.settings.basis)
+            return;
+        zoom_info_result_ = state_.result;
+        zoom_info_key_ = state_.zoom;
+        zoom_info_basis_ = state_.settings.basis;
+        const treemap_measure measure { state_.settings.basis == size_basis::logical ? treemap_measure::logical : treemap_measure::allocated };
+        const scan_result& result { *state_.result };
+        const node_index node { state_.zoom.empty() ? 0 : find_node_by_relative_path(result, state_.zoom) };
+        zoom_figures figures {};
+        figures.total_bytes = treemap_bytes(result.root(), measure);
+        if (node != no_node)
+        {
+            const scan_node& item { result.nodes[node] };
+            figures.bytes = treemap_bytes(item, measure);
+            // 꺾쇠 메뉴가 늘어놓을 폴더(재분석 지점이 아닌 폴더)가 하나라도 있는가. 찾으면 멈춘다.
+            for (std::uint32_t position = 0; item.directory_count > 0 && position < item.child_count && figures.has_folders == false; ++position)
+            {
+                const scan_node& child { result.nodes[result.child(item, position)] };
+                figures.has_folders = child.is_directory() && child.has(node_flag::reparse_point) == false;
+            }
+        }
+        state_.zoom_info = figures;
     }
 
     void cleaner_driver::persist()
@@ -2082,18 +2672,263 @@ namespace wsc {
 
     void cleaner_driver::refresh_totals()
     {
+        ensure_row_index();
         if (state_.result == nullptr || state_.classes == nullptr || state_.rows == nullptr)
         {
             state_.totals = {};
+            state_.overview.reset();
+            refresh_table_summary();
             return;
         }
         state_.totals = compute_totals(*state_.result, *state_.classes, *state_.rows, state_.checked, state_.settings.basis);
+        // 폴더 열기면 작업 영역별 수치도 같은 때 센다(사이드바·작업 영역 칸·카드·요약 막대). frame마다 세지 않는다.
+        if (state_.mode == open_mode::folder_of_workspaces)
+            state_.overview = build_workspace_overview(*state_.result, *state_.classes, *state_.rows, state_.checked, state_.settings.basis);
+        else
+            state_.overview.reset();
+        refresh_table_summary();
+    }
+
+    void cleaner_driver::ensure_row_index()
+    {
+        if (state_.rows == nullptr)
+        {
+            state_.row_index.reset();
+            return;
+        }
+        if (state_.row_index == nullptr || state_.row_index->rows != state_.rows)
+            state_.row_index = make_row_index(state_.rows);
+    }
+
+    void cleaner_driver::refresh_table_summary()
+    {
+        state_.selection_summary = summarize_selection(state_);
+        state_.table_check = visible_check_state(state_);
+    }
+
+    bool cleaner_driver::table_ready() const noexcept
+    {
+        return state_.stage == app_stage::main
+            && state_.modal == modal_kind::none
+            && state_.result != nullptr
+            && state_.rows != nullptr
+            && state_.row_items != nullptr;
+    }
+
+    void cleaner_driver::set_table_selection(luil::item_selection selection)
+    {
+        // 여럿을 고를 때 묶음 행은 뺀다. 묶음 행은 산출물이 아니고 그 체크는 묶음 체크 상자의 몫이다.
+        if (selection.keys.size() > 1)
+            std::erase_if(selection.keys, [](const std::u8string& key) { return group_of_row_key(key).has_value(); });
+        state_.table_selection = std::move(selection);
+        table_selecting_ = true;
+        const luil::item_selection& chosen { state_.table_selection };
+        if (chosen.keys.empty() == false)
+        {
+            const std::u8string primary { luil::selection_contains(chosen, chosen.cursor) ? chosen.cursor : chosen.keys.front() };
+            select_node(primary);
+        }
+        refresh_table_summary();
+    }
+
+    void cleaner_driver::sync_table_to_selected()
+    {
+        std::u8string key {};
+        if (state_.selected.empty() == false && state_.rows != nullptr)
+        {
+            if (find_row(state_, state_.selected) != nullptr)
+                key = state_.selected;
+            else if (workspace_groups_active(state_) && current_workspace(state_).empty() && find_workspace(state_, state_.selected) != nullptr)
+                key = group_row_key(state_.selected);
+        }
+        if (key.empty())
+            state_.table_selection = {};
+        else
+            state_.table_selection = luil::item_selection { .anchor = key, .cursor = key, .keys = { key } };
+        refresh_table_summary();
+    }
+
+    void cleaner_driver::commit_bulk_check(bulk_check_result bulk)
+    {
+        const std::set<std::u8string> before { state_.checked };
+        const std::set<std::u8string> before_manual { state_.manual_checks };
+        const std::size_t held_back { bulk.held_back };
+        set_checks(std::move(bulk.checked), bulk.touched);
+        notify_bulk_check(before, before_manual);
+        notify_held_back(held_back);
+    }
+
+    void cleaner_driver::check_selection(const bool check)
+    {
+        if (table_ready() == false || state_.selection_summary.rows == 0)
+            return;
+        commit_bulk_check(apply_selection_check(state_, check));
+    }
+
+    void cleaner_driver::double_click_row(const std::u8string& key)
+    {
+        if (table_ready() == false)
+            return;
+        // 묶음 행은 그 작업 영역으로 확대한다(사이드바에서 고른 것과 같다).
+        if (const std::optional<std::u8string> workspace { group_of_row_key(key) }; workspace.has_value())
+        {
+            if (find_workspace(state_, *workspace) == nullptr)
+                return;
+            select_workspace(*workspace);
+            set_zoom(*workspace);
+            return;
+        }
+        if (node_exists(*state_.result, key) == false)
+            return;
+        // 그 항목의 부모 폴더로 확대하고 그 칸을 고른다. 항목 자신으로 들어가면 고른 칸이 지도 전체가 되어 어디 있는지 보이지 않는다.
+        set_table_selection(luil::item_selection { .anchor = key, .cursor = key, .keys = { key } });
+        set_zoom(parent_key(key));
+    }
+
+    float cleaner_driver::table_panel_width() const
+    {
+        const float scale { metrics_.scale > 0.0f ? metrics_.scale : 1.0f };
+        return clamp_panel_width(state_.settings.panel_width, metrics_.width / scale - sidebar_width(state_));
+    }
+
+    void cleaner_driver::add_exclusion_by_folder()
+    {
+        if (state_.workspace_path.empty() || state_.file_dialog.has_value() || state_.stage != app_stage::main)
+            return;
+        if (state_.modal != modal_kind::none && state_.modal != modal_kind::rules)
+            return;
+        state_.menu.reset();
+        state_.palette_open = false;
+        state_.filter_menu_open = false;
+        state_.column_menu.reset();
+        dialog_add_exclusion_ = true;
+        // 범위 작업 영역(사이드바에서 고른 것, 아니면 고른 항목이 든 곳)에서 연다. 없으면 연 폴더다.
+        std::u8string start { scope_workspace() };
+        if (start.empty())
+            start = state_.workspace_path;
+        state_.file_dialog = luil::file_dialog_request {
+            .id = ++dialog_revision_
+            , .kind = luil::file_dialog_kind::folder
+            , .title = u8"예외로 둘 폴더 고르기"
+            , .initial_folder = start
+        };
+    }
+
+    void cleaner_driver::finish_add_exclusion(const std::u8string_view chosen)
+    {
+        if (state_.stage != app_stage::main || (state_.modal != modal_kind::none && state_.modal != modal_kind::rules))
+            return;
+        const relative_pick pick { pick_relative_path(chosen, state_.workspace_path, state_.mode, state_.result.get(), state_.classes.get()) };
+        bool inside { pick.ok };
+        // 폴더 열기에서는 찾은 작업 영역 안이어야 한다. 어느 작업 영역에도 들지 않은 곳과 작업 영역 루트 자신은 판정하지 않으니
+        // 예외를 두어도 지킬 것이 없다.
+        if (inside && state_.mode == open_mode::folder_of_workspaces)
+        {
+            const relative_pick from_root { pick_relative_path(chosen, state_.workspace_path, open_mode::workspace, nullptr, nullptr) };
+            inside = from_root.ok
+                && containing_workspace(state_, from_root.pattern) != nullptr
+                && find_workspace(state_, from_root.pattern) == nullptr;
+        }
+        if (inside == false)
+        {
+            push_toast(u8"작업 영역 안의 폴더만 예외로 둘 수 있습니다", luil::ui_severity::warning);
+            return;
+        }
+        open_rules(rules_tab::exclusions, {});
+        if (state_.modal != modal_kind::rules || state_.rules.has_value() == false)
+            return;
+        user_exclusion exclusion {};
+        exclusion.kind = user_match_kind::relative_path;
+        exclusion.pattern = pick.pattern;
+        exclusion.workspace = pick.workspace;
+        add_exclusion_from(std::move(exclusion));
+    }
+
+    void cleaner_driver::select_node(const std::u8string& key)
+    {
+        if (state_.modal != modal_kind::none || state_.result == nullptr)
+            return;
+        // 묶음 표의 묶음 행이다. 그 작업 영역 루트를 고른다(상세 카드는 작업 영역 요약). 표는 묶음 그대로 둔다.
+        if (const std::optional<std::u8string> group { group_of_row_key(key) }; group.has_value())
+        {
+            if (find_workspace(state_, *group) != nullptr)
+                state_.selected = *group;
+            return;
+        }
+        if (node_exists(*state_.result, key) == false)
+            return;
+        // 크기 지도의 작업 영역 칸(머리 띠)을 누르면 사이드바에서 고른 것과 같다.
+        if (workspace_groups_active(state_) && find_workspace(state_, key) != nullptr)
+        {
+            select_workspace(key);
+            return;
+        }
+        state_.selected = key;
+        // 사이드바가 작업 영역 하나를 고른 동안 다른 작업 영역 안을 고르면 사이드바도 따라간다. 사이드바가 고른 것과 규칙의
+        // "이 작업 영역"(대상이 속한 작업 영역)이 어긋나지 않게 한다. 작업 영역 밖을 고르면 사이드바는 그대로다.
+        if (state_.workspace_filter.empty() == false)
+        {
+            if (const workspace_summary* const owner { containing_workspace(state_, key) }; owner != nullptr)
+                state_.workspace_filter = owner->key;
+        }
+    }
+
+    void cleaner_driver::select_workspace(const std::u8string& key)
+    {
+        if (state_.modal != modal_kind::none || workspace_groups_active(state_) == false)
+            return;
+        state_.sidebar_sort_open = false;
+        if (key.empty())
+        {
+            // "전체": 거르기·선택·확대를 모두 풀고 맨 위 단계로 간다.
+            state_.workspace_filter.clear();
+            state_.selected.clear();
+            set_zoom({});
+            return;
+        }
+        if (find_workspace(state_, key) == nullptr)
+            return;
+        state_.workspace_filter = key;
+        state_.selected = key;
+        // 다른 작업 영역 안으로 확대해 있었으면 맨 위로 나온다. 확대가 앞서 사이드바가 고른 것과 어긋나 보이지 않게 한다.
+        const workspace_summary* const zoomed { containing_workspace(state_, state_.zoom) };
+        if (zoomed != nullptr && zoomed->key != key)
+            set_zoom({});
+    }
+
+    void cleaner_driver::check_group(const std::u8string& workspace)
+    {
+        if (state_.modal != modal_kind::none || state_.rows == nullptr || find_workspace(state_, workspace) == nullptr)
+            return;
+        // 묶음 체크 상자도 묶음 체크다: 보이는 행에만 하고, 의심 행은 새로 체크하지 않으며, 알림과 [되돌리기]를 단다.
+        commit_bulk_check(apply_group_check(state_, workspace));
+    }
+
+    void cleaner_driver::run_notice_action(const std::u8string_view key)
+    {
+        const auto found { std::ranges::find_if(state_.notices, [key](const workspace_notice& notice) { return notice.key == key; }) };
+        if (found == state_.notices.end() || state_.modal != modal_kind::none)
+            return;
+        if (found->action == notice_action::open_as_workspace)
+        {
+            const std::u8string path { state_.workspace_path };
+            open_workspace(path, open_mode::workspace);
+        }
     }
 
     void cleaner_driver::refresh_visible_rows()
     {
+        ensure_row_index();
+        const std::shared_ptr<const std::vector<luil::virtual_list_item>> previous { state_.row_items };
         state_.row_items = std::make_shared<const std::vector<luil::virtual_list_item>>(build_visible_items(state_));
+        // 거르기·정렬·다시 판정으로 행이 바뀌면 고른 것을 새 행에 맞춘다(사라진 행은 빠지고 순서는 새 표의 것이다).
+        if (state_.table_selection.keys.empty() == false || state_.table_selection.cursor.empty() == false)
+        {
+            const std::span<const luil::virtual_list_item> before { previous != nullptr ? std::span<const luil::virtual_list_item> { *previous } : std::span<const luil::virtual_list_item> {} };
+            state_.table_selection = luil::selection_reconcile(std::move(state_.table_selection), before, *state_.row_items);
+        }
         state_.visible_candidates = 0;
+        state_.largest_row_bytes = 0;
         if (state_.rows != nullptr)
         {
             std::unordered_set<std::u8string_view> shown {};
@@ -2102,12 +2937,15 @@ namespace wsc {
                 shown.insert(item.key);
             for (const artifact_row& row : *state_.rows)
             {
+                // 막대 기준은 지금까지처럼 모든 행의 가장 큰 크기다(거르기에 따라 막대 길이가 바뀌지 않게).
+                state_.largest_row_bytes = std::max(state_.largest_row_bytes, row.bytes);
                 if (row.checkable && shown.contains(row.key))
                     ++state_.visible_candidates;
             }
         }
         const float limit { static_cast<float>(state_.row_items->size()) * table_row_height };
         state_.table_scroll = std::clamp(state_.table_scroll, 0.0f, limit);
+        refresh_table_summary();
     }
 
     void cleaner_driver::rebuild_rows()
@@ -2115,8 +2953,8 @@ namespace wsc {
         if (state_.result == nullptr || state_.classes == nullptr)
             return;
         state_.rows = std::make_shared<const std::vector<artifact_row>>(build_artifact_rows(*state_.result, *state_.classes, state_.settings.basis));
-        refresh_visible_rows();
         refresh_totals();
+        refresh_visible_rows();
     }
 
     void cleaner_driver::update_progress(const std::chrono::steady_clock::time_point now)
@@ -2141,6 +2979,11 @@ namespace wsc {
         const float scale { metrics_.scale > 0.0f ? metrics_.scale : 1.0f };
         const float width { metrics_.width > 0.0f ? metrics_.width : 1280.0f * scale };
         const float height { metrics_.height > 0.0f ? metrics_.height : 800.0f * scale };
+        // 표 칸이 읽는 체크 사본이다. 체크가 바뀐 frame에서만 새로 뜬다(비교는 할당 없이 끝난다).
+        if (state_.checked_view == nullptr || *state_.checked_view != state_.checked)
+            state_.checked_view = std::make_shared<const std::set<std::u8string>>(state_.checked);
+        // 확대 요약·꺾쇠가 읽는 확대 자리 수치다. 확대·판·크기 기준이 같으면 다시 세지 않는다.
+        refresh_zoom_info();
 
         auto root { std::make_unique<luil::root_element>() };
         root->arrange({ { 0.0f, 0.0f, width, height }, scale });
@@ -2255,6 +3098,14 @@ namespace wsc {
         }
         if (std::optional<luil::ui_popup> menu { build_node_menu(state_, scale) }; menu.has_value())
             frame->popups.push_back(std::move(*menu));
+        if (std::optional<luil::ui_popup> path { build_path_menu(state_, *frame->tree, scale) }; path.has_value())
+            frame->popups.push_back(std::move(*path));
+        if (std::optional<luil::ui_popup> sort { build_sidebar_sort_menu(state_, *frame->tree, scale) }; sort.has_value())
+            frame->popups.push_back(std::move(*sort));
+        if (std::optional<luil::ui_popup> filter { build_filter_menu(state_, *frame->tree, scale) }; filter.has_value())
+            frame->popups.push_back(std::move(*filter));
+        if (std::optional<luil::ui_popup> columns { build_column_menu(state_, scale) }; columns.has_value())
+            frame->popups.push_back(std::move(*columns));
         if (std::optional<luil::ui_popup> palette { build_command_palette(state_, width / scale, top / scale, scale) }; palette.has_value())
             frame->popups.push_back(std::move(*palette));
         if (state_.focus_revision > 0)
@@ -2271,6 +3122,8 @@ namespace wsc {
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_note, std::u8string { quick_note_owner } } };
             else if (state_.focus_target == u8"quick-pattern" && state_.quick.has_value())
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_pattern, std::u8string { quick_pattern_owner } } };
+            else if (const std::optional<luil::ui_element_id> pane { pane_focus_id(state_.focus_target) }; pane.has_value() && state_.modal == modal_kind::none)
+                frame->focus = luil::focus_request { .id = state_.focus_revision, .target = *pane };
         }
         return frame;
     }
@@ -2691,6 +3544,7 @@ namespace wsc {
         };
         if (inside_zoom == false)
             set_zoom({});
+        // 표 선택도 이 하나로 접힌다(handle 끝의 sync_table_to_selected).
         state_.selected = key;
     }
 
@@ -3701,6 +4555,8 @@ namespace wsc {
             return target_quick_pattern;
         if (kind == kind_quick_note)
             return target_quick_note;
+        if (kind == kind_sidebar_search)
+            return target_sidebar_search;
         if (kind == luil::ui_element_kind::command_palette_search)
             return target_palette;
         return std::nullopt;
@@ -3728,6 +4584,23 @@ namespace wsc {
 
     std::vector<luil::input_action> cleaner_policy::on_wheel(const luil::ui_tree& tree, const luil::mouse_wheel_event& event, const float scroll_delta)
     {
+        // 크기 지도 위의 세로 휠은 흘리지 않고 확대 단계를 옮긴다(design.md 마우스 "크기 지도 휠"). 위로 굴리면 포인터 아래 칸 쪽으로
+        // 한 단계, 아래로 굴리면 위로 한 단계다. 한 칸(120)이 찰 때 한 단계이고, 한 번에 여러 칸이 와도 한 단계만 간다.
+        //  - 포인터 아래 칸은 luil의 칸 단위 휠(`scroll_source::step`)이 알려 주지 않으므로 여기서 hit test로 찾는다.
+        //  - Ctrl·Shift 휠과 가로 휠은 받지 않는다(확대 보기·가로 흘림의 몫이다).
+        const luil::ui_element* const hit { event.horizontal || event.control || event.shift ? nullptr : tree.hit_test(event.x, event.y) };
+        if (hit != nullptr && (hit->id().kind == kind_tile || hit->id().kind == kind_treemap))
+        {
+            if (wheel_pending_ != 0.0f && (wheel_pending_ < 0.0f) != (event.delta < 0.0f))
+                wheel_pending_ = 0.0f;
+            wheel_pending_ += event.delta;
+            if (std::fabs(wheel_pending_) < wheel_notch)
+                return {};
+            const bool up { wheel_pending_ > 0.0f };
+            wheel_pending_ = 0.0f;
+            return { luil::make_app_action(treemap_wheel_intent { hit->id().kind == kind_tile ? hit->id().owner : std::u8string {}, up }) };
+        }
+        wheel_pending_ = 0.0f;
         return luil::route_wheel(tree, event, scroll_delta);
     }
 
@@ -3736,8 +4609,21 @@ namespace wsc {
         return luil::route_reveal(tree, focused);
     }
 
-    std::vector<luil::input_action> cleaner_policy::on_key(const luil::ui_tree*, const luil::key_pressed_event& event, const luil::interaction_snapshot& snapshot)
+    std::vector<luil::input_action> cleaner_policy::on_key(const luil::ui_tree* tree, const luil::key_pressed_event& event, const luil::interaction_snapshot& snapshot)
     {
+        // F6·Shift+F6은 영역을 돈다: 사이드바 → 크기 지도 → 상세 카드 → 표 → 요약 막대(design.md 접근성). luil에는 영역 순환이 없어
+        // 앱이 지금 tree에서 초점이 든 영역을 찾고 다음 영역의 초점 자리를 driver에 청한다(focus_pane_intent → frame의 focus 요청).
+        if (event.key == luil::key_code::f6 && event.control == false && event.alt == false && tree != nullptr)
+        {
+            const std::optional<std::u8string> target { next_focus_pane(*tree, snapshot.focused, event.shift) };
+            if (target.has_value())
+                return { luil::make_app_action(focus_pane_intent { *target }) };
+        }
+        // 사이드바 찾기 칸의 Esc는 그 칸을 비운다. 표의 Esc(검색 지우기·강조 풀기)와 갈라 둔다.
+        if (event.key == luil::key_code::escape && snapshot.focused_input.kind == kind_sidebar_search)
+        {
+            return { luil::make_app_action(text_edit_intent { luil::text_edit_request { .target = target_sidebar_search, .command = luil::text::text_edit_command::clear } }) };
+        }
         // 글 칸에 초점이 있으면 수식 키 없는 키(Space·Backspace·Enter·글자)는 칸의 것이다. 칸이 쓰지 않고 흘린 키라도
         // 명령으로 맞추면 검색어를 치다가 체크가 바뀐다. Ctrl·Alt 조합과 기능 키, Esc만 명령으로 간다.
         if (snapshot.focused_input.kind != luil::ui_element_kind::none)

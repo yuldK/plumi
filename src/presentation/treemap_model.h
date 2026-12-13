@@ -11,6 +11,7 @@
 #include "domain/treemap_layout.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -18,6 +19,17 @@
 #include <vector>
 
 namespace wsc {
+    // 폴더 열기(여러 작업 영역)에서 칸이 맡은 자리다.
+    enum class treemap_role : std::uint8_t
+    {
+        // 보통 노드 칸이다(작업 영역 하나로 열었을 때는 모두 이것이다).
+        node,
+        // 작업 영역 루트 칸이다. 채우지 않고 테와 머리 띠(종류 글리프 + 이름 + 크기 · 종류 · 산출물 %)만 그린다.
+        workspace,
+        // 작업 영역 밖의 가장 바깥 칸이다. 점선 테만 그리고 안을 펼치지 않는다.
+        outside,
+    };
+
     struct treemap_cell
     {
         // 논리 픽셀, 트리맵 영역 왼쪽 위 기준이다.
@@ -43,6 +55,9 @@ namespace wsc {
         bool inner { false };
         // 두 번 눌러 들어갈 수 있는 폴더다.
         bool zoomable { false };
+        treemap_role role { treemap_role::node };
+        // 작업 영역 칸의 종류다(머리 띠의 글리프).
+        workspace_kind workspace { workspace_kind::repository };
     };
 
     struct treemap_model
@@ -67,7 +82,37 @@ namespace wsc {
         , treemap_measure measure = treemap_measure::allocated
     );
 
+    // 폴더 열기의 작업 영역 칸 계산이다: 노드마다 든 작업 영역 자리와 작업 영역마다의 산출물 크기·후보 수.
+    // 판·판정·크기 기준에만 달려 있어 확대 자리가 바뀌어도 다시 쓴다(노드 전체를 훑는 계산이다).
+    struct treemap_workspace_index
+    {
+        // 작업 영역마다의 산출물 크기와 후보 수다(칸 머리·툴팁). compute_totals처럼 노드마다 자기 몫을 더한다.
+        struct figures
+        {
+            std::vector<std::uint64_t> artifact_bytes {};
+            std::vector<std::size_t> candidates {};
+        };
+
+        std::shared_ptr<const std::vector<std::int32_t>> slots {};
+        figures counts {};
+    };
+
+    // 작업 영역이 없으면(작업 영역 하나로 열었다) 비어 있다.
+    [[nodiscard]] std::shared_ptr<const treemap_workspace_index> index_workspaces(const scan_result& result, const classification& classes, treemap_measure measure);
+
+    // 앞서 센 작업 영역 칸 계산으로 칸을 짓는다. workspaces가 비어 있으면 작업 영역 칸을 세우지 않는다.
+    [[nodiscard]] std::shared_ptr<const treemap_model> build_treemap_model(
+        const scan_result& result
+        , const classification& classes
+        , std::u8string_view zoom_key
+        , float width
+        , float height
+        , treemap_measure measure
+        , const treemap_workspace_index* workspaces
+    );
+
     // (스캔 판, 판정, 확대 노드, 크기, 크기 기준)이 같으면 앞서 지은 모델을 그대로 돌려준다. logic thread에서만 부른다.
+    // 확대 노드·크기만 바뀌면 작업 영역 칸 계산은 다시 쓴다.
     class treemap_cache
     {
     public:
@@ -91,5 +136,6 @@ namespace wsc {
         float height_ { 0.0f };
         treemap_measure measure_ { treemap_measure::allocated };
         std::shared_ptr<const treemap_model> model_ {};
+        std::shared_ptr<const treemap_workspace_index> workspaces_ {};
     };
 }

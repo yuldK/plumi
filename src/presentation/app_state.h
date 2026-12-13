@@ -16,7 +16,9 @@
 #include "luil/app/file_dialog.h"
 #include "luil/text/text_edit.h"
 #include "luil/theme/appearance.h"
+#include "luil/ui/check_element.h"
 #include "luil/ui/menu_bar_element.h"
+#include "luil/ui/selection_model.h"
 #include "luil/ui/severity.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/virtual_list_element.h"
@@ -29,6 +31,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace wsc {
@@ -69,6 +73,98 @@ namespace wsc {
         bool checkable { false };
         // 수동 파일 의심 표시(verdict::handwritten_suspect)다. 묶음 체크(모두·분류별·반전)가 새로 체크하지 않는다 — 한 행씩만 체크한다.
         bool handwritten_suspect { false };
+        // 폴더 열기(여러 작업 영역)에서 이 행이 든 작업 영역 루트의 키다. 작업 영역 밖이거나 작업 영역 하나로 열었으면 비어 있다.
+        std::u8string workspace {};
+        // 그 작업 영역 루트 기준 경로다(묶음 표의 후보 행 이름). 작업 영역이 없으면 key와 같다.
+        std::u8string workspace_label {};
+    };
+
+    // 표 행의 키 → 자리 색인이다. 행이 수만 개여도 칸을 지을 때·체크·선택이 키로 행을 찾는 일이 선형 탐색이 되지 않게
+    // 행을 지을 때 한 번 짓는다. 키(string_view)는 rows가 든 문자열을 가리키므로 rows를 함께 쥔다.
+    struct artifact_row_index
+    {
+        std::shared_ptr<const std::vector<artifact_row>> rows {};
+        std::unordered_map<std::u8string_view, std::size_t> by_key {};
+
+        [[nodiscard]] const artifact_row* find(const std::u8string_view key) const
+        {
+            if (rows == nullptr)
+                return nullptr;
+            const auto found { by_key.find(key) };
+            return found == by_key.end() ? nullptr : &(*rows)[found->second];
+        }
+    };
+
+    // 표에서 여러 행을 골랐을 때 상세 카드·메뉴·명령이 읽는 값이다. 선택이나 체크가 바뀔 때만 센다(frame마다 세지 않는다).
+    struct table_selection_summary
+    {
+        // 고른 산출물 행 수다(묶음 행은 세지 않는다). 2 이상이면 여러 행 선택이다.
+        std::size_t rows { 0 };
+        // 그 가운데 체크할 수 있는 행, 체크한 행, 묶음 체크가 아직 체크할 수 있는 행(체크 안 됨이고 의심 행이 아님)의 수다.
+        std::size_t checkable { 0 };
+        std::size_t checked { 0 };
+        std::size_t open { 0 };
+        // 표 순서의 첫 행 키다("<첫 경로> 외 N개").
+        std::u8string first {};
+        // 수치 4열이다. 고른 행끼리 품으면(바깥 행과 안쪽 행) 바깥 하나로 센다.
+        std::uint64_t allocated_bytes { 0 };
+        std::uint64_t checked_bytes { 0 };
+        std::uint64_t files { 0 };
+        std::uint64_t folders { 0 };
+    };
+
+    // 표 머리글 우클릭 메뉴(열 보이기 · 열 폭 처음으로)다. 좌표는 창의 물리 픽셀이다.
+    struct column_menu_state
+    {
+        float x { 0.0f };
+        float y { 0.0f };
+    };
+
+    // 사이드바 작업 영역 목록의 정렬이다(design.md "여러 작업 영역 메인"). 실행하는 동안만 기억한다.
+    enum class sidebar_sort : std::uint8_t
+    {
+        size,
+        name,
+        artifacts,
+        checked,
+        kind,
+    };
+
+    // 사이드바 행 하나·작업 영역 칸·상세 카드가 함께 읽는 작업 영역 하나의 수치다. 스캔이 끝나거나 체크가 바뀔 때만 센다.
+    struct workspace_summary
+    {
+        // 연 폴더 기준 상대 경로다(작업 영역 루트 노드의 키).
+        std::u8string key {};
+        std::u8string name {};
+        node_index node { no_node };
+        workspace_kind kind { workspace_kind::repository };
+        bool has_git { false };
+        // 찾은 순서(classification::workspaces의 자리)다.
+        std::size_t order { 0 };
+        std::uint64_t total_bytes { 0 };
+        // 확실·후보·검토·의존성의 합이다(보호·기타 제외). compute_totals와 같은 방식으로 센다.
+        std::uint64_t artifact_bytes { 0 };
+        std::size_t candidate_count { 0 };
+        // 이 작업 영역의 체크한 판정으로 만든 삭제 계획의 합계와 항목 수다.
+        std::uint64_t checked_bytes { 0 };
+        std::size_t checked_count { 0 };
+    };
+
+    struct workspace_overview
+    {
+        // 크기 내림차순(classification::workspaces 순서)이다.
+        std::vector<workspace_summary> workspaces {};
+        // 작업 영역 밖의 가장 바깥 노드(작업 영역을 품지 않은 곳)의 키다. 크기 지도가 이 칸들을 점선으로 그리고 닫는다.
+        std::vector<std::u8string> outside_keys {};
+        // "작업 영역 밖 N곳"의 N(폴더만)과 그 크기(낱 파일 포함)다.
+        std::size_t outside_count { 0 };
+        std::uint64_t outside_bytes { 0 };
+        // 종류별 개수다(workspace_kind 순서: CMake · VS · 저장소).
+        std::array<std::size_t, 3> kind_counts {};
+        // 사이드바 막대 길이의 기준(가장 큰 작업 영역의 크기)이다.
+        std::uint64_t largest_bytes { 0 };
+        // 체크한 항목이 있는 작업 영역 수다(요약 막대의 "작업 영역 8곳").
+        std::size_t checked_workspaces { 0 };
     };
 
     // 요약 막대와 범례의 수치다. 스캔이 끝나거나 체크가 바뀔 때만 다시 센다.
@@ -88,6 +184,14 @@ namespace wsc {
         std::uint64_t candidate_bytes { 0 };
     };
 
+    // 정보 막대의 동작 단추가 하는 일이다.
+    enum class notice_action : std::uint8_t
+    {
+        none,
+        // 폴더 열기에서 작업 영역을 찾지 못했다. 같은 폴더를 작업 영역 하나로 다시 연다.
+        open_as_workspace,
+    };
+
     // 탐색 막대 아래의 정보 막대다. key로 닫는다.
     struct workspace_notice
     {
@@ -95,6 +199,8 @@ namespace wsc {
         luil::ui_severity severity { luil::ui_severity::info };
         std::u8string title {};
         std::u8string message {};
+        std::u8string action_label {};
+        notice_action action { notice_action::none };
     };
 
     // 작업 영역 위에 뜨는 모달이다. 하나만 뜬다. 떠 있는 동안 caption 단추와 작업 영역 조작은 막힌다.
@@ -300,6 +406,40 @@ namespace wsc {
         float y { 0.0f };
     };
 
+    // 경로 막대에서 연 메뉴의 종류다(design.md 우클릭 메뉴 "경로 막대").
+    enum class path_menu_kind : std::uint8_t
+    {
+        // 꺾쇠: 그 폴더의 하위 폴더(크기 큰 순, 20개까지 + "N개 더…").
+        children,
+        // "…": 폭이 모자라 접힌 앞 조각(위에서부터).
+        collapsed,
+        // 조각 우클릭: 경로 복사 · 탐색기에서 보기.
+        segment,
+    };
+
+    struct path_menu_state
+    {
+        path_menu_kind kind { path_menu_kind::children };
+        // 꺾쇠·우클릭이면 그 조각의 키다(루트는 빈 값).
+        std::u8string key {};
+        // 접힌 조각의 키다(위에서부터).
+        std::vector<std::u8string> keys {};
+        // 우클릭 메뉴가 열릴 자리다(창의 물리 픽셀). 꺾쇠·"…"는 단추 아래에 열므로 쓰지 않는다.
+        float x { 0.0f };
+        float y { 0.0f };
+    };
+
+    // 지금 확대 자리의 수치다. 경로 막대 뒤의 확대 요약("14.9 GB · 전체의 80%")과 마지막 조각의 꺾쇠가 쓴다.
+    // 경로를 찾는 일은 확대·판·크기 기준이 바뀔 때만 driver가 한다 — frame마다 경로를 훑지 않는다.
+    struct zoom_figures
+    {
+        // 지금 폴더와 연 루트의 크기다(화면의 크기 기준).
+        std::uint64_t bytes { 0 };
+        std::uint64_t total_bytes { 0 };
+        // 지금 폴더 아래에 들어갈 폴더가 있다. 있으면 마지막 조각 뒤에 꺾쇠가 선다.
+        bool has_folders { false };
+    };
+
     struct app_state
     {
         app_stage stage { app_stage::welcome };
@@ -322,12 +462,19 @@ namespace wsc {
         std::shared_ptr<const std::vector<artifact_row>> rows {};
         // 표에 보이는 행이다(검색·분류 강조·보호 행 숨기기로 거르고 정렬한 것, `build_visible_items`). 거르기·정렬이 바뀔 때만 다시 짓는다.
         std::shared_ptr<const std::vector<luil::virtual_list_item>> row_items {};
+        // rows의 키 → 자리 색인이다(rows와 함께 바뀐다).
+        std::shared_ptr<const artifact_row_index> row_index {};
         // row_items 가운데 체크할 수 있는 행의 수다(표 머리 개수 배지의 "보이는 후보"). row_items를 지을 때 같이 센다 —
         // frame마다 행마다 find_row로 찾으면 행 수의 제곱이 된다.
         std::size_t visible_candidates { 0 };
 
         // 체크한 판정의 키(상대 경로)다.
         std::set<std::u8string> checked {};
+        // 표 칸이 읽는 checked의 공유 사본이다. driver가 frame을 지을 때 checked와 다르면 새로 뜬다 — 체크가 수만 개여도
+        // 바뀌지 않은 frame마다 집합을 통째로 복사하지 않는다. 비었거나 크기가 다르면 표가 checked를 직접 뜬다.
+        std::shared_ptr<const std::set<std::u8string>> checked_view {};
+        // 행 가운데 가장 큰 크기다(표 크기 칸 막대의 기준). frame마다 모든 행을 돌지 않게 보이는 행을 지을 때 센다.
+        std::uint64_t largest_row_bytes { 0 };
         // 사용자가 손으로 체크를 바꾼 키다. 다시 판정할 때 판정이 그대로인 이 키의 체크만 지킨다(`carry_checks`).
         std::set<std::u8string> manual_checks {};
         // 고른 노드의 키다. 비어 있으면 루트다.
@@ -337,10 +484,26 @@ namespace wsc {
         // 확대 기록이다(뒤로·앞으로). 뒤 끝이 가장 최근이다. 실행하는 동안만 기억한다.
         std::vector<std::u8string> zoom_back {};
         std::vector<std::u8string> zoom_forward {};
+        // 지금 확대 자리의 크기와 하위 폴더 여부다(`zoom_figures`).
+        zoom_figures zoom_info {};
+        // 경로 막대의 꺾쇠·"…"·조각 우클릭 메뉴다. 확대가 바뀌거나 대화상자가 뜨면 닫는다.
+        std::optional<path_menu_state> path_menu {};
         // 분류 강조다. 비트 n이 display_class n이다. 0이면 강조하지 않는다. 범례 칩·표 거르기·보기 ▸ 분류 강조가 이 값 하나를 쓴다.
         std::uint8_t highlight { 0 };
 
         float table_scroll { 0.0f };
+        // 표의 가로 흘림이다(열 폭이 패널보다 넓을 때). 체크 열은 고정이라 흐르지 않는다.
+        float table_scroll_x { 0.0f };
+        // 표의 여러 행 선택이다(키는 표 행 키 — 묶음 행은 "|"+작업 영역). 기준점·커서·고른 키를 luil 규칙(selection_model)으로 든다.
+        //  - selected(상세 카드·크기 지도가 보는 하나)는 여기서 나온다: 하나면 그 행, 여럿이면 커서(고른 것 안이면) 또는 첫 행이다.
+        //  - 표 밖(크기 지도·사이드바)에서 고르면 그 하나로 접힌다.
+        luil::item_selection table_selection {};
+        table_selection_summary selection_summary {};
+        // 표 머리 체크 상자의 세 상태다(보이는 행 가운데 체크할 수 있는 행 기준). 체크·거르기가 바뀔 때만 센다.
+        luil::check_state table_check { luil::check_state::unchecked };
+        // 표 머리 막대의 분류 거르기 메뉴와 머리글 우클릭 메뉴다.
+        bool filter_menu_open { false };
+        std::optional<column_menu_state> column_menu {};
 
         // 표 머리 막대의 검색 칸이다(편집 초안과 IME 조합).
         luil::text::text_edit_state search {};
@@ -405,6 +568,24 @@ namespace wsc {
         // 머무름이 찬 트리맵 칸의 owner다. 그 칸만 여러 줄 툴팁을 단다(칸마다 툴팁 tree를 짓지 않는다).
         std::u8string tooltip_tile {};
         std::optional<node_menu_state> menu {};
+
+        // 폴더 열기(여러 작업 영역)의 사이드바와 묶음 표다(design.md "여러 작업 영역 메인").
+        //  - overview는 스캔이 끝나거나 체크가 바뀔 때 다시 센다.
+        //  - workspace_filter는 사이드바에서 고른 작업 영역의 키다. 비면 "전체"다. 확대가 작업 영역 안이면 그 작업 영역이
+        //    앞선다(`current_workspace`).
+        //  - 정렬·찾기 글은 실행하는 동안 기억하고, 나머지는 다른 곳을 열면 비운다.
+        std::shared_ptr<const workspace_overview> overview {};
+        std::u8string workspace_filter {};
+        sidebar_sort sidebar_order { sidebar_sort::size };
+        luil::text::text_edit_state sidebar_search {};
+        std::optional<luil::text_composition_event> sidebar_search_composition {};
+        // "작업 영역 밖 N곳"을 눌러 크기 지도에서 그 칸들만 또렷하게 보인다.
+        bool outside_emphasis { false };
+        float sidebar_scroll { 0.0f };
+        // 접은 묶음(작업 영역 키)이다. 처음에는 모두 펼친다.
+        std::set<std::u8string> collapsed_groups {};
+        // 사이드바 정렬 메뉴가 열려 있다.
+        bool sidebar_sort_open { false };
     };
 
     [[nodiscard]] constexpr luil::theme_preference to_theme_preference(const theme_choice value) noexcept

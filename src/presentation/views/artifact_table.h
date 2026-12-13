@@ -1,23 +1,62 @@
 #pragma once
 
-// 오른쪽 패널 아래의 산출물 표다(docs/design.md 표, spec 4.4): 머리 줄("산출물 후보 6개 · 1.7 GB" + 찾기 칸)과
-// luil `table_element`(체크 · 이름 · 크기(+막대) · 등급 · 비용). 보호(P) 행은 자물쇠를 보이고 흐리게 그리며 체크할 수 없다.
-// 행을 누르면 고르고(select_node_intent), 체크 칸은 toggle_check_intent를 낸다. Space(체크)·Enter(확대)는 명령 표의 단축키다
-// — 표가 삼키지 않게 `activate`를 두지 않는다. 행을 두 번 누르면 그 폴더로 확대한다.
+// 오른쪽 패널 아래의 산출물 표다(docs/design.md 표, spec 4.4): 머리 줄("산출물 후보 6개" + 찾기 칸 + 분류 거르기 · 보호 행
+// 숨기기 단추)과 luil `table_element`(체크 · 이름 · 크기(+막대) · 등급 · 비용 · 규칙). 보호(P) 행은 자물쇠를 보이고 보조
+// 글자색으로 그리며 체크할 수 없다.
+//  - 여러 행 선택이다(Ctrl·Shift 누르기, Ctrl+A, Shift+화살표). 선택은 `app_state::table_selection`이고 누름은
+//    table_pick_intent, 키보드는 table_move_intent다. 체크 칸·Space·우클릭 메뉴는 고른 행 모두에 같은 값을 준다.
+//  - 체크 열 머리글 자리에 세 상태 체크 상자가 겹쳐 선다(보이는 후보 모두 체크 / 모두 해제).
+//  - Space(체크)·Enter(확대)는 명령 표의 단축키다 — 표가 삼키지 않게 `activate`를 두지 않는다. 행을 두 번 누르면 그 항목의
+//    부모 폴더로 확대하고 그 칸을 고른다.
+//  - 열 보이기·열 폭은 머리글 우클릭 메뉴와 경계 끌기로 바꾸고 설정에 남는다(`saved_settings::table_columns`).
 //
 // 보이는 행은 `app_state::row_items`다(검색 · 분류 강조 · 보호 행 숨기기로 거르고 머리글 정렬로 늘어놓은 것).
 
+#include "application/saved_settings.h"
 #include "presentation/app_state.h"
 
+#include "luil/app/menu_popup.h"
 #include "luil/ui/ui_element.h"
+#include "luil/ui/ui_tree.h"
 
 #include <memory>
+#include <optional>
+#include <span>
 #include <string_view>
+#include <vector>
 
 namespace wsc {
     inline constexpr float table_head_height { 32.0f };
     // 머리 줄 찾기 칸의 owner다. 편집 → Ctrl+F가 이 칸으로 초점을 보낸다.
     inline constexpr std::u8string_view search_input_owner { u8"artifact-search" };
+    // 머리 줄의 분류 거르기 단추와 보호 행 숨기기 단추의 owner다(kind_button).
+    inline constexpr std::u8string_view filter_button_owner { u8"artifact-filter" };
+    inline constexpr std::u8string_view hide_protected_button_owner { u8"artifact-hide-protected" };
+
+    // 숨기거나 폭을 바꿀 수 있는 열(크기 · 등급 · 비용 · 규칙)이다. 체크·이름 열은 늘 보인다. 폭은 논리 픽셀이다.
+    struct optional_table_column
+    {
+        std::u8string_view key {};
+        std::u8string_view header {};
+        float width { 0.0f };
+        float min_width { 0.0f };
+    };
+    [[nodiscard]] std::span<const optional_table_column> optional_table_columns() noexcept;
+
+    // 저장 값으로 본 열의 폭(바꾸지 않았으면 기본 폭)과 숨김이다.
+    [[nodiscard]] float table_column_width(const std::vector<saved_table_column>& columns, std::u8string_view key);
+    [[nodiscard]] bool table_column_hidden(const std::vector<saved_table_column>& columns, std::u8string_view key);
+
+    // 열 경계 끌기를 저장 값에 더한다. 끈 열이 넓어진 만큼 오른쪽 이웃 열이 좁아진다(전체 폭은 그대로라 패널 안에 남는다).
+    //  - 이름 열은 나머지 폭을 가지므로 이름 열의 경계를 끌면 이웃 열의 폭만 바뀐다. 마지막 열의 오른쪽 경계는 끌 수 없다.
+    //  - 이웃 열은 제 최소 폭 아래로 줄지 않는다. 끈 열의 최소 폭은 표(luil)가 먼저 지킨다.
+    void resize_table_column(std::vector<saved_table_column>& columns, std::u8string_view key, float delta);
+    // 열 하나를 숨기거나 다시 보인다. 모르는 키는 무시한다.
+    void toggle_table_column(std::vector<saved_table_column>& columns, std::u8string_view key);
+    // 열 폭을 모두 기본으로 돌린다(숨김은 그대로).
+    void reset_table_column_widths(std::vector<saved_table_column>& columns);
+    // 표가 가로로 흐를 수 있는 최대 양이다(논리 픽셀). width는 build_artifact_table에 주는 패널 폭이다.
+    [[nodiscard]] float table_scroll_limit(const app_state& state, float width);
 
     // 머리 줄 개수 배지의 글이다. 거르지 않으면 후보 수("12"), 검색·분류 강조로 거르면 "보이는 후보 / 전체 후보"("4 / 12")다.
     [[nodiscard]] std::u8string artifact_count_text(const app_state& state);
@@ -31,4 +70,9 @@ namespace wsc {
 
     // 표다. width는 패널 폭(논리 픽셀)이고 이름 열이 남는 폭을 가진다. 보일 행이 없으면 build_artifact_empty다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_artifact_table(const app_state& state, float width);
+
+    // 머리 줄 분류 거르기 단추의 메뉴다(분류 강조 하위 메뉴와 같은 항목 + 보호 행 숨기기). 단추 아래에 뜬다.
+    [[nodiscard]] std::optional<luil::ui_popup> build_filter_menu(const app_state& state, const luil::ui_tree& tree, float scale);
+    // 표 머리글 우클릭 메뉴다(열 보이기 · 열 폭 처음으로).
+    [[nodiscard]] std::optional<luil::ui_popup> build_column_menu(const app_state& state, float scale);
 }

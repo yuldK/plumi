@@ -479,9 +479,21 @@ namespace wsc {
         WSC_CHECK(driver.state().checked.contains(u8"out\\logs"));
 
         // 새 예외는 상대 경로이고 범위는 연 작업 영역이다(상대 경로가 그 루트 기준이라서).
+        // 편집 ▸ 예외 폴더 추가…는 폴더부터 고른다. 고른 폴더가 그 상대 경로 예외로 예외 탭에 들어간다.
         const std::u8string root { driver.state().workspace_path };
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::add_exclusion } } });
+        WSC_CHECK(driver.state().rules.has_value() == false && driver.state().file_dialog.has_value());
+        if (driver.state().file_dialog.has_value())
+        {
+            luil::file_dialog_result result {};
+            result.id = driver.state().file_dialog->id;
+            result.status = luil::file_dialog_status::chosen;
+            result.paths.push_back(to_utf8((workspace / L"src").native()));
+            driver.handle(luil::app_message { result });
+        }
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->tab == rules_tab::exclusions);
+        if (driver.state().rules.has_value() && driver.state().rules->draft.exclusions.size() == 1)
+            WSC_CHECK(driver.state().rules->draft.exclusions.front().pattern == u8"src");
         if (driver.state().rules.has_value() && driver.state().rules->draft.exclusions.size() == 1)
         {
             const user_exclusion& fresh { driver.state().rules->draft.exclusions.front() };
@@ -1083,7 +1095,8 @@ namespace wsc {
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
         const std::u8string opened { driver.state().workspace_path };
         const std::u8string browse { driver.state().settings.last_browse_folder };
-        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::add_exclusion } } });
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::manage_rules } } });
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::exclusions } });
         driver.handle(luil::app_message { rules_pick_folder_intent { true } });
         WSC_CHECK(driver.state().file_dialog.has_value());
         const std::uint64_t id { driver.state().file_dialog.has_value() ? driver.state().file_dialog->id : 0 };

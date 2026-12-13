@@ -18,6 +18,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -71,21 +72,46 @@ namespace wsc {
         std::u8string description_ {};
     };
 
-    // 범례 칸의 상태다. action이 있으면 눌리는 칩(분류 강조)이 된다.
+    // 아이콘 도구 단추다(26×26, 글리프 14). 메뉴 막대 줄 오른쪽과 표 머리 막대(거르기·보호 행 숨기기)가 쓴다.
+    //
+    // luil `button_element`를 쓰지 않는 까닭: 켜고 끄는 단추("오른쪽 패널")는 켜졌는지를 보조 기술에 알려야 한다
+    // (UIA Toggle). `button_element`는 `active`를 바탕색으로만 그리고 접근 정보에 `checked`를 싣지 않는다
+    // (luil/ui/button_element.h `button_config::active`). 그래서 같은 모양으로 그리고 `checked`를 싣는 단추를 둔다.
+    //  - pressed가 있으면 켜고 끄는 단추다(눌린 바탕 + accent 글리프). accent는 켜고 끄지 않는 단추의 글리프만 accent로
+    //    그린다(거르는 중인 거르기 단추).
+    class tool_button final : public luil::ui_element
+    {
+    public:
+        tool_button(std::u8string owner, char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, bool enabled, std::optional<bool> pressed, bool accent = false);
+
+        void arrange(const luil::arrange_context& context) override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        char32_t glyph_ { 0 };
+        std::u8string name_ {};
+        std::optional<bool> pressed_ {};
+        bool accent_ { false };
+    };
+
+    // 범례 칩의 상태다. action이 있으면 눌리는 칩(분류 강조)이 된다.
     struct legend_state
     {
         luil::ui_action action {};
-        // 강조한 분류다. 칩 둘레에 강조 테를 두른다.
+        // 강조한 분류다. 칩에 accent 테와 옅은 accent 바탕을 둔다. 강조 밖 칩은 보통 모양 그대로다 — 흐리게 하지 않는다
+        // (다른 분류로 바로 바꿔 누를 수 있어야 하고, 칩의 글이 대비를 잃으면 안 된다).
         bool highlighted { false };
-        // 다른 분류를 강조하는 중이다. 글을 흐리게 그린다.
-        bool dimmed { false };
+        // 툴팁 끝의 단축키다("Ctrl+1").
+        std::u8string shortcut {};
     };
 
-    // 범례 한 칸: 10×10 분류 색 칩 + "확실 925 MB"(11px 보조 글자).
+    // 범례 칩이다(MainV2 `.lg`): 높이 22, 모서리 11, 1px divider 테, 안쪽 왼 6·오른 8, 견본 10×10(모서리 2) + 5 + 이름(11px 보조) +
+    // 크기(11px 본문색). 견본은 크기 지도 칸과 같은 그림이다 — 검토는 사선, 보호는 점선 테.
     class legend_item final : public luil::ui_element
     {
     public:
-        legend_item(std::u8string owner, display_class kind, std::u8string text, legend_state state = {});
+        legend_item(std::u8string owner, display_class kind, std::u8string name, std::u8string size, legend_state state = {});
 
         void arrange(const luil::arrange_context& context) override;
         [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
@@ -94,10 +120,10 @@ namespace wsc {
 
     private:
         display_class kind_ { display_class::other };
-        std::u8string text_ {};
+        std::u8string name_ {};
+        std::u8string size_ {};
         bool clickable_ { false };
         bool highlighted_ { false };
-        bool dimmed_ { false };
     };
 
     // 알약 모양 배지다. 바탕·글자 색을 테마 선택자로 받는다(확실 배지의 다크 분홍 글자처럼 팔레트에 없는 색).

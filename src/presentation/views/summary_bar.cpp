@@ -63,9 +63,13 @@ namespace wsc {
         const workspace_totals& totals { state.totals };
         const std::u8string none { u8"—" };
 
+        // 폴더 열기면 작업 영역 수와 체크가 든 작업 영역 수를 함께 말한다(design.md "여러 작업 영역 메인" 요약 막대).
+        const workspace_overview* const overview { ready && state.mode == open_mode::folder_of_workspaces ? state.overview.get() : nullptr };
         auto row { make_row(u8"summary-row", 5.0f, luil::edge_insets::symmetric(14.0f, 0.0f)) };
         add_text(*row, u8"summary-total-label", u8"전체", false);
         add_text(*row, u8"summary-total", ready ? format_bytes(totals.total_bytes) : none, ready);
+        if (overview != nullptr)
+            add_text(*row, u8"summary-workspaces", u8"· 작업 영역 " + format_count(overview->workspaces.size()) + u8"개", false);
         add_text(*row, u8"summary-files", ready ? u8"· 파일 " + format_count(totals.total_files) + u8"개" : u8"· 파일 —", false);
         row->add_gap(group_gap);
         add_text(*row, u8"summary-artifact-label", u8"산출물", false);
@@ -77,6 +81,8 @@ namespace wsc {
         add_text(*row, u8"summary-selected", ready ? format_bytes(totals.selected_bytes) : none, ready);
         if (ready)
             add_text(*row, u8"summary-selected-count", u8"· " + format_count(totals.selected_count) + u8"개", false);
+        if (overview != nullptr)
+            add_text(*row, u8"summary-selected-workspaces", u8"· 작업 영역 " + format_count(overview->checked_workspaces) + u8"곳", false);
         row->add_gap(8.0f);
         const float ratio { ready && totals.total_bytes > 0 ? static_cast<float>(static_cast<double>(totals.selected_bytes) / static_cast<double>(totals.total_bytes)) : 0.0f };
         auto bar { std::make_unique<luil::progress_element>(luil::ui_element_id { kind_mark, u8"summary-selected-bar" }, luil::progress_config { .value = ratio, .thickness = ratio_bar_thickness }) };

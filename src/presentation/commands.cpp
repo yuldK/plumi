@@ -3,6 +3,7 @@
 #include "domain/size_format.h"
 #include "domain/user_rules.h"
 #include "presentation/path_text.h"
+#include "presentation/workspace_groups.h"
 #include "presentation/workspace_view_model.h"
 
 #include "luil/generated/codicons.h"
@@ -110,6 +111,9 @@ namespace wsc {
                 , { id::copy_path, u8"경로 복사", U'P', chord(key_code::key_c, true, true), u8"Ctrl+Shift+C", ci::icon_copy }
                 , { id::reveal, u8"탐색기에서 보기", U'E', chord(key_code::key_e, true, true), u8"Ctrl+Shift+E", ci::icon_link_external }
                 , { id::find, u8"찾기", U'F', chord(key_code::key_f, true), u8"Ctrl+F", ci::icon_search }
+                // 여러 행 우클릭 메뉴의 둘이다. 단축키는 Space(선택한 항목 체크)가 같은 일을 하므로 글로만 보인다.
+                , { id::check_selection, u8"선택한 항목 체크", 0, {}, u8"Space" }
+                , { id::uncheck_selection, u8"선택한 항목 체크 해제", 0, {}, u8"Space" }
 
                 , { id::zoom, u8"선택한 폴더로 확대", U'Z', chord(key_code::enter), u8"Enter", ci::icon_zoom_in }
                 , { id::back, u8"뒤로", U'B', chord(key_code::arrow_left, false, false, true), u8"Alt+←", ci::icon_arrow_left }
@@ -262,6 +266,8 @@ namespace wsc {
             const bool enterable { item.is_directory() && item.has(node_flag::reparse_point) == false && item.child_count > 0 };
             return enterable ? state.selected : parent_key(state.selected);
         }
+
+        constexpr std::u8string_view one_item_reason { u8"여러 항목을 골랐습니다 — 하나만 고르면 켜집니다" };
 
         // 걸러서 보이는 행 가운데 체크할 수 있는 행이다.
         template <typename visit>
@@ -584,7 +590,8 @@ namespace wsc {
     quick_rule_availability assess_quick_rules(const app_state& state)
     {
         quick_rule_availability result {};
-        const target_facts facts { facts_of(state) };
+        // 여러 행을 골랐으면 대상이 하나가 아니다. 선택이 없을 때와 같이 끈다(design.md 빠른 지정 표).
+        const target_facts facts { multi_selected(state) ? target_facts {} : facts_of(state) };
         const std::u8string artifact_head { u8"산출물로 지정할 수 없습니다 — " };
         const std::u8string pick_folder { u8"작업 영역 안의 폴더 하나를 고르세요" };
 
@@ -659,21 +666,11 @@ namespace wsc {
             return {};
         if (state.mode != open_mode::folder_of_workspaces || state.result == nullptr || state.classes == nullptr || state.classes->workspaces.empty())
             return state.workspace_path;
-        const scan_result& result { *state.result };
-        const node_index selected { state.selected.empty() ? no_node : find_node_by_relative_path(result, state.selected) };
-        for (node_index cursor { selected }; cursor != no_node && cursor < result.nodes.size(); cursor = result.nodes[cursor].parent)
-        {
-            for (const discovered_workspace& workspace : state.classes->workspaces)
-            {
-                if (workspace.node != cursor)
-                    continue;
-                const std::u8string relative { node_relative_path(result, cursor) };
-                if (relative.empty())
-                    return state.workspace_path;
-                return state.workspace_path + (state.workspace_path.ends_with(u8"\\") ? u8"" : u8"\\") + relative;
-            }
-        }
-        return {};
+        // 대상이 속한 작업 영역, 고른 것이 없으면 사이드바에서 고른(또는 확대한) 작업 영역이다. "전체"면 묶지 않는다(2차 A2).
+        const std::optional<std::u8string> key { scope_workspace_key(state) };
+        if (key.has_value() == false)
+            return {};
+        return workspace_absolute_path(state, *key);
     }
 
     std::span<const luil::app_command> command_table()
@@ -781,11 +778,37 @@ namespace wsc {
         if (id == ids::reveal_root || id == ids::close_workspace)
             return when(opened, u8"연 작업 영역이 없습니다");
 
-        if (id == ids::check_selected)
+        if (id == ids::check_selected || id == ids::check_selection || id == ids::uncheck_selection)
         {
             if (ready == false)
                 return off(std::u8string { no_result_reason });
-            const artifact_row* const row { find_row(*state.rows, state.selected) };
+            if (multi_selected(state))
+            {
+                // 여러 행이면 고른 행 모두에 같은 값을 준다. 다 체크돼 있으면(의심 행은 세지 않는다) 해제, 아니면 체크다.
+                const table_selection_summary& summary { state.selection_summary };
+                const std::u8string count { format_count(summary.rows) + u8"개 항목 " };
+                if (id == ids::check_selection)
+                {
+                    command_status status { when(summary.checkable > summary.checked, u8"고른 항목이 모두 체크돼 있습니다") };
+                    status.label = count + u8"체크";
+                    return status;
+                }
+                if (id == ids::uncheck_selection)
+                {
+                    command_status status { when(summary.checked > 0, u8"고른 항목 가운데 체크한 것이 없습니다") };
+                    status.label = count + u8"체크 해제";
+                    return status;
+                }
+                if (summary.checkable == 0)
+                    return off(u8"고른 항목은 체크할 수 없습니다");
+                command_status status { on() };
+                if (summary.open == 0 && summary.checked > 0)
+                    status.label = u8"선택한 항목 체크 해제";
+                return status;
+            }
+            if (id != ids::check_selected)
+                return off(u8"표에서 여러 항목을 고르면 켜집니다");
+            const artifact_row* const row { find_row(state, state.selected) };
             if (row == nullptr || row->checkable == false)
                 return off(u8"선택한 항목은 체크할 수 없습니다");
             command_status status { on() };
@@ -794,7 +817,7 @@ namespace wsc {
             return status;
         }
         if (id == ids::select_all)
-            return off(u8"여러 행 선택은 다음 판에서 지원합니다");
+            return when(ready && state.row_items != nullptr && state.row_items->empty() == false, ready ? u8"표에 보이는 행이 없습니다" : no_result_reason);
         if (id == ids::check_all || id == ids::invert_checks)
         {
             if (ready == false)
@@ -807,8 +830,14 @@ namespace wsc {
             return when(ready && state.checked.empty() == false, u8"체크한 항목이 없습니다");
         if (id == ids::check_class || id == ids::reset_checks || id == ids::highlight)
             return when(ready, no_result_reason);
-        if (id == ids::copy_path || id == ids::reveal)
+        if (id == ids::copy_path)
+            return when(ready && (multi_selected(state) || selected_node(state) != no_node), u8"선택한 항목이 없습니다");
+        if (id == ids::reveal)
+        {
+            if (ready && multi_selected(state))
+                return off(std::u8string { one_item_reason });
             return when(ready && selected_node(state) != no_node, u8"선택한 항목이 없습니다");
+        }
         if (id == ids::find)
             return when(ready, no_result_reason);
 
@@ -834,7 +863,11 @@ namespace wsc {
             return status;
         }
         if (id == ids::sidebar)
-            return off(u8"폴더 열기(여러 작업 영역)로 연 화면에서만 켜집니다");
+        {
+            command_status status { when(state.mode == open_mode::folder_of_workspaces && state.stage != app_stage::welcome, u8"폴더 열기(여러 작업 영역)로 연 화면에서만 켜집니다") };
+            status.checked = status.enabled && state.settings.sidebar_visible;
+            return status;
+        }
 
         if (id == ids::mark_artifact || id == ids::mark_same_name || id == ids::mark_exclusion)
         {
@@ -860,8 +893,18 @@ namespace wsc {
             return possible ? on() : off(std::move(reason));
         }
         // 규칙·예외 관리는 작업 영역 없이도, 스캔 중에도 연다(design.md 빈 상태·스캔 중). 미리 보기만 결과를 기다린다.
-        if (id == ids::add_rule || id == ids::add_exclusion || id == ids::manage_rules || id == ids::builtin_manage)
+        if (id == ids::add_rule || id == ids::manage_rules || id == ids::builtin_manage)
             return on();
+        if (id == ids::add_exclusion)
+        {
+            // 폴더를 먼저 고르고 연 곳의 작업 영역 루트 기준 상대 경로로 만든다. 연 곳이 없으면 기준이 없다.
+            if (opened == false)
+                return off(u8"작업 영역을 열면 켜집니다 — 예외는 작업 영역 안의 폴더에 둡니다");
+            // 폴더 열기는 찾은 작업 영역이 있어야 어느 루트 기준인지 안다(스캔이 끝나야 찾는다).
+            if (state.mode == open_mode::folder_of_workspaces && state.classes == nullptr)
+                return off(u8"스캔을 마치면 켜집니다 — 작업 영역을 찾은 뒤 고를 수 있습니다");
+            return on();
+        }
         if (id == ids::shortcuts || id == ids::judgment || id == ids::about)
             return off(std::u8string { dialog_not_ready_reason });
         if (id == ids::builtin_note || id == ids::ask_ai)
@@ -976,7 +1019,8 @@ namespace wsc {
         {
             // 하위 메뉴를 담는 항목과 꺼진 안내 줄은 실행할 것이 없다.
             if (spec.id == ids::recent || spec.id == ids::check_class || spec.id == ids::highlight || spec.id == ids::basis
-                || spec.id == ids::theme || spec.id == ids::builtin || spec.id == ids::builtin_note || spec.id == ids::ask_ai)
+                || spec.id == ids::theme || spec.id == ids::builtin || spec.id == ids::builtin_note || spec.id == ids::ask_ai
+                || spec.id == ids::check_selection || spec.id == ids::uncheck_selection)
                 continue;
             luil::app_command command { command_for(state, spec.id) };
             // 하위 메뉴 안의 고정 항목도 부모를 붙인다. "목록 지우기"만으로는 무엇의 목록인지 모른다.
@@ -1012,6 +1056,15 @@ namespace wsc {
             return command_surface_label(state, id, command_surface::node_menu);
         };
         std::vector<luil::menu_item_config> items {};
+        if (multi_selected(state))
+        {
+            // 여러 행 메뉴다: 고른 행 모두에 대해 하는 명령만 둔다(시안 Menus "표에서 여러 행을 골랐을 때").
+            items.push_back(item(ids::check_selection, {}, false));
+            items.push_back(item(ids::uncheck_selection, {}, false));
+            items.back().shortcut_text.clear();
+            items.push_back(item(ids::copy_path, u8"경로 " + format_count(state.selection_summary.rows) + u8"개 복사", true));
+            return items;
+        }
         items.push_back(item(ids::reveal, {}, false));
         items.push_back(item(ids::copy_path, {}, false));
         items.push_back(item(ids::zoom, short_label(ids::zoom), true));
@@ -1024,6 +1077,22 @@ namespace wsc {
         items[4].icon = luil::codicons::icon_shield;
         items[5].icon = luil::codicons::icon_add;
         return items;
+    }
+
+    std::vector<luil::menu_item_config> filter_menu_items(const app_state& state)
+    {
+        namespace ids = command_ids;
+        // 분류 강조 하위 메뉴와 같은 항목·같은 명령이다. 단추에서 연 메뉴라 접근 키는 두지 않는다(우클릭 메뉴와 같다).
+        std::vector<luil::menu_item_config> items { dynamic_children(state, ids::highlight) };
+        items.push_back(make_item(state, ids::hide_protected, true));
+        for (luil::menu_item_config& item : items)
+            item.access_key = 0;
+        return items;
+    }
+
+    bool multi_selected(const app_state& state) noexcept
+    {
+        return state.selection_summary.rows >= 2;
     }
 
     std::u8string command_surface_label(const app_state& state, const std::u8string_view id, const command_surface surface)

@@ -8,6 +8,7 @@
 #include "presentation/path_text.h"
 #include "presentation/rules_editor.h"
 #include "presentation/views/view_parts.h"
+#include "presentation/workspace_groups.h"
 #include "presentation/workspace_view_model.h"
 
 #include "luil/generated/codicons.h"
@@ -15,6 +16,7 @@
 #include "luil/ui/panel_element.h"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <utility>
 #include <vector>
@@ -246,12 +248,247 @@ namespace wsc {
             return wrap_mono_lines(lines, panel_width - padding_x * 2.0f);
         }
 
+        // 두 줄까지 감싸는 흐린 안내 글이다(ⓘ 앞).
+        [[nodiscard]] std::unique_ptr<luil::ui_element> wrapped_hint(const std::u8string& owner, std::u8string text)
+        {
+            auto row { make_row(owner + u8"-row", 6.0f) };
+            auto glyph_column { make_column(owner + u8"-glyph-column", 0.0f) };
+            glyph_column->add_gap(1.0f);
+            glyph_column->add(std::make_unique<glyph_mark>(owner + u8"-glyph", luil::codicons::icon_info, 14.0f
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+            ), 14.0f);
+            glyph_column->add_flexible_gap();
+            row->add(std::move(glyph_column), { .length = 14.0f });
+            luil::label_config label {};
+            label.text = std::move(text);
+            label.font_size = 11.0f;
+            label.color = luil::label_color_role::dim;
+            label.wrap = true;
+            label.max_lines = 2;
+            auto element { std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, owner }, std::move(label)) };
+            element->set_hit_opaque(false);
+            row->add_flexible(std::move(element));
+            return row;
+        }
+
+        // 폴더 열기의 "전체" 요약이다: 연 폴더 이름 + "여러 작업 영역" + 종류별 수, 경로, 작업 영역 · 전체 · 산출물 · 작업 영역 밖, 안내.
+        [[nodiscard]] detail_card_view build_folder_summary(const app_state& state)
+        {
+            const workspace_overview& overview { *state.overview };
+            auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
+            float height { padding_y * 2.0f };
+
+            auto title { make_row(u8"detail-title-row", 6.0f) };
+            title->add_fit(make_label(u8"detail-name", state.workspace_name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
+            title->add_fit(make_neutral_badge(u8"detail-badge-mode", u8"여러 작업 영역"));
+            std::u8string kinds {};
+            constexpr std::array<workspace_kind, 3> order { workspace_kind::cmake, workspace_kind::visual_studio, workspace_kind::repository };
+            for (const workspace_kind kind : order)
+            {
+                const std::size_t count { overview.kind_counts[static_cast<std::size_t>(kind)] };
+                if (count == 0)
+                    continue;
+                if (kinds.empty() == false)
+                    kinds += u8" · ";
+                kinds += std::u8string { workspace_kind_short(kind) } + u8" " + format_count(count);
+            }
+            if (kinds.empty() == false)
+                title->add_fit(make_neutral_badge(u8"detail-badge-workspaces", std::move(kinds)));
+            title->add_flexible_gap();
+            column->add(std::move(title), title_height);
+            height += title_height;
+
+            column->add(make_path_row(state, state.workspace_path), path_height);
+            height += line_gap + path_height;
+
+            auto numbers { make_row(u8"detail-numbers", 12.0f) };
+            numbers->add_flexible(number_column(u8"detail-workspaces", u8"작업 영역", format_count(overview.workspaces.size()) + u8"개"));
+            numbers->add_flexible(number_column(u8"detail-total", u8"전체", format_bytes(state.totals.total_bytes)));
+            numbers->add_flexible(number_column(u8"detail-artifacts", u8"산출물", format_bytes(state.totals.artifact_bytes)));
+            numbers->add_flexible(number_column(u8"detail-outside", u8"작업 영역 밖", format_bytes(overview.outside_bytes)));
+            column->add(std::move(numbers), numbers_height);
+            height += line_gap + numbers_height;
+
+            const std::u8string hint { overview.workspaces.empty()
+                ? u8"이 폴더 아래에서 작업 영역을 찾지 못했습니다(CMakeLists.txt·*.sln·.git)."
+                : u8"작업 영역을 누르면 그 안의 후보만 봅니다. 작업 영역 밖 폴더는 판정하지 않습니다."
+            };
+            column->add(wrapped_hint(u8"detail-empty-hint", hint), hint_height * 2.0f);
+            height += line_gap + hint_height * 2.0f;
+
+            detail_card_view view {};
+            view.element = wrap_panel(std::move(column));
+            view.height = height;
+            return view;
+        }
+
+        // 작업 영역 하나의 요약이다: 이름 + 종류(+ git), 경로, 전체 · 산출물 · 체크 · 후보, "여기로 확대" · "이 작업 영역만 열기".
+        [[nodiscard]] detail_card_view build_workspace_summary(const app_state& state, const workspace_summary& summary)
+        {
+            auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
+            float height { padding_y * 2.0f };
+
+            auto title { make_row(u8"detail-title-row", 6.0f) };
+            auto name { make_label(u8"detail-name", summary.name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold) };
+            name->set_tooltip(summary.name);
+            title->add_fit(std::move(name));
+            title->add_fit(make_neutral_badge(u8"detail-badge-kind", std::u8string { workspace_kind_long(summary.kind) }));
+            if (summary.has_git)
+                title->add_fit(make_neutral_badge(u8"detail-badge-git", u8"git"));
+            title->add_flexible_gap();
+            column->add(std::move(title), title_height);
+            height += title_height;
+
+            const std::u8string absolute { workspace_absolute_path(state, summary.key) };
+            column->add(make_path_row(state, absolute), path_height);
+            height += line_gap + path_height;
+
+            auto numbers { make_row(u8"detail-numbers", 12.0f) };
+            numbers->add_flexible(number_column(u8"detail-total", u8"전체", format_bytes(summary.total_bytes)));
+            numbers->add_flexible(number_column(u8"detail-artifacts", u8"산출물"
+                , summary.artifact_bytes > 0 ? format_bytes(summary.artifact_bytes) + u8" (" + percent_text(summary.artifact_bytes, summary.total_bytes) + u8")" : std::u8string { u8"없음" }
+            ));
+            numbers->add_flexible(number_column(u8"detail-checked", u8"체크", summary.checked_count > 0 ? format_bytes(summary.checked_bytes) : std::u8string { u8"—" }));
+            numbers->add_flexible(number_column(u8"detail-candidates", u8"후보", format_count(summary.candidate_count) + u8"개"));
+            column->add(std::move(numbers), numbers_height);
+            height += line_gap + numbers_height;
+
+            auto actions { make_row(u8"detail-actions", 6.0f) };
+            auto zoom { make_text_button(u8"detail-zoom-workspace", u8"여기로 확대", luil::text_button_visual::normal, luil::codicons::icon_zoom_in
+                , luil::make_message_action(zoom_workspace_intent { summary.key })
+                , state.zoom != summary.key
+            )
+            };
+            zoom->set_tooltip(u8"크기 지도를 이 작업 영역으로 확대합니다 (Enter)");
+            actions->add_fit(std::move(zoom));
+            auto open { make_text_button(u8"detail-open-workspace", u8"이 작업 영역만 열기", luil::text_button_visual::normal, luil::codicons::icon_folder_opened
+                , luil::make_message_action(open_workspace_intent { absolute, open_mode::workspace })
+            )
+            };
+            open->set_tooltip(u8"이 폴더를 작업 영역 하나로 다시 엽니다 — " + absolute);
+            actions->add_fit(std::move(open));
+            actions->add_flexible_gap();
+            column->add(std::move(actions), actions_height);
+            height += line_gap + actions_height;
+
+            detail_card_view view {};
+            view.element = wrap_panel(std::move(column));
+            view.height = height;
+            return view;
+        }
+
+        // 표에서 여러 행을 골랐을 때다(StatesV2 여러 행 선택): "N개 선택" + "M개 체크됨", 세 상태 "체크", "<첫 경로> 외 N개" + 경로 복사,
+        // 할당 크기 · 체크한 크기 · 파일 · 폴더. 근거와 빠른 지정 단추는 한 항목의 것이라 두지 않는다.
+        //  - 수치는 선택이나 체크가 바뀔 때 센 값(selection_summary)이다. frame마다 고른 행을 돌지 않는다.
+        [[nodiscard]] detail_card_view build_selection_summary(const app_state& state)
+        {
+            const table_selection_summary& summary { state.selection_summary };
+            auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
+            float height { padding_y * 2.0f };
+
+            auto title { make_row(u8"detail-title-row", 6.0f) };
+            title->add_fit(make_label(u8"detail-name", format_count(summary.rows) + u8"개 선택", 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
+            title->add_fit(make_neutral_badge(u8"detail-badge-checked", format_count(summary.checked) + u8"개 체크됨"));
+            title->add_flexible_gap();
+            if (summary.checkable > 0)
+            {
+                // 고른 행 모두에 같은 값을 준다(Space와 같은 명령). 다 체크돼 있으면 풀고, 아니면 체크한다(의심 행은 건너뛴다).
+                const bool all { summary.checked > 0 && summary.open == 0 };
+                luil::check_config check {};
+                check.owner = u8"detail-check";
+                check.label = u8"체크";
+                check.checked = all;
+                check.mixed = summary.checked > 0 && all == false;
+                check.toggle = luil::make_message_action(run_command_intent { std::u8string { command_ids::check_selected } });
+                check.tooltip = all ? u8"고른 항목의 체크를 모두 풉니다 (Space)" : u8"고른 항목을 모두 체크합니다 — 의심 항목은 건너뜁니다 (Space)";
+                title->add_fit(std::make_unique<luil::check_element>(std::move(check)));
+            }
+            column->add(std::move(title), title_height);
+            height += title_height;
+
+            // "<첫 경로> 외 N개"다. 경로는 앞을 줄이고 "외 N개"는 늘 보인다.
+            const std::u8string first { state.workspace_path.empty() ? summary.first : state.workspace_path + (state.workspace_path.ends_with(u8'\\') ? u8"" : u8"\\") + summary.first };
+            auto path { make_row(u8"detail-path-row", 4.0f) };
+            luil::label_config path_config {};
+            path_config.text = first;
+            path_config.font_size = 11.0f;
+            path_config.elide = luil::text_elide::start;
+            auto path_label { std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"detail-path" }, std::move(path_config)) };
+            path_label->set_tooltip(first);
+            path_label->set_hit_opaque(false);
+            path->add_flexible(std::move(path_label));
+            path->add_fit(make_label(u8"detail-path-more", u8"외 " + format_count(summary.rows - 1) + u8"개", 11.0f, luil::label_color_role::dim));
+            path->add(make_icon_button(u8"detail-copy", luil::codicons::icon_copy, command_tooltip_text(state, command_ids::copy_path)
+                    , luil::make_message_action(run_command_intent { std::u8string { command_ids::copy_path } })
+                ), { .length = path_button_size, .cross_length = path_button_size }
+            );
+            column->add(std::move(path), path_height);
+            height += line_gap + path_height;
+
+            auto numbers { make_row(u8"detail-numbers", 12.0f) };
+            numbers->add_flexible(number_column(u8"detail-allocated", u8"할당 크기", format_bytes(summary.allocated_bytes)));
+            numbers->add_flexible(number_column(u8"detail-checked", u8"체크한 크기", summary.checked > 0 ? format_bytes(summary.checked_bytes) : std::u8string { u8"—" }));
+            numbers->add_flexible(number_column(u8"detail-files", u8"파일", format_count(summary.files) + u8"개"));
+            numbers->add_flexible(number_column(u8"detail-folders", u8"폴더", format_count(summary.folders) + u8"개"));
+            column->add(std::move(numbers), numbers_height);
+            height += line_gap + numbers_height;
+
+            detail_card_view view {};
+            view.element = wrap_panel(std::move(column));
+            view.height = height;
+            return view;
+        }
+
+        // 작업 영역 밖 폴더다: 이름·경로·크기와 "판정하지 않습니다".
+        [[nodiscard]] detail_card_view build_outside_summary(const app_state& state, const node_index node)
+        {
+            const scan_node& item { state.result->nodes[node] };
+            auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
+            float height { padding_y * 2.0f };
+
+            auto title { make_row(u8"detail-title-row", 6.0f) };
+            auto name { make_label(u8"detail-name", item.name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold) };
+            name->set_tooltip(item.name);
+            title->add_fit(std::move(name));
+            title->add_fit(make_neutral_badge(u8"detail-badge-rule", u8"작업 영역 밖"));
+            title->add_flexible_gap();
+            column->add(std::move(title), title_height);
+            height += title_height;
+
+            column->add(make_path_row(state, to_utf8(node_absolute_path(*state.result, node))), path_height);
+            height += line_gap + path_height;
+
+            auto numbers { make_row(u8"detail-numbers", 12.0f) };
+            numbers->add_flexible(number_column(u8"detail-allocated", u8"할당 크기", format_bytes(item.allocated_bytes)));
+            numbers->add_flexible(number_column(u8"detail-logical", u8"논리 크기", format_bytes(item.logical_bytes)));
+            numbers->add_flexible(number_column(u8"detail-files", u8"파일", item.is_directory() ? format_count(item.file_count) + u8"개" : u8"—"));
+            numbers->add_flexible(number_column(u8"detail-folders", u8"폴더", item.is_directory() ? format_count(item.directory_count) + u8"개" : u8"—"));
+            column->add(std::move(numbers), numbers_height);
+            height += line_gap + numbers_height;
+
+            column->add(glyph_line(u8"detail-outside-row", u8"detail-outside-text", u8"작업 영역 밖 — 판정하지 않습니다", luil::codicons::icon_info
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+            ), hint_height);
+            height += line_gap + hint_height;
+            // 판정이 없으니 "산출물로 지정…"은 꺼져 있다. 대신 켜진 길("같은 이름 모두")을 가리킨다(design.md 583행).
+            column->add(make_advice(u8"작업 영역 밖입니다 — 규칙 ▸ 같은 이름 모두 산출물로…"), hint_height);
+            height += line_gap + hint_height;
+
+            detail_card_view view {};
+            view.element = wrap_panel(std::move(column));
+            view.height = height;
+            return view;
+        }
+
         [[nodiscard]] detail_card_view build_summary(const app_state& state, const float panel_width)
         {
             const scan_result& result { *state.result };
             const bool folder_root { state.mode == open_mode::folder_of_workspaces && state.classes != nullptr };
             auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
             float height { padding_y * 2.0f };
+
+            if (folder_root && state.overview != nullptr)
+                return build_folder_summary(state);
 
             auto title { make_row(u8"detail-title-row", 6.0f) };
             title->add_fit(make_label(u8"detail-name", state.workspace_name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
@@ -307,10 +544,17 @@ namespace wsc {
         if (state.result == nullptr || state.result->nodes.empty())
             return view;
 
+        if (multi_selected(state))
+            return build_selection_summary(state);
         const scan_result& result { *state.result };
         const node_index node { state.selected.empty() ? no_node : find_node_by_relative_path(result, state.selected) };
         if (node == no_node || node == 0)
             return build_summary(state, panel_width);
+        // 폴더 열기에서 작업 영역 루트를 골랐으면 그 작업 영역의 요약, 작업 영역 밖이면 밖 폴더의 요약이다.
+        if (const workspace_summary* const workspace { find_workspace(state, state.selected) }; workspace != nullptr && workspace_groups_active(state))
+            return build_workspace_summary(state, *workspace);
+        if (is_outside_workspaces(state, state.selected))
+            return build_outside_summary(state, node);
         const scan_node& item { result.nodes[node] };
         const verdict* const value { covering_verdict(state, node) };
         const std::u8string absolute { to_utf8(node_absolute_path(result, node)) };
@@ -346,7 +590,7 @@ namespace wsc {
                 title->add_fit(make_neutral_badge(u8"detail-badge-rule", std::u8string { rule->name }));
         }
         title->add_flexible_gap();
-        if (const artifact_row* const row { state.rows != nullptr ? find_row(*state.rows, state.selected) : nullptr }; row != nullptr && row->checkable)
+        if (const artifact_row* const row { find_row(state, state.selected) }; row != nullptr && row->checkable)
         {
             luil::check_config check {};
             check.owner = u8"detail-check";

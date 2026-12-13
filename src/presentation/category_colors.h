@@ -22,7 +22,7 @@ namespace wsc {
         bool dashed_border { false };
     };
 
-    // 칸 채움과 테다. inner는 산출물 안쪽 자식 칸(더 옅게)이다 — 확실에만 따로 값이 있다.
+    // 칸 채움과 테다. inner는 산출물 안쪽 자식 칸(한 단 옅게)이다 — 확실·후보·의존성에 따로 값이 있다(design.md 안쪽 자식 표).
     [[nodiscard]] category_paint category_colors(display_class value, luil::color_theme theme, const luil::ui_color_palette& palette, bool inner = false);
 
     // 범례 칩·표의 크기 막대처럼 작은 표시에 쓰는 진한 색이다(칸의 테 색).

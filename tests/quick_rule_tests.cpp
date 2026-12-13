@@ -829,7 +829,8 @@ namespace wsc {
                     std::ranges::any_of(actions, [](const luil::input_action& action)
                     {
                         const luil::app_message* const message { std::get_if<luil::app_message>(&action) };
-                        return message != nullptr && message->get<select_node_intent>() != nullptr && message->get<select_node_intent>()->key == u8"tools\\gen-out";
+                        // 표는 여러 행 선택이라 누름이 table_pick_intent(수식 키 없음)로 온다.
+                        return message != nullptr && message->get<table_pick_intent>() != nullptr && message->get<table_pick_intent>()->key == u8"tools\\gen-out";
                     })
                 };
                 WSC_CHECK(selects);
@@ -1171,7 +1172,9 @@ namespace wsc {
         // 폴더 열기의 루트(전체)를 보고 있다. "이 작업 영역"이 가리킬 곳이 없다(첫 작업 영역으로 떨어지지 않는다).
         WSC_CHECK(driver.state().selected.empty());
         WSC_CHECK(scope_workspace_path(driver.state()).empty());
-        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::add_exclusion } } });
+        // 규칙·예외 관리의 "예외 추가"다(편집 ▸ 예외 폴더 추가…는 폴더부터 고르는 다른 길이다).
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::manage_rules } } });
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::exclusions } });
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.exclusions.size() == 1);
         if (driver.state().rules.has_value() == false || driver.state().rules->draft.exclusions.size() != 1)
         {
@@ -1198,7 +1201,8 @@ namespace wsc {
         // 작업 영역 안을 고르면 그 작업 영역으로 묶는다.
         driver.handle(luil::app_message { select_node_intent { u8"a\\gen-out" } });
         WSC_CHECK(scope_workspace_path(driver.state()) == to_utf8((root / L"a").native()));
-        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::add_exclusion } } });
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::manage_rules } } });
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::exclusions } });
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.exclusions.size() == 2);
         if (driver.state().rules.has_value() && driver.state().rules->draft.exclusions.size() == 2)
             WSC_CHECK(driver.state().rules->draft.exclusions.back().workspace == to_utf8((root / L"a").native()));

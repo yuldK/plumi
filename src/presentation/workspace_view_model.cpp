@@ -2,11 +2,13 @@
 
 #include "domain/delete_plan.h"
 #include "presentation/intents.h"
+#include "presentation/workspace_groups.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace wsc {
     namespace {
@@ -76,6 +78,8 @@ namespace wsc {
                 return left.checkable;
             return left.bytes > right.bytes;
         });
+        // 폴더 열기면 행마다 든 작업 영역을 적는다(묶음 표, 사이드바 거르기).
+        assign_row_workspaces(rows, result, classes);
         return rows;
     }
 
@@ -171,6 +175,28 @@ namespace wsc {
         return nullptr;
     }
 
+    const artifact_row* find_row(const app_state& state, const std::u8string_view key)
+    {
+        if (state.rows == nullptr)
+            return nullptr;
+        if (state.row_index != nullptr && state.row_index->rows == state.rows)
+            return state.row_index->find(key);
+        return find_row(*state.rows, key);
+    }
+
+    std::shared_ptr<const artifact_row_index> make_row_index(std::shared_ptr<const std::vector<artifact_row>> rows)
+    {
+        auto index { std::make_shared<artifact_row_index>() };
+        index->rows = std::move(rows);
+        if (index->rows != nullptr)
+        {
+            index->by_key.reserve(index->rows->size());
+            for (std::size_t position = 0; position < index->rows->size(); ++position)
+                index->by_key.emplace((*index->rows)[position].key, position);
+        }
+        return index;
+    }
+
     std::u8string search_query(const app_state& state)
     {
         const luil::text_input_view view { luil::make_text_input_view(state.search, state.search_composition, target_search) };
@@ -202,11 +228,21 @@ namespace wsc {
 
     bool row_visible(const app_state& state, const artifact_row& row)
     {
+        return row_visible_in(state, row, current_workspace(state), search_query(state));
+    }
+
+    bool row_visible_in(const app_state& state, const artifact_row& row, const std::u8string_view workspace, const std::u8string_view query)
+    {
         if (state.settings.hide_protected_rows && row.grade == confidence::protected_)
             return false;
         if (highlight_shows(state.highlight, row.kind) == false)
             return false;
-        return row_matches_search(row, search_query(state));
+        // 사이드바에서 작업 영역 하나를 골랐으면 그 작업 영역의 행만 보인다. 모두 체크·반전·묶음 체크가 이 판단을 함께 쓴다 —
+        // 보이지 않는 다른 작업 영역의 행을 몰래 체크하지 않는다.
+        if (workspace.empty() == false && row.workspace != workspace)
+            return false;
+        // 이름(label)은 연 폴더 기준 경로라 작업 영역 이름을 품는다. 작업 영역 이름이 맞으면 그 묶음 전체가 남는다.
+        return row_matches_search(row, query);
     }
 
     std::vector<luil::virtual_list_item> build_visible_items(const app_state& state)
@@ -216,17 +252,13 @@ namespace wsc {
             return items;
 
         const std::u8string query { search_query(state) };
+        const std::u8string workspace { current_workspace(state) };
         std::vector<const artifact_row*> visible {};
         visible.reserve(state.rows->size());
         for (const artifact_row& row : *state.rows)
         {
-            if (state.settings.hide_protected_rows && row.grade == confidence::protected_)
-                continue;
-            if (highlight_shows(state.highlight, row.kind) == false)
-                continue;
-            if (row_matches_search(row, query) == false)
-                continue;
-            visible.push_back(&row);
+            if (row_visible_in(state, row, workspace, query))
+                visible.push_back(&row);
         }
 
         const std::u8string& column { state.settings.sort_column };
@@ -255,10 +287,210 @@ namespace wsc {
             return left->bytes > right->bytes;
         });
 
+        // 폴더 열기의 "전체"는 작업 영역별 묶음 트리다. 작업 영역 하나를 골랐거나 작업 영역 하나로 열었으면 평평한 표다.
+        if (workspace_groups_active(state) && workspace.empty() && state.overview != nullptr)
+            return group_visible_items(state, visible);
+
         items.reserve(visible.size());
         for (const artifact_row* row : visible)
             items.push_back(luil::virtual_list_item { .key = row->key, .label = row->label });
         return items;
+    }
+
+    std::vector<luil::virtual_list_item> group_visible_items(const app_state& state, const std::vector<const artifact_row*>& sorted)
+    {
+        struct group
+        {
+            std::u8string workspace {};
+            std::u8string name {};
+            std::uint64_t bytes { 0 };
+            std::vector<const artifact_row*> rows {};
+        };
+        std::vector<group> groups {};
+        std::unordered_map<std::u8string, std::size_t> by_key {};
+        for (const artifact_row* row : sorted)
+        {
+            auto found { by_key.find(row->workspace) };
+            if (found == by_key.end())
+            {
+                group next {};
+                next.workspace = row->workspace;
+                const workspace_summary* const summary { find_workspace(state, row->workspace) };
+                next.name = summary != nullptr ? summary->name : std::u8string { u8"작업 영역 밖" };
+                found = by_key.emplace(row->workspace, groups.size()).first;
+                groups.push_back(std::move(next));
+            }
+            group& target { groups[found->second] };
+            target.rows.push_back(row);
+            if (row->checkable)
+                target.bytes += row->bytes;
+        }
+        // 묶음끼리도 같은 열·방향으로 정렬한다. 이름은 작업 영역 이름, 그 밖의 열은 묶음의 후보 합계다.
+        // 작업 영역 밖(보호 행만 있다)은 늘 맨 아래다.
+        const std::u8string& column { state.settings.sort_column };
+        const bool descending { state.settings.sort_descending };
+        std::ranges::stable_sort(groups, [&column, descending](const group& left, const group& right)
+        {
+            if (left.workspace.empty() != right.workspace.empty())
+                return right.workspace.empty();
+            int order { 0 };
+            if (column == u8"name")
+                order = left.name < right.name ? -1 : (right.name < left.name ? 1 : 0);
+            else
+                order = left.bytes < right.bytes ? -1 : (right.bytes < left.bytes ? 1 : 0);
+            if (order != 0)
+                return descending ? order > 0 : order < 0;
+            return left.name < right.name;
+        });
+
+        std::vector<luil::virtual_list_item> items {};
+        items.reserve(sorted.size() + groups.size());
+        for (const group& value : groups)
+        {
+            const bool collapsed { state.collapsed_groups.contains(value.workspace) };
+            items.push_back(luil::virtual_list_item {
+                .key = group_row_key(value.workspace)
+                , .label = value.name
+                , .depth = 0
+                , .expansion = collapsed ? luil::list_expansion::collapsed : luil::list_expansion::expanded
+            });
+            if (collapsed)
+                continue;
+            for (const artifact_row* row : value.rows)
+                items.push_back(luil::virtual_list_item { .key = row->key, .label = row->label, .depth = 1 });
+        }
+        return items;
+    }
+
+    luil::check_state group_check_state(const app_state& state, const std::u8string_view workspace)
+    {
+        if (state.rows == nullptr)
+            return luil::check_state::unchecked;
+        const std::u8string query { search_query(state) };
+        bool any_checked { false };
+        bool any_open { false };
+        for (const artifact_row& row : *state.rows)
+        {
+            if (row.checkable == false || row.workspace != workspace || row_visible_in(state, row, {}, query) == false)
+                continue;
+            const bool checked { state.checked.contains(row.key) };
+            any_checked = any_checked || checked;
+            // 묶음이 체크할 수 있는 행이 비어 있으면 아직 "모두"가 아니다. 의심 행은 묶음이 체크하지 않으므로 세지 않는다(class_fully_checked와 같다).
+            if (row.handwritten_suspect == false && checked == false)
+                any_open = true;
+        }
+        if (any_checked == false)
+            return luil::check_state::unchecked;
+        return any_open ? luil::check_state::mixed : luil::check_state::checked;
+    }
+
+    std::vector<const artifact_row*> selected_artifact_rows(const app_state& state)
+    {
+        std::vector<const artifact_row*> rows {};
+        if (state.rows == nullptr)
+            return rows;
+        rows.reserve(state.table_selection.keys.size());
+        for (const std::u8string& key : state.table_selection.keys)
+        {
+            if (const artifact_row* const row { find_row(state, key) }; row != nullptr)
+                rows.push_back(row);
+        }
+        return rows;
+    }
+
+    table_selection_summary summarize_selection(const app_state& state)
+    {
+        table_selection_summary summary {};
+        const std::vector<const artifact_row*> rows { selected_artifact_rows(state) };
+        summary.rows = rows.size();
+        if (rows.empty())
+            return summary;
+        summary.first = rows.front()->key;
+        // 고른 행끼리 품으면(바깥 판정과 그 안쪽 판정) 크기·파일 수를 두 번 센다. 바깥에 고른 행이 있는 행은 빼고 센다.
+        std::unordered_set<node_index> nodes {};
+        std::unordered_set<node_index> checked_nodes {};
+        for (const artifact_row* row : rows)
+        {
+            nodes.insert(row->node);
+            if (row->checkable && state.checked.contains(row->key))
+                checked_nodes.insert(row->node);
+        }
+        const auto covered = [&state](const node_index node, const std::unordered_set<node_index>& set)
+        {
+            if (state.result == nullptr || node >= state.result->nodes.size())
+                return false;
+            for (node_index at { state.result->nodes[node].parent }; at != no_node; at = state.result->nodes[at].parent)
+            {
+                if (set.contains(at))
+                    return true;
+                if (at == 0)
+                    break;
+            }
+            return false;
+        };
+        for (const artifact_row* row : rows)
+        {
+            const bool checked { row->checkable && state.checked.contains(row->key) };
+            if (row->checkable)
+                ++summary.checkable;
+            if (checked)
+                ++summary.checked;
+            if (row->checkable && checked == false && row->handwritten_suspect == false)
+                ++summary.open;
+            if (state.result == nullptr || row->node >= state.result->nodes.size())
+                continue;
+            const scan_node& node { state.result->nodes[row->node] };
+            if (covered(row->node, nodes) == false)
+            {
+                summary.allocated_bytes += node.allocated_bytes;
+                summary.files += node.is_directory() ? node.file_count : 1;
+                summary.folders += node.is_directory() ? node.directory_count : 0;
+            }
+            if (checked && covered(row->node, checked_nodes) == false)
+                summary.checked_bytes += node.allocated_bytes;
+        }
+        return summary;
+    }
+
+    luil::check_state visible_check_state(const app_state& state)
+    {
+        if (state.rows == nullptr)
+            return luil::check_state::unchecked;
+        const std::u8string workspace { current_workspace(state) };
+        const std::u8string query { search_query(state) };
+        bool any_checked { false };
+        bool any_open { false };
+        for (const artifact_row& row : *state.rows)
+        {
+            if (row.checkable == false || row_visible_in(state, row, workspace, query) == false)
+                continue;
+            const bool checked { state.checked.contains(row.key) };
+            any_checked = any_checked || checked;
+            // 의심 행은 머리 체크 상자가 체크하지 않으므로 "모두"를 셀 때 뺀다(group_check_state와 같다).
+            if (row.handwritten_suspect == false && checked == false)
+                any_open = true;
+        }
+        if (any_checked == false)
+            return luil::check_state::unchecked;
+        return any_open ? luil::check_state::mixed : luil::check_state::checked;
+    }
+
+    bulk_check_result apply_header_check(const app_state& state)
+    {
+        const bool uncheck { visible_check_state(state) == luil::check_state::checked };
+        return apply_bulk_check(state, bulk_check_kind::check_visible, std::nullopt, uncheck);
+    }
+
+    bulk_check_result apply_selection_check(const app_state& state, const bool check)
+    {
+        return apply_bulk_check(state, bulk_check_kind::check_selection, std::nullopt, check == false);
+    }
+
+    bulk_check_result apply_group_check(const app_state& state, const std::u8string_view workspace)
+    {
+        // 다 찼으면 풀고, 아니면 채운다(세 상태 체크 상자의 한 번 누르기). 행 고르기·의심 행 건너뛰기·touched는 다른 묶음 체크와 한 함수다.
+        const bool uncheck { group_check_state(state, workspace) == luil::check_state::checked };
+        return apply_bulk_check(state, bulk_check_kind::check_workspace, std::nullopt, uncheck, workspace);
     }
 
     carried_checks carry_checks(
@@ -271,12 +503,18 @@ namespace wsc {
     )
     {
         carried_checks carried {};
+        // 행이 수만 개일 수 있다. 새 행마다 옛 행을 선형으로 찾으면 제곱이 되므로 한 번 색인을 짓는다.
+        std::unordered_map<std::u8string_view, const artifact_row*> before_index {};
+        before_index.reserve(before_rows.size());
+        for (const artifact_row& row : before_rows)
+            before_index.emplace(row.key, &row);
         for (const artifact_row& row : after_rows)
         {
             if (row.checkable == false)
                 continue;
             const verdict& now { after.verdicts[row.verdict_index] };
-            const artifact_row* const old_row { find_row(before_rows, row.key) };
+            const auto old_found { before_index.find(row.key) };
+            const artifact_row* const old_row { old_found != before_index.end() ? old_found->second : nullptr };
             bool same { false };
             if (old_row != nullptr
                 && old_row->checkable
@@ -350,15 +588,26 @@ namespace wsc {
         , const bulk_check_kind kind
         , const std::optional<display_class> only_class
         , const bool uncheck_class
+        , const std::u8string_view only_workspace
     )
     {
         bulk_check_result output {};
         output.checked = state.checked;
         if (state.rows == nullptr)
             return output;
+        // 보이는지는 행마다 같은 작업 영역·질의로 본다. 행마다 다시 지으면 수만 행에서 느려진다.
+        const std::u8string workspace { current_workspace(state) };
+        const std::u8string query { search_query(state) };
+        std::unordered_set<std::u8string_view> chosen {};
+        if (kind == bulk_check_kind::check_selection)
+            chosen.insert(state.table_selection.keys.begin(), state.table_selection.keys.end());
         for (const artifact_row& row : *state.rows)
         {
             if (row.checkable == false)
+                continue;
+            if (kind == bulk_check_kind::check_workspace && (only_workspace.empty() || row.workspace != only_workspace))
+                continue;
+            if (kind == bulk_check_kind::check_selection && chosen.contains(row.key) == false)
                 continue;
             if (kind == bulk_check_kind::check_class)
             {
@@ -366,7 +615,7 @@ namespace wsc {
                 if (only_class.has_value() == false || row.kind != *only_class)
                     continue;
             }
-            else if (row_visible(state, row) == false)
+            else if (row_visible_in(state, row, workspace, query) == false)
             {
                 // 걸러서 보이는 행에만 한다. 숨은 행을 몰래 체크하면 휴지통으로 갈 것을 사용자가 보지 못한다.
                 continue;
@@ -383,6 +632,9 @@ namespace wsc {
                 want = was_checked == false;
                 break;
             case bulk_check_kind::check_class:
+            case bulk_check_kind::check_workspace:
+            case bulk_check_kind::check_selection:
+            case bulk_check_kind::check_visible:
                 want = uncheck_class == false;
                 break;
             }

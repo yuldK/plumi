@@ -21,6 +21,7 @@
 #include "presentation/rules_preview_controller.h"
 #include "presentation/scan_controller.h"
 #include "presentation/treemap_model.h"
+#include "presentation/workspace_view_model.h"
 
 #include "luil/luil.h"
 
@@ -112,6 +113,30 @@ namespace wsc {
         void finish_scan(const scan_finished_intent& finished);
         void reclassify();
         void refresh_totals();
+        // 노드·묶음 행·작업 영역 칸을 고른다. 사이드바가 고른 작업 영역과 고른 대상의 작업 영역이 어긋나지 않게 맞춘다.
+        void select_node(const std::u8string& key);
+        // 사이드바에서 작업 영역을 고른다. 빈 키는 "전체"다.
+        void select_workspace(const std::u8string& key);
+        // 묶음 표의 묶음 체크 상자다(apply_group_check · 알림 · 되돌리기).
+        void check_group(const std::u8string& workspace);
+        // 표의 여러 행 선택을 바꾼다. 묶음 행은 여럿을 고를 때 뺀다. 상세 카드가 보는 하나(selected)는 커서(고른 것 안이면)나 첫 행이다.
+        void set_table_selection(luil::item_selection selection);
+        // 표 밖(크기 지도·사이드바·규칙 관리의 "표에서 보기")에서 고른 하나로 표 선택을 접는다.
+        void sync_table_to_selected();
+        // 여러 행 선택의 수치와 머리 체크 상자 상태를 다시 센다. 선택·체크·보이는 행이 바뀔 때 부른다.
+        void refresh_table_summary();
+        void ensure_row_index();
+        [[nodiscard]] bool table_ready() const noexcept;
+        // 묶음 체크의 공통 순서다: 체크를 바꾸고, [되돌리기] 알림을 달고, 건너뛴 의심 행을 알린다.
+        void commit_bulk_check(bulk_check_result bulk);
+        // 고른 여러 행 모두에 같은 체크 값을 준다(apply_bulk_check — 의심 행은 새로 체크하지 않는다).
+        void check_selection(bool check);
+        void double_click_row(const std::u8string& key);
+        // 편집 ▸ 예외 폴더 추가…다. 폴더를 먼저 고르고, 작업 영역 안이면 그 루트 기준 상대 경로 예외로 규칙·예외 관리를 연다.
+        void add_exclusion_by_folder();
+        void finish_add_exclusion(std::u8string_view chosen);
+        [[nodiscard]] float table_panel_width() const;
+        void run_notice_action(std::u8string_view key);
         void refresh_visible_rows();
         void rebuild_rows();
         void update_progress(std::chrono::steady_clock::time_point now);
@@ -212,6 +237,15 @@ namespace wsc {
         void open_log_folder();
         void copy_selected_path();
         void reveal_selected();
+        // 경로 막대(design.md 우클릭 메뉴 "경로 막대 조각·꺾쇠", 마우스 "경로 막대")다.
+        void open_path_menu(path_menu_state menu);
+        void select_path_menu(const path_menu_select_intent& selected);
+        // 크기 지도 휠 한 칸이다. 위로면 포인터 아래 칸 쪽으로 한 단계 확대, 아래로면 위로 한 단계다.
+        void wheel_treemap(const std::u8string& owner, bool up);
+        // 분할 손잡이 끌기가 끝났다. 움직이지 않은 누름이 짧은 간격에 두 번 오면 두 번 누르기로 보고 패널 폭을 처음 폭으로 둔다.
+        void finish_panel_resize();
+        // 지금 확대 자리의 크기·하위 폴더 여부를 확대·판·크기 기준이 바뀌었을 때만 다시 센다(`app_state::zoom_info`).
+        void refresh_zoom_info();
         // 설정을 파일에 쓴다. 쓰기는 이 한 곳에서만 한다. 실패하면 알림을 띄운다.
         void persist();
         std::uint64_t push_toast(std::u8string text, luil::ui_severity severity, std::u8string action_label = {}, toast_action action = toast_action::none, std::chrono::milliseconds duration = {}, std::u8string target = {});
@@ -248,6 +282,10 @@ namespace wsc {
         // 띄운 폴더 대화상자가 예외 폴더 고르기인가다. 그 결과는 작업 영역을 열지 않고 마지막 폴더도 고치지 않는다.
         bool dialog_for_exclusion_ { false };
         bool dialog_new_exclusion_ { false };
+        // 띄운 폴더 대화상자가 편집 ▸ 예외 폴더 추가…의 것이다. 결과로 규칙·예외 관리를 연다.
+        bool dialog_add_exclusion_ { false };
+        // 이번 메시지에서 표가 선택을 정했다. 거짓인데 selected가 바뀌었으면 표 밖에서 고른 것이라 표 선택을 접는다.
+        bool table_selecting_ { false };
         // 규칙·예외 관리 미리 보기의 번호와 그 요청이 든 사본 판이다. 0이면 기다리는 결과가 없다.
         std::uint64_t preview_serial_ { 0 };
         std::uint64_t preview_generation_ { 0 };
@@ -267,6 +305,16 @@ namespace wsc {
         settings_switch judgment_last_ { settings_switch::check_medium_by_default };
         // 다시 스캔을 청했다. 결과가 오면 "스캔을 마쳤습니다 — N초"를 띄운다(다시 판정만 한 것은 알리지 않는다).
         bool announce_scan_ { false };
+        // 분할 손잡이의 두 번 누르기를 가른다. luil 손잡이는 끌기 대상이라 누름이 클릭(두 번 누르기)이 되지 않고 끝(finish)만 온다.
+        //  - panel_moved_: 이번 누름에서 폭이 움직인 양의 합이다(논리 픽셀). 몇 px 안쪽이면 누르기로 센다.
+        //  - last_panel_click_: 앞선 누르기의 끝 시각이다.
+        float panel_moved_ { 0.0f };
+        std::optional<std::chrono::steady_clock::time_point> last_panel_click_ {};
+        // `state_.zoom_info`를 센 열쇠다. 같으면 다시 세지 않는다.
+        // 판을 붙들어 둔다. 주소만 기억하면 다시 스캔한 판이 같은 주소에 서면 낡은 수치가 남는다.
+        std::shared_ptr<const scan_result> zoom_info_result_ {};
+        std::u8string zoom_info_key_ {};
+        size_basis zoom_info_basis_ { size_basis::allocated };
         std::atomic<bool> closed_ { false };
         // 창 닫기를 누른 뒤 묻는 상자를 띄웠다. 저장하거나 버려 대화상자가 닫히면 끝낸다.
         bool exit_after_close_ { false };
@@ -289,6 +337,11 @@ namespace wsc {
         [[nodiscard]] std::vector<luil::input_action> on_focus_moved(const luil::ui_tree& tree, const luil::ui_element_id& focused) override;
         // 명령 표(`command_table`)로 단축키를 맞춘다. 켜졌는지는 driver가 실행할 때 본다.
         [[nodiscard]] std::vector<luil::input_action> on_key(const luil::ui_tree* tree, const luil::key_pressed_event& event, const luil::interaction_snapshot& snapshot) override;
+
+    private:
+        // 크기 지도 위에서 굴린 휠의 쌓인 양이다(WHEEL_DELTA 120이 한 칸). 터치패드처럼 잘게 오는 휠을 모아 한 칸이 차면 한 단계를 낸다.
+        // 정책은 input thread 하나에서만 불리므로 여기에 둔다(tree는 frame마다 새로 선다).
+        float wheel_pending_ { 0.0f };
     };
 
     class cleaner_delegate final : public luil::win32::window_delegate

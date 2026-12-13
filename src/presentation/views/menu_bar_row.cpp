@@ -24,10 +24,8 @@
 
 namespace wsc {
     namespace {
-        // 도구 단추의 치수다(논리 픽셀, Menus 보드 "26×26"). 글리프는 14다.
+        // 도구 단추의 치수다(논리 픽셀, Menus 보드 "26×26"). 글리프·모서리는 tool_button이 정한다.
         constexpr float tool_button_size { 26.0f };
-        constexpr float tool_glyph_size { 14.0f };
-        constexpr float tool_corner { 3.0f };
         constexpr float row_padding_right { 8.0f };
         constexpr float row_padding_left { 4.0f };
         constexpr float bar_slot_height { 24.0f };
@@ -39,60 +37,6 @@ namespace wsc {
         constexpr float palette_width { 460.0f };
         constexpr float palette_top_gap { 8.0f };
         constexpr std::u8string_view submenu_popup_id { u8"menu-bar-sub" };
-
-        // 메뉴 막대 줄 오른쪽의 아이콘 도구 단추다.
-        //
-        // luil `button_element`를 쓰지 않는 까닭: 켜고 끄는 단추("오른쪽 패널")는 켜졌는지를 보조 기술에 알려야 한다
-        // (UIA Toggle). `button_element`는 `active`를 바탕색으로만 그리고 접근 정보에 `checked`를 싣지 않는다
-        // (luil/ui/button_element.h `button_config::active`). 그래서 같은 모양으로 그리고 `checked`를 싣는 단추를 둔다.
-        class tool_button final : public luil::ui_element
-        {
-        public:
-            tool_button(std::u8string owner, const char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, const bool enabled, const std::optional<bool> pressed)
-                : ui_element({ kind_button, std::move(owner) })
-                , glyph_ { glyph }
-                , name_ { std::move(name) }
-                , pressed_ { pressed }
-            {
-                set_tooltip(std::move(tooltip));
-                set_cursor(luil::ui_cursor::hand);
-                set_enabled(enabled);
-                if (action != nullptr)
-                    set_action(luil::ui_trigger::left_click, std::move(action));
-            }
-
-            void arrange(const luil::arrange_context& context) override
-            {
-                set_bounds(context.slot);
-            }
-
-            void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override
-            {
-                const luil::rect_f box { bounds() };
-                const float scale { context.scale };
-                if (pressed_.value_or(false))
-                {
-                    const SkRect rect { SkRect::MakeXYWH(box.x, box.y, box.width, box.height) };
-                    context.canvas.drawRRect(SkRRect::MakeRectXY(rect, tool_corner * scale, tool_corner * scale), luil::solid_paint(context.palette.active_toggle_background));
-                }
-                luil::draw_hover_fill(context, box, id(), interaction, enabled(), tool_corner * scale);
-                if (context.codicon_typeface == nullptr)
-                    return;
-                const SkFont font { sk_ref_sp(context.codicon_typeface), tool_glyph_size * scale };
-                const luil::ui_color color { enabled() ? (pressed_.value_or(false) ? context.palette.accent : context.palette.secondary_foreground) : context.palette.disabled_foreground };
-                luil::draw_centered_glyph(context.canvas, glyph_, box, font, luil::solid_paint(color));
-            }
-
-            [[nodiscard]] luil::access_info accessibility() const override
-            {
-                return { .role = luil::access_role::button, .name = name_, .checked = pressed_ };
-            }
-
-        private:
-            char32_t glyph_ { 0 };
-            std::u8string name_ {};
-            std::optional<bool> pressed_ {};
-        };
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_tool(const app_state& state, const std::u8string_view id, std::u8string owner, const char32_t glyph, const bool toggle)
         {
@@ -147,6 +91,9 @@ namespace wsc {
             , { .length = tool_button_size, .cross_length = tool_button_size }
         );
         row->add(make_tool(state, ids::manage_rules, u8"tool-rules", luil::codicons::icon_law, false), { .length = tool_button_size, .cross_length = tool_button_size });
+        // 작업 영역 목록은 폴더 열기(여러 작업 영역)로 연 화면에만 있다. 다른 화면에서 꺼진 단추를 늘 두면 무엇인지 묻게만 한다.
+        if (state.mode == open_mode::folder_of_workspaces && state.stage != app_stage::welcome)
+            row->add(make_tool(state, ids::sidebar, u8"tool-sidebar", luil::codicons::icon_layout_sidebar_left, true), { .length = tool_button_size, .cross_length = tool_button_size });
         row->add(make_tool(state, ids::panel, u8"tool-panel", luil::codicons::icon_layout_sidebar_right, true), { .length = tool_button_size, .cross_length = tool_button_size });
         row->add(make_tool(state, ids::settings, u8"tool-settings", luil::codicons::icon_settings_gear, false), { .length = tool_button_size, .cross_length = tool_button_size });
 

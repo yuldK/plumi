@@ -7,10 +7,12 @@
 #include "domain/scan_model.h"
 #include "presentation/app_state.h"
 
+#include "luil/ui/check_element.h"
 #include "luil/ui/virtual_list_element.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -41,8 +43,12 @@ namespace wsc {
         , size_basis basis = size_basis::allocated
     );
 
-    // 키로 행을 찾는다. 없으면 nullptr다.
+    // 키로 행을 찾는다. 없으면 nullptr다. 선형 탐색이라 한두 번 찾을 때만 쓴다.
     [[nodiscard]] const artifact_row* find_row(const std::vector<artifact_row>& rows, std::u8string_view key);
+    // 색인(app_state::row_index)으로 찾는다. 색인이 지금 rows의 것이 아니면 선형으로 찾는다.
+    [[nodiscard]] const artifact_row* find_row(const app_state& state, std::u8string_view key);
+    // rows의 키 → 자리 색인을 짓는다. rows가 바뀔 때 한 번 부른다.
+    [[nodiscard]] std::shared_ptr<const artifact_row_index> make_row_index(std::shared_ptr<const std::vector<artifact_row>> rows);
 
     // 표 검색 칸의 지금 질의다(IME 조합 중이면 보이는 글).
     [[nodiscard]] std::u8string search_query(const app_state& state);
@@ -50,11 +56,24 @@ namespace wsc {
     // 행이 검색어와 맞는가. 이름·경로 부분 일치이고 ASCII 대소문자를 가리지 않는다. 빈 질의는 모두 맞는다.
     [[nodiscard]] bool row_matches_search(const artifact_row& row, std::u8string_view query);
 
-    // 행이 표에 보이는가(검색 · 분류 강조 · 보호 행 숨기기). 걸러서 숨은 행의 체크는 그대로 남는다.
+    // 행이 표에 보이는가(검색 · 분류 강조 · 보호 행 숨기기 · 사이드바에서 고른 작업 영역). 걸러서 숨은 행의 체크는 그대로 남는다.
     [[nodiscard]] bool row_visible(const app_state& state, const artifact_row& row);
+    // 위와 같고, 작업 영역과 질의를 밖에서 받는다(행마다 다시 짓지 않는다). 빈 workspace는 거르지 않는다.
+    [[nodiscard]] bool row_visible_in(const app_state& state, const artifact_row& row, std::u8string_view workspace, std::u8string_view query);
 
     // 표에 보일 행을 거르고 정렬한다. 정렬은 settings.sort_column·sort_descending이고, 체크할 수 없는 행은 정렬과 상관없이 아래 묶음이다.
+    // 폴더 열기의 "전체"면 작업 영역별 묶음 트리다(`group_visible_items`).
     [[nodiscard]] std::vector<luil::virtual_list_item> build_visible_items(const app_state& state);
+
+    // 정렬한 보이는 행을 작업 영역별 묶음으로 엮는다. 묶음 행(깊이 0, 키 `group_row_key`) 아래에 그 작업 영역의 행(깊이 1)이 선다.
+    //  - 행이 하나도 보이지 않는 작업 영역은 묶음을 만들지 않는다.
+    //  - 묶음은 처음에 모두 펼친다. 접은 묶음은 `app_state::collapsed_groups`다.
+    //  - 작업 영역 밖의 보호 행은 맨 아래 "작업 영역 밖" 묶음이다.
+    [[nodiscard]] std::vector<luil::virtual_list_item> group_visible_items(const app_state& state, const std::vector<const artifact_row*>& sorted);
+
+    // 묶음 행의 세 상태다. 그 작업 영역의 보이는 체크 가능 행을 본다. 의심 행은 "모두"를 셀 때 빼고(묶음이 체크하지 않는다),
+    // 체크한 행이 하나도 없으면 비었다.
+    [[nodiscard]] luil::check_state group_check_state(const app_state& state, std::u8string_view workspace);
 
     // 다시 판정한 뒤의 체크다(판정만 다시 하기, docs/design.md "기본 규칙 켜고 끄기").
     //  - 판정(rule_id · 삭제 단위 · 나눠 지울 단위)이 그대로이고 사용자가 손으로 바꾼 행(manual)은 지금 체크를 지킨다.
@@ -97,6 +116,12 @@ namespace wsc {
         check_all,
         invert,
         check_class,
+        // 폴더 열기 묶음 표의 묶음 체크 상자다. 그 작업 영역의 보이는 행만 본다(only_workspace).
+        check_workspace,
+        // 표에서 여러 행을 골랐을 때의 체크 상자·Space·"N개 항목 체크(해제)"·여러 행 카드 체크 상자다. 고른 행 가운데 보이는 행만 본다.
+        check_selection,
+        // 표 머리 체크 상자다. 보이는 체크 가능 행 모두다(uncheck_class가 참이면 모두 해제 — 숨은 행은 건드리지 않는다).
+        check_visible,
     };
 
     struct bulk_check_result
@@ -119,9 +144,30 @@ namespace wsc {
         , bulk_check_kind kind
         , std::optional<display_class> only_class = std::nullopt
         , bool uncheck_class = false
+        , std::u8string_view only_workspace = {}
     );
 
     // 분류별 체크 메뉴의 체크 표시다. 그 분류에서 묶음이 체크할 수 있는 행(의심 행 제외)이 모두 체크돼 있고 체크된 행이
     // 하나라도 있으면 참이다. 의심 행을 세면 묶음이 끝내 그 행을 체크하지 않아 늘 거짓이 되고, 메뉴가 해제로 일하지 못한다.
     [[nodiscard]] bool class_fully_checked(const app_state& state, display_class kind);
+
+    // 표에서 고른 산출물 행이다(표 순서, 묶음 행 제외). 행이 수만 개여도 색인으로 찾는다.
+    [[nodiscard]] std::vector<const artifact_row*> selected_artifact_rows(const app_state& state);
+
+    // 여러 행 선택의 수치다(app_state::selection_summary). 선택이나 체크가 바뀔 때 driver가 부른다.
+    [[nodiscard]] table_selection_summary summarize_selection(const app_state& state);
+
+    // 표 머리 체크 상자의 세 상태다. 보이는 체크 가능 행 가운데 체크한 것이 없으면 없음, 묶음이 체크할 수 있는 행(의심 행 제외)이
+    // 모두 체크돼 있으면 모두, 그 밖은 일부다(group_check_state와 같은 규칙).
+    [[nodiscard]] luil::check_state visible_check_state(const app_state& state);
+
+    // 표 머리 체크 상자를 누른 결과다. 모두면 보이는 행을 모두 풀고, 아니면 모두 체크한다(의심 행은 새로 체크하지 않는다).
+    [[nodiscard]] bulk_check_result apply_header_check(const app_state& state);
+
+    // 고른 여러 행에 같은 값을 준다(check = 참이면 체크). apply_bulk_check(check_selection)를 그대로 부른다.
+    [[nodiscard]] bulk_check_result apply_selection_check(const app_state& state, bool check);
+
+    // 묶음 표의 묶음 체크 상자를 누른 결과다. 다 찼으면 모두 풀고, 아니면 그 작업 영역의 보이는 체크 가능 행을 모두 체크한다.
+    // apply_bulk_check(check_workspace)를 그대로 부른다: 수동 파일 의심 행은 새로 체크하지 않고(held_back), 다룬 행은 touched에 든다.
+    [[nodiscard]] bulk_check_result apply_group_check(const app_state& state, std::u8string_view workspace);
 }

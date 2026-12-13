@@ -21,10 +21,24 @@
 
 namespace wsc {
     namespace {
+        // 도구 단추 글리프와 눌린 바탕의 모서리다(Menus 보드).
+        constexpr float tool_glyph_size { 14.0f };
+        constexpr float tool_corner { 3.0f };
         // 범례 칩과 글의 치수다(논리 픽셀, docs/design.md 탐색 막대).
         constexpr float legend_chip_size { 10.0f };
         constexpr float legend_chip_gap { 5.0f };
         constexpr float legend_font_size { 11.0f };
+        constexpr float legend_height { 22.0f };
+        constexpr float legend_border { 1.0f };
+        constexpr float legend_padding_start { 6.0f };
+        constexpr float legend_padding_end { 8.0f };
+        // 이름과 크기 사이(글의 빈칸 한 자)다.
+        constexpr float legend_size_gap { 4.0f };
+        // 강조 중인 칩의 accent 바탕 알파다.
+        constexpr float legend_highlight_alpha { 0.16f };
+        // 검토 견본의 사선이다(크기 지도 칸과 같은 4px 띠, 8px 주기).
+        constexpr float legend_stripe_period { 8.0f };
+        constexpr float legend_stripe_width { 2.8f };
         // 배지의 치수다.
         constexpr float badge_font_size { 11.0f };
         constexpr float badge_padding { 7.0f };
@@ -44,6 +58,27 @@ namespace wsc {
         [[nodiscard]] SkRect to_sk(const luil::rect_f& box) noexcept
         {
             return SkRect::MakeXYWH(box.x, box.y, box.width, box.height);
+        }
+
+        // 범례 칩 툴팁의 분류 설명이다(MainV2 범례 칩의 title).
+        [[nodiscard]] std::u8string_view legend_description(const display_class kind) noexcept
+        {
+            switch (kind)
+            {
+            case display_class::certain:
+                return u8"마커로 확인한 빌드 트리";
+            case display_class::candidate:
+                return u8"근거가 충분한 산출물";
+            case display_class::review:
+                return u8"직접 확인이 필요한 폴더";
+            case display_class::dependency:
+                return u8"다시 받아야 하는 캐시";
+            case display_class::protected_:
+                return u8"지우지 않는 곳";
+            case display_class::other:
+                break;
+            }
+            return u8"소스와 그 밖의 파일";
         }
 
         [[nodiscard]] luil::ui_color pick(const theme_color& color, const luil::draw_context& context, const luil::ui_color fallback)
@@ -174,24 +209,76 @@ namespace wsc {
         return { .role = luil::access_role::image, .name = description_ };
     }
 
-    legend_item::legend_item(std::u8string owner, const display_class kind, std::u8string text, legend_state state)
+    tool_button::tool_button(std::u8string owner, const char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, const bool enabled, const std::optional<bool> pressed, const bool accent)
+        : ui_element({ kind_button, std::move(owner) })
+        , glyph_ { glyph }
+        , name_ { std::move(name) }
+        , pressed_ { pressed }
+        , accent_ { accent }
+    {
+        set_tooltip(std::move(tooltip));
+        set_cursor(luil::ui_cursor::hand);
+        set_enabled(enabled);
+        if (action != nullptr)
+            set_action(luil::ui_trigger::left_click, std::move(action));
+    }
+
+    void tool_button::arrange(const luil::arrange_context& context)
+    {
+        set_bounds(context.slot);
+    }
+
+    void tool_button::draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const
+    {
+        const luil::rect_f box { bounds() };
+        const float scale { context.scale };
+        const bool pressed { pressed_.value_or(false) };
+        if (pressed)
+        {
+            const SkRect rect { SkRect::MakeXYWH(box.x, box.y, box.width, box.height) };
+            context.canvas.drawRRect(SkRRect::MakeRectXY(rect, tool_corner * scale, tool_corner * scale), luil::solid_paint(context.palette.active_toggle_background));
+        }
+        luil::draw_hover_fill(context, box, id(), interaction, enabled(), tool_corner * scale);
+        if (context.codicon_typeface == nullptr)
+            return;
+        const SkFont font { sk_ref_sp(context.codicon_typeface), tool_glyph_size * scale };
+        luil::ui_color color { context.palette.secondary_foreground };
+        if (enabled() == false)
+            color = context.palette.disabled_foreground;
+        else if (pressed || accent_)
+            color = context.palette.accent;
+        luil::draw_centered_glyph(context.canvas, glyph_, box, font, luil::solid_paint(color));
+    }
+
+    luil::access_info tool_button::accessibility() const
+    {
+        return { .role = luil::access_role::button, .name = name_, .checked = pressed_ };
+    }
+
+    legend_item::legend_item(std::u8string owner, const display_class kind, std::u8string name, std::u8string size, legend_state state)
         : ui_element({ kind_mark, std::move(owner) })
         , kind_ { kind }
-        , text_ { std::move(text) }
+        , name_ { std::move(name) }
+        , size_ { std::move(size) }
         , clickable_ { state.action != nullptr }
         , highlighted_ { state.highlighted }
-        , dimmed_ { state.dimmed }
     {
-        if (clickable_)
+        // 툴팁은 분류가 무엇인지와 누르는 법이다(MainV2 범례 칩의 title). 색만으로는 눌리는 것인지 알 수 없다.
+        std::u8string tooltip { name_ + u8" — " + std::u8string { legend_description(kind_) } };
+        if (clickable_ == false)
         {
-            // 칩이 분류 강조의 단추다. 툴팁이 누르는 법을 말한다 — 색만으로는 눌리는 것인지 알 수 없다.
-            set_cursor(luil::ui_cursor::hand);
-            set_action(luil::ui_trigger::left_click, std::move(state.action));
-            set_tooltip(text_ + u8" — 눌러 이 분류만 강조, Ctrl+누르기로 더하기");
+            set_hit_opaque(false);
+            set_tooltip(std::move(tooltip));
             return;
         }
-        set_hit_opaque(false);
-        set_tooltip(text_);
+        tooltip += highlighted_ ? u8". 다시 누르면 강조를 풉니다" : u8". 누르면 이 분류만 강조합니다";
+        if (state.shortcut.empty() == false)
+            tooltip += u8" (" + state.shortcut + u8")";
+        tooltip += u8" · Ctrl+누르기로 강조에 더하거나 뺍니다";
+        set_tooltip(std::move(tooltip));
+        set_cursor(luil::ui_cursor::hand);
+        set_tab_stop(true);
+        set_action(luil::ui_trigger::left_click, std::move(state.action));
     }
 
     void legend_item::arrange(const luil::arrange_context& context)
@@ -201,43 +288,106 @@ namespace wsc {
 
     std::optional<luil::size_f> legend_item::preferred_size(const luil::measure_context& context, const float) const
     {
-        return luil::size_f { legend_chip_size + legend_chip_gap + context.text_width(text_, legend_font_size), 16.0f };
+        float width { legend_border + legend_padding_start + legend_chip_size + legend_chip_gap + context.text_width(name_, legend_font_size) + legend_padding_end + legend_border };
+        if (size_.empty() == false)
+            width += legend_size_gap + context.text_width(size_, legend_font_size);
+        return luil::size_f { std::ceil(width), legend_height };
     }
 
     void legend_item::draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const
     {
-        const luil::rect_f box { bounds() };
+        const luil::rect_f slot { bounds() };
         const float scale { context.scale };
+        // 칩은 줄 가운데에 높이 22로 선다.
+        const float height { std::min(slot.height, legend_height * scale) };
+        const luil::rect_f box { slot.x, slot.y + (slot.height - height) / 2.0f, slot.width, height };
+        const float radius { box.height / 2.0f };
+        const SkRect pill { to_sk(box) };
+        const bool high_contrast { context.theme == luil::color_theme::high_contrast };
+        // 강조 중인 칩은 옅은 accent 바탕 + accent 테다. 고대비는 바탕을 칠하지 않고 테만 굵게 한다.
+        if (highlighted_ && high_contrast == false)
+            context.canvas.drawRRect(SkRRect::MakeRectXY(pill, radius, radius), luil::solid_paint(luil::with_alpha(context.palette.accent, legend_highlight_alpha)));
         if (clickable_)
-            luil::draw_hover_fill(context, box, id(), interaction, enabled(), 3.0f * scale);
+            luil::draw_hover_fill(context, box, id(), interaction, enabled(), radius);
+        SkPaint edge { luil::solid_paint(highlighted_ ? context.palette.accent : context.palette.divider) };
+        edge.setStyle(SkPaint::kStroke_Style);
+        edge.setStrokeWidth((highlighted_ && high_contrast ? 2.0f : 1.0f) * scale);
+        edge.setAntiAlias(true);
+        context.canvas.drawRRect(SkRRect::MakeRectXY(pill.makeInset(scale / 2.0f, scale / 2.0f), radius, radius), edge);
+
+        // 견본: 크기 지도 칸과 같은 채움·테·무늬다(검토는 사선, 보호는 점선 테).
         const float chip { legend_chip_size * scale };
-        const SkRect chip_rect { SkRect::MakeXYWH(box.x + 0.5f * scale, box.y + (box.height - chip) / 2.0f, chip - scale, chip - scale) };
+        const float chip_x { box.x + (legend_border + legend_padding_start) * scale };
+        const SkRect chip_rect { SkRect::MakeXYWH(chip_x, box.y + (box.height - chip) / 2.0f, chip, chip) };
         const category_paint colors { category_colors(kind_, context.theme, context.palette) };
-        context.canvas.drawRRect(SkRRect::MakeRectXY(chip_rect, 2.0f * scale, 2.0f * scale), luil::solid_paint(colors.fill));
-        SkPaint stroke { luil::solid_paint(category_accent(kind_, context.theme, context.palette)) };
+        const SkRRect chip_shape { SkRRect::MakeRectXY(chip_rect, 2.0f * scale, 2.0f * scale) };
+        if (colors.stripe != 0)
+        {
+            context.canvas.drawRRect(chip_shape, luil::solid_paint(colors.stripe));
+            SkPaint stripe { luil::solid_paint(colors.fill) };
+            stripe.setStyle(SkPaint::kStroke_Style);
+            stripe.setStrokeWidth(legend_stripe_width * scale);
+            stripe.setAntiAlias(true);
+            context.canvas.save();
+            context.canvas.clipRRect(chip_shape, true);
+            const float period { legend_stripe_period * scale };
+            for (float start { chip_rect.left() - chip_rect.height() }; start < chip_rect.right(); start += period)
+                context.canvas.drawLine(start, chip_rect.bottom(), start + chip_rect.height(), chip_rect.top(), stripe);
+            context.canvas.restore();
+        }
+        else if (colors.fill != 0)
+        {
+            context.canvas.drawRRect(chip_shape, luil::solid_paint(colors.fill));
+        }
+        SkPaint stroke { luil::solid_paint(colors.border != 0 ? colors.border : category_accent(kind_, context.theme, context.palette)) };
         stroke.setStyle(SkPaint::kStroke_Style);
         stroke.setStrokeWidth(scale);
-        context.canvas.drawRRect(SkRRect::MakeRectXY(chip_rect, 2.0f * scale, 2.0f * scale), stroke);
-
-        const float text_left { (legend_chip_size + legend_chip_gap) * scale };
-        const luil::rect_f text_box { box.x + text_left, box.y, std::max(0.0f, box.width - text_left), box.height };
-        if (highlighted_)
+        const SkRect chip_edge { chip_rect.makeInset(scale / 2.0f, scale / 2.0f) };
+        if (colors.dashed_border)
         {
-            // 강조한 분류는 칩 둘레에 강조 테를 한 겹 더 두른다.
-            SkPaint ring { luil::solid_paint(context.palette.accent) };
-            ring.setStyle(SkPaint::kStroke_Style);
-            ring.setStrokeWidth(1.5f * scale);
-            context.canvas.drawRRect(SkRRect::MakeRectXY(chip_rect.makeOutset(2.0f * scale, 2.0f * scale), 3.0f * scale, 3.0f * scale), ring);
+            // 보호는 점선 테다. 10px 견본에서는 2px 선, 2px 틈으로 그어야 점선으로 읽힌다.
+            const float dash { 2.0f * scale };
+            for (float x { chip_edge.left() }; x < chip_edge.right(); x += dash * 2.0f)
+            {
+                const float end { std::min(x + dash, chip_edge.right()) };
+                context.canvas.drawLine(x, chip_edge.top(), end, chip_edge.top(), stroke);
+                context.canvas.drawLine(x, chip_edge.bottom(), end, chip_edge.bottom(), stroke);
+            }
+            for (float y { chip_edge.top() }; y < chip_edge.bottom(); y += dash * 2.0f)
+            {
+                const float end { std::min(y + dash, chip_edge.bottom()) };
+                context.canvas.drawLine(chip_edge.left(), y, chip_edge.left(), end, stroke);
+                context.canvas.drawLine(chip_edge.right(), y, chip_edge.right(), end, stroke);
+            }
         }
-        const luil::ui_color text_color { dimmed_ ? context.palette.disabled_foreground : (highlighted_ ? context.palette.primary_foreground : context.palette.secondary_foreground) };
-        luil::draw_text_block(context, text_, text_box, { .font = { .size = legend_font_size } }, luil::solid_paint(text_color));
+        else
+        {
+            context.canvas.drawRRect(SkRRect::MakeRectXY(chip_edge, 2.0f * scale, 2.0f * scale), stroke);
+        }
+
+        // 이름(보조 색)과 크기(본문 색)다. 강조 밖 칩도 같은 색이다 — 읽어야 하는 글을 흐리게 하지 않는다(design.md 글자 색).
+        const luil::text_block_style style { .font = { .size = legend_font_size } };
+        float x { chip_x + chip + legend_chip_gap * scale };
+        const float right { box.x + box.width - (legend_padding_end + legend_border) * scale };
+        const SkFont font { luil::make_text_font(context, style.font) };
+        const float name_width { std::min(std::max(0.0f, right - x), luil::measure_text(name_, font) + scale) };
+        luil::draw_text_block(context, name_, { x, box.y, name_width, box.height }, style
+            , luil::solid_paint(highlighted_ ? context.palette.primary_foreground : context.palette.secondary_foreground)
+        );
+        x += name_width - scale + legend_size_gap * scale;
+        if (size_.empty() == false && x < right)
+            luil::draw_text_block(context, size_, { x, box.y, right - x, box.height }, style, luil::solid_paint(context.palette.primary_foreground));
     }
 
     luil::access_info legend_item::accessibility() const
     {
+        // 이름은 "<분류> <크기> 강조"이고 켜짐·꺼짐(Toggle)으로 강조 여부를 말한다(design.md 보조 기술 이름).
+        std::u8string name { name_ };
+        if (size_.empty() == false)
+            name += u8" " + size_;
         if (clickable_)
-            return { .role = luil::access_role::button, .name = text_, .checked = highlighted_ };
-        return { .role = luil::access_role::static_text, .name = text_ };
+            return { .role = luil::access_role::button, .name = name + u8" 강조", .checked = highlighted_ };
+        return { .role = luil::access_role::static_text, .name = name };
     }
 
     pill_badge::pill_badge(std::u8string owner, std::u8string text, theme_color background, theme_color foreground)
@@ -567,7 +717,7 @@ namespace wsc {
         const float padding { luil::table_cell_padding * scale };
         const luil::rect_f text_box { box.x + padding, box.y, std::max(0.0f, box.width - padding * 2.0f), box.height };
         luil::draw_text_block(context, text_, text_box, { .font = { .size = context.metrics.body_font_size }, .align = luil::text_align::end }
-            , luil::solid_paint(dimmed_ ? context.palette.disabled_foreground : context.palette.primary_foreground)
+            , luil::solid_paint(dimmed_ ? context.palette.secondary_foreground : context.palette.primary_foreground)
         );
         if (dimmed_ || fraction_ <= 0.0f)
             return;

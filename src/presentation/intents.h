@@ -164,6 +164,45 @@ namespace wsc {
     {
     };
 
+    // 경로 막대의 메뉴를 연다: 꺾쇠(하위 폴더), "…"(접힌 앞 조각), 조각 우클릭(경로 복사 · 탐색기에서 보기).
+    struct path_menu_intent
+    {
+        path_menu_state menu {};
+    };
+
+    struct close_path_menu_intent
+    {
+    };
+
+    // 경로 막대 메뉴의 항목을 골랐다. kind·key는 연 메뉴의 것이고 item은 고른 항목의 키다
+    // (하위 폴더·접힌 조각은 그 폴더의 키, "N개 더…"는 `path_menu_more_key`, 우클릭 메뉴는 `path_menu_copy_key`·`path_menu_reveal_key`).
+    struct path_menu_select_intent
+    {
+        path_menu_kind kind { path_menu_kind::children };
+        std::u8string key {};
+        std::u8string item {};
+    };
+
+    // 경로 막대 메뉴 항목 가운데 폴더가 아닌 것의 키다. `|`는 파일 이름에 쓸 수 없어 폴더 키와 겹치지 않는다.
+    inline constexpr std::u8string_view path_menu_more_key { u8"|more" };
+    inline constexpr std::u8string_view path_menu_copy_key { u8"|copy" };
+    inline constexpr std::u8string_view path_menu_reveal_key { u8"|reveal" };
+
+    // 크기 지도 칸을 Ctrl+누르기·가운데 누르기 했다. 선택을 바꾸지 않고 그 칸의 체크만 뒤집는다(체크할 수 없는 칸은 아무 일도 없다).
+    // 표의 여러 행 선택과 상관없이 그 칸 하나다 — `toggle_check_intent`는 고른 여러 행 가운데 하나면 모두를 바꾼다.
+    struct tile_check_intent
+    {
+        std::u8string key {};
+    };
+
+    // 크기 지도 위에서 휠을 한 칸 굴렸다. 위로면 포인터 아래 칸(owner) 쪽으로 한 단계 확대하고, 아래로면 위로 한 단계 간다.
+    // owner는 포인터 아래 칸 요소의 owner다("+N" 칸은 부모 키 + `|+`). 칸 사이 틈이면 비어 있다.
+    struct treemap_wheel_intent
+    {
+        std::u8string owner {};
+        bool up { false };
+    };
+
     // 오른쪽 패널 폭을 바꾼다 (논리 픽셀, + = 넓어진다).
     struct panel_resize_intent
     {
@@ -260,6 +299,8 @@ namespace wsc {
         std::u8string key {};
         float x { 0.0f };
         float y { 0.0f };
+        // 표 행에서 열었으면 그 표 행 키다(묶음 행은 "|"+작업 영역). 고른 여러 행 가운데 하나면 선택을 둔 채 여러 행 메뉴를 연다.
+        std::u8string row {};
     };
 
     struct close_node_menu_intent
@@ -325,6 +366,161 @@ namespace wsc {
         std::u8string column {};
     };
 
+    // 표 행을 눌렀다. Ctrl은 더하고 빼기, Shift는 기준점부터 범위다(luil selection_pick 규칙).
+    struct table_pick_intent
+    {
+        std::u8string key {};
+        bool control { false };
+        bool shift { false };
+    };
+
+    // 표의 키보드가 커서를 옮겼다. extend(Shift)는 범위, keep_selection(Ctrl)은 고른 것을 두고 커서만 옮긴다(selection_move).
+    struct table_move_intent
+    {
+        std::u8string key {};
+        bool extend { false };
+        bool keep_selection { false };
+    };
+
+    // Ctrl+Space·보조 기술의 더하기/빼기다. 그 행을 고른 것에 더하거나 뺀다.
+    struct table_toggle_select_intent
+    {
+        std::u8string key {};
+    };
+
+    // 표 행 두 번 누르기다. 그 항목의 부모 폴더로 확대하고 그 칸을 고른다(묶음 행은 그 작업 영역으로 확대).
+    struct table_double_click_intent
+    {
+        std::u8string key {};
+    };
+
+    // 표 머리 체크 상자다(세 상태). 보이는 행 가운데 체크할 수 있는 행을 모두 체크하거나(일부·없음) 모두 푼다(모두).
+    struct table_header_check_intent
+    {
+    };
+
+    // 표 머리 막대의 분류 거르기 메뉴를 열고 닫는다.
+    struct filter_menu_intent
+    {
+        bool open { false };
+    };
+
+    // 표 머리글 우클릭 메뉴를 연다(x·y는 창의 물리 픽셀). open이 거짓이면 닫는다.
+    struct column_menu_intent
+    {
+        bool open { false };
+        float x { 0.0f };
+        float y { 0.0f };
+    };
+
+    // 열 보이기(크기 · 등급 · 비용 · 규칙)를 켜고 끈다.
+    struct toggle_column_intent
+    {
+        std::u8string column {};
+    };
+
+    // 열 폭을 처음 값으로 돌린다.
+    struct reset_column_widths_intent
+    {
+    };
+
+    // 표 열 경계 끌기다(논리 픽셀, + = 그 열이 넓어진다). 끝날 때만 저장한다.
+    struct column_resize_intent
+    {
+        std::u8string column {};
+        float delta { 0.0f };
+    };
+
+    struct column_resize_finished_intent
+    {
+    };
+
+    // 표의 가로 흘림이다(열이 패널보다 넓을 때).
+    struct table_scroll_x_intent
+    {
+        float delta { 0.0f };
+    };
+
+    struct table_scroll_x_to_intent
+    {
+        float offset { 0.0f };
+    };
+
+    // 사이드바에서 작업 영역을 고른다(행 누르기, 크기 지도의 작업 영역 칸 머리). 빈 키는 "전체"다 —
+    // 거르기·선택·확대를 모두 풀고 맨 위 단계로 간다.
+    struct select_workspace_intent
+    {
+        std::u8string key {};
+    };
+
+    // 사이드바 행 두 번 누르기·Enter, 상세 카드의 "여기로 확대": 그 작업 영역을 고르고 그 안으로 확대한다.
+    struct zoom_workspace_intent
+    {
+        std::u8string key {};
+    };
+
+    // 사이드바 정렬 메뉴를 열고 닫고, 고른다.
+    struct sidebar_sort_menu_intent
+    {
+        bool open { false };
+    };
+
+    struct sidebar_sort_intent
+    {
+        sidebar_sort order { sidebar_sort::size };
+    };
+
+    // 사이드바 아래 줄 "작업 영역 밖 N곳"이다. 크기 지도에서 그 칸들만 또렷하게 보이고, 다시 누르면 푼다.
+    struct toggle_outside_emphasis_intent
+    {
+    };
+
+    // 사이드바 폭 끌기(논리 픽셀, + = 넓어진다)와 끝이다. 끝날 때만 저장한다.
+    struct sidebar_resize_intent
+    {
+        float delta { 0.0f };
+    };
+
+    struct sidebar_resize_finished_intent
+    {
+    };
+
+    struct sidebar_scroll_intent
+    {
+        float delta { 0.0f };
+    };
+
+    struct sidebar_scroll_to_intent
+    {
+        float offset { 0.0f };
+    };
+
+    // 묶음 표의 묶음 체크 상자다. 그 작업 영역에서 보이는 체크 가능 행을 모두 체크하거나(덜 찼으면) 모두 푼다(다 찼으면).
+    // `apply_group_check`를 거쳐 의심 행은 새로 체크하지 않는다.
+    struct group_check_intent
+    {
+        std::u8string workspace {};
+    };
+
+    // 묶음 행을 펼치고 접는다.
+    struct group_expand_intent
+    {
+        std::u8string workspace {};
+        bool expanded { true };
+    };
+
+    // 정보 막대의 동작 단추다.
+    struct notice_action_intent
+    {
+        std::u8string key {};
+    };
+
+    // F6·Shift+F6: 다음·앞 영역으로 초점을 옮긴다. target은 정책이 고른 영역 이름이다(`pane_*`).
+    struct focus_pane_intent
+    {
+        std::u8string target {};
+    };
+
     // 글 칸(검색 칸, 명령 찾기 칸)의 편집과 IME 조합이다. target으로 칸을 가른다.
     struct text_edit_intent
     {
@@ -348,6 +544,8 @@ namespace wsc {
     inline constexpr luil::text_input_target target_quick_name { 7 };
     inline constexpr luil::text_input_target target_quick_pattern { 8 };
     inline constexpr luil::text_input_target target_quick_note { 9 };
+    // 사이드바의 "작업 영역 찾기" 칸이다.
+    inline constexpr luil::text_input_target target_sidebar_search { 10 };
 
     // 설정 대화상자(S7, SettingsV2)의 조작이다. 초안이 없다 — 받는 즉시 `app_state::settings`에 쓰고 저장한다.
     // 값은 뒤집기가 아니라 절대값으로 싣는다(`pin_recent_intent`와 같은 까닭). 메뉴 막대의 같은 명령(보기 ▸ 테마 등)은

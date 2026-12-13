@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -84,6 +85,7 @@ namespace wsc {
             settings.sidebar_width = 300.5f;
             settings.sort_column = u8"rule";
             settings.sort_descending = false;
+            settings.table_columns = { { .key = u8"size", .width = 120.5f }, { .key = u8"cost", .hidden = true } };
             settings.window = {
                 .valid = true
                 , .x = -1920
@@ -206,6 +208,13 @@ namespace wsc {
             WSC_CHECK_EQ(expected.sidebar_width, actual.sidebar_width);
             WSC_CHECK(expected.sort_column == actual.sort_column);
             WSC_CHECK_EQ(expected.sort_descending, actual.sort_descending);
+            WSC_CHECK_EQ(expected.table_columns.size(), actual.table_columns.size());
+            for (std::size_t index = 0; index < (std::min)(expected.table_columns.size(), actual.table_columns.size()); ++index)
+            {
+                WSC_CHECK(expected.table_columns[index].key == actual.table_columns[index].key);
+                WSC_CHECK_EQ(expected.table_columns[index].width, actual.table_columns[index].width);
+                WSC_CHECK_EQ(expected.table_columns[index].hidden, actual.table_columns[index].hidden);
+            }
             WSC_CHECK_EQ(expected.window.valid, actual.window.valid);
             WSC_CHECK_EQ(expected.window.x, actual.window.x);
             WSC_CHECK_EQ(expected.window.y, actual.window.y);
@@ -372,7 +381,8 @@ namespace wsc {
                 R"( "last_browse_folder": ["S:\\"],)"
                 R"( "recents": [1, {"path": "S:\\a", "pinned": "no", "last_opened": -5, "total_bytes": -3, "workspace_count": 5000000000, "mode": "bogus"}, {"mode": "workspace"}],)"
                 R"( "user_rules": {"rules": "x", "exclusions": [{"id": "EX-1", "kind": "bogus", "pattern": "a", "enabled": 0}, {"pattern": "no id"}],)"
-                R"( "disabled_rules": ["OT-01", 3]}})"
+                R"( "disabled_rules": ["OT-01", 3]},)"
+                R"( "table_columns": [3, {"key": "", "hidden": true}, {"key": "grade", "width": "wide", "hidden": true}]})"
             };
             const std::optional<saved_settings> parsed { settings_from_json(text) };
             WSC_CHECK(parsed.has_value());
@@ -388,6 +398,14 @@ namespace wsc {
             WSC_CHECK_EQ(defaults.panel_width, parsed->panel_width);
             WSC_CHECK_EQ(defaults.sidebar_width, parsed->sidebar_width);
             WSC_CHECK(parsed->sort_column == defaults.sort_column);
+            // 키 없는 열과 객체가 아닌 항목은 버리고, 틀린 폭은 기본(0)으로 둔다.
+            WSC_CHECK_EQ(std::size_t { 1 }, parsed->table_columns.size());
+            if (parsed->table_columns.size() == 1)
+            {
+                WSC_CHECK(parsed->table_columns.front().key == u8"grade");
+                WSC_CHECK_EQ(0.0f, parsed->table_columns.front().width);
+                WSC_CHECK(parsed->table_columns.front().hidden);
+            }
             WSC_CHECK(!parsed->panel_visible);
             WSC_CHECK(parsed->window.valid);
             WSC_CHECK_EQ(std::int32_t { 0 }, parsed->window.x);

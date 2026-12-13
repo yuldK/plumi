@@ -98,6 +98,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/app"
     presentation/scan_controller.h
     presentation/treemap_model.cpp
     presentation/treemap_model.h
+    presentation/workspace_groups.cpp
+    presentation/workspace_groups.h
     presentation/workspace_view_model.cpp
     presentation/workspace_view_model.h)
 
@@ -130,6 +132,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/settings_dialog.h
     presentation/views/summary_bar.cpp
     presentation/views/summary_bar.h
+    presentation/views/workspace_sidebar.cpp
+    presentation/views/workspace_sidebar.h
     presentation/views/toasts.cpp
     presentation/views/toasts.h
     presentation/views/view_parts.cpp

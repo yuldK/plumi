@@ -463,7 +463,8 @@ namespace wsc {
         {
             const layout_rect& rect { model->cells[index].tile.rect };
             const luil::access_info info { element.children()[index]->accessibility() };
-            const bool labelled { rect.width >= 22.0f && rect.height >= 14.0f };
+            // 라벨 문턱(폭 48·높이 15, "+N"은 폭 24)과 같다. 이름이 그려지지 않는 칸은 부모 칸이 대신 선다.
+            const bool labelled { rect.width >= (model->cells[index].tile.is_other ? 24.0f : 48.0f) && rect.height >= 15.0f };
             WSC_CHECK_EQ(labelled, info.role == luil::access_role::list_item);
             if (labelled)
             {

@@ -6,17 +6,20 @@ wsc_add_source_filter(wsc_test_files "tests"
     classifier_tests.cpp
     delete_log_tests.cpp
     delete_plan_tests.cpp
+    navigation_tests.cpp
     presentation_tests.cpp
     quick_rule_tests.cpp
     rules_dialog_tests.cpp
     scanner_tests.cpp
     settings_dialog_tests.cpp
     settings_store_tests.cpp
+    table_selection_tests.cpp
     test_main.cpp
     test_support.h
     treemap_tests.cpp
     user_rules_tests.cpp
-    workspace_discovery_tests.cpp)
+    workspace_discovery_tests.cpp
+    workspaces_view_tests.cpp)
 
 add_executable(wsc_tests ${wsc_test_files})
 target_include_directories(wsc_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
