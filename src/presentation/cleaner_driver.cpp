@@ -220,6 +220,115 @@ namespace wsc {
             return std::nullopt;
         }
 
+        // 메시지가 실은 "연 자리"다. 그 메시지가 대화상자를 열면 닫을 때 초점이 이리로 돌아간다.
+        struct message_origin
+        {
+            luil::ui_element_id id {};
+            std::u8string pane {};
+        };
+
+        [[nodiscard]] message_origin origin_of(const luil::app_message& message)
+        {
+            if (const auto* const command { message.get<run_command_intent>() }; command != nullptr)
+                return { command->origin, command->origin_pane };
+            if (const auto* const open { message.get<open_rules_intent>() }; open != nullptr)
+                return { open->origin, open->origin_pane };
+            if (const auto* const open { message.get<open_help_intent>() }; open != nullptr)
+                return { open->return_to, {} };
+            // 요약 막대의 "휴지통으로 이동" 단추다.
+            if (message.get<request_delete_intent>() != nullptr)
+                return { { kind_button, u8"summary-trash" }, u8"pane-summary" };
+            // 정보 막대의 "못 연 폴더 보기"다. 닫으면 그 단추로 돌아간다(main_view의 owner "notice-<key>").
+            if (const auto* const notice { message.get<notice_action_intent>() }; notice != nullptr)
+                return { { luil::ui_element_kind::info_bar_action, u8"notice-" + notice->key }, {} };
+            return {};
+        }
+
+        // 칸·행을 고른 영역이다. 메뉴 막대·명령 찾기로 연 대화상자는 연 자리를 몰라 마지막으로 고른 영역으로 돌아간다.
+        [[nodiscard]] std::u8string_view picked_pane(const luil::app_message& message)
+        {
+            if (message.get<table_pick_intent>() != nullptr || message.get<table_move_intent>() != nullptr || message.get<table_toggle_select_intent>() != nullptr)
+                return u8"pane-table";
+            if (message.get<select_node_intent>() != nullptr || message.get<tile_check_intent>() != nullptr)
+                return u8"pane-treemap";
+            if (message.get<select_workspace_intent>() != nullptr)
+                return u8"pane-sidebar";
+            return {};
+        }
+
+        // 대화상자마다 정한 마지막 자리다. 연 자리를 모르거나(메뉴 막대·명령 찾기) 그 자리와 영역이 모두 사라졌을 때 간다.
+        [[nodiscard]] std::vector<luil::ui_element_id> dialog_defaults(const modal_kind modal)
+        {
+            std::vector<luil::ui_element_id> ids {};
+            switch (modal)
+            {
+            case modal_kind::confirm_delete:
+            case modal_kind::deleting:
+                ids.push_back({ kind_button, u8"summary-trash" });
+                break;
+            case modal_kind::settings:
+                ids.push_back({ kind_button, u8"tool-settings" });
+                break;
+            case modal_kind::rules:
+                ids.push_back({ kind_button, u8"tool-rules" });
+                break;
+            case modal_kind::scan_errors:
+                ids.push_back({ luil::ui_element_kind::info_bar_action, u8"notice-access-denied" });
+                break;
+            case modal_kind::none:
+            case modal_kind::quick_rule:
+            case modal_kind::help:
+                break;
+            }
+            // 크기 지도 → 표 → 메뉴 막대 줄의 설정 단추다. 시작 화면에도 설정 단추는 늘 서 있다.
+            ids.push_back({ kind_treemap, u8"treemap" });
+            ids.push_back({ luil::ui_element_kind::virtual_list, u8"artifacts" });
+            ids.push_back({ kind_button, u8"tool-settings" });
+            return ids;
+        }
+
+        // 닫을 때 초점이 갈 자리의 차례다: 연 자리 → 그 영역의 초점 자리 → (연 자리를 모르면) 마지막으로 고른 영역 → 대화상자의 자리.
+        [[nodiscard]] std::vector<luil::ui_element_id> make_dialog_return(const message_origin& origin, const std::u8string_view last_pane, const modal_kind modal)
+        {
+            std::vector<luil::ui_element_id> ids {};
+            const auto push = [&ids](const luil::ui_element_id& id)
+            {
+                if (id.owner.empty() == false && std::ranges::find(ids, id) == ids.end())
+                    ids.push_back(id);
+            };
+            const auto push_pane = [&push](const std::u8string_view name)
+            {
+                for (const focus_pane& pane : focus_panes())
+                {
+                    if (pane.name == name)
+                    {
+                        push(pane.focus);
+                        push(pane.fallback);
+                    }
+                }
+            };
+            push(origin.id);
+            push_pane(origin.pane);
+            if (origin.id.owner.empty())
+                push_pane(last_pane);
+            for (const luil::ui_element_id& id : dialog_defaults(modal))
+                push(id);
+            return ids;
+        }
+
+        // 초점이 든 F6 영역 이름이다. 영역 밖이면 빈 글이다(메뉴 막대 줄·탐색 막대).
+        [[nodiscard]] std::u8string pane_of(const luil::ui_tree& tree, const luil::ui_element_id& focused)
+        {
+            if (focused.owner.empty())
+                return {};
+            for (const focus_pane& pane : focus_panes())
+            {
+                if (tree.find(pane.container) != nullptr && tree.within(pane.container, focused))
+                    return std::u8string { pane.name };
+            }
+            return {};
+        }
+
         [[nodiscard]] bool folder_exists(const std::wstring& path)
         {
             std::error_code error {};
@@ -283,9 +392,32 @@ namespace wsc {
         const std::u8string selected_before { state_.selected };
         const std::u8string zoom_before { state_.zoom };
         table_selecting_ = false;
+        const modal_kind modal_before { state_.modal };
+        const std::uint64_t focus_before { state_.focus_revision };
+        const message_origin origin { origin_of(message) };
+        const std::u8string_view picked { picked_pane(message) };
         // 작업 결과가 먼저다. 깨우기 메시지든 사용자 입력이든 큐에 쌓인 결과를 도착 순서대로 꺼낸다.
         relay_.drain([this](luil::app_message drained) { dispatch(std::move(drained)); });
         dispatch(std::move(message));
+        // 대화상자가 떴으면 닫을 때 돌아갈 자리를 적고, 모두 닫혔으면 그 자리로 초점을 청한다(design.md 대화상자 공통).
+        //  - 대화상자에서 대화상자로 옮겨 가면(설정 ▸ 관리…, 도움말의 링크, 빠른 지정의 자세히 편집…) 처음 연 자리를 잇는다.
+        //  - 닫는 길이 따로 초점을 청했으면(도움말 → 명령 찾기 칸) 그 요청이 이긴다.
+        if (modal_before == modal_kind::none && state_.modal != modal_kind::none)
+        {
+            state_.dialog_return = make_dialog_return(origin, state_.last_pane, state_.modal);
+        }
+        else if (modal_before != modal_kind::none && state_.modal == modal_kind::none)
+        {
+            if (state_.focus_revision == focus_before && state_.dialog_return.empty() == false)
+            {
+                state_.focus_target = u8"dialog-return";
+                ++state_.focus_revision;
+            }
+        }
+        if (origin.pane.empty() == false)
+            state_.last_pane = origin.pane;
+        else if (picked.empty() == false)
+            state_.last_pane = picked;
         // 사이드바가 작업 영역 A를 고른 채 지도·뒤로·앞으로로 다른 작업 영역 B 안에 확대했으면 사이드바도 B를 고른다.
         // 그러지 않으면 위로 나왔을 때 표가 보지도 않던 A로 되돌아간다. "전체"에서 확대했으면 거르기를 만들지 않는다.
         if (state_.workspace_filter.empty() == false)
@@ -874,7 +1006,7 @@ namespace wsc {
             }
             state_.filter_menu_open = false;
             state_.column_menu.reset();
-            state_.menu = node_menu_state { keep ? state_.selected : open_menu->key, open_menu->x, open_menu->y };
+            state_.menu = node_menu_state { keep ? state_.selected : open_menu->key, open_menu->x, open_menu->y, open_menu->row.empty() == false };
             state_.path_menu.reset();
             state_.menu_bar = {};
             state_.palette_open = false;
@@ -3698,6 +3830,19 @@ namespace wsc {
             }
             else if (state_.focus_target == u8"quick-pattern" && state_.quick.has_value())
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = { kind_quick_pattern, std::u8string { quick_pattern_owner } } };
+            else if (state_.focus_target == u8"dialog-return" && state_.modal == modal_kind::none)
+            {
+                // 닫힌 뒤의 tree에서 초점을 받을 수 있는 첫 자리다. 연 자리가 사라졌거나 꺼졌으면 다음 자리로 간다.
+                for (const luil::ui_element_id& id : state_.dialog_return)
+                {
+                    const luil::ui_element* const element { frame->tree->find(id) };
+                    if (element != nullptr && element->focusable() && focusable(*frame->tree, id))
+                    {
+                        frame->focus = luil::focus_request { .id = state_.focus_revision, .target = id };
+                        break;
+                    }
+                }
+            }
             else if (const std::optional<luil::ui_element_id> pane { pane_focus_id(state_.focus_target) }; pane.has_value() && state_.modal == modal_kind::none)
                 frame->focus = luil::focus_request { .id = state_.focus_revision, .target = *pane };
         }
@@ -3890,10 +4035,18 @@ namespace wsc {
             }
             return true;
         }
+        if (message.get<rules_pattern_left_intent>() != nullptr)
+        {
+            if (open)
+                state_.rules->pattern_checked = true;
+            return true;
+        }
         if (const auto* const kind { message.get<rules_set_kind_intent>() }; kind != nullptr)
         {
             if (open == false)
                 return true;
+            // 맞출 것을 고르는 것은 다 친 뒤의 일이다. 바뀐 종류로 생긴 오류(이름에 \)는 바로 보인다.
+            state_.rules->pattern_checked = true;
             if (user_artifact_rule* const rule { state_.rules->tab == rules_tab::conditions ? selected_rule() : nullptr }; rule != nullptr)
             {
                 if (rule->kind != kind->kind)
@@ -4207,6 +4360,7 @@ namespace wsc {
         {
             // 저장을 누른 뒤부터는 빈 패턴도 오류로 보이고, 첫 오류 항목으로 간다.
             editor.reveal_errors = true;
+            editor.pattern_checked = true;
             if (first_error.starts_with(u8"US-"))
                 select_rules_item(rules_tab::conditions, first_error);
             else
@@ -4330,6 +4484,8 @@ namespace wsc {
         editor.composition.reset();
         editor.category_open = false;
         editor.add_menu_open = false;
+        // 고른 항목의 저장된 패턴은 이미 다 친 것이라 오류를 바로 보인다(파일에서 읽은 잘못된 패턴 등). 새 빈 항목은 아직 치지 않았다.
+        editor.pattern_checked = editor.pattern.text.empty() == false;
     }
 
     void cleaner_driver::select_rules_item(const rules_tab tab, const std::u8string_view id)
@@ -4595,6 +4751,22 @@ namespace wsc {
             luil::apply_text_edit(editor.pattern, request);
             if (user_artifact_rule* const rule { editor.tab == rules_tab::conditions ? selected_rule() : nullptr }; rule != nullptr)
             {
+                // 범위 작업 영역 아래의 절대 경로를 붙여 넣으면 그 기준 상대 경로로 바꿔 넣는다(design.md 패턴 검사 표).
+                //  - 조건의 상대 경로 칸만이다. 예외는 절대 경로 하나를 보호할 수 있어 그대로 둔다.
+                //  - 범위가 비었으면(모든 작업 영역) 지금 범위로 정해지는 작업 영역 루트를 쓴다. "전체"를 보고 있으면 바꾸지 않는다.
+                if (request.command == luil::text::text_edit_command::insert && rule->kind == user_match_kind::relative_path)
+                {
+                    const std::u8string root { rule->workspace.empty() ? scope_workspace_path(state_) : rule->workspace };
+                    if (const std::optional<std::u8string> relative { relative_under(editor.pattern.text, root) }; relative.has_value())
+                    {
+                        editor.pattern = {};
+                        editor.pattern.text = *relative;
+                        editor.pattern.caret = relative->size();
+                        editor.pattern.anchor = relative->size();
+                    }
+                }
+                if (pattern_error(rule->kind, editor.pattern.text, false).empty())
+                    editor.pattern_checked = false;
                 if (rule->pattern != editor.pattern.text)
                 {
                     rule->pattern = editor.pattern.text;
@@ -4603,6 +4775,8 @@ namespace wsc {
             }
             else if (user_exclusion* const exclusion { editor.tab == rules_tab::exclusions ? selected_exclusion() : nullptr }; exclusion != nullptr)
             {
+                if (pattern_error(exclusion->kind, editor.pattern.text, true).empty())
+                    editor.pattern_checked = false;
                 if (exclusion->pattern != editor.pattern.text)
                 {
                     exclusion->pattern = editor.pattern.text;
@@ -5039,6 +5213,17 @@ namespace wsc {
         {
             const std::u8string before { quick.pattern.text };
             luil::apply_text_edit(quick.pattern, request);
+            // 산출물 조건의 상대 경로 칸에 작업 영역 아래 절대 경로를 붙여 넣으면 상대 경로로 바꿔 넣는다(규칙·예외 관리와 같다).
+            if (request.command == luil::text::text_edit_command::insert && quick.kind == quick_rule_kind::artifact && quick_rule_match_kind(quick) == user_match_kind::relative_path)
+            {
+                if (const std::optional<std::u8string> relative { relative_under(quick.pattern.text, quick.workspace) }; relative.has_value())
+                {
+                    quick.pattern = {};
+                    quick.pattern.text = *relative;
+                    quick.pattern.caret = relative->size();
+                    quick.pattern.anchor = relative->size();
+                }
+            }
             if (quick.pattern.text != before)
                 quick_changed();
         }
@@ -5272,7 +5457,11 @@ namespace wsc {
         const std::optional<std::u8string> id { luil::match_command(command_table(), event, luil::command_scope::window) };
         if (id.has_value() == false)
             return {};
-        return { luil::make_app_action(run_command_intent { *id, true }) };
+        // 단축키를 친 자리를 싣는다. 그 명령이 대화상자를 열면 닫을 때 이 자리(사라졌으면 그 영역)로 돌아간다.
+        run_command_intent command { .id = *id, .from_key = true, .origin = snapshot.focused };
+        if (tree != nullptr)
+            command.origin_pane = pane_of(*tree, snapshot.focused);
+        return { luil::make_app_action(std::move(command)) };
     }
 
     cleaner_delegate::cleaner_delegate(result_relay* const relay) noexcept

@@ -121,6 +121,9 @@ namespace wsc {
         bool out_of_scope { false };
         // 사본 판정에서 이 조건이 잡은 후보 가운데 수동 파일 의심이 선 수다.
         std::size_t suspects { 0 };
+        // 조건이 맞는 곳 전부다(후보 안쪽도 센다). 같은 종류·범위의 "*"가 맞는 곳(population)과 견줘 거의 모든 곳에 맞는지 본다.
+        std::size_t reach { 0 };
+        std::size_t population { 0 };
     };
 
     struct rules_builtin_count
@@ -232,6 +235,9 @@ namespace wsc {
         std::u8string save_error {};
         // 저장을 눌렀다. 빈 패턴 오류는 이때부터 보인다 — 새 항목을 만들자마자 오류로 맞지 않게 한다.
         bool reveal_errors { false };
+        // 고른 항목의 패턴을 검사했다(칸을 떠났다, 저장을 눌렀다, 항목을 골랐다). 거짓이면 치는 동안 새로 생긴 형식 오류를 아직
+        // 보이지 않는다 — 다 치기 전의 "C:"가 오류로 깜박이지 않는다. 오류가 보이는 동안 고치면 맞는 순간 사라지고 다시 거짓이 된다.
+        bool pattern_checked { true };
 
         // 기본 규칙 표의 정렬이다. 빈 열은 카탈로그 순서(ID)다.
         std::u8string builtin_sort {};
@@ -270,6 +276,11 @@ namespace wsc {
     [[nodiscard]] std::u8string duplicate_rule_of(const user_rule_set& draft, std::u8string_view id);
     // 패턴이 별표뿐이라 모든 곳에 맞는다.
     [[nodiscard]] bool pattern_matches_everything(std::u8string_view pattern) noexcept;
+    // 미리 보기가 센 맞는 곳이 같은 종류의 곳 전체의 절반을 넘는다(5곳 이상 가운데). 패턴 글자가 아니라 실제 개수로 본다 —
+    // "*"뿐인 패턴만이 아니라 "?*"·"*.*"·"**"처럼 사실상 모두에 맞는 패턴도 경고한다(design.md 패턴 검사).
+    [[nodiscard]] bool pattern_matches_most(const rules_item_preview& item) noexcept;
+    // 붙여 넣은 절대 경로가 root(범위 작업 영역 루트) 아래면 그 기준 상대 경로다. 아니면 없다(그대로 둔다).
+    [[nodiscard]] std::optional<std::u8string> relative_under(std::u8string_view pattern, std::u8string_view root);
     // 오류가 있는 항목 수다. first가 있으면 첫 항목의 ID를 넣는다(꼬리 글 링크·저장 누름이 그 항목으로 간다).
     [[nodiscard]] std::size_t count_pattern_errors(const user_rule_set& draft, std::u8string* first);
 

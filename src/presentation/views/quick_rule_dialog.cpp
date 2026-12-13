@@ -354,7 +354,7 @@ namespace wsc {
         {
             luil::text_input_config name {};
             // 비우면 표·근거에 패턴이 보인다(user_artifact_rule::name).
-            name.placeholder = u8"비우면 패턴을 보입니다";
+            name.placeholder = u8"비워 두면 패턴이 이름이 됩니다";
             const std::optional<luil::text_composition_event> mine {
                 quick.composition.has_value() && quick.composition->target == target_quick_name ? quick.composition : std::nullopt
             };
@@ -568,7 +568,7 @@ namespace wsc {
         else
             config.focus_entry = { kind_quick_note, std::u8string { quick_note_owner } };
         // 닫으면 표로 돌아간다. 우클릭·메뉴·상세 카드 어디서 열었든 고른 행이 있는 곳이다.
-        config.focus_return = { luil::ui_element_kind::virtual_list, u8"artifacts" };
+        config.focus_return = dialog_focus_return(state, { luil::ui_element_kind::virtual_list, u8"artifacts" });
         luil::panel_config surface {};
         surface.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
         surface.border = [](const luil::ui_color_palette& palette) { return palette.divider; };

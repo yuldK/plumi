@@ -1,6 +1,7 @@
 #include "presentation/workspace_view_model.h"
 
 #include "domain/delete_plan.h"
+#include "domain/size_format.h"
 #include "presentation/intents.h"
 #include "presentation/workspace_groups.h"
 
@@ -88,8 +89,26 @@ namespace wsc {
         std::vector<luil::virtual_list_item> items {};
         items.reserve(rows.size());
         for (const artifact_row& row : rows)
-            items.push_back(luil::virtual_list_item { .key = row.key, .label = row.label });
+            items.push_back(luil::virtual_list_item { .key = row.key, .label = row_access_name(row) });
         return items;
+    }
+
+    std::u8string row_access_name(const artifact_row& row, const std::u8string_view workspace_name)
+    {
+        const bool relative { workspace_name.empty() == false && row.workspace.empty() == false };
+        std::u8string name { relative ? row.workspace_label : row.key };
+        name += u8", " + format_bytes(row.bytes) + u8", 등급 " + std::u8string { confidence_letter(row.grade) };
+        // 보호 행의 label은 "경로 — 보호 이유"다(row_label). 비용은 지울 수 없는 행에 뜻이 없어 이유를 대신 읽는다.
+        constexpr std::u8string_view separator { u8" — " };
+        if (row.grade == confidence::protected_ && row.label.size() > row.key.size() + separator.size() && row.label.starts_with(row.key))
+            name += u8", " + row.label.substr(row.key.size() + separator.size());
+        else if (row.grade != confidence::protected_)
+            name += u8", 비용 " + std::u8string { regen_cost_label(row.cost) };
+        if (row.rule_id.empty() == false)
+            name += u8", 규칙 " + row.rule_id;
+        if (relative)
+            name += u8", " + std::u8string { workspace_name };
+        return name;
     }
 
     std::set<std::u8string> default_checked_keys(const std::vector<artifact_row>& rows, const classification& classes)
@@ -324,9 +343,14 @@ namespace wsc {
         if (workspace_groups_active(state) && workspace.empty() && state.overview != nullptr)
             return group_visible_items(state, visible);
 
+        // 폴더 열기에서 작업 영역 하나를 골랐으면 행 이름은 그 작업 영역 기준이다(표가 그렇게 보인다). 보조 기술 이름도 맞춘다.
+        const bool relative { workspace_groups_active(state) };
         items.reserve(visible.size());
         for (const artifact_row* row : visible)
-            items.push_back(luil::virtual_list_item { .key = row->key, .label = row->label });
+        {
+            const workspace_summary* const summary { relative && row->workspace.empty() == false ? find_workspace(state, row->workspace) : nullptr };
+            items.push_back(luil::virtual_list_item { .key = row->key, .label = row_access_name(*row, summary != nullptr ? std::u8string_view { summary->name } : std::u8string_view {}) });
+        }
         return items;
     }
 
@@ -390,7 +414,7 @@ namespace wsc {
             if (collapsed)
                 continue;
             for (const artifact_row* row : value.rows)
-                items.push_back(luil::virtual_list_item { .key = row->key, .label = row->label, .depth = 1 });
+                items.push_back(luil::virtual_list_item { .key = row->key, .label = row_access_name(*row, row->workspace.empty() ? std::u8string_view {} : std::u8string_view { value.name }), .depth = 1 });
         }
         return items;
     }

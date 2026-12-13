@@ -32,6 +32,12 @@ namespace wsc {
     // 표 모델이다. 행 키·글자 탐색 이름만 담는다(칸 글은 표가 행 키로 찾아 그린다).
     [[nodiscard]] std::vector<luil::virtual_list_item> build_row_items(const std::vector<artifact_row>& rows);
 
+    // 표 행의 보조 기술 이름이다(virtual_list_item::label — DataItem 이름·목록 Value·글자 탐색이 함께 쓴다).
+    //  - "<상대 경로>, <크기>, 등급 C, 비용 R1, 규칙 CM-01"(design.md 보조 기술 이름). 보호 행은 비용 대신 보호 이유다.
+    //  - workspace_name을 주면(폴더 열기) 경로는 그 작업 영역 기준이고 끝에 작업 영역 이름을 붙인다.
+    //  - 글자 탐색은 앞부분 일치라 경로가 맨 앞에 선다. 체크 상태는 넣지 않는다 — 행의 체크 상자가 토글로 알린다.
+    [[nodiscard]] std::u8string row_access_name(const artifact_row& row, std::u8string_view workspace_name = {});
+
     // 처음 체크할 행의 키다(판정의 default_checked, 체크할 수 있는 행만).
     [[nodiscard]] std::set<std::u8string> default_checked_keys(const std::vector<artifact_row>& rows, const classification& classes);
 

@@ -234,19 +234,64 @@ namespace wsc {
         return std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, std::move(owner) }, config);
     }
 
-    std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, const char32_t glyph, std::u8string tooltip, luil::ui_action action, const bool enabled)
+    std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, const char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, const bool enabled)
     {
         luil::button_config config {};
         config.glyph = glyph;
         config.icon_size = 14.0f;
         config.corner_radius = 3.0f;
         auto button { std::make_unique<luil::button_element>(luil::ui_element_id { kind_button, std::move(owner) }, std::move(config)) };
+        button->set_access_name(std::move(name));
         button->set_tooltip(std::move(tooltip));
         button->set_cursor(luil::ui_cursor::hand);
         if (action != nullptr)
             button->set_action(luil::ui_trigger::left_click, std::move(action));
         button->set_enabled(enabled);
         return button;
+    }
+
+    std::u8string icon_name(const std::u8string_view label)
+    {
+        std::u8string_view name { label };
+        if (name.ends_with(u8"…"))
+            name.remove_suffix(std::u8string_view { u8"…" }.size());
+        return std::u8string { name };
+    }
+
+    access_frame::access_frame(luil::ui_element_id id, const luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content)
+        : ui_element(std::move(id))
+        , role_ { role }
+        , name_ { std::move(name) }
+    {
+        set_hit_opaque(false);
+        add_child(std::move(content));
+    }
+
+    void access_frame::arrange(const luil::arrange_context& context)
+    {
+        set_bounds(context.slot);
+        for (const std::unique_ptr<luil::ui_element>& child : children())
+            child->arrange(context);
+    }
+
+    void access_frame::draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const
+    {
+        draw_children(context, interaction);
+    }
+
+    std::optional<luil::size_f> access_frame::preferred_size(const luil::measure_context& context, const float available_width) const
+    {
+        return children().empty() ? std::nullopt : children().front()->preferred_size(context, available_width);
+    }
+
+    luil::access_info access_frame::accessibility() const
+    {
+        return { .role = role_, .name = name_ };
+    }
+
+    std::unique_ptr<luil::ui_element> make_region(std::u8string owner, const luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content)
+    {
+        return std::make_unique<access_frame>(luil::ui_element_id { kind_layout, std::move(owner) }, role, std::move(name), std::move(content));
     }
 
     std::unique_ptr<luil::ui_element> make_text_button(

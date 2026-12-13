@@ -41,8 +41,32 @@ namespace wsc {
     [[nodiscard]] std::unique_ptr<luil::stack_element> make_row(std::u8string owner, float spacing, luil::edge_insets padding = {});
     [[nodiscard]] std::unique_ptr<luil::stack_element> make_column(std::u8string owner, float spacing, luil::edge_insets padding = {});
 
-    // 아이콘만 있는 단추다. 툴팁이 곧 이름이다.
-    [[nodiscard]] std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, char32_t glyph, std::u8string tooltip, luil::ui_action action, bool enabled = true);
+    // 아이콘만 있는 단추다. 이름은 동작("경로 복사")이고 툴팁은 이름 + 단축키, 꺼졌으면 까닭이다(design.md 보조 기술 이름).
+    //  - 이름을 따로 주지 않으면 luil이 툴팁을 이름으로 읽어 단축키와 꺼진 까닭이 이름이 된다.
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, bool enabled = true);
+
+    // 아이콘 단추의 이름이다. 메뉴 글의 끝 "…"(대화상자를 연다)는 화면 읽기가 "점 점 점"으로 읽거나 버려 뺀다.
+    [[nodiscard]] std::u8string icon_name(std::u8string_view label);
+
+    // 보조 기술에 영역(묶음) 하나로 서는 감싸개다. 안의 요소를 그대로 그리고 배치하며, 이름과 역할만 더한다.
+    //  - luil의 stack·panel은 구조(none)라 이름을 주어도 접근 tree에서 접히고 자식이 위로 올라온다. 영역 이름("선택한 항목",
+    //    "분류 강조")은 이 감싸개가 단다.
+    class access_frame final : public luil::ui_element
+    {
+    public:
+        access_frame(luil::ui_element_id id, luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content);
+
+        void arrange(const luil::arrange_context& context) override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        luil::access_role role_ { luil::access_role::group };
+        std::u8string name_ {};
+    };
+
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_region(std::u8string owner, luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content);
 
     // 글자 단추다(add_fit으로 담는다).
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_text_button(

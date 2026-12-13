@@ -747,7 +747,7 @@ namespace wsc {
         config.dismiss = luil::make_message_action(close_settings_intent {});
         // 열릴 때 초점은 고른 범주에 선다(목록에 들어오면 고른 행).
         config.focus_entry = { luil::ui_element_kind::list, u8"settings-nav" };
-        config.focus_return = { kind_button, u8"tool-settings" };
+        config.focus_return = dialog_focus_return(state, { kind_button, u8"tool-settings" });
         luil::panel_config surface {};
         surface.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
         surface.border = [](const luil::ui_color_palette& palette) { return palette.divider; };

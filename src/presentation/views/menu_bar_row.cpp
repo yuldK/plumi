@@ -43,8 +43,10 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_tool(const app_state& state, const std::u8string_view id, std::u8string owner, const char32_t glyph, const bool toggle)
         {
             const command_status status { evaluate_command(state, id) };
-            return std::make_unique<tool_button>(std::move(owner), glyph, command_label(state, id), command_tooltip_text(state, id)
-                , luil::make_message_action(run_command_intent { std::u8string { id } })
+            // 이름은 동작만이다(끝 "…"와 단축키는 빼고 툴팁에 둔다). 누르면 자기 id를 실어 대화상자를 닫을 때 이리로 돌아온다.
+            const luil::ui_element_id origin { kind_button, owner };
+            return std::make_unique<tool_button>(std::move(owner), glyph, icon_name(command_label(state, id)), command_tooltip_text(state, id)
+                , luil::make_message_action(run_command_intent { .id = std::u8string { id }, .origin = origin })
                 , status.enabled
                 , toggle ? std::optional<bool> { status.checked } : std::nullopt
             );

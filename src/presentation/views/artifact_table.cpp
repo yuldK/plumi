@@ -261,6 +261,8 @@ namespace wsc {
             config.tooltip = row.label;
             config.toggle = luil::make_message_action(toggle_check_intent { row.key });
             auto check { std::make_unique<luil::check_element>(std::move(config)) };
+            // 이름은 "<상대 경로> 체크"다(design.md 보조 기술 이름). 툴팁(행 이름)이 이름이 되면 체크 상자가 행과 같은 이름으로 읽힌다.
+            check->set_access_name(row.key + u8" 체크");
             // 눌러도 초점은 표 본문에 남긴다 — 체크가 초점을 가져가면 그 뒤의 ↓가 표의 것이 아니다.
             check->set_tab_stop(false);
             check->set_pointer_focus_target({ luil::ui_element_kind::virtual_list, std::u8string { table_owner } });
@@ -326,6 +328,7 @@ namespace wsc {
                     ;
                     config.toggle = luil::make_message_action(group_check_intent { group.workspace });
                     auto check { std::make_unique<luil::check_element>(std::move(config)) };
+                    check->set_access_name(group.name + u8" 후보 모두 체크");
                     check->set_tab_stop(false);
                     check->set_pointer_focus_target({ luil::ui_element_kind::virtual_list, std::u8string { table_owner } });
                     cell->add(std::move(check), { .weight = 1.0f, .cross_length = row_height });

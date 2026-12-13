@@ -474,6 +474,8 @@ namespace wsc {
         std::u8string key {};
         float x { 0.0f };
         float y { 0.0f };
+        // 표 행에서 열었다(아니면 크기 지도 칸이다). 메뉴로 연 대화상자를 닫으면 초점이 그 영역으로 돌아간다.
+        bool from_table { false };
     };
 
     // 경로 막대에서 연 메뉴의 종류다(design.md 우클릭 메뉴 "경로 막대").
@@ -581,6 +583,13 @@ namespace wsc {
         // 초점 요청의 번호다(찾기 Ctrl+F → 검색 칸, 명령 찾기 → 팔레트 칸). 바뀔 때만 새 요청이다.
         std::uint64_t focus_revision { 0 };
         std::u8string focus_target {};
+        // 떠 있는 대화상자를 닫으면 초점이 갈 자리의 차례다(design.md 대화상자 공통 "닫으면 초점은 연 자리로").
+        //  - 처음은 연 자리(단추·단축키를 친 자리), 다음은 그 자리가 든 영역의 초점 자리, 끝은 대화상자마다 정한 자리다.
+        //  - 닫힌 뒤의 tree에서 초점을 받을 수 있는 첫 자리로 간다 — 연 자리가 사라졌거나 꺼졌으면(체크를 지운 뒤의 휴지통 단추)
+        //    가장 가까운 자리로 간다. 대화상자에서 다른 대화상자로 옮겨 가면(설정 ▸ 관리…) 처음 연 자리를 그대로 이어 간다.
+        std::vector<luil::ui_element_id> dialog_return {};
+        // 마지막으로 칸·행을 고른 F6 영역이다("pane-treemap" 등). 메뉴 막대·명령 찾기로 연 대화상자는 연 자리를 모르므로 여기로 돌아간다.
+        std::u8string last_pane {};
 
         scan_view_progress progress {};
         workspace_totals totals {};
@@ -699,5 +708,12 @@ namespace wsc {
     [[nodiscard]] constexpr bool highlight_shows(const std::uint8_t highlight, const display_class value) noexcept
     {
         return highlight == 0 || (highlight & highlight_bit(value)) != 0;
+    }
+
+    // 대화상자를 닫을 때 luil이 먼저 세울 자리다(`modal_host_config::focus_return`). 연 자리를 알면 그 자리, 모르면 대화상자의 자리다.
+    //  - 그 자리가 사라졌으면 driver가 닫힌 뒤의 tree에서 `dialog_return`의 다음 자리를 다시 고른다.
+    [[nodiscard]] inline luil::ui_element_id dialog_focus_return(const app_state& state, luil::ui_element_id fallback)
+    {
+        return state.dialog_return.empty() ? fallback : state.dialog_return.front();
     }
 }

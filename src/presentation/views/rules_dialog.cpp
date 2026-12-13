@@ -430,9 +430,7 @@ namespace wsc {
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> icon_button(std::u8string owner, const char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, const bool enabled)
         {
-            auto button { make_icon_button(std::move(owner), glyph, std::move(tooltip), std::move(action), enabled) };
-            button->set_access_name(std::move(name));
-            return button;
+            return make_icon_button(std::move(owner), glyph, std::move(name), std::move(tooltip), std::move(action), enabled);
         }
 
         // 라벨 열(field_label_width) + 칸이다. hint가 있으면 칸 아래 3에 한 줄을 둔다.
@@ -1047,7 +1045,21 @@ namespace wsc {
             const std::optional<luil::text_composition_event> mine { composition.has_value() && composition->target == target ? composition : std::nullopt };
             auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind, std::move(owner) }, luil::make_text_input_view(edit, mine, target), std::move(config)) };
             field->set_access_name(std::move(name));
+            // 패턴 칸을 떠나면 그때까지 친 패턴을 검사한다(design.md 패턴 검사).
+            if (target == target_rules_pattern)
+                field->set_focus_leave_action(luil::make_message_action(rules_pattern_left_intent {}));
             return field;
+        }
+
+        // 폴더 전체의 절반을 넘게 맞는 패턴의 주의 글이다. 저장은 막지 않고 "고칠 곳"에도 세지 않는다 — 일부러 넓게 잡을 수도 있다.
+        //  - 모두 맞으면 "모든 폴더가 맞습니다 — 120곳", 절반을 넘으면 "폴더 대부분이 맞습니다 — 130곳 가운데 80곳"이다.
+        [[nodiscard]] std::u8string everything_hint(const user_match_kind kind, const rules_item_preview& preview)
+        {
+            const std::u8string_view noun { kind == user_match_kind::file_name ? u8"파일" : (kind == user_match_kind::relative_path ? u8"항목" : u8"폴더") };
+            const std::u8string_view subject { kind == user_match_kind::file_name ? u8"파일이" : (kind == user_match_kind::relative_path ? u8"항목이" : u8"폴더가") };
+            if (preview.reach >= preview.population)
+                return u8"모든 " + std::u8string { subject } + u8" 맞습니다 — " + format_count(preview.reach) + u8"곳";
+            return std::u8string { noun } + u8" 대부분이 맞습니다 — " + format_count(preview.population) + u8"곳 가운데 " + format_count(preview.reach) + u8"곳";
         }
 
         // 칸 아래에 보일 패턴 오류다. 빈 패턴은 저장을 누른 뒤부터 보인다 — 새 항목을 만들자마자 오류로 맞지 않는다.
@@ -1055,6 +1067,9 @@ namespace wsc {
         [[nodiscard]] std::u8string shown_pattern_error(const rules_editor_state& editor, const user_match_kind kind, const std::u8string& pattern, const bool exclusion)
         {
             if (pattern.empty() && editor.reveal_errors == false)
+                return {};
+            // 치는 동안 새로 생긴 오류는 칸을 떠나거나 저장을 누를 때 보인다. 빈 패턴은 위에서 저장을 누른 뒤로 따로 가른다.
+            if (pattern.empty() == false && editor.pattern_checked == false)
                 return {};
             return pattern_error(kind, pattern, exclusion);
         }
@@ -1090,7 +1105,7 @@ namespace wsc {
 
             form.gap(form_gap);
             add_field(form, field_row(u8"rules-name", u8"이름"
-                , make_text_field(kind_rules_name, u8"rules-name", editor.name, editor.composition, target_rules_name, u8"비우면 패턴을 보입니다", u8"이름", {})
+                , make_text_field(kind_rules_name, u8"rules-name", editor.name, editor.composition, target_rules_name, u8"비워 두면 패턴이 이름이 됩니다", u8"이름", {})
                 , field_height, nullptr
             ));
 
@@ -1101,20 +1116,21 @@ namespace wsc {
             form.gap(form_gap);
             const std::u8string error { shown_pattern_error(editor, rule.kind, rule.pattern, false) };
             std::unique_ptr<luil::ui_element> hint {};
-            if (error.empty())
+            // "상대 경로로 바꾸기"는 오류가 아니라 제안이라 칸을 떠나기 전에도 보인다(오류 글은 떠날 때 보인다).
+            if (needs_relative_link(rule.kind, rule.pattern))
+            {
+                hint = relative_link();
+            }
+            else if (error.empty())
             {
                 const std::u8string duplicate { duplicate_rule_of(editor.draft, rule.id) };
                 const rules_item_preview* const preview { item_preview(editor, rule.id) };
                 if (duplicate.empty() == false)
                     hint = hint_label(u8"rules-pattern-hint", duplicate + u8"과 같은 조건입니다", true);
-                else if (pattern_matches_everything(rule.pattern) && preview != nullptr)
-                    hint = hint_label(u8"rules-pattern-hint", (rule.kind == user_match_kind::file_name ? u8"모든 파일이 맞습니다 — " : u8"모든 폴더가 맞습니다 — ") + format_count(preview->count) + u8"곳", true);
+                else if (preview != nullptr && (pattern_matches_most(*preview) || (pattern_matches_everything(rule.pattern) && preview->reach > 0)))
+                    hint = hint_label(u8"rules-pattern-hint", everything_hint(rule.kind, *preview), true);
                 else
                     hint = hint_label(u8"rules-pattern-hint", pattern_hint(rule.kind));
-            }
-            else if (needs_relative_link(rule.kind, rule.pattern))
-            {
-                hint = relative_link();
             }
             auto pattern { make_text_field(kind_rules_pattern, std::u8string { rules_pattern_owner }, editor.pattern, editor.composition, target_rules_pattern, pattern_placeholder(rule.kind), u8"패턴", error) };
             const float pattern_height { field_height + (error.empty() ? 0.0f : luil::text_input_error_height) };
@@ -1236,10 +1252,10 @@ namespace wsc {
             pick_column->add_flexible_gap();
             pattern_box->add_fit(std::move(pick_column));
             std::unique_ptr<luil::ui_element> pattern_hint_element {};
-            if (error.empty())
-                pattern_hint_element = hint_label(u8"rules-pattern-hint", pattern_hint(exclusion.kind));
-            else if (needs_relative_link(exclusion.kind, exclusion.pattern))
+            if (needs_relative_link(exclusion.kind, exclusion.pattern))
                 pattern_hint_element = relative_link();
+            else if (error.empty())
+                pattern_hint_element = hint_label(u8"rules-pattern-hint", pattern_hint(exclusion.kind));
             add_field(*form, field_row(u8"rules-pattern", u8"패턴", std::move(pattern_box), pattern_height, std::move(pattern_hint_element)));
 
             form->add_gap(form_gap);
@@ -1891,7 +1907,7 @@ namespace wsc {
             config.focus_entry = { luil::ui_element_kind::virtual_list, std::u8string { rules_builtin_table_owner } };
         else
             config.focus_entry = { luil::ui_element_kind::virtual_list, std::u8string { editor.tab == rules_tab::exclusions ? rules_exclusion_list_owner : rules_list_owner } };
-        config.focus_return = { kind_button, u8"tool-rules" };
+        config.focus_return = dialog_focus_return(state, { kind_button, u8"tool-rules" });
         luil::panel_config surface {};
         surface.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
         surface.border = [](const luil::ui_color_palette& palette) { return palette.divider; };

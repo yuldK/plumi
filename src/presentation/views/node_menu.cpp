@@ -1,6 +1,7 @@
 #include "presentation/views/node_menu.h"
 
 #include "presentation/commands.h"
+#include "presentation/element_kinds.h"
 #include "presentation/intents.h"
 
 #include <utility>
@@ -19,7 +20,18 @@ namespace wsc {
         luil::menu_config menu {};
         menu.owner = u8"node-menu";
         menu.items = node_menu_items(state);
-        menu.select = [](const std::u8string& selected) { return luil::make_app_action(run_command_intent { selected }); };
+        // 고른 명령이 대화상자를 열면 닫을 때 메뉴를 연 영역(표 목록·크기 지도)으로 돌아간다.
+        const bool from_table { state.menu->from_table };
+        menu.select = [from_table](const std::u8string& selected)
+        {
+            run_command_intent command { .id = selected };
+            if (from_table)
+                command.origin = { luil::ui_element_kind::virtual_list, u8"artifacts" };
+            else
+                command.origin = { kind_treemap, u8"treemap" };
+            command.origin_pane = from_table ? u8"pane-table" : u8"pane-treemap";
+            return luil::make_app_action(std::move(command));
+        };
         menu.after_select = luil::make_message_action(close_node_menu_intent {});
 
         luil::menu_popup_config popup {};

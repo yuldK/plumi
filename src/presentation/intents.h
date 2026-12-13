@@ -314,6 +314,12 @@ namespace wsc {
         std::u8string id {};
         // 키로 왔다(정책의 `match_command`). Esc처럼 키일 때만 하는 차례가 있다.
         bool from_key { false };
+        // 명령을 낸 자리다. 이 명령이 대화상자를 열면 닫을 때 초점이 이리로 돌아간다(design.md 대화상자 공통).
+        //  - 단추는 자기 id를, 단축키는 그때 초점이 있던 자리(정책이 snapshot에서 읽는다)를 싣는다.
+        //  - 메뉴 막대·명령 찾기는 비어 있다. 메뉴를 열기 전 초점을 luil이 앱에 알려 주지 않는다 — driver가 마지막으로 고른 영역으로 대신한다.
+        luil::ui_element_id origin {};
+        // 그 자리가 든 F6 영역 이름이다("pane-table" 등). 닫을 때 그 자리가 사라졌으면 이 영역의 초점 자리로 간다.
+        std::u8string origin_pane {};
     };
 
     // 메뉴 막대를 이 상태로 한다(`menu_bar_config::set_state`).
@@ -690,6 +696,9 @@ namespace wsc {
     {
         rules_tab tab { rules_tab::conditions };
         std::u8string select {};
+        // 연 단추다(상세 카드의 "조건 편집…" 등). 닫으면 초점이 이리로 돌아간다(`run_command_intent::origin`).
+        luil::ui_element_id origin {};
+        std::u8string origin_pane {};
     };
 
     // 빠른 지정의 "자세히 편집…"이다. 넘긴 항목 하나를 사본에 새 항목으로 더하고 그 탭에서 고른 채로 연다.
@@ -757,6 +766,11 @@ namespace wsc {
     struct rules_set_kind_intent
     {
         user_match_kind kind { user_match_kind::folder_name };
+    };
+
+    // 키보드 초점이 패턴 칸을 떠났다(`set_focus_leave_action`). 그때부터 그 패턴의 형식 오류를 보인다.
+    struct rules_pattern_left_intent
+    {
     };
 
     // 적용 범위다. this_workspace면 연 작업 영역(폴더 열기면 고른 곳을 품은 작업 영역)으로 묶는다.

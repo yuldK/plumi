@@ -431,7 +431,6 @@ namespace wsc {
                 , display_class::dependency, display_class::protected_, display_class::other
             };
             auto row { make_row(u8"legend", legend_spacing) };
-            row->set_access_name(u8"분류 강조");
             for (std::size_t index = 0; index < order.size(); ++index)
             {
                 const display_class kind { order[index] };
@@ -455,7 +454,8 @@ namespace wsc {
                     chip.disabled_reason = u8"스캔이 끝나면 크기가 보입니다";
                 row->add_fit(std::make_unique<legend_item>(u8"legend-" + std::u8string { display_class_name(kind) }, kind, std::u8string { display_class_name(kind) }, std::move(size), std::move(chip)));
             }
-            return row;
+            // 칩 여섯을 보조 기술의 묶음 하나("분류 강조")로 세운다. stack은 이름을 주어도 접혀 칩이 창 바로 아래에 선다.
+            return make_region(u8"legend-region", luil::access_role::group, u8"분류 강조", std::move(row));
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_navigation(const app_state& state)

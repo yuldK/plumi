@@ -2,6 +2,7 @@
 # recycle_bin_smoke.cpp는 실제 휴지통을 쓰므로 등록하지 않는다 — fixture에서 손으로만 돌린다.
 set(wsc_test_files)
 wsc_add_source_filter(wsc_test_files "tests"
+    access_tests.cpp
     classifier_test_tree.h
     classifier_tests.cpp
     delete_log_tests.cpp

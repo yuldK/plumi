@@ -90,7 +90,7 @@ namespace wsc {
             text->add(make_label(u8"scan-errors-reason:" + row.path, row.reason, 11.0f, luil::label_color_role::dim), 16.0f);
             text->add_flexible_gap();
             line->add_flexible(std::move(text));
-            line->add(make_icon_button(u8"scan-errors-copy:" + row.path, luil::codicons::icon_copy, u8"경로 복사"
+            line->add(make_icon_button(u8"scan-errors-copy:" + row.path, luil::codicons::icon_copy, u8"경로 복사", u8"경로 복사"
                     , luil::make_message_action(scan_errors_copy_intent { row.path, false })
                 ), { .length = row_button_size, .cross_length = row_button_size }
             );
@@ -189,7 +189,7 @@ namespace wsc {
         config.dismiss = luil::make_message_action(close_scan_errors_intent {});
         config.focus_entry = { luil::ui_element_kind::virtual_list, std::u8string { scan_errors_list_owner } };
         // 닫으면 초점이 주의 막대의 [목록 보기]로 돌아간다(그 막대가 아직 있으면).
-        config.focus_return = { luil::ui_element_kind::info_bar_action, u8"notice-access-denied" };
+        config.focus_return = dialog_focus_return(state, { luil::ui_element_kind::info_bar_action, u8"notice-access-denied" });
         luil::panel_config surface {};
         surface.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
         surface.border = [](const luil::ui_color_palette& palette) { return palette.divider; };

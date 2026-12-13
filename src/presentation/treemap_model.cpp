@@ -143,7 +143,16 @@ namespace wsc {
                     cell.tooltip_note = u8"파일";
             }
             cell.tooltip = cell.name + u8" · " + cell.size_text;
-            cell.access_name = cell.name + u8", " + cell.size_text + u8", " + std::u8string { display_class_name(cell.kind) };
+            // 보조 기술 이름은 "이름 크기, 등급(글자)"다("vs2026 4.2 GB, 확실(C)", "wt-nodes 3.9 GB, 보호" — design.md 보조 기술 이름).
+            // 판정 없는 칸·상위 판정을 따르는 칸은 화면 분류 이름이다. 체크 여부는 배치 캐시 밖이라 칸 요소가 붙인다.
+            std::u8string state {};
+            if (value != nullptr && value->node == node && value->grade == confidence::protected_)
+                state = u8"보호";
+            else if (value != nullptr && value->node == node)
+                state = std::u8string { grade_word(value->grade) } + u8"(" + std::u8string { confidence_letter(value->grade) } + u8")";
+            else
+                state = std::u8string { display_class_name(cell.kind) };
+            cell.access_name = cell.name + u8" " + cell.size_text + u8", " + state;
         }
 
         void describe_other(treemap_cell& cell, const scan_result& result, const node_index parent, const node_index zoom)
@@ -159,7 +168,7 @@ namespace wsc {
             cell.tooltip = u8"작은 항목 " + format_count(cell.tile.other_count) + u8"개 · " + cell.size_text;
             cell.tooltip_class = u8"칸으로 그리기에 작은 항목을 묶었습니다";
             cell.tooltip_note = cell.zoomable ? u8"두 번 누르면 이 폴더로 확대합니다" : u8"폴더로 확대하면 따로 보입니다";
-            cell.access_name = u8"작은 항목 " + format_count(cell.tile.other_count) + u8"개, " + cell.size_text + u8", 기타";
+            cell.access_name = u8"작은 항목 " + format_count(cell.tile.other_count) + u8"개 " + cell.size_text + u8", 기타";
         }
 
         // 이 노드의 안을 칸으로 펼치지 않는다. 개관의 잡음을 줄이는 규칙일 뿐이라 확대 루트에 따라 달라진다.
@@ -263,7 +272,7 @@ namespace wsc {
             cell.detail = std::u8string { workspace_kind_short(workspace.kind) } + (artifacts > 0 ? u8" · 산출물 " + share : std::u8string { u8" · 산출물 없음" });
             cell.tooltip_class = std::u8string { workspace_kind_long(workspace.kind) } + u8" · 후보 " + format_count(candidates) + u8"개";
             cell.tooltip_note = artifacts > 0 ? u8"산출물 " + format_bytes(artifacts) + u8" (" + share + u8")" : std::u8string { u8"산출물 없음" };
-            cell.access_name = cell.name + u8", " + std::u8string { workspace_kind_long(workspace.kind) } + u8", " + cell.size_text
+            cell.access_name = cell.name + u8" " + cell.size_text + u8", " + std::u8string { workspace_kind_long(workspace.kind) }
                 + (artifacts > 0 ? u8", 산출물 " + share : std::u8string { u8", 산출물 없음" })
             ;
         }
@@ -275,7 +284,7 @@ namespace wsc {
             cell.detail.clear();
             cell.inner = false;
             cell.tooltip_class = u8"작업 영역 밖 — 판정하지 않습니다";
-            cell.access_name = cell.name + u8", " + cell.size_text + u8", 작업 영역 밖";
+            cell.access_name = cell.name + u8" " + cell.size_text + u8", 작업 영역 밖";
         }
 
         [[nodiscard]] bool same_size(const float left, const float right) noexcept

@@ -114,50 +114,11 @@ namespace wsc {
             return static_cast<help_tab>((index + (back ? 2 : 1)) % 3);
         }
 
-        // 자식 하나를 감싸 보조 기술에 역할과 이름을 주는 틀이다. 줄(list_item)·묶음(group)·표(list)처럼 stack이 이름을 갖지 못하는
-        // 자리에 쓴다. 그리기와 배치는 자식 그대로다.
-        class access_frame final : public luil::ui_element
-        {
-        public:
-            access_frame(luil::ui_element_id id, const luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content)
-                : ui_element(std::move(id))
-                , role_ { role }
-                , name_ { std::move(name) }
-            {
-                set_hit_opaque(false);
-                add_child(std::move(content));
-            }
-
-            void arrange(const luil::arrange_context& context) override
-            {
-                set_bounds(context.slot);
-                for (const std::unique_ptr<luil::ui_element>& child : children())
-                    child->arrange(context);
-            }
-
-            void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override
-            {
-                draw_children(context, interaction);
-            }
-
-            [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, const float available_width) const override
-            {
-                return children().empty() ? std::nullopt : children().front()->preferred_size(context, available_width);
-            }
-
-            [[nodiscard]] luil::access_info accessibility() const override
-            {
-                return { .role = role_, .name = name_ };
-            }
-
-        private:
-            luil::access_role role_ { luil::access_role::group };
-            std::u8string name_ {};
-        };
-
+        // 자식 하나를 감싸 보조 기술에 역할과 이름을 주는 틀이다(view_parts의 access_frame). 줄(list_item)·묶음(group)·표(list)처럼
+        // stack이 이름을 갖지 못하는 자리에 쓴다.
         [[nodiscard]] std::unique_ptr<luil::ui_element> framed(std::u8string owner, const luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content)
         {
-            return std::make_unique<access_frame>(luil::ui_element_id { kind_layout, std::move(owner) }, role, std::move(name), std::move(content));
+            return make_region(std::move(owner), role, std::move(name), std::move(content));
         }
 
         // 위로 맞춘 줄이다(높이가 다른 자식을 위에서부터 세운다).
@@ -875,7 +836,8 @@ namespace wsc {
             config.focus_entry = { kind_help_search, std::u8string { help_search_owner } };
         else
             config.focus_entry = { luil::ui_element_kind::tab, tab_key(help.tab) };
-        config.focus_return = help.return_to;
+        // 연 자리(링크·단추)다. 다른 대화상자에서 왔으면(설정 ▸ 판정 방식 보기) 그 대화상자를 연 자리를 잇는다 — driver의 차례가 먼저다.
+        config.focus_return = dialog_focus_return(state, help.return_to);
         luil::panel_config surface {};
         surface.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
         surface.border = [](const luil::ui_color_palette& palette) { return palette.divider; };

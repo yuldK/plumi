@@ -1,0 +1,830 @@
+#include "test_support.h"
+
+#include "presentation/app_state.h"
+#include "presentation/cleaner_driver.h"
+#include "presentation/commands.h"
+#include "presentation/element_kinds.h"
+#include "presentation/intents.h"
+#include "presentation/path_text.h"
+#include "presentation/rules_editor.h"
+#include "presentation/workspace_view_model.h"
+#include "presentation/views/rules_dialog.h"
+
+#include "domain/size_format.h"
+
+#include "luil/ui/dialog_elements.h"
+#include "luil/ui/ui_interaction.h"
+#include "luil/ui/ui_tree.h"
+
+#include <windows.h>
+#include <sddl.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <process.h>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <variant>
+#include <vector>
+
+// 접근성·대화상자 공통의 test다: 크기 지도 칸·표 행·체크 상자·아이콘 단추·영역의 보조 기술 이름, 대화상자 크기(창 최소·배율
+// 1.5·2.0), 대화상자를 닫으면 연 자리로 돌아가는 초점(단추·상세 카드·우클릭 메뉴·단축키·메뉴 막대·대화상자 사이), 확인의 Enter,
+// 패턴 검사(붙여 넣은 절대 경로, 절반을 넘게 맞는 패턴, 칸을 떠날 때 보이는 오류), 이름 칸 placeholder.
+namespace wsc {
+    namespace {
+        class access_scratch
+        {
+        public:
+            explicit access_scratch(const std::wstring_view name)
+            {
+                static int counter { 0 };
+                path_ = std::filesystem::temp_directory_path()
+                    / (std::wstring { name } + L"-" + std::to_wstring(_getpid()) + L"-" + std::to_wstring(++counter));
+                std::error_code error {};
+                std::filesystem::remove_all(path_, error);
+                std::filesystem::create_directories(path_, error);
+            }
+
+            access_scratch(const access_scratch&) = delete;
+            access_scratch& operator=(const access_scratch&) = delete;
+
+            ~access_scratch()
+            {
+                std::error_code error {};
+                std::filesystem::remove_all(path_, error);
+            }
+
+            [[nodiscard]] const std::filesystem::path& path() const noexcept
+            {
+                return path_;
+            }
+
+        private:
+            std::filesystem::path path_ {};
+        };
+
+        bool apply_dacl(const std::wstring& path, const wchar_t* sddl)
+        {
+            PSECURITY_DESCRIPTOR descriptor { nullptr };
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &descriptor, nullptr))
+                return false;
+            const bool applied { SetFileSecurityW(path.c_str(), DACL_SECURITY_INFORMATION, descriptor) != FALSE };
+            LocalFree(descriptor);
+            return applied;
+        }
+
+        // 잠근 폴더다(못 연 폴더 목록을 띄운다). 소멸할 때 되돌린다.
+        class locked_folder
+        {
+        public:
+            explicit locked_folder(std::filesystem::path path)
+                : path_ { std::move(path) }
+            {
+                std::error_code error {};
+                std::filesystem::create_directories(path_, error);
+                locked_ = apply_dacl(path_.native(), L"D:P(D;OICI;FA;;;WD)");
+            }
+
+            locked_folder(const locked_folder&) = delete;
+            locked_folder& operator=(const locked_folder&) = delete;
+
+            ~locked_folder()
+            {
+                static_cast<void>(apply_dacl(path_.native(), L"D:P(A;OICI;FA;;;WD)"));
+            }
+
+            [[nodiscard]] bool locked() const noexcept
+            {
+                return locked_;
+            }
+
+        private:
+            std::filesystem::path path_ {};
+            bool locked_ { false };
+        };
+
+        void put_file(const std::filesystem::path& path, const std::string_view text)
+        {
+            std::error_code error {};
+            std::filesystem::create_directories(path.parent_path(), error);
+            std::ofstream stream { path, std::ios::binary };
+            stream << text;
+        }
+
+        // CMake 작업 영역 하나다. .vs는 확실 후보, .git은 보호, out\gen은 짐작 후보다. 폴더가 여럿이라 "*"의 모수가 5를 넘는다.
+        void make_workspace(const std::filesystem::path& root)
+        {
+            put_file(root / L"CMakeLists.txt", "project(app)");
+            put_file(root / L".git" / L"HEAD", "ref: refs/heads/main");
+            put_file(root / L".vs" / L"Browse.VC.db", std::string(9000, 'v'));
+            put_file(root / L"a" / L"__pycache__" / L"x.pyc", std::string(4000, 'x'));
+            put_file(root / L"b" / L"__pycache__" / L"y.pyc", std::string(3000, 'y'));
+            put_file(root / L"out" / L"gen" / L"app.bin", std::string(6000, 'a'));
+            put_file(root / L"src" / L"main.cpp", "int main() {}");
+            put_file(root / L"docs" / L"readme.md", "# docs");
+        }
+
+        [[nodiscard]] bool settle(cleaner_driver& driver, const std::function<bool(const app_state&)>& done)
+        {
+            for (int round { 0 }; round < 1000; ++round)
+            {
+                driver.handle(luil::app_message { relay_drain_intent {} });
+                driver.tick(std::chrono::steady_clock::now() + std::chrono::seconds { 1 });
+                if (done(driver.state()))
+                    return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds { 10 });
+            }
+            return false;
+        }
+
+        [[nodiscard]] bool open_and_wait(cleaner_driver& driver, const std::filesystem::path& root)
+        {
+            driver.handle(luil::app_message { open_workspace_intent { to_utf8(root.native()) } });
+            return settle(driver, [](const app_state& state)
+            {
+                return state.stage == app_stage::main && state.classes != nullptr && state.row_items != nullptr;
+            });
+        }
+
+        [[nodiscard]] bool rules_preview_ready(const app_state& state)
+        {
+            return state.rules.has_value()
+                && state.rules->preview != nullptr
+                && state.rules->preview_revision == state.rules->draft_revision
+                ;
+        }
+
+        void run(cleaner_driver& driver, const std::u8string_view id)
+        {
+            driver.handle(luil::app_message { run_command_intent { std::u8string { id } } });
+        }
+
+        void set_window(cleaner_driver& driver, const float width, const float height, const float scale = 1.0f)
+        {
+            driver.handle(luil::app_message { metrics_intent { width, height, scale } });
+        }
+
+        void deliver(cleaner_driver& driver, const std::vector<luil::input_action>& actions)
+        {
+            for (const luil::input_action& action : actions)
+            {
+                if (const luil::app_message* const message { std::get_if<luil::app_message>(&action) }; message != nullptr)
+                    driver.handle(*message);
+            }
+        }
+
+        [[nodiscard]] const luil::ui_element* find_owner(const luil::ui_element& element, const std::u8string_view owner)
+        {
+            if (element.id().owner == owner)
+                return &element;
+            for (const std::unique_ptr<luil::ui_element>& child : element.children())
+            {
+                if (const luil::ui_element* const found { find_owner(*child, owner) }; found != nullptr)
+                    return found;
+            }
+            return nullptr;
+        }
+
+        [[nodiscard]] std::u8string name_of(const luil::ui_tree& tree, const luil::ui_element_id& id)
+        {
+            const luil::ui_element* const element { tree.find(id) };
+            return element == nullptr ? std::u8string { u8"<없음>" } : element->accessibility().name;
+        }
+
+        // 그 요소의 가운데를 눌렀다 떼고, 나온 앱 메시지를 driver에 넣는다. 요소가 단 action이 실제로 그 intent인지 본다.
+        [[nodiscard]] bool click(cleaner_driver& driver, const luil::ui_element_id& id)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            if (frame == nullptr || frame->tree == nullptr)
+                return false;
+            const luil::ui_element* const element { frame->tree->find(id) };
+            if (element == nullptr)
+                return false;
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            const luil::rect_f box { element->bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + box.height / 2.0f };
+            const std::chrono::steady_clock::time_point start {};
+            std::vector<luil::input_action> actions { controller.process(luil::pointer_pressed_event { x, y, luil::pointer_button::left, start }) };
+            for (luil::input_action& action : controller.process(luil::pointer_released_event { x, y, luil::pointer_button::left, start + std::chrono::milliseconds { 40 } }))
+                actions.push_back(std::move(action));
+            const bool sent { std::ranges::any_of(actions, [](const luil::input_action& action) { return std::holds_alternative<luil::app_message>(action); }) };
+            deliver(driver, actions);
+            return sent;
+        }
+
+        // 새 frame에서 그 자리에 초점을 세우고(없으면 대화상자의 진입 자리) 키 하나를 넣는다. 정책(cleaner_policy)을 거친다.
+        void press_at(cleaner_driver& driver, const std::optional<luil::ui_element_id>& at, const luil::key_code key, const bool control = false)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            if (at.has_value())
+                static_cast<void>(controller.process(luil::access_focus_event { *at, {}, {} }));
+            luil::key_pressed_event event {};
+            event.key = key;
+            event.control = control;
+            deliver(driver, controller.process(event));
+        }
+
+        // 지금 frame이 청하는 초점 자리다. 청하지 않으면 빈 id다.
+        [[nodiscard]] luil::ui_element_id requested_focus(cleaner_driver& driver)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            if (frame == nullptr || frame->focus.has_value() == false)
+                return {};
+            return frame->focus->target;
+        }
+
+        // 크기 지도·표·우클릭 메뉴에서 그 명령을 고른다. 메뉴 항목의 Invoke(보조 기술의 누름)로 낸다.
+        [[nodiscard]] bool pick_menu_item(cleaner_driver& driver, const std::u8string_view popup_id, const std::u8string_view command)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const auto popup { std::ranges::find_if(frame->popups, [popup_id](const luil::ui_popup& item) { return item.id == popup_id; }) };
+            if (popup == frame->popups.end() || popup->tree == nullptr)
+                return false;
+            const luil::ui_element* const item { popup->tree->find({ luil::ui_element_kind::menu_item, std::u8string { command } }) };
+            if (item == nullptr)
+                return false;
+            const std::optional<std::vector<luil::input_action>> actions { item->access_actions({ .command = luil::access_command::invoke }) };
+            if (actions.has_value() == false)
+                return false;
+            deliver(driver, *actions);
+            return true;
+        }
+
+        // 대화상자 몸(모달 판) 밖으로 나간 컨트롤의 owner다. 흘리는 칸(스크롤 영역·목록·표) 안은 흘려 보이므로 보지 않는다.
+        void collect_outside(const luil::ui_element& element, const luil::rect_f& surface, std::u8string& offenders)
+        {
+            if (element.visible() == false)
+                return;
+            const luil::rect_f box { element.bounds() };
+            if ((element.tab_stop() || element.interactive()) && box.width > 0.0f && box.height > 0.0f)
+            {
+                const bool inside { box.x >= surface.x - 0.5f && box.y >= surface.y - 0.5f && box.x + box.width <= surface.x + surface.width + 0.5f && box.y + box.height <= surface.y + surface.height + 0.5f };
+                if (inside == false)
+                    offenders += element.id().owner + u8" ";
+            }
+            const luil::ui_element_kind kind { element.id().kind };
+            if (kind == luil::ui_element_kind::scroll_area || kind == luil::ui_element_kind::virtual_list || kind == luil::ui_element_kind::table)
+                return;
+            for (const std::unique_ptr<luil::ui_element>& child : element.children())
+                collect_outside(*child, surface, offenders);
+        }
+
+        void collect_hosts(const luil::ui_element& element, std::vector<const luil::ui_element*>& hosts)
+        {
+            if (element.id().kind == luil::ui_element_kind::modal_host)
+                hosts.push_back(&element);
+            for (const std::unique_ptr<luil::ui_element>& child : element.children())
+                collect_hosts(*child, hosts);
+        }
+
+        struct dialog_fit
+        {
+            std::size_t hosts { 0 };
+            float width { 0.0f };
+            float height { 0.0f };
+            bool inside_window { true };
+            std::u8string outside {};
+        };
+
+        // 떠 있는 모달마다 판이 창의 대화상자 자리(caption 아래) 안에 있고, 그 안의 컨트롤이 판 밖으로 나가지 않는지 본다.
+        [[nodiscard]] dialog_fit check_dialogs(cleaner_driver& driver, const float width, const float height, const float scale)
+        {
+            dialog_fit fit {};
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            if (frame == nullptr || frame->tree == nullptr || frame->tree->root() == nullptr)
+                return fit;
+            std::vector<const luil::ui_element*> hosts {};
+            collect_hosts(*frame->tree->root(), hosts);
+            fit.hosts = hosts.size();
+            for (const luil::ui_element* const host : hosts)
+            {
+                if (host->children().empty())
+                    continue;
+                const luil::rect_f surface { host->children().back()->bounds() };
+                fit.width = std::max(fit.width, surface.width / scale);
+                fit.height = std::max(fit.height, surface.height / scale);
+                if (surface.x < -0.5f || surface.y < 36.0f * scale - 0.5f || surface.x + surface.width > width * scale + 0.5f || surface.y + surface.height > height * scale + 0.5f)
+                    fit.inside_window = false;
+                collect_outside(*host->children().back(), surface, fit.outside);
+            }
+            return fit;
+        }
+    }
+
+    WSC_TEST("access: tiles, table rows and check boxes name their state, regions and icon buttons name their action")
+    {
+        const access_scratch folder { L"wsc-access-names" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        if (driver.state().rows == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const artifact_row* const vs { find_row(*driver.state().rows, u8".vs") };
+        WSC_CHECK(vs != nullptr && vs->checkable);
+        if (vs == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const std::u8string size { format_bytes(vs->bytes) };
+        const std::u8string letter { confidence_letter(vs->grade) };
+
+        // 표 행 이름: "<상대 경로>, <크기>, 등급 C, 비용 R1, 규칙 VS-03". 글자 탐색은 앞부분 일치라 경로가 맨 앞이다.
+        const std::u8string expected_row { u8".vs, " + size + u8", 등급 " + letter + u8", 비용 " + std::u8string { regen_cost_label(vs->cost) } + u8", 규칙 " + vs->rule_id };
+        const auto item { std::ranges::find_if(*driver.state().row_items, [](const luil::virtual_list_item& value) { return value.key == u8".vs"; }) };
+        WSC_CHECK(item != driver.state().row_items->end() && item->label == expected_row);
+        WSC_CHECK(row_access_name(*vs) == expected_row);
+        // 보호 행은 비용 대신 보호 이유다.
+        if (const artifact_row* const git { find_row(*driver.state().rows, u8".git") }; git != nullptr)
+        {
+            const std::u8string name { row_access_name(*git) };
+            WSC_CHECK(name.starts_with(u8".git, ") && name.find(u8", 등급 P, ") != std::u8string::npos && name.find(u8"비용") == std::u8string::npos);
+        }
+
+        driver.handle(luil::app_message { select_node_intent { u8".vs" } });
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_tree& tree { *frame->tree };
+            // 칸: "이름 크기, 등급(글자)". 체크했으면 끝에 "체크됨".
+            const std::u8string tile { name_of(tree, { kind_tile, u8".vs" }) };
+            const bool checked { driver.state().checked.contains(u8".vs") };
+            WSC_CHECK(tile.starts_with(u8".vs " + size + u8", "));
+            WSC_CHECK(tile.find(u8"(" + letter + u8")") != std::u8string::npos);
+            WSC_CHECK(tile.ends_with(u8", 체크됨") == checked);
+            // 체크 상자: "<이름> 체크".
+            const luil::ui_element* const row_check { find_owner(*tree.root(), u8"artifact-check:.vs") };
+            WSC_CHECK(row_check != nullptr && row_check->accessibility().name == u8".vs 체크");
+            const luil::ui_element* const detail_check { find_owner(*tree.root(), u8"detail-check") };
+            WSC_CHECK(detail_check != nullptr && detail_check->accessibility().name == u8".vs 체크");
+            // 아이콘 단추: 이름은 동작, 툴팁은 이름 + 단축키.
+            const luil::ui_element* const copy { tree.find({ kind_button, u8"detail-copy" }) };
+            WSC_CHECK(copy != nullptr && copy->accessibility().name == u8"경로 복사" && copy->tooltip() == u8"경로 복사 (Ctrl+Shift+C)");
+            WSC_CHECK(name_of(tree, { kind_button, u8"detail-reveal" }) == u8"탐색기에서 보기");
+            WSC_CHECK(name_of(tree, { kind_button, u8"tool-rules" }) == u8"규칙·예외 관리");
+            WSC_CHECK(name_of(tree, { kind_button, u8"tool-settings" }) == u8"설정");
+            WSC_CHECK(name_of(tree, { kind_button, u8"sidebar-collapse" }) == u8"<없음>" || name_of(tree, { kind_button, u8"sidebar-collapse" }) == u8"작업 영역 목록 접기");
+            // 영역: 범례 = "분류 강조", 상세 카드 = "선택한 항목"(묶음으로 서야 이름이 남는다).
+            const luil::ui_element* const legend { tree.find({ kind_layout, u8"legend-region" }) };
+            WSC_CHECK(legend != nullptr && legend->accessibility().role == luil::access_role::group && legend->accessibility().name == u8"분류 강조");
+            const luil::ui_element* const detail { tree.find({ kind_layout, u8"detail-region" }) };
+            WSC_CHECK(detail != nullptr && detail->accessibility().role == luil::access_role::group && detail->accessibility().name == u8"선택한 항목");
+            // 보호 칸: "이름 크기, 보호".
+            if (const luil::ui_element* const git { tree.find({ kind_tile, u8".git" }) }; git != nullptr)
+                WSC_CHECK(git->accessibility().name.ends_with(u8", 보호"));
+        }
+
+        // 체크를 뒤집으면 칸 이름 끝의 "체크됨"이 따라간다.
+        const bool before { driver.state().checked.contains(u8".vs") };
+        driver.handle(luil::app_message { toggle_check_intent { u8".vs" } });
+        WSC_CHECK(driver.state().checked.contains(u8".vs") != before);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(name_of(*frame->tree, { kind_tile, u8".vs" }).ends_with(u8", 체크됨") == (before == false));
+        }
+
+        // 메뉴 막대 줄·탐색 막대·상세 카드·사이드바의 모든 단추 이름에는 단축키·꺼진 까닭이 들지 않는다(그것은 툴팁의 몫이다).
+        // 글자 단추의 이름은 보이는 글 그대로라 "…"가 남는다("산출물로 지정…"). 아이콘 단추(도구 단추)는 위에서 따로 본다.
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            std::u8string offenders {};
+            const std::function<void(const luil::ui_element&)> walk = [&](const luil::ui_element& element)
+            {
+                if (element.id().kind == kind_button && element.visible())
+                {
+                    const std::u8string name { element.accessibility().name };
+                    if (name.empty() || name.find(u8" (") != std::u8string::npos || name.find(u8" — ") != std::u8string::npos)
+                        offenders += element.id().owner + u8"=" + name + u8"; ";
+                }
+                for (const std::unique_ptr<luil::ui_element>& child : element.children())
+                    walk(*child);
+            };
+            walk(*frame->tree->root());
+            WSC_CHECK(offenders.empty());
+            if (offenders.empty() == false)
+                std::printf("  button names with shortcut or reason: %s\n", reinterpret_cast<const char*>(offenders.c_str()));
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("access: every dialog fits the minimum window and scale 1.5 and 2.0 with its buttons inside")
+    {
+        const access_scratch folder { L"wsc-access-dialogs" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        const locked_folder locked { root / L"locked" };
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        driver.handle(luil::app_message { select_node_intent { u8"src" } });
+
+        struct opener
+        {
+            const char* name;
+            std::function<void()> open;
+            modal_kind kind;
+            // 기본 크기다. 높이 0은 내용에 맞춘다(창이 크면 더 작다).
+            float width;
+            float height;
+            float margin;
+        };
+        const std::vector<opener> openers {
+            { "settings", [&driver] { run(driver, command_ids::settings); }, modal_kind::settings, 800.0f, 720.0f, 8.0f }
+            , { "rules", [&driver] { run(driver, command_ids::manage_rules); }, modal_kind::rules, 0.0f, 0.0f, 16.0f }
+            , { "quick-rule", [&driver] { run(driver, command_ids::mark_artifact); }, modal_kind::quick_rule, 0.0f, 0.0f, 16.0f }
+            , { "quick-exclusion", [&driver] { run(driver, command_ids::mark_exclusion); }, modal_kind::quick_rule, 0.0f, 0.0f, 16.0f }
+            , { "help", [&driver] { run(driver, command_ids::shortcuts); }, modal_kind::help, 0.0f, 0.0f, 16.0f }
+            , { "help-judgment", [&driver] { run(driver, command_ids::judgment); }, modal_kind::help, 0.0f, 0.0f, 16.0f }
+            , { "scan-errors", [&driver] { driver.handle(luil::app_message { notice_action_intent { u8"access-denied" } }); }, modal_kind::scan_errors, 0.0f, 0.0f, 16.0f }
+            , { "confirm-delete", [&driver] { run(driver, command_ids::recycle); }, modal_kind::confirm_delete, 0.0f, 0.0f, 16.0f }
+        };
+        struct window_case
+        {
+            float width;
+            float height;
+            float scale;
+        };
+        std::string summary {};
+        for (const window_case window : { window_case { 960.0f, 600.0f, 1.0f }, window_case { 1440.0f, 900.0f, 1.5f }, window_case { 1920.0f, 1200.0f, 2.0f }, window_case { 960.0f * 1.5f, 600.0f * 1.5f, 1.5f }, window_case { 960.0f * 2.0f, 600.0f * 2.0f, 2.0f } })
+        {
+            set_window(driver, window.width, window.height, window.scale);
+            const float logical_width { window.width / window.scale };
+            const float logical_height { window.height / window.scale };
+            for (const opener& item : openers)
+            {
+                item.open();
+                WSC_CHECK(driver.state().modal == item.kind);
+                if (driver.state().modal != item.kind)
+                {
+                    std::printf("  dialog did not open: %s\n", item.name);
+                    continue;
+                }
+                const auto measure = [&](const char* name, const float margin)
+                {
+                    const dialog_fit fit { check_dialogs(driver, window.width, window.height, window.scale) };
+                    WSC_CHECK(fit.hosts >= 1);
+                    WSC_CHECK(fit.inside_window);
+                    WSC_CHECK(fit.outside.empty());
+                    // 크기 = min(기본, 창 폭 − 32) × min(기본, 창 높이 − 36 − 2·여백)
+                    WSC_CHECK(fit.width <= logical_width - 32.0f + 0.5f);
+                    WSC_CHECK(fit.height <= logical_height - 36.0f - margin * 2.0f + 0.5f);
+                    if (fit.outside.empty() == false || fit.inside_window == false)
+                        std::printf("  %s %.0fx%.0f@%.1f outside: %s\n", name, window.width, window.height, window.scale, reinterpret_cast<const char*>(fit.outside.c_str()));
+                    summary += std::string { name } + "@" + std::to_string(static_cast<int>(logical_width)) + "x" + std::to_string(static_cast<int>(window.scale * 10.0f))
+                        + "=" + std::to_string(static_cast<int>(fit.width + 0.5f)) + "x" + std::to_string(static_cast<int>(fit.height + 0.5f)) + " "
+                    ;
+                };
+                measure(item.name, item.margin);
+                // 창 최소의 기본 크기: 규칙·예외 관리 928×532, 설정 800×548(바깥 여백 8 — design.md 시안과 다른 곳).
+                if (window.scale == 1.0f && item.kind == modal_kind::rules)
+                {
+                    const dialog_fit fit { check_dialogs(driver, window.width, window.height, window.scale) };
+                    WSC_CHECK(std::abs(fit.width - 928.0f) < 1.0f && std::abs(fit.height - 532.0f) < 1.0f);
+                }
+                if (window.scale == 1.0f && item.kind == modal_kind::settings)
+                {
+                    const dialog_fit fit { check_dialogs(driver, window.width, window.height, window.scale) };
+                    WSC_CHECK(std::abs(fit.width - 800.0f) < 1.0f && std::abs(fit.height - 548.0f) < 1.0f);
+                }
+                // 바꾼 것이 있는 규칙·예외 관리와 빠른 지정은 닫기 전에 묻는다. 그 확인 상자도 창 안이다.
+                if (item.kind == modal_kind::rules)
+                {
+                    driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+                    driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = u8"zz-out" } } });
+                    driver.handle(luil::app_message { rules_close_intent { rules_close::cancel } });
+                    WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->confirm_close);
+                    measure("rules-confirm", 16.0f);
+                    driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+                }
+                else if (item.kind == modal_kind::quick_rule)
+                {
+                    driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_quick_note, .command = luil::text::text_edit_command::insert, .text = u8"메모" } } });
+                    driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_quick_name, .command = luil::text::text_edit_command::insert, .text = u8"이름" } } });
+                    driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
+                    if (driver.state().quick.has_value() && driver.state().quick->confirm_close)
+                    {
+                        measure("quick-confirm", 16.0f);
+                        driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::discard } });
+                    }
+                }
+                press_at(driver, std::nullopt, luil::key_code::escape);
+                if (driver.state().modal != modal_kind::none)
+                    press_at(driver, std::nullopt, luil::key_code::escape);
+                WSC_CHECK(driver.state().modal == modal_kind::none);
+                if (driver.state().modal != modal_kind::none)
+                    std::printf("  dialog did not close: %s\n", item.name);
+            }
+        }
+        std::printf("  dialog sizes: %s\n", summary.c_str());
+        driver.stop_workers();
+    }
+
+    WSC_TEST("access: closing a dialog returns focus to where it was opened, or the nearest place when that is gone")
+    {
+        const access_scratch folder { L"wsc-access-focus" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        const locked_folder locked { root / L"locked" };
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        const luil::ui_element_id artifacts { luil::ui_element_kind::virtual_list, u8"artifacts" };
+        const luil::ui_element_id treemap { kind_treemap, u8"treemap" };
+        const auto close_with_escape = [&driver]
+        {
+            press_at(driver, std::nullopt, luil::key_code::escape);
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+        };
+
+        // 메뉴 막대 줄의 도구 단추로 열었다 → 그 단추.
+        WSC_CHECK(click(driver, { kind_button, u8"tool-rules" }));
+        WSC_CHECK(driver.state().modal == modal_kind::rules);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == luil::ui_element_id(kind_button, u8"tool-rules"));
+        WSC_CHECK(click(driver, { kind_button, u8"tool-settings" }));
+        WSC_CHECK(driver.state().modal == modal_kind::settings);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == luil::ui_element_id(kind_button, u8"tool-settings"));
+
+        // 설정 ▸ "관리…"로 규칙·예외 관리로 옮겨 갔다 → 처음 연 자리(설정 단추)다. tool-rules가 아니다.
+        WSC_CHECK(click(driver, { kind_button, u8"tool-settings" }));
+        driver.handle(luil::app_message { settings_manage_rules_intent {} });
+        WSC_CHECK(driver.state().modal == modal_kind::rules);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == luil::ui_element_id(kind_button, u8"tool-settings"));
+
+        // 상세 카드의 "산출물로 지정…"으로 열었다 → 그 단추.
+        driver.handle(luil::app_message { select_node_intent { u8"src" } });
+        WSC_CHECK(click(driver, { kind_button, u8"detail-mark-artifact" }));
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == luil::ui_element_id(kind_button, u8"detail-mark-artifact"));
+
+        // 표 행의 우클릭 메뉴로 열었다 → 표 목록. 크기 지도 칸의 우클릭 메뉴 → 크기 지도.
+        driver.handle(luil::app_message { open_node_menu_intent { u8"out\\gen", 100.0f, 100.0f, u8"out\\gen" } });
+        WSC_CHECK(pick_menu_item(driver, u8"node-menu", command_ids::mark_exclusion));
+        driver.handle(luil::app_message { close_node_menu_intent {} });
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == artifacts);
+        driver.handle(luil::app_message { open_node_menu_intent { u8"src", 100.0f, 100.0f } });
+        WSC_CHECK(pick_menu_item(driver, u8"node-menu", command_ids::mark_artifact));
+        driver.handle(luil::app_message { close_node_menu_intent {} });
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == treemap);
+
+        // 단축키(Ctrl+E)를 표 목록에서 쳤다 → 표 목록. 정책이 그때의 초점을 싣는다.
+        driver.handle(luil::app_message { table_pick_intent { u8"out\\gen" } });
+        press_at(driver, artifacts, luil::key_code::key_e, true);
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == artifacts);
+
+        // 메뉴 막대·명령 찾기는 연 자리를 모른다 → 마지막으로 고른 영역. 크기 지도에서 고른 뒤 도움말을 메뉴로 열었다.
+        driver.handle(luil::app_message { select_node_intent { u8"src" } });
+        run(driver, command_ids::shortcuts);
+        WSC_CHECK(driver.state().modal == modal_kind::help);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == treemap);
+        driver.handle(luil::app_message { table_pick_intent { u8"out\\gen" } });
+        run(driver, command_ids::manage_rules);
+        close_with_escape();
+        WSC_CHECK(requested_focus(driver) == artifacts);
+
+        // 요약 막대의 "휴지통으로 이동…" → 그 단추(Enter는 기본 단추 "취소"라 지우지 않고 닫는다).
+        WSC_CHECK(driver.state().checked.empty() == false);
+        WSC_CHECK(click(driver, { kind_button, u8"summary-trash" }));
+        WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+        const std::set<std::u8string> checked_before { driver.state().checked };
+        press_at(driver, std::nullopt, luil::key_code::enter);
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+        WSC_CHECK(driver.state().checked == checked_before);
+        WSC_CHECK(requested_focus(driver) == luil::ui_element_id(kind_button, u8"summary-trash"));
+
+        // 연 자리가 꺼졌다(체크를 모두 풀어 휴지통 단추가 꺼짐) → 그 영역의 다음 자리를 건너 마지막으로 고른 곳 쪽으로 간다.
+        WSC_CHECK(click(driver, { kind_button, u8"summary-trash" }));
+        WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+        press_at(driver, std::nullopt, luil::key_code::escape);
+        run(driver, command_ids::uncheck_all);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const trash { frame->tree->find({ kind_button, u8"summary-trash" }) };
+            WSC_CHECK(trash == nullptr || trash->enabled() == false);
+        }
+        driver.handle(luil::app_message { open_rules_intent { .tab = rules_tab::conditions, .select = {}, .origin = { kind_button, u8"summary-trash" }, .origin_pane = u8"pane-summary" } });
+        WSC_CHECK(driver.state().modal == modal_kind::rules);
+        close_with_escape();
+        const luil::ui_element_id fallback { requested_focus(driver) };
+        WSC_CHECK(fallback.owner.empty() == false && fallback != luil::ui_element_id(kind_button, u8"summary-trash"));
+
+        // 정보 막대 "목록 보기"로 연 못 연 폴더 목록 → 그 단추. Enter(초점이 "닫기")도 닫는다.
+        const luil::ui_element_id notice { luil::ui_element_kind::info_bar_action, u8"notice-access-denied" };
+        if (locked.locked())
+        {
+            WSC_CHECK(click(driver, notice));
+            WSC_CHECK(driver.state().modal == modal_kind::scan_errors);
+            press_at(driver, luil::ui_element_id { kind_button, u8"scan-errors-close" }, luil::key_code::enter);
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            WSC_CHECK(requested_focus(driver) == notice);
+        }
+
+        // 설정의 "닫기"에 초점이 있으면 Enter도 닫는다.
+        WSC_CHECK(click(driver, { kind_button, u8"tool-settings" }));
+        press_at(driver, luil::ui_element_id { kind_button, u8"settings-close" }, luil::key_code::enter);
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+        WSC_CHECK(requested_focus(driver) == luil::ui_element_id(kind_button, u8"tool-settings"));
+        driver.stop_workers();
+    }
+
+    WSC_TEST("access: a pasted absolute path becomes relative to the scope workspace")
+    {
+        WSC_CHECK(relative_under(u8"C:\\ws\\out\\gen", u8"C:\\ws") == std::optional<std::u8string> { u8"out\\gen" });
+        WSC_CHECK(relative_under(u8"c:/WS/out/gen/", u8"C:\\ws\\") == std::optional<std::u8string> { u8"out\\gen" });
+        WSC_CHECK(relative_under(u8"\"C:\\ws\\tools\\bin\"", u8"C:\\ws") == std::optional<std::u8string> { u8"tools\\bin" });
+        WSC_CHECK(relative_under(u8"C:\\ws", u8"C:\\ws").has_value() == false);
+        WSC_CHECK(relative_under(u8"C:\\wsx\\out", u8"C:\\ws").has_value() == false);
+        WSC_CHECK(relative_under(u8"D:\\other\\out", u8"C:\\ws").has_value() == false);
+        WSC_CHECK(relative_under(u8"out\\gen", u8"C:\\ws").has_value() == false);
+        WSC_CHECK(relative_under(u8"C:\\ws\\out", u8"").has_value() == false);
+
+        const access_scratch folder { L"wsc-access-paste" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        const std::u8string absolute { driver.state().workspace_path + u8"\\out\\gen" };
+
+        // 규칙·예외 관리의 조건(상대 경로)에 붙여 넣으면 상대 경로가 된다. 오류가 아니다.
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, {} } });
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+        driver.handle(luil::app_message { rules_set_kind_intent { user_match_kind::relative_path } });
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = absolute } } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text == u8"out\\gen");
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.rules.back().pattern == u8"out\\gen");
+        // 폴더 이름 칸에는 바꾸지 않는다(이름 칸의 \ 오류가 그대로 선다).
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = absolute } } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->pattern.text == absolute);
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+
+        // 빠른 지정의 직접 입력(상대 경로)도 같다.
+        driver.handle(luil::app_message { select_node_intent { u8"out\\gen" } });
+        run(driver, command_ids::mark_artifact);
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        if (driver.state().quick.has_value())
+        {
+            driver.handle(luil::app_message { quick_rule_choice_intent { quick_rule_choice::this_folder } });
+            driver.handle(luil::app_message { quick_rule_choice_intent { quick_rule_choice::custom } });
+            WSC_CHECK(quick_rule_match_kind(*driver.state().quick) == user_match_kind::relative_path);
+            driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_quick_pattern, .command = luil::text::text_edit_command::select_all } } });
+            driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_quick_pattern, .command = luil::text::text_edit_command::insert, .text = absolute } } });
+            WSC_CHECK(driver.state().quick->pattern.text == u8"out\\gen");
+            WSC_CHECK(quick_rule_error(*driver.state().quick).empty());
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("access: pattern errors wait for leaving the field, vanish while fixing, and a broad pattern warns by count")
+    {
+        rules_item_preview item {};
+        item.population = 10;
+        item.reach = 6;
+        WSC_CHECK(pattern_matches_most(item));
+        item.reach = 5;
+        WSC_CHECK(pattern_matches_most(item) == false);
+        item.population = 4;
+        item.reach = 4;
+        WSC_CHECK(pattern_matches_most(item) == false);
+
+        const access_scratch folder { L"wsc-access-pattern" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, {} } });
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+        const auto shown_error = [&driver]
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const auto* const field { dynamic_cast<const luil::text_input_element*>(frame->tree->find({ kind_rules_pattern, std::u8string { rules_pattern_owner } })) };
+            return field == nullptr ? std::u8string { u8"<없음>" } : field->config().error;
+        };
+        const auto hint = [&driver]
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const label { frame->tree->find({ kind_label, u8"rules-pattern-hint" }) };
+            return label == nullptr ? std::u8string {} : label->accessibility().name;
+        };
+        const auto type = [&driver](const std::u8string_view text)
+        {
+            driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::select_all } } });
+            if (text.empty())
+                driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::backspace } } });
+            else
+                driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = std::u8string { text } } } });
+        };
+
+        // 이름 칸 placeholder.
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const auto* const name { dynamic_cast<const luil::text_input_element*>(frame->tree->find({ kind_rules_name, u8"rules-name" })) };
+            WSC_CHECK(name != nullptr && name->config().placeholder == u8"비워 두면 패턴이 이름이 됩니다");
+        }
+        // 새 빈 항목: 빈 패턴 오류는 아직 없다.
+        WSC_CHECK(shown_error().empty());
+        // 치는 동안 생긴 형식 오류는 칸을 떠날 때 보인다.
+        type(u8"..");
+        WSC_CHECK(shown_error().empty());
+        {
+            // 칸에서 이름 칸으로 초점을 옮기면 칸이 떠남을 알린다.
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            static_cast<void>(controller.process(luil::access_focus_event { { kind_rules_pattern, std::u8string { rules_pattern_owner } }, {}, {} }));
+            const std::vector<luil::input_action> actions { controller.process(luil::access_focus_event { { kind_rules_name, u8"rules-name" }, {}, {} }) };
+            const bool left {
+                std::ranges::any_of(actions, [](const luil::input_action& action)
+                {
+                    const luil::app_message* const message { std::get_if<luil::app_message>(&action) };
+                    return message != nullptr && message->get<rules_pattern_left_intent>() != nullptr;
+                })
+            };
+            WSC_CHECK(left);
+            deliver(driver, actions);
+        }
+        WSC_CHECK(shown_error() == u8"..은 쓸 수 없습니다");
+        // 보이는 오류는 고치는 동안 따라 바뀌고(다른 오류), 맞는 순간 사라진다. 사라진 뒤 새로 생긴 오류는 다시 떠날 때까지 기다린다.
+        type(u8"..\\o");
+        WSC_CHECK(shown_error() == u8"이름에는 \\ 를 쓸 수 없습니다");
+        type(u8"out");
+        WSC_CHECK(shown_error().empty());
+        type(u8"..");
+        WSC_CHECK(shown_error().empty());
+        type(u8"out");
+        // 비우면 저장을 누를 때까지 보이지 않는다.
+        type(u8"");
+        WSC_CHECK(shown_error().empty());
+        driver.handle(luil::app_message { rules_close_intent { rules_close::save } });
+        WSC_CHECK(driver.state().modal == modal_kind::rules);
+        WSC_CHECK(shown_error() == u8"패턴을 입력해 주세요");
+
+        // "*"와 "?*"는 모두 거의 모든 폴더에 맞는다 — 글자가 아니라 미리 보기 개수로 경고한다.
+        for (const std::u8string_view pattern : { std::u8string_view { u8"*" }, std::u8string_view { u8"?*" } })
+        {
+            type(pattern);
+            WSC_CHECK(settle(driver, rules_preview_ready));
+            const std::u8string text { hint() };
+            WSC_CHECK(text.starts_with(u8"모든 폴더가 맞습니다 — ") || text.starts_with(u8"폴더 대부분이 맞습니다 — "));
+            if ((text.starts_with(u8"모든 폴더가") || text.starts_with(u8"폴더 대부분이")) == false)
+                std::printf("  hint for %s: %s\n", reinterpret_cast<const char*>(std::u8string { pattern }.c_str()), reinterpret_cast<const char*>(text.c_str()));
+        }
+        // 좁은 패턴은 경고하지 않는다.
+        type(u8"out");
+        WSC_CHECK(settle(driver, rules_preview_ready));
+        WSC_CHECK(hint().find(u8"맞습니다 — ") == std::u8string::npos);
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+
+        // 빠른 지정 이름 칸 placeholder.
+        driver.handle(luil::app_message { select_node_intent { u8"src" } });
+        run(driver, command_ids::mark_artifact);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const auto* const name { dynamic_cast<const luil::text_input_element*>(frame->tree->find({ kind_quick_name, u8"quick-name" })) };
+            WSC_CHECK(name != nullptr && name->config().placeholder == u8"비워 두면 패턴이 이름이 됩니다");
+        }
+        driver.stop_workers();
+    }
+}

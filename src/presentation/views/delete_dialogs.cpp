@@ -442,7 +442,7 @@ namespace wsc {
         config.outside = luil::make_message_action(confirm_delete_intent { std::u8string { cancel_delete_key } });
         config.dismiss = luil::make_message_action(confirm_delete_intent { std::u8string { cancel_delete_key } });
         config.focus_entry = { kind_button, std::u8string { cancel_owner } };
-        config.focus_return = { kind_button, u8"summary-trash" };
+        config.focus_return = dialog_focus_return(state, { kind_button, u8"summary-trash" });
         config.surface = dialog_surface();
         config.content_width = std::min(confirm_width, std::max(0.0f, width - screen_margin * 2.0f));
         config.edge_margin = screen_margin;

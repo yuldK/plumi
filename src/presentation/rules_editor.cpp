@@ -260,6 +260,7 @@ namespace wsc {
             rules_item_preview item {};
             item.out_of_scope = context.scope_applies(rule.workspace, false) == false;
             const std::vector<node_index> matched { user_rule_matches(result, rule, options.mode, cancel) };
+            item.reach = matched.size();
             const std::vector<rule_preview_entry> entries { group_rule_preview(draft, rule.id, matched) };
 
             rules_preview_group_view fresh { .kind = rules_preview_group_kind::fresh, .title = u8"새로 후보가 됩니다", .trailing = u8"처음 체크" };
@@ -533,12 +534,32 @@ namespace wsc {
             ++count.count;
             count.bytes += context.bytes(value.node);
         }
+        // "*"가 맞는 곳의 수다(종류·범위마다 한 번 센다). 조건이 거의 모든 곳에 맞는지 견줄 모수다.
+        //  - 같은 걸음(user_rule_matches)으로 세므로 .git 안처럼 판정이 내려가지 않는 곳은 모수에도 들지 않는다.
+        std::map<std::pair<user_match_kind, std::u8string>, std::size_t> populations {};
+        const auto population = [&](const user_artifact_rule& rule)
+        {
+            const user_match_kind kind { rule.kind == user_match_kind::contains_file ? user_match_kind::folder_name : rule.kind };
+            const auto key { std::pair { kind, rule.workspace } };
+            if (const auto found { populations.find(key) }; found != populations.end())
+                return found->second;
+            user_artifact_rule probe {};
+            probe.id = u8"US-0";
+            probe.kind = kind;
+            probe.pattern = kind == user_match_kind::relative_path ? u8"**" : u8"*";
+            probe.workspace = rule.workspace;
+            const std::size_t count { user_rule_matches(result, probe, options.mode, cancel).size() };
+            populations.emplace(key, count);
+            return count;
+        };
         // 조건·예외마다 노드를 다시 걷는다. 사이마다 멈춤을 본다.
         for (const user_artifact_rule& rule : options.user_rules.rules)
         {
             if (cancel.stop_requested())
                 return out;
-            out.items[rule.id] = preview_rule(context, result, draft, options, rule, cancel);
+            rules_item_preview item { preview_rule(context, result, draft, options, rule, cancel) };
+            item.population = population(rule);
+            out.items[rule.id] = std::move(item);
         }
         for (const user_exclusion& exclusion : options.user_rules.exclusions)
         {
@@ -614,6 +635,41 @@ namespace wsc {
     {
         return pattern.empty() == false
             && pattern.find_first_not_of(u8"*\\/") == std::u8string_view::npos;
+    }
+
+    bool pattern_matches_most(const rules_item_preview& item) noexcept
+    {
+        constexpr std::size_t minimum_population { 5 };
+        return item.population >= minimum_population
+            && item.reach * 2 > item.population
+            ;
+    }
+
+    std::optional<std::u8string> relative_under(const std::u8string_view pattern, const std::u8string_view root)
+    {
+        // 앞뒤 공백·따옴표는 탐색기 "경로 복사"가 붙인다("C:\ws\out\gen"). 떼고 본다.
+        std::u8string_view text { pattern };
+        while (text.empty() == false && (text.front() == u8' ' || text.front() == u8'"'))
+            text.remove_prefix(1);
+        while (text.empty() == false && (text.back() == u8' ' || text.back() == u8'"'))
+            text.remove_suffix(1);
+        if (root.empty() || text.size() < 3 || text[1] != u8':')
+            return std::nullopt;
+        std::wstring base { to_wide(root) };
+        while (base.empty() == false && (base.back() == L'\\' || base.back() == L'/'))
+            base.pop_back();
+        const std::wstring path { to_wide(text) };
+        if (path.size() <= base.size() + 1 || is_path_under(path, base) == false)
+            return std::nullopt;
+        std::wstring rest { path.substr(base.size()) };
+        std::ranges::replace(rest, L'/', L'\\');
+        while (rest.empty() == false && rest.front() == L'\\')
+            rest.erase(rest.begin());
+        while (rest.empty() == false && rest.back() == L'\\')
+            rest.pop_back();
+        if (rest.empty())
+            return std::nullopt;
+        return to_utf8(rest);
     }
 
     std::u8string duplicate_rule_of(const user_rule_set& draft, const std::u8string_view id)

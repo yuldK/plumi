@@ -189,6 +189,7 @@ namespace wsc {
                 , model_ { model }
                 , index_ { index }
                 , selected_ { selected }
+                , checked_ { checked }
             {
                 const treemap_cell& cell { model->cells[index] };
                 // 이름 글이 그려지는 칸만 보조 기술에 공개한다. 그보다 작은 칸은 눈에도 이름이 없는 무늬라, 수백 개를 목록에
@@ -262,7 +263,9 @@ namespace wsc {
                 if (exposed_ == false)
                     return {};
                 const treemap_cell& cell { model_->cells[index_] };
-                luil::access_info info { .role = luil::access_role::list_item, .name = cell.access_name, .selected = selected_ };
+                // 체크한 칸은 이름 끝에 "체크됨"을 붙인다("vs2026 4.2 GB, 확실(C), 체크됨"). 칸은 체크 상자가 아니라 목록 항목이라
+                // 토글 상태로는 알릴 수 없다 — 이름이 그 상태를 말한다.
+                luil::access_info info { .role = luil::access_role::list_item, .name = checked_ ? cell.access_name + u8", 체크됨" : cell.access_name, .selected = selected_ };
                 // 들어갈 수 있는 폴더는 접힌 항목으로 알린다. 펼치기(UIA Expand)가 그 폴더로 확대한다 — 목록 항목은
                 // 고르기(SelectionItem)를 가져 Invoke가 서지 않으므로, 두 번 누르기와 같은 일을 하는 길이 이것이다.
                 if (cell.zoomable)
@@ -284,6 +287,7 @@ namespace wsc {
             std::shared_ptr<const treemap_model> model_ {};
             std::size_t index_ { 0 };
             bool selected_ { false };
+            bool checked_ { false };
             bool exposed_ { false };
         };
 

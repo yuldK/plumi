@@ -383,11 +383,11 @@ namespace wsc {
             row->add_fit(std::move(badge_column));
             row->add_flexible_gap();
             const bool ready { state.overview != nullptr && count > 1 };
-            row->add(make_icon_button(std::u8string { sidebar_sort_owner }, luil::codicons::icon_sort_precedence, u8"정렬"
+            row->add(make_icon_button(std::u8string { sidebar_sort_owner }, luil::codicons::icon_sort_precedence, u8"정렬", u8"정렬"
                     , luil::make_message_action(sidebar_sort_menu_intent { state.sidebar_sort_open == false }), ready
                 ), { .length = header_button_size, .cross_length = header_button_size }
             );
-            row->add(make_icon_button(u8"sidebar-collapse", luil::codicons::icon_layout_sidebar_left, u8"작업 영역 목록 접기 (Ctrl+Shift+B)"
+            row->add(make_icon_button(u8"sidebar-collapse", luil::codicons::icon_layout_sidebar_left, u8"작업 영역 목록 접기", u8"작업 영역 목록 접기 (Ctrl+Shift+B)"
                     , luil::make_message_action(run_command_intent { std::u8string { command_ids::sidebar } })
                 ), { .length = header_button_size, .cross_length = header_button_size }
             );

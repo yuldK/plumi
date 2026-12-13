@@ -677,6 +677,8 @@ namespace wsc {
             config.scroll = [maximum](const float delta) { return luil::make_app_action(recent_scroll_intent { delta, maximum }); };
             config.scroll_to = [](const float offset) { return luil::make_app_action(recent_scroll_to_intent { offset }); };
             auto list { std::make_unique<luil::virtual_list_element>(std::move(config)) };
+            // 보조 기술의 영역 이름이다(design.md 보조 기술 이름). 머리의 "최근 작업 영역" 글과 같다.
+            list->set_access_name(u8"최근 작업 영역");
             // Delete는 커서 항목을 목록에서 뺀다(폴더는 그대로). 수식 키가 붙은 Delete는 명령 표(Ctrl+Shift+Delete 등)의 것이다.
             list->set_key_handler([cursor](const luil::key_pressed_event& event) -> std::optional<std::vector<luil::input_action>>
             {

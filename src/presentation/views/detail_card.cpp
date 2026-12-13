@@ -186,8 +186,8 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> command_button(const app_state& state, std::u8string owner, const std::u8string_view id, const char32_t glyph)
         {
             auto button {
-                make_text_button(std::move(owner), command_surface_label(state, id, command_surface::detail_card), luil::text_button_visual::normal, glyph
-                    , luil::make_message_action(run_command_intent { std::u8string { id } })
+                make_text_button(owner, command_surface_label(state, id, command_surface::detail_card), luil::text_button_visual::normal, glyph
+                    , luil::make_message_action(run_command_intent { .id = std::u8string { id }, .origin = { kind_button, owner }, .origin_pane = u8"pane-detail" })
                     , evaluate_command(state, id).enabled
                 )
             };
@@ -199,12 +199,35 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> edit_button(std::u8string owner, std::u8string label, const rules_tab tab, const std::u8string& id, std::u8string tooltip)
         {
             auto button {
-                make_text_button(std::move(owner), std::move(label), luil::text_button_visual::normal, luil::codicons::icon_edit
-                    , luil::make_message_action(open_rules_intent { tab, id })
+                make_text_button(owner, std::move(label), luil::text_button_visual::normal, luil::codicons::icon_edit
+                    , luil::make_message_action(open_rules_intent { .tab = tab, .select = id, .origin = { kind_button, owner }, .origin_pane = u8"pane-detail" })
                 )
             };
             button->set_tooltip(std::move(tooltip));
             return button;
+        }
+
+        // 제목 줄 끝의 "체크" 상자다. 보조 기술 이름은 "<이름> 체크"다(design.md 보조 기술 이름).
+        //  - luil check_element는 보이는 글(label)을 접근 이름보다 먼저 읽는다(check_element.cpp:286). 그래서 상자는 글 없이 두고
+        //    이름을 따로 주며, 옆의 "체크" 글은 그냥 글이다 — 눌러도 같은 동작이라 누르는 자리는 그대로다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> labeled_check(luil::check_config check, std::u8string name)
+        {
+            const std::u8string owner { check.owner };
+            const luil::ui_action toggle { check.toggle };
+            const std::u8string tooltip { check.tooltip };
+            check.label.clear();
+            auto row { make_row(owner + u8"-row", 4.0f) };
+            auto box { std::make_unique<luil::check_element>(std::move(check)) };
+            box->set_access_name(std::move(name));
+            row->add(std::move(box), { .length = luil::check_box_size, .cross_length = luil::check_row_height });
+            auto text { make_label(owner + u8"-label", u8"체크", 12.0f) };
+            text->set_hit_opaque(true);
+            text->set_cursor(luil::ui_cursor::hand);
+            text->set_tooltip(tooltip);
+            if (toggle != nullptr)
+                text->set_action(luil::ui_trigger::left_click, toggle);
+            row->add_fit(std::move(text));
+            return row;
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> wrap_panel(std::unique_ptr<luil::ui_element> column)
@@ -213,7 +236,8 @@ namespace wsc {
             config.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
             auto panel { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"detail-card" }, std::move(config)) };
             panel->set_content(std::move(column));
-            return panel;
+            // 보조 기술에 "선택한 항목" 영역으로 선다(design.md 보조 기술 이름). panel은 구조라 이름을 주어도 접힌다.
+            return make_region(u8"detail-region", luil::access_role::group, u8"선택한 항목", std::move(panel));
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_path_row(const app_state& state, const std::u8string& absolute)
@@ -228,11 +252,11 @@ namespace wsc {
             path_label->set_hit_opaque(false);
             path->add_flexible(std::move(path_label));
             // 복사·탐색기는 메뉴·단축키와 같은 명령이다(복사하면 알림이 뜬다).
-            path->add(make_icon_button(u8"detail-copy", luil::codicons::icon_copy, command_tooltip_text(state, command_ids::copy_path)
+            path->add(make_icon_button(u8"detail-copy", luil::codicons::icon_copy, icon_name(command_label(state, command_ids::copy_path)), command_tooltip_text(state, command_ids::copy_path)
                     , luil::make_message_action(run_command_intent { std::u8string { command_ids::copy_path } })
                 ), { .length = path_button_size, .cross_length = path_button_size }
             );
-            path->add(make_icon_button(u8"detail-reveal", luil::codicons::icon_link_external, command_tooltip_text(state, command_ids::reveal)
+            path->add(make_icon_button(u8"detail-reveal", luil::codicons::icon_link_external, icon_name(command_label(state, command_ids::reveal)), command_tooltip_text(state, command_ids::reveal)
                     , luil::make_message_action(run_command_intent { std::u8string { command_ids::reveal } })
                 ), { .length = path_button_size, .cross_length = path_button_size }
             );
@@ -401,7 +425,8 @@ namespace wsc {
                 check.mixed = summary.checked > 0 && all == false;
                 check.toggle = luil::make_message_action(run_command_intent { std::u8string { command_ids::check_selected } });
                 check.tooltip = all ? u8"고른 항목의 체크를 모두 풉니다 (Space)" : u8"고른 항목을 모두 체크합니다 — 의심 항목은 건너뜁니다 (Space)";
-                title->add_fit(std::make_unique<luil::check_element>(std::move(check)));
+                // 보이는 글은 "체크" 하나지만 보조 기술에는 무엇을 체크하는지 말한다(design.md 보조 기술 이름 "<이름> 체크").
+                title->add_fit(labeled_check(std::move(check), u8"고른 항목 " + format_count(summary.rows) + u8"개 체크"));
             }
             column->add(std::move(title), title_height);
             height += title_height;
@@ -419,7 +444,7 @@ namespace wsc {
             path_label->set_hit_opaque(false);
             path->add_flexible(std::move(path_label));
             path->add_fit(make_label(u8"detail-path-more", u8"외 " + format_count(summary.rows - 1) + u8"개", 11.0f, luil::label_color_role::dim));
-            path->add(make_icon_button(u8"detail-copy", luil::codicons::icon_copy, command_tooltip_text(state, command_ids::copy_path)
+            path->add(make_icon_button(u8"detail-copy", luil::codicons::icon_copy, icon_name(command_label(state, command_ids::copy_path)), command_tooltip_text(state, command_ids::copy_path)
                     , luil::make_message_action(run_command_intent { std::u8string { command_ids::copy_path } })
                 ), { .length = path_button_size, .cross_length = path_button_size }
             );
@@ -682,7 +707,7 @@ namespace wsc {
             check.checked = state.checked.contains(row->key);
             check.toggle = luil::make_message_action(toggle_check_intent { row->key });
             check.tooltip = check.checked ? u8"이 항목의 체크를 풉니다 (Space)" : u8"이 항목을 휴지통으로 보낼 목록에 넣습니다 (Space)";
-            title->add_fit(std::make_unique<luil::check_element>(std::move(check)));
+            title->add_fit(labeled_check(std::move(check), item.name + u8" 체크"));
         }
         column->add(std::move(title), title_height);
         height += title_height;
