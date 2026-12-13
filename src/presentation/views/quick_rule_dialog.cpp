@@ -247,9 +247,10 @@ namespace wsc {
             return row;
         }
 
-        [[nodiscard]] std::u8string option_count(const std::u8string_view kind, const std::size_t count)
+        // 수는 미리 보기 작업 스레드가 센다. 다 셀 때까지 "세는 중…"이다.
+        [[nodiscard]] std::u8string option_count(const std::u8string_view kind, const std::size_t count, const bool ready)
         {
-            return std::u8string { kind } + u8" · " + format_count(count) + u8"곳";
+            return std::u8string { kind } + u8" · " + (ready ? format_count(count) + u8"곳" : std::u8string { u8"세는 중…" });
         }
 
         void add_options(column_builder& body, const quick_rule_state& quick)
@@ -260,13 +261,13 @@ namespace wsc {
             // 작업 영역 밖 대상이면 산출물의 "이 폴더만"은 어디에도 맞지 않는다. 끄고 까닭을 개수 자리에 적는다.
             const bool outside { quick_rule_outside(quick) };
             body.add(make_option(u8"quick-this", u8"이 폴더만", quick.choice == quick_rule_choice::this_folder, quick_rule_choice::this_folder, quick.relative
-                    , outside ? std::u8string { u8"작업 영역 안에서만 쓸 수 있습니다" } : option_count(u8"상대 경로", quick.this_count)
+                    , outside ? std::u8string { u8"작업 영역 안에서만 쓸 수 있습니다" } : option_count(u8"상대 경로", quick.this_count, quick.counts_ready)
                     , outside == false
                 ), option_height
             );
             const user_match_kind same_kind { artifact && quick.directory == false ? user_match_kind::file_name : user_match_kind::folder_name };
             body.add(make_option(u8"quick-same", u8"같은 이름 모두", quick.choice == quick_rule_choice::same_name, quick_rule_choice::same_name, quick.leaf
-                    , option_count(user_match_kind_name(same_kind), quick.same_count)
+                    , option_count(user_match_kind_name(same_kind), quick.same_count, quick.counts_ready)
                 ), option_height
             );
             if (artifact == false)

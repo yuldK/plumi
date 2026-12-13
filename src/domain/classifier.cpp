@@ -8,6 +8,7 @@
 #include <numeric>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -435,10 +436,11 @@ namespace wsc {
         class classifier_run
         {
         public:
-            classifier_run(const scan_result& result, const classify_options& options, const read_text_file& read_file)
+            classifier_run(const scan_result& result, const classify_options& options, const read_text_file& read_file, std::stop_token cancel = {})
                 : result_ { result }
                 , options_ { options }
                 , read_file_ { read_file }
+                , cancel_ { std::move(cancel) }
             {
             }
 
@@ -545,7 +547,7 @@ namespace wsc {
                 for (std::uint32_t position { top.child_count }; position > 0; --position)
                     pending.push_back(result_.child(top, position - 1));
 
-                while (!pending.empty())
+                while (!pending.empty() && cancelled() == false)
                 {
                     const node_index index { pending.back() };
                     pending.pop_back();
@@ -589,6 +591,11 @@ namespace wsc {
 
                 while (!stack_.empty())
                 {
+                    if (cancelled())
+                    {
+                        stack_.clear();
+                        break;
+                    }
                     const pending_visit visit { stack_.back() };
                     stack_.pop_back();
                     visit_node(visit);
@@ -743,7 +750,7 @@ namespace wsc {
                 for (std::uint32_t position { root.child_count }; position > 0; --position)
                     pending.push_back(result_.child(root, position - 1));
 
-                while (!pending.empty())
+                while (!pending.empty() && cancelled() == false)
                 {
                     const node_index index { pending.back() };
                     pending.pop_back();
@@ -2379,9 +2386,19 @@ namespace wsc {
                     output.verdicts.push_back(std::move(drafts_[draft].value));
             }
 
+            // 멈춤 신호를 노드 몇천 개마다 본다. 원자 읽기라 싸지만 노드마다 볼 까닭은 없다.
+            [[nodiscard]] bool cancelled() const
+            {
+                if (cancel_.stop_possible() == false || (++cancel_tick_ & 0x3ff) != 0)
+                    return false;
+                return cancel_.stop_requested();
+            }
+
             const scan_result& result_;
             const classify_options& options_;
             const read_text_file& read_file_;
+            std::stop_token cancel_ {};
+            mutable std::uint32_t cancel_tick_ { 0 };
             std::vector<verdict_draft> drafts_ {};
             std::vector<pending_visit> stack_ {};
             std::vector<std::uint8_t> subtree_has_cmake_cache_ {};
@@ -2417,9 +2434,9 @@ namespace wsc {
             ;
     }
 
-    classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file)
+    classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file, std::stop_token cancel)
     {
-        return classifier_run { result, options, read_file }.run();
+        return classifier_run { result, options, read_file, std::move(cancel) }.run();
     }
 
     bool is_workspace_root(const scan_result& result, const node_index index)
@@ -2442,20 +2459,22 @@ namespace wsc {
         return requested;
     }
 
-    std::vector<node_index> user_rule_matches(const scan_result& result, const user_artifact_rule& rule, const open_mode mode)
+    std::vector<node_index> user_rule_matches(const scan_result& result, const user_artifact_rule& rule, const open_mode mode, std::stop_token cancel)
     {
         classify_options options {};
         options.mode = mode;
         options.user_rules.rules.push_back(rule);
-        return classifier_run { result, options, read_text_file {} }.collect_matches(false);
+        const read_text_file no_reader {};
+        return classifier_run { result, options, no_reader, std::move(cancel) }.collect_matches(false);
     }
 
-    std::vector<node_index> user_exclusion_matches(const scan_result& result, const user_exclusion& exclusion, const open_mode mode)
+    std::vector<node_index> user_exclusion_matches(const scan_result& result, const user_exclusion& exclusion, const open_mode mode, std::stop_token cancel)
     {
         classify_options options {};
         options.mode = mode;
         options.user_rules.exclusions.push_back(exclusion);
-        return classifier_run { result, options, read_text_file {} }.collect_matches(true);
+        const read_text_file no_reader {};
+        return classifier_run { result, options, no_reader, std::move(cancel) }.collect_matches(true);
     }
 
     std::vector<rule_preview_entry> group_rule_preview(

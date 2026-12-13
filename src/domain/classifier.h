@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,7 +50,9 @@ namespace wsc {
     //    result·options를 읽기만 하며 상태는 호출마다 새로 만드는 판정기 안에만 있다. 같은 const scan_result를 여러
     //    스레드가 함께 넘겨도 된다. read_file은 부른 스레드에서 돈다 — 넘기는 쪽이 그 스레드에서 써도 되는 함수를 준다.
     //  - 아래 미리 보기·열기 방식 함수도 같은 조건이다.
-    [[nodiscard]] classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file);
+    //  - cancel은 미리 보기처럼 버려질 수 있는 계산의 멈춤 신호다. 멈추라고 하면 폴더 몇천 개 안에서 걸음을 끊고 덜 된 판정을
+    //    돌려준다 — 부른 쪽은 그 값을 쓰지 않고 버린다. 스캔 뒤의 판정은 넘기지 않는다(늘 끝까지 간다).
+    [[nodiscard]] classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file, std::stop_token cancel = {});
 
     // 노드 바로 아래에 .git(폴더나 파일)·CMakeLists.txt·*.sln·*.slnx가 있으면 작업 영역 루트다.
     // 폴더 열기의 작업 영역 찾기와 effective_open_mode가 이 한 함수를 쓴다.
@@ -65,11 +68,12 @@ namespace wsc {
     //  - 작업 영역 루트(anchor) 자신은 맞지 않는다. 폴더 열기면 찾은 작업 영역마다 그 루트가 anchor다.
     //  - 판정은 맞은 곳에서 멈추지만 여기서는 안쪽 맞춤도 돌려준다. .git·재분석 지점 안은 보지 않는다.
     //  - 프로젝트 정의·설정 파일처럼 판정이 맞춰 보기 전에 거르는 곳도 맞는 곳으로 돌려준다(묶음은 not_judged).
-    [[nodiscard]] std::vector<node_index> user_rule_matches(const scan_result& result, const user_artifact_rule& rule, open_mode mode);
+    //  - cancel은 classify와 같다(멈추면 덜 모은 목록이다).
+    [[nodiscard]] std::vector<node_index> user_rule_matches(const scan_result& result, const user_artifact_rule& rule, open_mode mode, std::stop_token cancel = {});
 
     // 사용자 예외 하나가 맞는 노드다. 판정의 matching_exclusion(범위를 넓힌 맞춤·연 폴더 기준·절대 경로)을 그대로 탄다.
     // 폴더 열기면 작업 영역 밖(연 폴더 기준)도 본다.
-    [[nodiscard]] std::vector<node_index> user_exclusion_matches(const scan_result& result, const user_exclusion& exclusion, open_mode mode);
+    [[nodiscard]] std::vector<node_index> user_exclusion_matches(const scan_result& result, const user_exclusion& exclusion, open_mode mode, std::stop_token cancel = {});
 
     // 산출물 조건 미리 보기의 묶음이다(design.md "v0.2 화면 명세 ▸ 산출물 조건 탭").
     enum class rule_preview_group : std::uint8_t

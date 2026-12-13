@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -129,10 +130,39 @@ namespace wsc {
     };
 
     // 미리 보기 계산의 결과 한 벌이다. 작업 스레드가 만들어 driver로 보낸다(읽기만 한다).
+    // 빠른 지정 대화상자 선택지의 "N곳"을 셀 대상이다. 노드 전체를 몇 번 걸으므로 logic thread가 아니라 미리 보기 작업
+    // 스레드에서 센다(열 때 한 번 — 다 셀 때까지 요청마다 다시 싣는다).
+    struct quick_count_request
+    {
+        // 예외 대화상자다(예외 맞춤으로 센다). 아니면 산출물 조건이다.
+        bool exclusion { false };
+        // "이 폴더만": 작업 영역 기준 상대 경로와 그 작업 영역이다.
+        std::u8string workspace {};
+        std::u8string relative {};
+        // "같은 이름 모두": 이름과 맞출 것이다. 모든 작업 영역 범위로 센다.
+        user_match_kind same_kind { user_match_kind::folder_name };
+        std::u8string leaf {};
+        // 센 판정의 열기 방식이다(저장된 판정의 것).
+        open_mode mode { open_mode::workspace };
+    };
+
+    // 맞은 곳 가운데 다른 맞은 곳의 안쪽이 아닌 것의 수다(판정은 맞은 곳에서 멈추므로 바깥 하나가 "한 곳"이다).
+    struct quick_rule_counts
+    {
+        std::size_t this_count { 0 };
+        std::size_t same_count { 0 };
+    };
+
+    [[nodiscard]] quick_rule_counts count_quick_rule(const scan_result& result, const quick_count_request& request, std::stop_token cancel = {});
+
     struct rules_preview_result
     {
         // 어느 스캔 결과로 셌는가. 스캔이 바뀌면(다시 스캔, 닫기) 이 값으로 버린다.
         std::shared_ptr<const scan_result> result {};
+        // 빠른 지정 선택지의 "N곳"이다. 요청에 셀 대상이 있었을 때만 있다.
+        std::optional<quick_rule_counts> quick_counts {};
+        // "N곳"만 센 결과다. 조건·예외 미리 보기는 비어 있다.
+        bool counts_only { false };
         // 조건(US-…)·예외(EX-…) id별이다.
         std::map<std::u8string, rules_item_preview> items {};
         // 사본 판정에서 기본 규칙 id별로 판정한 곳이다(기본 규칙 탭의 "지금 잡은 것").
@@ -148,12 +178,17 @@ namespace wsc {
         // 사본 규칙과 열기 방식이다. 열기 방식은 스캔과 같이 effective_open_mode로 맞춘다.
         classify_options options {};
         size_basis basis { size_basis::allocated };
+        // 빠른 지정 선택지의 "N곳"도 함께 센다(아직 세지 않았을 때만 싣는다).
+        std::optional<quick_count_request> quick_counts {};
+        // "N곳"만 센다(직접 입력 패턴이 틀려 미리 보기를 세지 않을 때).
+        bool counts_only { false };
     };
 
     inline constexpr std::size_t rules_preview_row_limit { 50 };
 
     // 사본 규칙으로 판정하고 조건·예외마다 묶는다. 작업 스레드에서 부른다(classify와 같은 조건).
-    [[nodiscard]] rules_preview_result compute_rules_preview(const rules_preview_input& input, const read_text_file& read_file);
+    //  - cancel: 새 요청이 오거나 대화상자를 닫으면 멈춘다. 멈췄으면 덜 센 값이라 부른 쪽이 버린다(`rules_preview_controller`).
+    [[nodiscard]] rules_preview_result compute_rules_preview(const rules_preview_input& input, const read_text_file& read_file, std::stop_token cancel = {});
 
     // 대화상자의 상태다. 떠 있는 동안만 있다(`app_state::rules`).
     // 사본에서 지운 항목 하나다. 되돌리면 같은 자리에 다시 넣는다.

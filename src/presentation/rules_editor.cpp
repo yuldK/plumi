@@ -13,6 +13,28 @@
 
 namespace wsc {
     namespace {
+        // 맞은 노드 가운데 다른 맞은 노드의 안쪽이 아닌 것만 센다. 판정은 맞은 곳에서 멈추므로 바깥 하나가 "한 곳"이다.
+        [[nodiscard]] std::size_t count_outermost(const scan_result& result, const std::vector<node_index>& matched)
+        {
+            const std::unordered_set<node_index> set { matched.begin(), matched.end() };
+            std::size_t count { 0 };
+            for (const node_index node : matched)
+            {
+                bool nested { false };
+                for (node_index cursor { node < result.nodes.size() ? result.nodes[node].parent : no_node }; cursor != no_node && cursor < result.nodes.size(); cursor = result.nodes[cursor].parent)
+                {
+                    if (set.contains(cursor))
+                    {
+                        nested = true;
+                        break;
+                    }
+                }
+                if (nested == false)
+                    ++count;
+            }
+            return count;
+        }
+
         // 기본 규칙 표의 설명이다(시안 RulesBuiltin, docs/design/generator/rules.py BUILTIN). 카탈로그 요약은 했다체라 따로 둔다.
         struct builtin_description
         {
@@ -226,11 +248,18 @@ namespace wsc {
             return u8"손으로 쓴 파일이 의심됩니다" + (names.empty() ? std::u8string {} : u8": " + names) + u8" — 처음부터 체크하지 않습니다. 한 행씩 확인하세요";
         }
 
-        [[nodiscard]] rules_item_preview preview_rule(const preview_context& context, const scan_result& result, const classification& draft, const classify_options& options, const user_artifact_rule& rule)
+        [[nodiscard]] rules_item_preview preview_rule(
+            const preview_context& context
+            , const scan_result& result
+            , const classification& draft
+            , const classify_options& options
+            , const user_artifact_rule& rule
+            , const std::stop_token& cancel
+        )
         {
             rules_item_preview item {};
             item.out_of_scope = context.scope_applies(rule.workspace, false) == false;
-            const std::vector<node_index> matched { user_rule_matches(result, rule, options.mode) };
+            const std::vector<node_index> matched { user_rule_matches(result, rule, options.mode, cancel) };
             const std::vector<rule_preview_entry> entries { group_rule_preview(draft, rule.id, matched) };
 
             rules_preview_group_view fresh { .kind = rules_preview_group_kind::fresh, .title = u8"새로 후보가 됩니다", .trailing = u8"처음 체크" };
@@ -307,11 +336,19 @@ namespace wsc {
             return false;
         }
 
-        [[nodiscard]] rules_item_preview preview_exclusion(const preview_context& context, const scan_result& result, const classification& draft, const rules_preview_input& input, const classify_options& options, const user_exclusion& exclusion)
+        [[nodiscard]] rules_item_preview preview_exclusion(
+            const preview_context& context
+            , const scan_result& result
+            , const classification& draft
+            , const rules_preview_input& input
+            , const classify_options& options
+            , const user_exclusion& exclusion
+            , const std::stop_token& cancel
+        )
         {
             rules_item_preview item {};
             item.out_of_scope = context.scope_applies(exclusion.workspace, true) == false;
-            const std::vector<node_index> matched { user_exclusion_matches(result, exclusion, options.mode) };
+            const std::vector<node_index> matched { user_exclusion_matches(result, exclusion, options.mode, cancel) };
 
             rules_preview_group_view guarded { .kind = rules_preview_group_kind::guarded, .title = u8"보호합니다" };
             rules_preview_group_view other { .kind = rules_preview_group_kind::other_rule, .title = u8"다른 규칙이 먼저입니다", .dim = true };
@@ -440,16 +477,52 @@ namespace wsc {
         }
     }
 
-    rules_preview_result compute_rules_preview(const rules_preview_input& input, const read_text_file& read_file)
+    quick_rule_counts count_quick_rule(const scan_result& result, const quick_count_request& request, const std::stop_token cancel)
+    {
+        quick_rule_counts counts {};
+        if (request.exclusion)
+        {
+            user_exclusion probe {};
+            probe.kind = user_match_kind::relative_path;
+            probe.pattern = request.relative;
+            probe.workspace = request.workspace;
+            counts.this_count = count_outermost(result, user_exclusion_matches(result, probe, request.mode, cancel));
+            probe.kind = request.same_kind;
+            probe.pattern = request.leaf;
+            probe.workspace.clear();
+            counts.same_count = count_outermost(result, user_exclusion_matches(result, probe, request.mode, cancel));
+            return counts;
+        }
+        user_artifact_rule probe {};
+        probe.kind = user_match_kind::relative_path;
+        probe.pattern = request.relative;
+        probe.workspace = request.workspace;
+        counts.this_count = count_outermost(result, user_rule_matches(result, probe, request.mode, cancel));
+        probe.kind = request.same_kind;
+        probe.pattern = request.leaf;
+        probe.workspace.clear();
+        counts.same_count = count_outermost(result, user_rule_matches(result, probe, request.mode, cancel));
+        return counts;
+    }
+
+    rules_preview_result compute_rules_preview(const rules_preview_input& input, const read_text_file& read_file, const std::stop_token cancel)
     {
         rules_preview_result out {};
         out.result = input.result;
         if (input.result == nullptr || input.result->nodes.empty())
             return out;
         const scan_result& result { *input.result };
+        // 대화상자가 열자마자 보일 "N곳"을 먼저 센다.
+        if (input.quick_counts.has_value())
+            out.quick_counts = count_quick_rule(result, *input.quick_counts, cancel);
+        out.counts_only = input.counts_only;
+        if (input.counts_only || cancel.stop_requested())
+            return out;
         classify_options options { input.options };
         options.mode = effective_open_mode(result, options.mode);
-        const classification draft { classify(result, options, read_file) };
+        const classification draft { classify(result, options, read_file, cancel) };
+        if (cancel.stop_requested())
+            return out;
         const preview_context context { result, draft, input.basis };
 
         for (const verdict& value : draft.verdicts)
@@ -460,10 +533,19 @@ namespace wsc {
             ++count.count;
             count.bytes += context.bytes(value.node);
         }
+        // 조건·예외마다 노드를 다시 걷는다. 사이마다 멈춤을 본다.
         for (const user_artifact_rule& rule : options.user_rules.rules)
-            out.items[rule.id] = preview_rule(context, result, draft, options, rule);
+        {
+            if (cancel.stop_requested())
+                return out;
+            out.items[rule.id] = preview_rule(context, result, draft, options, rule, cancel);
+        }
         for (const user_exclusion& exclusion : options.user_rules.exclusions)
-            out.items[exclusion.id] = preview_exclusion(context, result, draft, input, options, exclusion);
+        {
+            if (cancel.stop_requested())
+                return out;
+            out.items[exclusion.id] = preview_exclusion(context, result, draft, input, options, exclusion, cancel);
+        }
         return out;
     }
 

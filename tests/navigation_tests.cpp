@@ -8,6 +8,7 @@
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
+#include "presentation/quick_rule.h"
 #include "presentation/treemap_model.h"
 #include "presentation/views/main_view.h"
 #include "presentation/views/workspace_sidebar.h"
@@ -1302,6 +1303,23 @@ namespace wsc {
             }
         ));
         report("  build_visible_items", time_ms([&state]() { static_cast<void>(build_visible_items(state)); }));
+
+        // 빠른 지정 열기: logic thread 몫(handle)과, 전에는 그 안에서 하던 선택지 "N곳" 세기(이제 작업 스레드)를 따로 잰다.
+        const std::u8string target { key.substr(0, key.find(u8'\\')) + u8"\\src" };
+        driver.handle(luil::app_message { select_node_intent { target } });
+        report("handle(open quick rule)", time_ms([&driver]()
+            {
+                driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::mark_artifact } } });
+                driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
+            }
+        ));
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::mark_artifact } } });
+        if (state.quick.has_value())
+        {
+            const quick_count_request request { quick_rule_count_request(*state.quick, state.classes->mode) };
+            report("  count_quick_rule (worker now)", time_ms([&state, &request]() { static_cast<void>(count_quick_rule(*state.result, request)); }));
+            driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
+        }
         driver.stop_workers();
     }
 }

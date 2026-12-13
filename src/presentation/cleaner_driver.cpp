@@ -4650,7 +4650,7 @@ namespace wsc {
         {
             // 빠른 지정이다. 저장된 규칙에 이 항목 하나를 더해 규칙·예외 관리와 같은 계산으로 센다.
             quick_rule_state& quick { *state_.quick };
-            if (state_.result == nullptr || state_.stage != app_stage::main || quick_rule_error(quick).empty() == false)
+            if (state_.result == nullptr || state_.classes == nullptr || state_.stage != app_stage::main)
             {
                 previewer_.cancel();
                 preview_generation_ = 0;
@@ -4661,11 +4661,30 @@ namespace wsc {
             rules_preview_request request {};
             request.generation = ++preview_serial_;
             request.input.result = state_.result;
-            request.input.saved = state_.classes;
-            request.input.checked = state_.checked;
-            request.input.options = current_classify_options();
-            request.input.options.user_rules = quick_rule_applied(state_.settings.user_rules, quick);
-            request.input.basis = state_.settings.basis;
+            // 선택지의 "N곳"은 다 셀 때까지 요청마다 싣는다(앞 요청이 치기에 멈췄을 수 있다).
+            if (quick.counts_ready == false)
+                request.input.quick_counts = quick_rule_count_request(quick, state_.classes->mode);
+            if (quick_rule_error(quick).empty() == false)
+            {
+                // 패턴이 틀려 미리 보기는 세지 않는다. "N곳"이 남았으면 그것만 센다.
+                quick.preview.reset();
+                quick.preview_revision = quick.revision;
+                if (request.input.quick_counts.has_value() == false)
+                {
+                    previewer_.cancel();
+                    preview_generation_ = 0;
+                    return;
+                }
+                request.input.counts_only = true;
+            }
+            else
+            {
+                request.input.saved = state_.classes;
+                request.input.checked = state_.checked;
+                request.input.options = current_classify_options();
+                request.input.options.user_rules = quick_rule_applied(state_.settings.user_rules, quick);
+                request.input.basis = state_.settings.basis;
+            }
             preview_generation_ = request.generation;
             preview_draft_revision_ = quick.revision;
             previewer_.request(std::move(request));
@@ -4710,6 +4729,15 @@ namespace wsc {
                 return;
             }
             if (finished.preview->result != state_.result)
+                return;
+            if (const std::optional<quick_rule_counts>& counts { finished.preview->quick_counts }; counts.has_value())
+            {
+                quick.this_count = counts->this_count;
+                quick.same_count = counts->same_count;
+                quick.counts_ready = true;
+            }
+            // "N곳"만 센 결과다. 미리 보기는 패턴이 틀린 채로 비어 있다.
+            if (finished.preview->counts_only)
                 return;
             quick.preview = finished.preview;
             quick.preview_revision = preview_draft_revision_;

@@ -89,9 +89,10 @@ namespace wsc {
 
         // ── 선택 ──
         quick_rule_choice choice { quick_rule_choice::this_folder };
-        // 선택지 줄 오른쪽의 "N곳"이다. 열 때 한 번 센다.
+        // 선택지 줄 오른쪽의 "N곳"이다. 열면 미리 보기 작업 스레드가 한 번 센다. 다 셀 때까지 counts_ready가 거짓이다.
         std::size_t this_count { 0 };
         std::size_t same_count { 0 };
+        bool counts_ready { false };
         // 직접 입력의 맞출 것과 패턴이다.
         user_match_kind custom_kind { user_match_kind::folder_name };
         luil::text::text_edit_state pattern {};
@@ -124,6 +125,8 @@ namespace wsc {
     // 열 때 고를 선택지다. 산출물 쪽은 "이 폴더만"(Ctrl+M)·"같은 이름 모두"(같은 이름 모두 산출물로…), 예외 쪽은 "이 폴더만"이다.
     // 대상을 지금 선택에서 읽는다. 작업 영역 안의 폴더·파일이 아니면(루트, 밖) nullopt이고 error에 이유를 넣는다.
     [[nodiscard]] std::optional<quick_rule_state> make_quick_rule(const app_state& state, quick_rule_kind kind, quick_rule_choice choice, std::u8string* error);
+    // 선택지의 "N곳"을 셀 대상이다. mode는 저장된 판정의 열기 방식이다.
+    [[nodiscard]] quick_count_request quick_rule_count_request(const quick_rule_state& quick, open_mode mode);
 
     // 선택지를 바꾼다. 직접 입력을 고르면 직전 선택지의 종류·패턴으로 칸을 채운다. 범위를 손대지 않았으면 선택지의 기본으로 맞춘다
     // ("이 폴더만" = 이 작업 영역, "같은 이름 모두" = 모든 작업 영역).

@@ -1,4 +1,5 @@
 #include "test_support.h"
+#include "classifier_test_tree.h"
 
 #include "domain/classifier.h"
 #include "domain/size_format.h"
@@ -10,6 +11,7 @@
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
 #include "presentation/quick_rule.h"
+#include "presentation/rules_preview_controller.h"
 #include "presentation/views/artifact_table.h"
 #include "presentation/views/quick_rule_dialog.h"
 #include "presentation/workspace_view_model.h"
@@ -19,16 +21,21 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <process.h>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <variant>
+#include <vector>
 
 // 빠른 지정(QuickRule)의 test다: 명령의 켜짐, 대상에서 채운 패턴과 범위, 미리 보기 줄, 저장 뒤 다시 판정과 알림, 되돌리기,
 // "자세히 편집…"으로 넘기기, 대화상자 frame과 키.
@@ -176,6 +183,14 @@ namespace wsc {
             driver.stop_workers();
             return;
         }
+        // 선택지의 "N곳"은 logic thread에서 세지 않는다. 열린 직후에는 "세는 중…"이고 미리 보기 작업 스레드가 센다.
+        WSC_CHECK(driver.state().quick->counts_ready == false);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const count { frame->tree->find({ kind_label, u8"quick-same-count" }) };
+            WSC_CHECK(count != nullptr && count->accessibility().name == u8"폴더 이름 · 세는 중…");
+        }
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.quick.has_value() && state.quick->counts_ready; }));
         {
             const quick_rule_state& quick { *driver.state().quick };
             WSC_CHECK(quick.kind == quick_rule_kind::artifact);
@@ -642,9 +657,11 @@ namespace wsc {
             const quick_rule_state& quick { *driver.state().quick };
             WSC_CHECK(quick.relative == u8"gen-out");
             WSC_CHECK(quick.workspace == to_utf8((root / L"a").native()));
-            WSC_CHECK(quick.this_count == 1 && quick.same_count == 2);
         }
         WSC_CHECK(settle(driver, quick_preview_ready));
+        WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->counts_ready);
+        if (driver.state().quick.has_value())
+            WSC_CHECK(driver.state().quick->this_count == 1 && driver.state().quick->same_count == 2);
         if (driver.state().quick.has_value() && driver.state().quick->preview != nullptr)
             WSC_CHECK(quick_rule_preview_text(*driver.state().quick).headline.starts_with(u8"맞는 폴더 1개"));
         driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
@@ -1207,5 +1224,89 @@ namespace wsc {
         if (driver.state().rules.has_value() && driver.state().rules->draft.exclusions.size() == 2)
             WSC_CHECK(driver.state().rules->draft.exclusions.back().workspace == to_utf8((root / L"a").native()));
         driver.stop_workers();
+    }
+
+    WSC_TEST("preview: a stop request ends the classifier walk part way, and a new request stops the running preview")
+    {
+        // 폴더 3,000개 아래마다 gen이 있다. 멈추라고 하지 않으면 3,000곳이 다 맞는다.
+        classifier_test::tree_builder tree { L"C:\\wsc-fake\\ws" };
+        tree.set_flags(0, node_flag::has_cmake_lists);
+        const node_index build { tree.directory(0, u8"build", node_flag::has_cmake_cache | node_flag::has_cmake_files) };
+        static_cast<void>(tree.file(build, u8"CMakeCache.txt"));
+        static_cast<void>(tree.directory(build, u8"CMakeFiles"));
+        for (int index { 0 }; index < 3000; ++index)
+        {
+            const node_index folder { tree.directory(0, u8"d" + std::u8string { reinterpret_cast<const char8_t*>(std::to_string(index).c_str()) }) };
+            static_cast<void>(tree.file(tree.directory(folder, u8"gen"), u8"a.bin"));
+        }
+        const auto result { std::make_shared<const scan_result>(tree.build()) };
+        user_artifact_rule rule {};
+        rule.id = u8"US-1";
+        rule.kind = user_match_kind::folder_name;
+        rule.pattern = u8"gen";
+        WSC_CHECK_EQ(std::size_t { 3000 }, user_rule_matches(*result, rule, open_mode::workspace).size());
+        std::stop_source stopped {};
+        static_cast<void>(stopped.request_stop());
+        // 멈춤은 노드 1,024개마다 본다. 그 안에서 끊긴다.
+        WSC_CHECK(user_rule_matches(*result, rule, open_mode::workspace, stopped.get_token()).size() < 1024);
+        const std::string cache_text { "CMAKE_HOME_DIRECTORY:INTERNAL=C:/wsc-fake/ws\nCMAKE_CACHEFILE_DIR:INTERNAL=C:/wsc-fake/ws/build\n" };
+        const read_text_file reader { [&cache_text](const std::wstring&) { return std::optional<std::string> { cache_text }; } };
+        const classification full { classify(*result, classify_options {}, reader) };
+        const classification cut { classify(*result, classify_options {}, reader, stopped.get_token()) };
+        WSC_CHECK(cut.verdicts.size() <= full.verdicts.size());
+
+        // 미리 보기 작업 스레드: 첫 요청이 마커를 읽는 사이 둘째 요청이 오면 첫 계산은 멈추고 결과를 보내지 않는다.
+        std::mutex mutex {};
+        std::condition_variable changed {};
+        bool entered { false };
+        bool release { false };
+        int reads { 0 };
+        std::vector<std::uint64_t> posted {};
+        std::vector<std::size_t> posted_items {};
+        rules_preview_controller controller {
+            [&](luil::app_message message)
+            {
+                if (const auto* const finished { message.get<rules_preview_finished_intent>() }; finished != nullptr)
+                {
+                    const std::lock_guard lock { mutex };
+                    posted.push_back(finished->generation);
+                    posted_items.push_back(finished->preview != nullptr ? finished->preview->items.size() : 0);
+                    changed.notify_all();
+                }
+            }
+            , [&]() -> read_text_file
+            {
+                return [&](const std::wstring&) -> std::optional<std::string>
+                {
+                    std::unique_lock lock { mutex };
+                    if (++reads == 1)
+                    {
+                        entered = true;
+                        changed.notify_all();
+                        changed.wait(lock, [&release]() { return release; });
+                    }
+                    return cache_text;
+                };
+            }
+        };
+        rules_preview_input input {};
+        input.result = result;
+        input.options.user_rules.rules.push_back(rule);
+        controller.request({ .generation = 1, .input = input });
+        {
+            std::unique_lock lock { mutex };
+            WSC_CHECK(changed.wait_for(lock, std::chrono::seconds { 5 }, [&entered]() { return entered; }));
+        }
+        controller.request({ .generation = 2, .input = input });
+        {
+            std::unique_lock lock { mutex };
+            release = true;
+            changed.notify_all();
+            WSC_CHECK(changed.wait_for(lock, std::chrono::seconds { 5 }, [&posted]() { return std::ranges::find(posted, std::uint64_t { 2 }) != posted.end(); }));
+        }
+        controller.stop();
+        const std::lock_guard lock { mutex };
+        WSC_CHECK((posted == std::vector<std::uint64_t> { 2 }));
+        WSC_CHECK((posted_items == std::vector<std::size_t> { 1 }));
     }
 }

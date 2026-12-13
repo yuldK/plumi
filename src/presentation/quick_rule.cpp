@@ -8,34 +8,11 @@
 #include "presentation/workspace_view_model.h"
 
 #include <algorithm>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace wsc {
     namespace {
-        // 맞은 노드 가운데 다른 맞은 노드의 안쪽이 아닌 것만 센다. 판정은 맞은 곳에서 멈추므로 바깥 하나가 "한 곳"이다.
-        [[nodiscard]] std::size_t count_outermost(const scan_result& result, const std::vector<node_index>& matched)
-        {
-            const std::unordered_set<node_index> set { matched.begin(), matched.end() };
-            std::size_t count { 0 };
-            for (const node_index node : matched)
-            {
-                bool nested { false };
-                for (node_index cursor { node < result.nodes.size() ? result.nodes[node].parent : no_node }; cursor != no_node && cursor < result.nodes.size(); cursor = result.nodes[cursor].parent)
-                {
-                    if (set.contains(cursor))
-                    {
-                        nested = true;
-                        break;
-                    }
-                }
-                if (nested == false)
-                    ++count;
-            }
-            return count;
-        }
-
         [[nodiscard]] const verdict* covering_verdict(const classification& classes, const node_index node) noexcept
         {
             if (node >= classes.node_verdicts.size() || classes.node_verdicts[node] < 0)
@@ -166,34 +143,9 @@ namespace wsc {
         if (kind == quick_rule_kind::artifact)
             quick.facts += u8" · " + judgment_text(quick);
 
-        // 선택지마다 맞는 곳을 센다. "이 폴더만"은 이 작업 영역, "같은 이름 모두"는 모든 작업 영역 범위로 센다(각 선택지의 기본 범위).
-        const open_mode mode { classes.mode };
-        if (kind == quick_rule_kind::artifact)
-        {
-            user_artifact_rule probe {};
-            probe.kind = user_match_kind::relative_path;
-            probe.pattern = quick.relative;
-            probe.workspace = quick.workspace;
-            quick.this_count = count_outermost(result, user_rule_matches(result, probe, mode));
-            probe.kind = name_kind(quick);
-            probe.pattern = quick.leaf;
-            probe.workspace.clear();
-            quick.same_count = count_outermost(result, user_rule_matches(result, probe, mode));
-            quick.item_id = next_user_rule_id(state.settings.user_rules);
-        }
-        else
-        {
-            user_exclusion probe {};
-            probe.kind = user_match_kind::relative_path;
-            probe.pattern = quick.relative;
-            probe.workspace = quick.workspace;
-            quick.this_count = count_outermost(result, user_exclusion_matches(result, probe, mode));
-            probe.kind = user_match_kind::folder_name;
-            probe.pattern = quick.leaf;
-            probe.workspace.clear();
-            quick.same_count = count_outermost(result, user_exclusion_matches(result, probe, mode));
-            quick.item_id = next_user_exclusion_id(state.settings.user_rules);
-        }
+        // 선택지마다 맞는 곳의 수("N곳")는 여기서 세지 않는다. 노드 전체를 네 번 걸어 큰 폴더에서 창이 멈칫하므로 미리 보기
+        // 작업 스레드가 센다(`quick_rule_count_request`, 결과는 `counts_ready`).
+        quick.item_id = kind == quick_rule_kind::artifact ? next_user_rule_id(state.settings.user_rules) : next_user_exclusion_id(state.settings.user_rules);
 
         quick.choice = quick_rule_choice::this_folder;
         quick.this_workspace = true;
@@ -202,6 +154,19 @@ namespace wsc {
             first = quick_rule_choice::same_name;
         set_quick_choice(quick, first);
         return quick;
+    }
+
+    quick_count_request quick_rule_count_request(const quick_rule_state& quick, const open_mode mode)
+    {
+        // "이 폴더만"은 이 작업 영역, "같은 이름 모두"는 모든 작업 영역 범위로 센다(각 선택지의 기본 범위).
+        quick_count_request request {};
+        request.exclusion = quick.kind == quick_rule_kind::exclusion;
+        request.workspace = quick.workspace;
+        request.relative = quick.relative;
+        request.same_kind = request.exclusion ? user_match_kind::folder_name : name_kind(quick);
+        request.leaf = quick.leaf;
+        request.mode = mode;
+        return request;
     }
 
     void set_quick_choice(quick_rule_state& quick, const quick_rule_choice choice)
