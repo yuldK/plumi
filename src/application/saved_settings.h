@@ -66,6 +66,15 @@ namespace wsc {
         bool rescan_after_delete { true };
         // 오른쪽 패널 폭이다(논리 픽셀).
         float panel_width { 420.0f };
+        // 오른쪽 패널을 보인다(보기 ▸ 오른쪽 패널).
+        bool panel_visible { true };
+        // 여러 작업 영역 화면의 왼쪽 작업 영역 목록이다(보기 ▸ 작업 영역 목록). 폭은 논리 픽셀이다.
+        bool sidebar_visible { true };
+        float sidebar_width { 248.0f };
+        // 산출물 표의 정렬이다. 열 키("size", "name", "grade", "cost", "rule" 같은 것)는 화면이 정하고, 모르는 키는
+        // 화면이 기본 정렬(크기 내림차순)로 읽는다. 저장 형식이 화면의 열 목록에 묶이지 않게 글로 둔다.
+        std::u8string sort_column { u8"size" };
+        bool sort_descending { true };
         saved_window_placement window {};
         // 폴더 대화상자가 처음 여는 자리다. 비면 대화상자 기본값이다.
         std::u8string last_browse_folder {};

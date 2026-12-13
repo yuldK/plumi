@@ -843,8 +843,8 @@ namespace wsc {
                 return false;
             }
 
-            // 사용자가 끈 내장 규칙인지 본다. 보호 등급 규칙(PR-*, CM-04)은 끄지 못한다 — 끄면 그 자리를 다른 후보가
-            // 차지해 지울 수 있게 되기 때문이다. can_disable_builtin_rule이 CM-04를 받아 주어도 여기서 다시 막는다.
+            // 사용자가 끈 기본 규칙인지 본다. 보호 등급 규칙(PR-*, CM-04)은 끄지 못한다 — 끄면 그 자리를 다른 후보가
+            // 차지해 지울 수 있게 되기 때문이다. can_disable_builtin_rule과 같은 기준이고, 설정 파일에 들어 있어도 여기서 다시 막는다.
             [[nodiscard]] bool rule_enabled(const std::u8string_view id) const noexcept
             {
                 const artifact_rule* const rule { find_rule(id) };
@@ -939,12 +939,12 @@ namespace wsc {
                 value.grade = confidence::protected_;
                 value.cost = regen_cost::r3_irreplaceable;
                 value.unit = delete_unit_kind::none;
-                value.evidence.push_back(u8"사용자 예외 · " + std::u8string { user_match_kind_name(item.kind) } + u8" " + item.pattern);
+                value.evidence.push_back(u8"예외 폴더 · " + std::u8string { user_match_kind_name(item.kind) } + u8" = " + item.pattern);
                 if (!item.note.empty())
                     value.evidence.push_back(u8"메모: " + item.note);
                 value.evidence.push_back(node_at(index).is_directory()
-                    ? u8"사용자가 예외로 둔 폴더입니다 — 이 폴더와 그 아래는 지우지 않습니다"
-                    : u8"사용자가 예외로 둔 파일입니다 — 지우지 않습니다"
+                    ? u8"예외로 지정한 폴더입니다 — 이 폴더와 그 아래는 지우지 않습니다"
+                    : u8"예외로 지정한 파일입니다 — 지우지 않습니다"
                 );
                 drafts_.push_back({ std::move(value), false });
             }
@@ -1030,18 +1030,36 @@ namespace wsc {
                     return;
                 }
 
-                if (const auto found { install_targets_.find(index) }; found != install_targets_.end())
+                // CM-07 설치 위치와 CM-06 검토는 마커 없이 위치·이름으로 짐작한 판정이다. 산출물 조건이 맞으면 조건이
+                // 앞선다 — 사람이 그 폴더를 안다고 말한 것이기 때문이다. 확인한 판정(빌드 트리, 이름 규칙)과 보호는 위에서
+                // 이미 이겼고, 조건 후보도 add_candidate를 타므로 소스 루트·다른 저장소 소속·수동 파일 의심은 그대로 걸린다.
+                const auto install { install_targets_.find(index) };
+                // CM-06: 이름만 맞는 build 폴더는 자체 등급이 없고, 그 직속 하위 중 아무 규칙에도 안 맞는 폴더만 A다.
+                // 더 아래에 빌드 트리가 있는 하위는 A로 덮지 않고 내려가 그 트리를 따로 판정한다.
+                const bool guessed_container {
+                    visit.in_container
+                    && !is_container(index)
+                    && subtree_has_cmake_cache_[index] == 0
+                    && rule_enabled(u8"CM-06")
+                };
+                if (const user_artifact_rule* const rule { matching_user_rule(index) }; rule != nullptr)
                 {
-                    add_install_candidate(index, found->second, visit.boundary);
+                    std::u8string_view yielded {};
+                    if (install != install_targets_.end())
+                        yielded = u8"CM-07";
+                    else if (guessed_container)
+                        yielded = u8"CM-06";
+                    add_user_candidate(index, *rule, visit.boundary, yielded);
                     return;
                 }
 
-                // CM-06: 이름만 맞는 build 폴더는 자체 등급이 없고, 그 직속 하위 중 아무 규칙에도 안 맞는 폴더만 A다.
-                // 더 아래에 빌드 트리가 있는 하위는 A로 덮지 않고 내려가 그 트리를 따로 판정한다.
-                if (visit.in_container
-                    && !is_container(index)
-                    && subtree_has_cmake_cache_[index] == 0
-                    && rule_enabled(u8"CM-06"))
+                if (install != install_targets_.end())
+                {
+                    add_install_candidate(index, install->second, visit.boundary);
+                    return;
+                }
+
+                if (guessed_container)
                 {
                     verdict value { make_verdict(index, rule_of(u8"CM-06")) };
                     value.category = artifact_category::unknown;
@@ -1050,17 +1068,16 @@ namespace wsc {
                     return;
                 }
 
-                // 사용자 조건은 내장 규칙이 아무 판정도 내지 않은 노드에만 쓴다.
-                if (const user_artifact_rule* const rule { matching_user_rule(index) }; rule != nullptr)
-                {
-                    add_user_candidate(index, *rule, visit.boundary);
-                    return;
-                }
-
                 push_children(index, visit.boundary, is_container(index));
             }
 
-            void add_user_candidate(const node_index index, const user_artifact_rule& rule, const node_index boundary)
+            // yielded는 조건에 자리를 내준 짐작 판정(CM-06·CM-07)이다. 근거에 남겨 왜 기본 규칙이 아닌지 보이게 한다.
+            void add_user_candidate(
+                const node_index index
+                , const user_artifact_rule& rule
+                , const node_index boundary
+                , const std::u8string_view yielded = {}
+            )
             {
                 verdict value {};
                 value.node = index;
@@ -1069,7 +1086,9 @@ namespace wsc {
                 value.grade = user_grade(rule.grade);
                 value.cost = user_cost(rule.cost);
                 const std::u8string& label { rule.name.empty() ? rule.pattern : rule.name };
-                value.evidence.push_back(u8"사용자 조건 · " + label + u8" · " + std::u8string { user_match_kind_name(rule.kind) } + u8" = " + rule.pattern);
+                value.evidence.push_back(u8"산출물 조건 · " + label + u8" · " + std::u8string { user_match_kind_name(rule.kind) } + u8" = " + rule.pattern);
+                if (const artifact_rule* const builtin { yielded.empty() ? nullptr : find_rule(yielded) }; builtin != nullptr)
+                    value.evidence.push_back(u8"기본 규칙 " + std::u8string { builtin->id } + u8"(" + std::u8string { builtin->name } + u8")의 짐작보다 산출물 조건이 앞섭니다");
                 add_candidate(std::move(value), boundary, false, &rule);
             }
 
@@ -1669,7 +1688,7 @@ namespace wsc {
                     }
                     if (excluded.size() > handwritten_name_limit)
                         names.append(u8" …");
-                    value.evidence.push_back(u8"사용자 예외 " + as_u8(std::to_string(excluded.size())) + u8"개(" + names + u8") — 피해서 나눕니다");
+                    value.evidence.push_back(u8"예외 폴더 " + as_u8(std::to_string(excluded.size())) + u8"개(" + names + u8") — 피해서 나눕니다");
                 }
 
                 compute_split_units(value);

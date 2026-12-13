@@ -79,6 +79,11 @@ namespace wsc {
             settings.hide_protected_rows = true;
             settings.rescan_after_delete = false;
             settings.panel_width = 512.5f;
+            settings.panel_visible = false;
+            settings.sidebar_visible = false;
+            settings.sidebar_width = 300.5f;
+            settings.sort_column = u8"rule";
+            settings.sort_descending = false;
             settings.window = {
                 .valid = true
                 , .x = -1920
@@ -195,6 +200,11 @@ namespace wsc {
             WSC_CHECK_EQ(expected.hide_protected_rows, actual.hide_protected_rows);
             WSC_CHECK_EQ(expected.rescan_after_delete, actual.rescan_after_delete);
             WSC_CHECK_EQ(expected.panel_width, actual.panel_width);
+            WSC_CHECK_EQ(expected.panel_visible, actual.panel_visible);
+            WSC_CHECK_EQ(expected.sidebar_visible, actual.sidebar_visible);
+            WSC_CHECK_EQ(expected.sidebar_width, actual.sidebar_width);
+            WSC_CHECK(expected.sort_column == actual.sort_column);
+            WSC_CHECK_EQ(expected.sort_descending, actual.sort_descending);
             WSC_CHECK_EQ(expected.window.valid, actual.window.valid);
             WSC_CHECK_EQ(expected.window.x, actual.window.x);
             WSC_CHECK_EQ(expected.window.y, actual.window.y);
@@ -355,7 +365,7 @@ namespace wsc {
         {
             const std::string text {
                 R"({"theme": 3, "basis": "logical", "check_medium_by_default": "yes", "hide_protected_rows": true,)"
-                R"( "rescan_after_delete": null, "panel_width": "wide",)"
+                R"( "rescan_after_delete": null, "panel_width": "wide", "sidebar_width": -3, "sort_column": 7, "panel_visible": false,)"
                 R"( "window": {"valid": true, "x": "1", "y": 5, "width": 5000000000, "height": -1.5},)"
                 R"( "last_browse_folder": ["S:\\"],)"
                 R"( "recents": [1, {"path": "S:\\a", "pinned": "no", "last_opened": -5, "total_bytes": -3, "mode": "bogus"}, {"mode": "workspace"}],)"
@@ -374,6 +384,9 @@ namespace wsc {
             WSC_CHECK(parsed->hide_protected_rows);
             WSC_CHECK_EQ(defaults.rescan_after_delete, parsed->rescan_after_delete);
             WSC_CHECK_EQ(defaults.panel_width, parsed->panel_width);
+            WSC_CHECK_EQ(defaults.sidebar_width, parsed->sidebar_width);
+            WSC_CHECK(parsed->sort_column == defaults.sort_column);
+            WSC_CHECK(!parsed->panel_visible);
             WSC_CHECK(parsed->window.valid);
             WSC_CHECK_EQ(std::int32_t { 0 }, parsed->window.x);
             WSC_CHECK_EQ(std::int32_t { 5 }, parsed->window.y);

@@ -260,6 +260,11 @@ namespace wsc {
             output["hide_protected_rows"] = settings.hide_protected_rows;
             output["rescan_after_delete"] = settings.rescan_after_delete;
             output["panel_width"] = settings.panel_width;
+            output["panel_visible"] = settings.panel_visible;
+            output["sidebar_visible"] = settings.sidebar_visible;
+            output["sidebar_width"] = settings.sidebar_width;
+            output["sort_column"] = plain(settings.sort_column);
+            output["sort_descending"] = settings.sort_descending;
             output["window"] = std::move(window);
             output["last_browse_folder"] = plain(settings.last_browse_folder);
             output["recents"] = std::move(recents);
@@ -290,6 +295,21 @@ namespace wsc {
         {
             if (const json* const value { member(object, key) }; value != nullptr && value->is_string())
                 target = utf8(value->get_ref<const std::string&>());
+        }
+
+        // 0 이하·무한대 폭은 화면을 그릴 수 없다. 폭의 위아래 한도는 창 크기를 아는 화면 쪽이 맞춘다.
+        void read_width(const json& object, const char* const key, float& target)
+        {
+            const json* const width { member(object, key) };
+            if (width == nullptr
+                || !width->is_number())
+                return;
+
+            const double value { width->get<double>() };
+            if (std::isfinite(value)
+                && value > 0.0
+                && value <= static_cast<double>(std::numeric_limits<float>::max()))
+                target = static_cast<float>(value);
         }
 
         template <typename integer_type>
@@ -446,15 +466,12 @@ namespace wsc {
             read_bool(object, "hide_protected_rows", settings.hide_protected_rows);
             read_bool(object, "rescan_after_delete", settings.rescan_after_delete);
 
-            // 0 이하·무한대 폭은 화면을 그릴 수 없다. 폭의 위아래 한도는 창 크기를 아는 화면 쪽이 맞춘다.
-            if (const json* const width { member(object, "panel_width") }; width != nullptr && width->is_number())
-            {
-                const double value { width->get<double>() };
-                if (std::isfinite(value)
-                    && value > 0.0
-                    && value <= static_cast<double>(std::numeric_limits<float>::max()))
-                    settings.panel_width = static_cast<float>(value);
-            }
+            read_width(object, "panel_width", settings.panel_width);
+            read_bool(object, "panel_visible", settings.panel_visible);
+            read_bool(object, "sidebar_visible", settings.sidebar_visible);
+            read_width(object, "sidebar_width", settings.sidebar_width);
+            read_string(object, "sort_column", settings.sort_column);
+            read_bool(object, "sort_descending", settings.sort_descending);
 
             if (const json* const window { member(object, "window") }; window != nullptr && window->is_object())
             {

@@ -2,13 +2,17 @@
 
 // 사용자가 더하는 산출물 조건과 예외 폴더다. 표준 라이브러리만 쓴다.
 //
-// 우선순위는 한 방향으로만 흐른다. 앞의 것이 뒤의 것을 이긴다.
-//  1. 사용자 예외: 맞는 노드와 그 아래 전부를 보호(P)로 둔다. 어떤 후보도 그 노드를 품고 통째로 지우지 못하고,
-//     품은 후보는 기존 경계(.git, 재분석 지점)와 같은 방식으로 나눠 지운다.
-//  2. 내장 보호(PR-*): 사용자 조건은 .git 경계, 재분석 지점, 소스 루트, 중첩 저장소, 수동 파일 보호를 넘지 못한다.
-//     PR-* 규칙은 끌 수 없다.
-//  3. 내장 후보 규칙(CM-*, VS-*, OT-*): 같은 노드에 내장 판정이 있으면 내장 판정을 쓴다. 사용자가 끈 규칙은 없는 것으로 본다.
-//  4. 사용자 조건: 남은 노드에 후보 판정을 낸다. 판정의 rule_id는 조건의 id(US-…)이고 근거에 조건 이름과 패턴을 남긴다.
+// 우선순위는 한 방향으로만 흐른다. 앞의 것이 뒤의 것을 이긴다. 화면에서는 "예외 폴더 › 보호 규칙 › 기본 규칙 › 산출물 조건"이다.
+//  1. 예외 폴더(EX-…): 맞는 노드와 그 아래 전부를 보호(P)로 둔다. 어떤 후보도 그 노드를 품고 통째로 지우지 못하고,
+//     품은 후보는 기존 경계(.git, 재분석 지점)와 같은 방식으로 나눠 지운다. 여러 예외가 맞으면 목록에서 앞선 켜진 예외를 근거로 쓴다.
+//  2. 보호 규칙(PR-*, 그리고 CM-04처럼 카탈로그 등급이 P인 기본 규칙): 산출물 조건은 .git 경계, 재분석 지점, 소스 루트,
+//     중첩 저장소, 인소스 빌드, 수동 파일 보호를 넘지 못한다. 이 규칙들은 끌 수 없다.
+//  3. 확인한 기본 판정(CMake 마커로 확인한 빌드 트리 CM-01~03, 이름 규칙 VS-*·OT-*·CM-11·12): 같은 노드에 이 판정이 있으면
+//     그것을 쓴다. 사용자가 끈 규칙은 없는 것으로 본다.
+//  4. 산출물 조건(US-…): 남은 노드에 후보 판정을 낸다. 마커 없이 위치·이름으로 짐작만 한 기본 판정(CM-07 설치 위치 M,
+//     CM-06 검토 A)보다는 앞선다 — 사람이 그 폴더를 안다고 말한 것이기 때문이다. 판정의 rule_id는 조건의 id이고 근거에
+//     조건 이름과 패턴을 남긴다. 여러 조건이 맞으면 목록에서 앞선 켜진 조건 하나를 쓴다.
+//  5. 짐작 판정(CM-07, CM-06): 조건이 맞지 않은 노드에만 낸다.
 //
 // 저장 위치는 앱 설정(%LOCALAPPDATA%)이다. 연 작업 영역 안에는 아무것도 쓰지 않는다(docs/spec.md 8.2).
 
@@ -66,7 +70,7 @@ namespace wsc {
     {
         std::vector<user_artifact_rule> rules {};
         std::vector<user_exclusion> exclusions {};
-        // 끈 내장 규칙 ID다(OT-09 같은 것). PR-*는 끌 수 없어 들어 있어도 무시한다.
+        // 끈 기본 규칙 ID다(OT-09 같은 것). 등급이 P인 규칙은 끌 수 없어 들어 있어도 무시한다.
         std::vector<std::u8string> disabled_rules {};
 
         [[nodiscard]] bool empty() const noexcept
@@ -80,8 +84,12 @@ namespace wsc {
     // 패턴이 글과 맞는지 본다. 위 user_match_kind의 문법이다. path_mode가 거짓이면 `**`도 `*`처럼 읽는다.
     [[nodiscard]] bool match_wildcard(std::u8string_view pattern, std::u8string_view text, bool path_mode) noexcept;
 
-    // 내장 규칙을 끌 수 있는지 본다. PR-*와 카탈로그에 없는 ID는 끌 수 없다.
+    // 기본 규칙을 끌 수 있는지 본다. 카탈로그 등급이 P인 규칙(PR-*, CM-04)과 카탈로그에 없는 ID는 끌 수 없다.
     [[nodiscard]] bool can_disable_builtin_rule(std::u8string_view rule_id) noexcept;
+
+    // 이 기본 판정이 난 노드에서도 산출물 조건이 이기는지 본다. 위 우선순위 4번의 짐작 판정(CM-06, CM-07)만 참이다.
+    // 화면은 이 값으로 "산출물로 지정…"을 켜고 끈다 — 분류기와 같은 기준을 써야 눌러도 아무 일이 없는 명령이 생기지 않는다.
+    [[nodiscard]] bool user_rule_overrides_builtin(std::u8string_view rule_id) noexcept;
 
     [[nodiscard]] const user_artifact_rule* find_user_rule(const user_rule_set& rules, std::u8string_view id) noexcept;
     [[nodiscard]] const user_exclusion* find_user_exclusion(const user_rule_set& rules, std::u8string_view id) noexcept;

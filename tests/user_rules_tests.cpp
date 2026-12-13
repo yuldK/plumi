@@ -85,8 +85,16 @@ namespace wsc {
             WSC_CHECK(find_user_rule(rules, u8"US-3") != nullptr);
             WSC_CHECK(find_user_rule(rules, u8"US-9") == nullptr);
             WSC_CHECK(can_disable_builtin_rule(u8"OT-09"));
+            WSC_CHECK(can_disable_builtin_rule(u8"CM-06"));
             WSC_CHECK(!can_disable_builtin_rule(u8"PR-01"));
+            // 인소스 빌드(CM-04)는 PR-*가 아니어도 카탈로그 등급이 P라 끌 수 없다.
+            WSC_CHECK(!can_disable_builtin_rule(u8"CM-04"));
             WSC_CHECK(!can_disable_builtin_rule(u8"ZZ-99"));
+            WSC_CHECK(user_rule_overrides_builtin(u8"CM-06"));
+            WSC_CHECK(user_rule_overrides_builtin(u8"CM-07"));
+            WSC_CHECK(!user_rule_overrides_builtin(u8"CM-03"));
+            WSC_CHECK(!user_rule_overrides_builtin(u8"VS-07"));
+            WSC_CHECK(!user_rule_overrides_builtin(u8"PR-07"));
         }
 
         WSC_TEST("user rules: 조건은 .git·소스 루트·링크·예외를 넘지 않는다")
@@ -157,7 +165,7 @@ namespace wsc {
                 WSC_CHECK(!contains(value->split_units, keep));
                 WSC_CHECK(!contains(value->split_units, bench));
                 WSC_CHECK(has_evidence(*value, u8"하위에 git 저장소 1개(vendored)"));
-                WSC_CHECK(has_evidence(*value, u8"사용자 예외 1개(keep)"));
+                WSC_CHECK(has_evidence(*value, u8"예외 폴더 1개(keep)"));
                 WSC_CHECK(has_evidence(*value, u8"소스 루트 포함(bench)"));
             }
             const verdict* const keep_verdict { find_verdict(output, keep) };
@@ -218,7 +226,7 @@ namespace wsc {
                 WSC_CHECK(contains(value->split_units, exe));
                 WSC_CHECK(!contains(value->split_units, keep));
                 WSC_CHECK(!contains(value->split_units, pdb));
-                WSC_CHECK(has_evidence(*value, u8"사용자 예외 2개"));
+                WSC_CHECK(has_evidence(*value, u8"예외 폴더 2개"));
                 WSC_CHECK(value->default_checked);
             }
             const verdict* const keep_verdict { find_verdict(output, keep) };
@@ -227,12 +235,12 @@ namespace wsc {
             {
                 WSC_CHECK(keep_verdict->grade == confidence::protected_);
                 WSC_CHECK(keep_verdict->unit == delete_unit_kind::none);
-                WSC_CHECK(keep_verdict->evidence.front() == u8"사용자 예외 · 상대 경로 x64\\*\\golden");
+                WSC_CHECK(keep_verdict->evidence.front() == u8"예외 폴더 · 상대 경로 = x64\\*\\golden");
                 WSC_CHECK(has_evidence(*keep_verdict, u8"메모: 손으로 고른 기대 출력"));
             }
             const verdict* const pdb_verdict { find_verdict(output, pdb) };
             WSC_CHECK(pdb_verdict != nullptr && pdb_verdict->rule_id == u8"EX-2");
-            WSC_CHECK(pdb_verdict != nullptr && pdb_verdict->evidence.front() == u8"사용자 예외 · 파일 이름 *.pdb");
+            WSC_CHECK(pdb_verdict != nullptr && pdb_verdict->evidence.front() == u8"예외 폴더 · 파일 이름 = *.pdb");
             WSC_CHECK(output.node_classes[pdb] == display_class::protected_);
             WSC_CHECK(output.node_classes[objects] == display_class::candidate);
 
@@ -331,7 +339,7 @@ namespace wsc {
             WSC_CHECK(!can_disable_builtin_rule(u8"PR-07"));
         }
 
-        WSC_TEST("user rules: 같은 노드에 내장 판정이 있으면 내장을 쓰고, CM-06을 끄면 조건이 맞는다")
+        WSC_TEST("user rules: 확인한 기본 판정은 조건보다 앞서고, 짐작 판정(CM-06)에는 조건이 앞선다")
         {
             tree_builder tree { L"C:\\ws\\proj" };
             const node_index vs { tree.directory(0, u8".vs") };
@@ -342,6 +350,8 @@ namespace wsc {
             const node_index build { tree.directory(0, u8"build") };
             const node_index trial { tree.directory(build, u8"trial") };
             tree.file(trial, u8"run.log", 300);
+            const node_index other { tree.directory(build, u8"other") };
+            tree.file(other, u8"data.bin", 300);
             const scan_result result { tree.build() };
 
             user_rule_set rules {};
@@ -352,20 +362,79 @@ namespace wsc {
             check_invariants(result, output, rules);
             WSC_CHECK(find_verdict(output, vs) != nullptr && find_verdict(output, vs)->rule_id == u8"VS-03");
             WSC_CHECK(find_verdict(output, debug) != nullptr && find_verdict(output, debug)->rule_id == u8"VS-07");
-            WSC_CHECK(find_verdict(output, trial) != nullptr && find_verdict(output, trial)->rule_id == u8"CM-06");
-
-            rules.disabled_rules.push_back(u8"CM-06");
-            const classification without_container { classify(result, with_rules(rules), read_text_file {}) };
-            check_invariants(result, without_container, rules);
-            const verdict* const trial_verdict { find_verdict(without_container, trial) };
+            // 조건이 맞지 않은 이웃은 그대로 CM-06 검토다.
+            WSC_CHECK(find_verdict(output, other) != nullptr && find_verdict(output, other)->rule_id == u8"CM-06");
+            const verdict* const trial_verdict { find_verdict(output, trial) };
             WSC_CHECK(trial_verdict != nullptr);
             if (trial_verdict != nullptr)
             {
                 WSC_CHECK(trial_verdict->rule_id == u8"US-3");
                 WSC_CHECK(trial_verdict->grade == confidence::high);
                 WSC_CHECK(trial_verdict->default_checked);
-                WSC_CHECK(trial_verdict->evidence.front() == u8"사용자 조건 · *.log · 안에 든 파일 = *.log");
+                WSC_CHECK(trial_verdict->evidence.front() == u8"산출물 조건 · *.log · 안에 든 파일 = *.log");
+                WSC_CHECK(has_evidence(*trial_verdict, u8"기본 규칙 CM-06(흔한 빌드 폴더 이름)의 짐작보다 산출물 조건이 앞섭니다"));
             }
+
+            // CM-06을 끄면 자리를 내준 판정이 없으니 근거에도 남기지 않는다.
+            rules.disabled_rules.push_back(u8"CM-06");
+            const classification without_container { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, without_container, rules);
+            const verdict* const plain { find_verdict(without_container, trial) };
+            WSC_CHECK(plain != nullptr && plain->rule_id == u8"US-3");
+            WSC_CHECK(plain != nullptr && !has_evidence(*plain, u8"짐작보다"));
+            WSC_CHECK(find_verdict(without_container, other) == nullptr);
+        }
+
+        WSC_TEST("user rules: 설치 위치(CM-07)에도 조건이 앞서고, 여러 조건·예외는 목록에서 앞선 켜진 것을 쓴다")
+        {
+            tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            tree.file(0, u8"CMakeLists.txt", 100);
+            const node_index build { tree.directory(0, u8"build") };
+            const node_index tree_root { tree.directory(build, u8"vs2026", cmake_tree_flags) };
+            tree.file(tree_root, u8"CMakeCache.txt", 50);
+            const node_index install { tree.directory(0, u8"install") };
+            tree.file(install, u8"app.exe", 700);
+            const node_index logs { tree.directory(0, u8"logs") };
+            tree.file(logs, u8"a.log", 30);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\proj\\build\\vs2026\\CMakeCache.txt", make_cache("C:/ws/proj", "C:/ws/proj/build/vs2026", "C:/ws/proj/install"));
+
+            const classification plain { classify(result, with_rules({}), files.reader()) };
+            const verdict* const guessed { find_verdict(plain, install) };
+            WSC_CHECK(guessed != nullptr && guessed->rule_id == u8"CM-07");
+
+            user_rule_set rules {};
+            user_artifact_rule off { make_rule(u8"US-1", user_match_kind::folder_name, u8"install", confidence::certain) };
+            off.enabled = false;
+            rules.rules.push_back(off);
+            rules.rules.push_back(make_rule(u8"US-2", user_match_kind::relative_path, u8"install", confidence::high, false));
+            rules.rules.push_back(make_rule(u8"US-3", user_match_kind::folder_name, u8"inst*", confidence::certain));
+            rules.rules.push_back(make_rule(u8"US-4", user_match_kind::folder_name, u8"logs"));
+            rules.exclusions.push_back(make_exclusion(u8"EX-1", user_match_kind::folder_name, u8"log*"));
+            rules.exclusions.push_back(make_exclusion(u8"EX-2", user_match_kind::relative_path, u8"logs"));
+            const classification output { classify(result, with_rules(rules), files.reader()) };
+            check_invariants(result, output, rules);
+
+            const verdict* const install_verdict { find_verdict(output, install) };
+            WSC_CHECK(install_verdict != nullptr);
+            if (install_verdict != nullptr)
+            {
+                // 꺼진 US-1을 건너뛰고, 함께 맞는 US-2·US-3 중 목록에서 앞선 US-2를 쓴다.
+                WSC_CHECK(install_verdict->rule_id == u8"US-2");
+                WSC_CHECK(install_verdict->grade == confidence::high);
+                WSC_CHECK(!install_verdict->default_checked);
+                WSC_CHECK(has_evidence(*install_verdict, u8"기본 규칙 CM-07(설치 위치)의 짐작보다 산출물 조건이 앞섭니다"));
+            }
+            // 예외는 조건보다 앞서고, 두 예외가 맞으면 앞선 EX-1을 근거로 쓴다.
+            const verdict* const logs_verdict { find_verdict(output, logs) };
+            WSC_CHECK(logs_verdict != nullptr && logs_verdict->rule_id == u8"EX-1");
+            WSC_CHECK(logs_verdict != nullptr && logs_verdict->grade == confidence::protected_);
+            // 마커로 확인한 빌드 트리는 조건과 상관없이 CM-01이다.
+            const verdict* const tree_verdict { find_verdict(output, tree_root) };
+            WSC_CHECK(tree_verdict != nullptr && tree_verdict->rule_id == u8"CM-01");
         }
 
         WSC_TEST("user rules: 등급·비용 범위, 기본 체크, 파일 조건, 다른 저장소 소속, 수동 파일 의심")
@@ -410,7 +479,7 @@ namespace wsc {
                 WSC_CHECK(logs_verdict->grade == confidence::medium);
                 WSC_CHECK(logs_verdict->cost == regen_cost::r1_rebuild);
                 WSC_CHECK(logs_verdict->default_checked);
-                WSC_CHECK(logs_verdict->evidence.front() == u8"사용자 조건 · 로그 · 폴더 이름 = logs");
+                WSC_CHECK(logs_verdict->evidence.front() == u8"산출물 조건 · 로그 · 폴더 이름 = logs");
             }
             const verdict* const downloads_verdict { find_verdict(output, cache) };
             WSC_CHECK(downloads_verdict != nullptr);

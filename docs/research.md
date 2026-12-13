@@ -166,7 +166,7 @@
 | CM-04 | 인소스 빌드 | `CMAKE_CACHEFILE_DIR` == `CMAKE_HOME_DIRECTORY` | 폴더 삭제 **금지**. 파일 단위(`CMakeCache.txt`, `CMakeFiles/`, `cmake_install.cmake`, `CTestTestfile.cmake`, 생성된 `*.vcxproj`·`*.slnx`·`Makefile`·`build.ninja`) 중 git 미추적만 H | R1 | https://raw.githubusercontent.com/github/gitignore/main/CMake.gitignore |
 | CM-05 | 프리셋 binaryDir 후보 | `CMakePresets.json` + `CMakeUserPresets.json`(암묵 include). 숨김 아닌 configurePreset의 `inherits`를 풀고 매크로 전개. 상대 경로면 소스 기준. 생략되면 후보 없음 | 마커 있으면 C, 없으면 M 또는 제외 | – | 매크로 `${sourceDir}`, `${sourceParentDir}`, `${sourceDirName}`, `${presetName}`, `${generator}`, `${hostSystemName}`, `${fileDir}`, `${dollar}`, `${pathListSep}`, `$env{}`, `$penv{}`, `$vendor{}` https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html |
 | CM-06 | 흔한 빌드 폴더 이름 | `build`, `build-*`, `cmake-build-*`(CLion), `out/build/*`(VS 기본 프리셋), `bld`, `_build`. 바로 아래 마커 없음 | 자체 등급 없는 **컨테이너**. 하위를 따로 판정 | – | VS 예시 `"binaryDir": "${sourceDir}/out/build/${presetName}"` https://learn.microsoft.com/en-us/cpp/build/cmake-presets-vs?view=msvc-170 . 반례: `luil/build` |
-| CM-07 | 설치 산출물(매니페스트 일치) | 빌드 트리의 `install_manifest.txt`에 적힌 파일, 작업 영역 하위, git 미추적 | H(파일 단위), 이후 빈 폴더만 제거 | R1 | 로컬 cyella 11 = 11 |
+| CM-07 | 설치 산출물(매니페스트 일치) | 빌드 트리의 `install_manifest.txt`에 적힌 파일, 작업 영역 하위, git 미추적 | H(파일 단위), 이후 빈 폴더만 제거 — v0.2 구현은 `CMAKE_INSTALL_PREFIX`가 가리키는 폴더 단위 M(기본 해제)이고, 매니페스트 파일 단위 H는 다음 판 | R1 | 로컬 cyella 11 = 11 |
 | CM-08 | 설치 폴더의 매니페스트 외 파일 | `CMAKE_INSTALL_PREFIX` 아래 매니페스트에 없는 파일 | M | R1 또는 R3 | 매니페스트는 마지막 install 기록일 뿐 |
 | CM-09 | 작업 영역 밖 설치 접두사 | prefix가 루트 밖 | P(대상 아님) | – | 로컬 luil, ahc-audio-manager |
 | CM-10 | 설치 접두사 = 소스 루트 또는 조상 | – | P. 매니페스트 파일 단위로만 M | – | [추측] |
