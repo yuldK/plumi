@@ -2,6 +2,7 @@
 
 #include "domain/size_format.h"
 #include "presentation/workspace_groups.h"
+#include "presentation/workspace_view_model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,6 +109,23 @@ namespace wsc {
                 cell.tooltip_class = class_line(*value);
                 cell.tooltip_note = verdict_note(*value);
             }
+            else if (const verdict* const candidate { enclosing_candidate(classes, node) }; candidate != nullptr)
+            {
+                // 산출물 안쪽이다. 후보가 아니고 바깥 후보에 흡수된 근거라 "어느 후보에 들었는지"를 말한다.
+                const std::u8string_view owner_name { result.nodes[candidate->node].name };
+                cell.inner = true;
+                cell.container = node_relative_path(result, candidate->node);
+                cell.tooltip_class = u8"산출물 안쪽 — " + std::u8string { owner_name } + u8"(" + std::u8string { grade_word(candidate->grade) } + u8"("
+                    + std::u8string { confidence_letter(candidate->grade) } + u8"))에 포함"
+                ;
+                if (item.is_directory())
+                    cell.tooltip_note = u8"파일 " + format_count(item.file_count) + u8"개 · 폴더 " + format_count(item.directory_count) + u8"개";
+                else
+                    cell.tooltip_note = u8"파일";
+                cell.tooltip = cell.name + u8" · " + cell.size_text;
+                cell.access_name = cell.name + u8" " + cell.size_text + u8", 산출물 안쪽, " + std::u8string { owner_name } + u8"에 포함";
+                return;
+            }
             else if (value != nullptr)
             {
                 cell.inner = true;
@@ -144,10 +162,13 @@ namespace wsc {
             cell.access_name = u8"작은 항목 " + format_count(cell.tile.other_count) + u8"개, " + cell.size_text + u8", 기타";
         }
 
-        // 이 노드의 안을 칸으로 펼치지 않는다(Main 시안). 개관의 잡음을 줄이는 규칙일 뿐이라 확대 루트에 따라 달라진다.
+        // 이 노드의 안을 칸으로 펼치지 않는다. 개관의 잡음을 줄이는 규칙일 뿐이라 확대 루트에 따라 달라진다.
         //  - git 메타데이터(PR-01)는 통째로 한 칸이다. 안의 objects·modules는 사람이 고를 것이 아니다.
-        //  - 산출물(보호가 아닌 판정) 안은 한 단계만 보인다(vs2026 › src). 그보다 깊은 칸은 지울 단위가 아니라 잡음이다.
-        //    보호 판정(서브모듈 경계) 안은 그대로 펼친다 — 그 안에 따로 판정된 후보(skia-prep)가 있다.
+        //  - 산출물 후보 안은 닫지 않는다(MainV2: vs2026 › src › luil.dir › Debug). 단계 수가 아니라 칸 크기가 멈춘다 —
+        //    다른 폴더와 같은 문턱(내용 칸 28×20·1,600px², 4 아래는 부모의 "+N", 화면에 1,500칸)이다.
+        //    보호 판정(서브모듈 경계) 안도 펼친다 — 그 안에 따로 판정된 후보(skia-prep)가 있다.
+        //  - 검토 후보(M·A)는 닫는다(MainV2의 video-benchmark는 빗금 한 칸). 사람이 열어 보고 정할 폴더라 안을 펼치면
+        //    확실·후보 칸과 같은 무게로 읽힌다. 상세 카드·확대로 안을 본다.
         //  - 그 판정의 노드로, 또는 그 안으로 확대해 들어왔으면 닫지 않는다. 사용자가 일부러 들어온 곳의 안을 보려는 것이다.
         //    더 안쪽에 따로 선 판정(산출물 안의 .git 등)은 그 노드가 확대 루트 아래에 있으므로 여전히 닫는다.
         //  - 폴더 열기의 작업 영역 밖은 가장 바깥 칸 하나로 닫는다. 판정하지 않는 곳이라 안이 잡음이다. 그 안으로 확대하면 연다.
@@ -176,11 +197,13 @@ namespace wsc {
                     return true;
                 const verdict* const value { covering_verdict(classes_, node) };
                 if (value == nullptr
+                    || value->node != node
                     || std::ranges::find(zoom_path_, value->node) != zoom_path_.end())
                     return false;
-                if (value->node == node)
-                    return value->rule_id == u8"PR-01";
-                return value->grade != confidence::protected_;
+                return value->rule_id == u8"PR-01"
+                    || value->grade == confidence::medium
+                    || value->grade == confidence::needs_ai
+                ;
             }
 
         private:
@@ -268,7 +291,9 @@ namespace wsc {
 
     std::shared_ptr<const treemap_workspace_index> index_workspaces(const scan_result& result, const classification& classes, const treemap_measure measure)
     {
-        if (classes.workspaces.empty() || result.nodes.empty())
+        // 작업 영역 수가 아니라 열기 방식으로 가른다. 폴더 열기에서 작업 영역을 하나도 찾지 못했어도 루트 아래는 모두
+        // 작업 영역 밖이다 — 사이드바 아래 줄이 "작업 영역 밖 N곳"이라 말하는 칸을 지도도 점선 밖 칸으로 그린다.
+        if (classes.mode != open_mode::folder_of_workspaces || result.nodes.empty())
             return nullptr;
         auto index { std::make_shared<treemap_workspace_index>() };
         index->slots = std::make_shared<const std::vector<std::int32_t>>(map_workspace_slots(result, classes));
@@ -312,7 +337,7 @@ namespace wsc {
         std::shared_ptr<const std::vector<std::int32_t>> slots {};
         const treemap_workspace_index::figures empty_figures {};
         const treemap_workspace_index::figures& figures { workspaces != nullptr ? workspaces->counts : empty_figures };
-        if (classes.workspaces.empty() == false && workspaces != nullptr && workspaces->slots != nullptr && workspaces->slots->size() == result.nodes.size())
+        if (classes.mode == open_mode::folder_of_workspaces && workspaces != nullptr && workspaces->slots != nullptr && workspaces->slots->size() == result.nodes.size())
             slots = workspaces->slots;
 
         // 단계 수로 멈추지 않는다. 칸 크기와 칸 수 상한(treemap_layout.h의 문턱)이 깊이를 정한다.

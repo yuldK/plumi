@@ -66,6 +66,8 @@ namespace wsc {
         constexpr float path_legend_gap { 8.0f };
         // 경로 막대 메뉴 항목 이름의 글자 수 한도다. 넘으면 가운데를 줄인다.
         constexpr std::size_t path_menu_label_limit { 60 };
+        // 경로 막대 메뉴와 그 앵커(꺾쇠·"…") 사이다(luil field_popup_anchor의 기본값과 같다).
+        constexpr float path_menu_gap { 2.0f };
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_divider(std::u8string owner)
         {
@@ -636,7 +638,27 @@ namespace wsc {
         return notices;
     }
 
-    std::vector<luil::menu_item_config> path_children_items(const app_state& state, const std::u8string_view key)
+    std::u8string path_collapsed_more_key(const std::size_t hidden)
+    {
+        return std::u8string { path_menu_more_key } + u8":" + std::u8string { reinterpret_cast<const char8_t*>(std::to_string(hidden).c_str()) };
+    }
+
+    std::size_t path_collapsed_more_count(const std::u8string_view key)
+    {
+        const std::u8string prefix { std::u8string { path_menu_more_key } + u8":" };
+        if (key.starts_with(prefix) == false || key.size() == prefix.size())
+            return 0;
+        std::size_t count { 0 };
+        for (const char8_t letter : key.substr(prefix.size()))
+        {
+            if (letter < u8'0' || letter > u8'9' || count > 1'000'000)
+                return 0;
+            count = count * 10 + static_cast<std::size_t>(letter - u8'0');
+        }
+        return count;
+    }
+
+    std::vector<luil::menu_item_config> path_children_items(const app_state& state, const std::u8string_view key, const std::size_t limit)
     {
         std::vector<luil::menu_item_config> items {};
         const node_index node { state.result == nullptr ? no_node : (key.empty() ? node_index { 0 } : find_node_by_relative_path(*state.result, key)) };
@@ -665,7 +687,7 @@ namespace wsc {
             return items;
         }
         const std::u8string prefix { key.empty() ? std::u8string {} : std::u8string { key } + u8"\\" };
-        const std::size_t shown { std::min(folders.size(), path_children_limit) };
+        const std::size_t shown { std::min(folders.size(), std::max<std::size_t>(1, limit)) };
         for (std::size_t index = 0; index < shown; ++index)
         {
             const scan_node& item { result.nodes[folders[index]] };
@@ -699,27 +721,58 @@ namespace wsc {
         popup.id = u8"path-menu";
         popup.scale = scale;
         const luil::ui_element* anchor { nullptr };
+        const luil::rect_f client { tree.root() != nullptr ? tree.root()->bounds() : luil::rect_f {} };
+        // 앵커 아래에 메뉴 줄이 몇 개 드는가다. luil 메뉴 popup에는 높이 상한과 흘림이 없고, 넘치는 popup은 host가 작업 영역
+        // 안으로 밀어 올려 앵커와 제목 줄을 덮는다(field_popup.cpp place_field_popup). 그래서 항목 수를 자리에 맞춰 줄인다.
+        const auto rows_below = [&client, scale](const luil::ui_element& field) -> std::size_t
+        {
+            const float factor { scale > 0.0f ? scale : 1.0f };
+            const float room { (client.y + client.height - (field.bounds().y + field.bounds().height)) / factor - path_menu_gap };
+            const float rows { (room - luil::menu_padding * 2.0f - luil::menu_separator_height) / luil::menu_row_height() };
+            return rows >= 1.0f ? static_cast<std::size_t>(rows) : 1;
+        };
         switch (open.kind)
         {
         case path_menu_kind::children:
-            menu.items = path_children_items(state, open.key);
+        {
             anchor = tree.find(open.key.empty()
                 ? luil::ui_element_id { kind_button, std::u8string { path_root_chevron_owner } }
                 : luil::breadcrumb_chevron_id(path_bar_owner, open.key)
             );
+            // "N개 더…" 줄 자리를 남긴다.
+            const std::size_t rows { anchor != nullptr ? rows_below(*anchor) : path_children_limit + 1 };
+            menu.items = path_children_items(state, open.key, std::min(path_children_limit, rows > 1 ? rows - 1 : 1));
             break;
+        }
         case path_menu_kind::collapsed:
+        {
+            anchor = tree.find(luil::breadcrumb_collapsed_id(path_bar_owner));
             // 접힌 앞 조각을 위에서부터 늘어놓는다. 고르면 그 폴더로 간다.
-            for (const std::u8string& key : open.keys)
+            // 자리에 다 들지 않으면 지금 자리에 가까운(깊은) 조각을 남기고, 루트 쪽 나머지는 맨 위 한 줄 "위 단계 N개…"로 묶는다.
+            // 그 줄을 고르면 묶은 조각들로 메뉴를 다시 연다(같은 규칙으로 또 묶는다).
+            const std::size_t rows { anchor != nullptr ? rows_below(*anchor) : open.keys.size() };
+            const std::size_t keep { open.keys.size() <= rows ? open.keys.size() : std::max<std::size_t>(1, rows - 1) };
+            const std::size_t hidden { open.keys.size() - keep };
+            if (hidden > 0)
             {
+                luil::menu_item_config more {};
+                more.key = path_collapsed_more_key(hidden);
+                more.label = u8"위 단계 " + format_count(hidden) + u8"개…";
+                more.icon = luil::codicons::icon_ellipsis;
+                menu.items.push_back(std::move(more));
+            }
+            for (std::size_t index = hidden; index < open.keys.size(); ++index)
+            {
+                const std::u8string& key { open.keys[index] };
                 luil::menu_item_config entry {};
                 entry.key = key;
                 entry.label = elide_middle(place_name(state, key), path_menu_label_limit);
                 entry.icon = luil::codicons::icon_folder;
+                entry.separator_above = hidden > 0 && index == hidden;
                 menu.items.push_back(std::move(entry));
             }
-            anchor = tree.find(luil::breadcrumb_collapsed_id(path_bar_owner));
             break;
+        }
         case path_menu_kind::segment:
             menu.items.push_back({ .key = std::u8string { path_menu_copy_key }, .label = u8"경로 복사", .icon = luil::codicons::icon_copy });
             menu.items.push_back({ .key = std::u8string { path_menu_reveal_key }, .label = u8"탐색기에서 보기", .icon = luil::codicons::icon_link_external });
@@ -732,14 +785,16 @@ namespace wsc {
         {
             if (anchor == nullptr)
                 return std::nullopt;
-            const luil::rect_f client { tree.root() != nullptr ? tree.root()->bounds() : luil::rect_f {} };
-            popup.below = luil::field_popup_anchor { .field = anchor->bounds(), .limit = client };
+            popup.below = luil::field_popup_anchor { .field = anchor->bounds(), .limit = client, .gap = path_menu_gap };
         }
         menu.select = [kind = open.kind, key = open.key](const std::u8string& item)
         {
             return luil::make_app_action(path_menu_select_intent { kind, key, item });
         };
-        menu.after_select = luil::make_message_action(close_path_menu_intent {});
+        // 고르면 driver가 메뉴를 닫는다(select_path_menu). "…" 메뉴의 "위 단계 N개…"는 고른 뒤 메뉴를 다시 열므로 닫는 메시지를
+        // 뒤에 붙이지 않는다 — 붙이면 다시 연 메뉴를 곧바로 닫는다.
+        if (open.kind != path_menu_kind::collapsed)
+            menu.after_select = luil::make_message_action(close_path_menu_intent {});
         popup.dismiss = [](luil::popup_dismiss_reason) { return luil::make_app_action(close_path_menu_intent {}); };
         return luil::make_menu_popup(std::move(menu), std::move(popup));
     }

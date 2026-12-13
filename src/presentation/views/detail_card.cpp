@@ -481,6 +481,76 @@ namespace wsc {
             return view;
         }
 
+        // 산출물 안쪽 폴더·파일이다(후보가 아니고 바깥 후보에 흡수된 근거). 이 폴더를 말하되 체크는 품은 후보의 것이다.
+        //  - 제목 줄의 체크 상자는 후보의 체크다. 이름이 "<후보 이름> 체크"라 무엇을 바꾸는지 말한다. 크기 지도의 Space·Ctrl+누르기와 같은
+        //    길(tile_check_intent)이라 수동 파일 의심 후보는 새로 체크하지 않는다.
+        //  - 안쪽 폴더만 따로 체크하는 길은 없다. [후보 고르기]가 표·지도에서 그 후보로 옮긴다.
+        [[nodiscard]] detail_card_view build_inner_summary(const app_state& state, const node_index node, const artifact_row& owner)
+        {
+            const scan_result& result { *state.result };
+            const scan_node& item { result.nodes[node] };
+            const std::u8string& owner_name { result.nodes[owner.node].name };
+            auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
+            float height { padding_y * 2.0f };
+
+            auto title { make_row(u8"detail-title-row", 6.0f) };
+            auto name { make_label(u8"detail-name", item.name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold) };
+            name->set_tooltip(item.name);
+            title->add_fit(std::move(name));
+            title->add_fit(make_neutral_badge(u8"detail-badge-rule", u8"산출물 안쪽"));
+            title->add_flexible_gap();
+            if (owner.checkable)
+            {
+                luil::check_config check {};
+                check.owner = u8"detail-check";
+                check.label = owner_name + u8" 체크";
+                check.checked = state.checked.contains(owner.key);
+                check.toggle = luil::make_message_action(tile_check_intent { state.selected });
+                check.tooltip = check.checked
+                    ? u8"후보 " + owner_name + u8"의 체크를 풉니다 (Space)"
+                    : u8"후보 " + owner_name + u8" 전체를 휴지통으로 보낼 목록에 넣습니다 (Space)"
+                ;
+                title->add_fit(std::make_unique<luil::check_element>(std::move(check)));
+            }
+            column->add(std::move(title), title_height);
+            height += title_height;
+
+            column->add(make_path_row(state, to_utf8(node_absolute_path(result, node))), path_height);
+            height += line_gap + path_height;
+
+            auto numbers { make_row(u8"detail-numbers", 12.0f) };
+            numbers->add_flexible(number_column(u8"detail-allocated", u8"할당 크기", format_bytes(item.allocated_bytes)));
+            numbers->add_flexible(number_column(u8"detail-logical", u8"논리 크기", format_bytes(item.logical_bytes)));
+            numbers->add_flexible(number_column(u8"detail-files", u8"파일", item.is_directory() ? format_count(item.file_count) + u8"개" : u8"—"));
+            numbers->add_flexible(number_column(u8"detail-folders", u8"폴더", item.is_directory() ? format_count(item.directory_count) + u8"개" : u8"—"));
+            column->add(std::move(numbers), numbers_height);
+            height += line_gap + numbers_height;
+
+            column->add(glyph_line(u8"detail-inner-row", u8"detail-inner-text", u8"산출물 후보 " + owner_name + u8" 안 — 후보와 함께 정리됩니다", luil::codicons::icon_info
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+            ), hint_height);
+            height += line_gap + hint_height;
+
+            // [후보 고르기]는 표·지도의 선택을 그 후보로 옮긴다. 오른쪽 끝은 다른 카드와 같은 "여기로 확대"다.
+            auto actions { make_row(u8"detail-actions", 6.0f) };
+            auto pick {
+                make_text_button(u8"detail-pick-candidate", u8"후보 고르기", luil::text_button_visual::link, luil::codicons::icon_arrow_up
+                    , luil::make_message_action(select_node_intent { owner.key })
+                )
+            };
+            pick->set_tooltip(u8"후보 " + owner_name + std::u8string { object_particle(owner_name) } + u8" 고릅니다 — 표와 크기 지도가 그 후보로 옮깁니다");
+            actions->add_fit(std::move(pick));
+            actions->add_flexible_gap();
+            actions->add_fit(command_button(state, u8"detail-zoom", command_ids::zoom, luil::codicons::icon_zoom_in));
+            column->add(std::move(actions), actions_height);
+            height += line_gap + actions_height;
+
+            detail_card_view view {};
+            view.element = wrap_panel(std::move(column));
+            view.height = height;
+            return view;
+        }
+
         [[nodiscard]] detail_card_view build_summary(const app_state& state, const float panel_width)
         {
             const scan_result& result { *state.result };
@@ -562,6 +632,8 @@ namespace wsc {
             return build_workspace_summary(state, *workspace);
         if (is_outside_workspaces(state, state.selected))
             return build_outside_summary(state, node);
+        if (const artifact_row* const owner { enclosing_candidate_row(state, state.selected) }; owner != nullptr)
+            return build_inner_summary(state, node, *owner);
         const scan_node& item { result.nodes[node] };
         const verdict* const value { covering_verdict(state, node) };
         const std::u8string absolute { to_utf8(node_absolute_path(result, node)) };

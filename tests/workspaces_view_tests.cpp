@@ -7,6 +7,8 @@
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
+#include "presentation/treemap_model.h"
+#include "presentation/views/toasts.h"
 #include "presentation/views/workspace_sidebar.h"
 #include "presentation/workspace_groups.h"
 #include "presentation/workspace_view_model.h"
@@ -461,6 +463,48 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("workspaces view: 의심 후보의 안쪽 칸 Ctrl+누르기·Space는 새로 체크하지 않고 [보기] 알림을 띄운다")
+    {
+        const workspaces_scratch folder { L"wsc-ws-inner-suspect" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        make_folder(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_folder_and_wait(driver, root));
+        const artifact_row* const suspect { driver.state().rows != nullptr ? find_row(driver.state(), u8"alpha\\out\\gen") : nullptr };
+        WSC_CHECK(suspect != nullptr && suspect->checkable && suspect->handwritten_suspect);
+        if (suspect == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const std::u8string inner { u8"alpha\\out\\gen\\app.bin" };
+        WSC_CHECK(enclosing_candidate_row(driver.state(), inner) == suspect);
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::uncheck_all } } });
+        WSC_CHECK(driver.state().checked.contains(u8"alpha\\out\\gen") == false);
+
+        // Ctrl+누르기(가운데 누르기도 같은 메시지): 의심 후보는 새로 체크하지 않고 [보기] 알림을 띄운다.
+        const std::size_t reveals { driver.state().held_back_reveals.size() };
+        driver.handle(luil::app_message { tile_check_intent { inner } });
+        WSC_CHECK(driver.state().checked.contains(u8"alpha\\out\\gen") == false);
+        WSC_CHECK(driver.state().held_back_reveals.size() == reveals + 1);
+        WSC_CHECK(toast_with(driver.state(), toast_action::reveal_held_back) != nullptr);
+        WSC_CHECK(std::ranges::any_of(driver.state().toasts, [](const app_toast& toast) { return toast.text == held_back_toast_text(1); }));
+        // 안쪽 칸을 고르고 Space를 눌러도 같다. 표는 품은 후보 행을 고른다.
+        driver.handle(luil::app_message { select_node_intent { inner } });
+        WSC_CHECK(driver.state().table_selection.keys == std::vector<std::u8string> { u8"alpha\\out\\gen" });
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::check_selected } } });
+        WSC_CHECK(driver.state().checked.contains(u8"alpha\\out\\gen") == false);
+
+        // 표·카드에서 후보 행을 직접 체크하는 한 행 체크는 그대로 된다(행을 보고 고른 것). 그 뒤 안쪽 칸의 Ctrl+누르기는 푼다.
+        driver.handle(luil::app_message { toggle_check_intent { u8"alpha\\out\\gen" } });
+        WSC_CHECK(driver.state().checked.contains(u8"alpha\\out\\gen"));
+        driver.handle(luil::app_message { tile_check_intent { inner } });
+        WSC_CHECK(driver.state().checked.contains(u8"alpha\\out\\gen") == false);
+        driver.stop_workers();
+    }
+
     WSC_TEST("workspaces view: 규칙의 이 작업 영역은 고른 작업 영역이고 전체·밖이면 묶지 않는다")
     {
         const workspaces_scratch folder { L"wsc-ws-scope" };
@@ -592,6 +636,24 @@ namespace wsc {
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             WSC_CHECK(frame != nullptr && access_name(*frame, { kind_label, u8"sidebar-empty-text" }) == u8"찾은 작업 영역이 없습니다");
+        }
+        // 사이드바 아래 줄이 "작업 영역 밖 2곳"이라 말하는 두 폴더는 크기 지도에서도 밖 칸(점선, 안을 그리지 않음)이다.
+        WSC_CHECK(driver.state().overview != nullptr && driver.state().overview->outside_count == 2);
+        if (driver.state().result != nullptr && driver.state().classes != nullptr)
+        {
+            const auto model { build_treemap_model(*driver.state().result, *driver.state().classes, u8"", 800.0f, 600.0f) };
+            for (const std::u8string_view key : { std::u8string_view { u8"docs" }, std::u8string_view { u8"data" } })
+            {
+                const auto found { model->by_owner.find(std::u8string { key }) };
+                WSC_CHECK(found != model->by_owner.end());
+                if (found == model->by_owner.end())
+                    continue;
+                const treemap_cell& cell { model->cells[found->second] };
+                WSC_CHECK(cell.role == treemap_role::outside);
+                WSC_CHECK(cell.tile.is_group == false);
+                WSC_CHECK(cell.access_name.ends_with(u8"작업 영역 밖"));
+            }
+            WSC_CHECK(model->by_owner.contains(u8"docs\\readme.txt") == false);
         }
         // [작업 영역으로 열기]는 같은 폴더를 작업 영역 하나로 다시 연다.
         driver.handle(luil::app_message { notice_action_intent { u8"no-workspaces" } });

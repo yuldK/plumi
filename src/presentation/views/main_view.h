@@ -50,9 +50,14 @@ namespace wsc {
     // 패널 폭을 범위와 창 폭에 맞춰 다듬는다. driver가 끌기를 받을 때와 그릴 때 같은 규칙을 쓴다.
     [[nodiscard]] float clamp_panel_width(float panel_width, float window_width) noexcept;
 
-    // 경로 막대 꺾쇠 메뉴의 항목이다: 그 폴더의 하위 폴더를 크기 큰 순으로 `path_children_limit`개까지(오른쪽 글에 크기),
+    // 경로 막대 꺾쇠 메뉴의 항목이다: 그 폴더의 하위 폴더를 크기 큰 순으로 limit개까지(오른쪽 글에 크기),
     // 더 있으면 "N개 더…"(`path_menu_more_key`). 들어갈 폴더가 없으면 꺼진 항목 "하위 폴더가 없습니다" 하나다.
-    [[nodiscard]] std::vector<luil::menu_item_config> path_children_items(const app_state& state, std::u8string_view key);
+    // limit은 보통 `path_children_limit`이고, 메뉴가 앵커 아래 자리에 들지 않으면 build_path_menu가 줄인다("N개 더…" 줄은 따로다).
+    [[nodiscard]] std::vector<luil::menu_item_config> path_children_items(const app_state& state, std::u8string_view key, std::size_t limit = path_children_limit);
+    // "…" 메뉴가 다 담지 못한 위 단계를 묶은 항목의 키다: `path_menu_more_key` + ":" + 묶은 수. 고르면 그 위 단계들로 메뉴를 다시 연다.
+    [[nodiscard]] std::u8string path_collapsed_more_key(std::size_t hidden);
+    // 위 키에서 묶은 수를 읽는다. 그 꼴이 아니면 0이다.
+    [[nodiscard]] std::size_t path_collapsed_more_count(std::u8string_view key);
     // 경로 막대의 메뉴 팝업이다(꺾쇠·"…"·조각 우클릭). 열려 있지 않거나 그 자리가 사라졌으면 비어 있다.
     [[nodiscard]] std::optional<luil::ui_popup> build_path_menu(const app_state& state, const luil::ui_tree& tree, float scale);
     // 경로 막대 조각의 owner다. 루트 조각은 `path-root`, 나머지는 luil 막대 `path-bar`의 조각이다.

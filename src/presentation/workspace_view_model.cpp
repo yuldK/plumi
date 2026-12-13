@@ -184,6 +184,39 @@ namespace wsc {
         return find_row(*state.rows, key);
     }
 
+    const verdict* enclosing_candidate(const classification& classes, const node_index node)
+    {
+        if (node >= classes.node_verdicts.size())
+            return nullptr;
+        const std::int32_t index { classes.node_verdicts[node] };
+        if (index < 0 || static_cast<std::size_t>(index) >= classes.verdicts.size())
+            return nullptr;
+        const verdict& value { classes.verdicts[static_cast<std::size_t>(index)] };
+        if (value.node == node || value.node == 0 || value.node == no_node || value.grade == confidence::protected_)
+            return nullptr;
+        return &value;
+    }
+
+    const artifact_row* enclosing_candidate_row(const app_state& state, const std::u8string_view key)
+    {
+        if (state.result == nullptr || state.classes == nullptr || state.rows == nullptr || key.empty())
+            return nullptr;
+        const node_index node { find_node_by_relative_path(*state.result, key) };
+        if (node == no_node)
+            return nullptr;
+        const verdict* const value { enclosing_candidate(*state.classes, node) };
+        if (value == nullptr)
+            return nullptr;
+        return find_row(state, node_relative_path(*state.result, value->node));
+    }
+
+    const artifact_row* check_target_row(const app_state& state, const std::u8string_view key)
+    {
+        if (const artifact_row* const row { find_row(state, key) }; row != nullptr)
+            return row;
+        return enclosing_candidate_row(state, key);
+    }
+
     std::shared_ptr<const artifact_row_index> make_row_index(std::shared_ptr<const std::vector<artifact_row>> rows)
     {
         auto index { std::make_shared<artifact_row_index>() };

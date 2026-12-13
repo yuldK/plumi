@@ -159,6 +159,8 @@ namespace wsc {
         void set_zoom(const std::u8string& key);
         void zoom_into(const std::u8string& key);
         void toggle_check(const std::u8string& key);
+        // 크기 지도 칸·고른 항목의 체크다. 후보면 toggle_check, 산출물 안쪽이면 품은 후보를 뒤집되 수동 파일 의심 후보는 새로 체크하지 않는다.
+        void toggle_target_check(const std::u8string& key);
         // 한 행을 손으로 바꾸면 살아 있는 되돌리기 사본에도 그 값을 적는다(되돌려도 방금 고른 값이 남는다).
         void keep_hand_check_in_undos(const std::u8string& key, bool checked);
         void set_checks(std::set<std::u8string> checked, const std::vector<std::u8string>& touched);

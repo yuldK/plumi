@@ -156,7 +156,8 @@ namespace wsc {
         }
 
         // 칸의 체크를 뒤집는 메시지다. "+N" 칸의 키는 묶인 칸들의 부모라서 뒤집지 않는다(부모의 체크가 바뀐다).
-        // 체크할 수 없는 칸(보호·판정 없음·산출물 안쪽·작업 영역)은 driver의 한 행 체크가 거른다.
+        // 체크할 수 없는 칸(보호·판정 없음·작업 영역)은 driver가 거른다. 산출물 안쪽 칸은 품은 후보의 체크를 뒤집는다
+        // (`cleaner_driver::toggle_target_check` — 수동 파일 의심 후보는 새로 체크하지 않는다).
         [[nodiscard]] std::vector<luil::input_action> check_actions(const treemap_model& model, const std::size_t index)
         {
             const treemap_cell& cell { model.cells[index] };

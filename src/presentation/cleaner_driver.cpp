@@ -830,9 +830,10 @@ namespace wsc {
         }
         if (const auto* const tile { message.get<tile_check_intent>() }; tile != nullptr)
         {
-            // 선택은 그대로 두고 그 칸 하나의 체크만 뒤집는다. 의심 행 규칙은 한 행 체크(`toggle_check`)와 같다.
+            // 선택은 그대로 두고 그 칸 하나의 체크만 뒤집는다. 후보 칸은 한 행 체크(`toggle_check`)와 같고, 산출물 안쪽 칸은
+            // 품은 후보의 체크를 뒤집되 수동 파일 의심 후보는 새로 체크하지 않는다(`toggle_target_check`).
             if (state_.stage == app_stage::main)
-                toggle_check(tile->key);
+                toggle_target_check(tile->key);
             return;
         }
         if (const auto* const wheel { message.get<treemap_wheel_intent>() }; wheel != nullptr)
@@ -1474,7 +1475,7 @@ namespace wsc {
             else if (const std::optional<std::u8string> group { selected_group(state_) }; group.has_value())
                 check_group(*group);
             else
-                toggle_check(state_.selected);
+                toggle_target_check(state_.selected);
             return;
         }
         if (id == ids::check_selection || id == ids::uncheck_selection)
@@ -2158,7 +2159,8 @@ namespace wsc {
     {
         if (state_.rows == nullptr || state_.modal != modal_kind::none)
             return;
-        const artifact_row* const row { find_row(*state_.rows, key) };
+        // 색인으로 찾는다. 행이 수만 개면 체크 하나에 선형 탐색이 끼지 않게 한다.
+        const artifact_row* const row { find_row(state_, key) };
         // 보호 행은 체크 칸을 세우지 않지만 Space·메뉴는 행에서 온다. 여기서 한 번 더 거른다.
         if (row == nullptr || row->checkable == false)
             return;
@@ -2168,6 +2170,30 @@ namespace wsc {
             checked.insert(row->key);
         set_checks(std::move(checked), { row->key });
         keep_hand_check_in_undos(row->key, now_checked);
+    }
+
+    void cleaner_driver::toggle_target_check(const std::u8string& key)
+    {
+        if (state_.rows == nullptr || state_.modal != modal_kind::none)
+            return;
+        // 후보 자신이면 한 행 체크 그대로다.
+        if (find_row(state_, key) != nullptr)
+        {
+            toggle_check(key);
+            return;
+        }
+        // 산출물 안쪽이면 품은 후보의 체크를 뒤집는다. 안쪽 폴더만 따로 체크하는 길은 없다.
+        const artifact_row* const row { enclosing_candidate_row(state_, key) };
+        if (row == nullptr || row->checkable == false)
+            return;
+        // 안쪽 칸에서 후보 전체를 체크하는 것은 사용자가 그 후보를 보지 않고 하는 일이다. 수동 파일 의심 후보는 이 길로 새로
+        // 체크하지 않고 알림의 [보기]로 그 행을 보인다 — 체크는 표·카드에서 그 행을 보고 한다. 푸는 것은 막지 않는다.
+        if (row->handwritten_suspect && state_.checked.contains(row->key) == false)
+        {
+            notify_held_back({ row->key });
+            return;
+        }
+        toggle_check(row->key);
     }
 
     void cleaner_driver::keep_hand_check_in_undos(const std::u8string& key, const bool checked)
@@ -2877,9 +2903,19 @@ namespace wsc {
 
     void cleaner_driver::select_path_menu(const path_menu_select_intent& selected)
     {
-        state_.path_menu.reset();
+        const std::optional<path_menu_state> open { std::exchange(state_.path_menu, std::nullopt) };
         if (state_.stage != app_stage::main || state_.modal != modal_kind::none || state_.result == nullptr)
             return;
+        // "…" 메뉴의 "위 단계 N개…"다. 묶었던 루트 쪽 조각들로 메뉴를 다시 연다(같은 "…" 단추 아래).
+        if (selected.kind == path_menu_kind::collapsed)
+        {
+            if (const std::size_t hidden { path_collapsed_more_count(selected.item) }; hidden > 0)
+            {
+                if (open.has_value() && open->kind == path_menu_kind::collapsed && hidden < open->keys.size())
+                    open_path_menu(path_menu_state { .kind = path_menu_kind::collapsed, .keys = { open->keys.begin(), open->keys.begin() + static_cast<std::ptrdiff_t>(hidden) } });
+                return;
+            }
+        }
         switch (selected.kind)
         {
         case path_menu_kind::children:
@@ -3146,11 +3182,13 @@ namespace wsc {
         // 여럿을 고를 때 묶음 행은 뺀다. 묶음 행은 산출물이 아니고 그 체크는 묶음 체크 상자의 몫이다.
         if (selection.keys.size() > 1)
             std::erase_if(selection.keys, [](const std::u8string& key) { return group_of_row_key(key).has_value(); });
-        // 상세 카드가 보던 하나가 표에서 고른 것이었는가다(묶음 행이면 그 작업 영역 루트).
+        // 상세 카드가 보던 하나가 표에서 고른 것이었는가다(묶음 행이면 그 작업 영역 루트, 산출물 안쪽이면 품은 후보 행).
+        const artifact_row* const enclosing { enclosing_candidate_row(state_, state_.selected) };
         const bool owned_by_table {
             state_.selected.empty() == false
             && (luil::selection_contains(state_.table_selection, state_.selected)
-                || luil::selection_contains(state_.table_selection, group_row_key(state_.selected)))
+                || luil::selection_contains(state_.table_selection, group_row_key(state_.selected))
+                || (enclosing != nullptr && luil::selection_contains(state_.table_selection, enclosing->key)))
         };
         state_.table_selection = std::move(selection);
         table_selecting_ = true;
@@ -3177,6 +3215,10 @@ namespace wsc {
                 key = state_.selected;
             else if (workspace_groups_active(state_) && current_workspace(state_).empty() && find_workspace(state_, state_.selected) != nullptr)
                 key = group_row_key(state_.selected);
+            // 산출물 안쪽 칸을 골랐으면 표는 그것을 품은 후보 행을 고른다. 지도는 안쪽 칸에 선택 테를 두므로 둘이 같은 후보를 가리킨다.
+            // 고른 키(state_.selected)는 안쪽 폴더 그대로 둔다 — 상세 카드가 그 폴더를 말하고, Enter·두 번 누르기가 그리로 들어간다.
+            else if (const artifact_row* const row { enclosing_candidate_row(state_, state_.selected) }; row != nullptr)
+                key = row->key;
         }
         if (key.empty())
             state_.table_selection = {};

@@ -50,6 +50,16 @@ namespace wsc {
     // rows의 키 → 자리 색인을 짓는다. rows가 바뀔 때 한 번 부른다.
     [[nodiscard]] std::shared_ptr<const artifact_row_index> make_row_index(std::shared_ptr<const std::vector<artifact_row>> rows);
 
+    // 노드가 산출물 안쪽이면(후보가 아니고 바깥 후보에 흡수된 폴더·파일) 그것을 품은 후보의 판정이다. 아니면 nullptr다.
+    //  - 보호 판정(서브모듈 경계·.git·예외 폴더) 안은 안쪽이 아니다 — 체크할 후보가 없다.
+    //  - 판정 노드 자신과 루트(작업 영역 하나로 연 곳 자신의 판정)는 안쪽이 아니다.
+    [[nodiscard]] const verdict* enclosing_candidate(const classification& classes, node_index node);
+    // 위의 키판이다. 품은 후보의 표 행을 돌려준다(행이 없으면 nullptr). 크기 지도·상세 카드·표 선택·체크가 이 하나로 같은
+    // 후보를 가리킨다 — 안쪽 칸을 누르면 표는 이 행을 고르고, Space·Ctrl+누르기는 이 행의 체크를 뒤집는다.
+    [[nodiscard]] const artifact_row* enclosing_candidate_row(const app_state& state, std::u8string_view key);
+    // 키가 가리키는 체크 대상 행이다. 그 키의 행이 있으면 그것, 없으면 품은 후보의 행이다.
+    [[nodiscard]] const artifact_row* check_target_row(const app_state& state, std::u8string_view key);
+
     // 표 검색 칸의 지금 질의다(IME 조합 중이면 보이는 글).
     [[nodiscard]] std::u8string search_query(const app_state& state);
 

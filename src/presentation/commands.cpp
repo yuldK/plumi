@@ -858,11 +858,15 @@ namespace wsc {
                 status.label = group_check_state(state, *group) == luil::check_state::checked ? u8"이 작업 영역 후보 체크 해제" : u8"이 작업 영역 후보 모두 체크";
                 return status;
             }
-            const artifact_row* const row { find_row(state, state.selected) };
+            // 산출물 안쪽을 골랐으면 품은 후보가 체크 대상이다(크기 지도 Space·Ctrl+누르기와 같다).
+            const artifact_row* const row { check_target_row(state, state.selected) };
             if (row == nullptr || row->checkable == false)
                 return off(u8"선택한 항목은 체크할 수 없습니다");
             command_status status { on() };
-            if (state.checked.contains(row->key))
+            const bool checked { state.checked.contains(row->key) };
+            if (row->key != state.selected && state.result != nullptr && row->node < state.result->nodes.size())
+                status.label = u8"후보 " + state.result->nodes[row->node].name + (checked ? u8" 체크 해제" : u8" 체크");
+            else if (checked)
                 status.label = u8"선택한 항목 체크 해제";
             return status;
         }

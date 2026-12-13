@@ -31,6 +31,7 @@
 #include "luil/ui/virtual_list_element.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -272,7 +273,7 @@ namespace wsc {
         WSC_CHECK(raw->accessibility().role == luil::access_role::list);
     }
 
-    WSC_TEST("presentation: treemap keeps git metadata and artifact interiors closed")
+    WSC_TEST("presentation: treemap opens artifact interiors until the tiles get small, and keeps git metadata closed")
     {
         const closed_fixture fixture { make_closed_fixture() };
         const auto model { build_treemap_model(fixture.result, fixture.classes, u8"", 1200.0f, 800.0f) };
@@ -281,17 +282,124 @@ namespace wsc {
         const std::u8string& tooltip_class { model->cells[model->by_owner.at(u8"build\\vs2026")].tooltip_class };
         WSC_CHECK(tooltip_class.find(u8"후보(H)") != std::u8string::npos);
         WSC_CHECK(tooltip_class.find(u8"의존성(H)") == std::u8string::npos);
-        // 산출물 안은 한 단계(src)만 보이고, 그 칸은 안을 펼치지 않는다.
-        WSC_CHECK(model->by_owner.contains(u8"build\\vs2026\\src"));
-        WSC_CHECK(model->by_owner.contains(u8"build\\vs2026\\src\\obj") == false);
-        WSC_CHECK(model->cells[model->by_owner.at(u8"build\\vs2026\\src")].tile.is_group == false);
-        // git 메타데이터는 한 칸이다.
+        // 산출물 안은 단계 수로 멈추지 않는다. 칸이 크면 src › obj › a.obj까지 여러 단계를 그린다(MainV2).
+        const std::array<std::u8string_view, 4> drawn {
+            u8"build\\vs2026\\src"
+            , u8"build\\vs2026\\src\\obj"
+            , u8"build\\vs2026\\src\\obj\\a.obj"
+            , u8"build\\vs2026\\src\\b.pch"
+        };
+        for (const std::u8string_view key : drawn)
+        {
+            WSC_CHECK(model->by_owner.contains(std::u8string { key }));
+        }
+        if (model->by_owner.contains(u8"build\\vs2026\\src\\obj"))
+        {
+            WSC_CHECK(model->cells[model->by_owner.at(u8"build\\vs2026\\src")].tile.is_group);
+            WSC_CHECK(model->cells[model->by_owner.at(u8"build\\vs2026\\src\\obj")].tile.is_group);
+        }
+        // 안쪽 칸은 품은 후보를 말한다: 옅은 색(inner), 품은 후보 키, 툴팁 둘째 줄, 접근 이름.
+        if (model->by_owner.contains(u8"build\\vs2026\\src\\obj"))
+        {
+            const treemap_cell& inner { model->cells[model->by_owner.at(u8"build\\vs2026\\src\\obj")] };
+            WSC_CHECK(inner.inner);
+            WSC_CHECK(inner.container == u8"build\\vs2026");
+            WSC_CHECK(inner.tooltip_class == u8"산출물 안쪽 — vs2026(후보(H))에 포함");
+            WSC_CHECK(inner.access_name == u8"obj " + inner.size_text + u8", 산출물 안쪽, vs2026에 포함");
+            // 후보 칸 자신은 안쪽이 아니다.
+            WSC_CHECK(model->cells[model->by_owner.at(u8"build\\vs2026")].container.empty());
+        }
+        // git 메타데이터(보호 P)는 지금처럼 한 칸이다. 크기가 커도 열지 않는다.
         WSC_CHECK(model->by_owner.contains(u8".git"));
         WSC_CHECK(model->cells[model->by_owner.at(u8".git")].tile.is_group == false);
         WSC_CHECK(model->by_owner.contains(u8".git\\objects") == false);
         // 닫힌 칸도 들어갈 수 있는 폴더다(두 번 누르기·Enter·UIA 펼치기).
         WSC_CHECK(model->cells[model->by_owner.at(u8".git")].zoomable);
-        WSC_CHECK(model->cells[model->by_owner.at(u8"build\\vs2026\\src")].zoomable);
+
+        // 검토 후보(M·A)는 개관에서 닫는다(MainV2의 video-benchmark). 그 후보로 확대하면 연다.
+        for (const confidence grade : { confidence::medium, confidence::needs_ai })
+        {
+            closed_fixture review { make_closed_fixture() };
+            review.classes.verdicts.front().grade = grade;
+            const auto overview { build_treemap_model(review.result, review.classes, u8"", 1200.0f, 800.0f) };
+            WSC_CHECK(overview->by_owner.contains(u8"build\\vs2026"));
+            WSC_CHECK(overview->by_owner.contains(u8"build\\vs2026\\src") == false);
+            const auto zoomed { build_treemap_model(review.result, review.classes, u8"build\\vs2026", 1200.0f, 800.0f) };
+            WSC_CHECK(zoomed->by_owner.contains(u8"build\\vs2026\\src\\obj"));
+        }
+
+        // 칸 크기로 멈춘다. 작은 지도에서는 안쪽 폴더 칸이 내용 칸 문턱(28×20, 1,600px²) 아래라 닫힌 칸이 된다.
+        // 열린 폴더 칸은 모두 문턱 위이고, "+N"이 아닌 칸은 모두 폭·높이 4 이상이다.
+        for (const auto& [width, height] : { std::pair { 1200.0f, 800.0f }, std::pair { 160.0f, 110.0f }, std::pair { 90.0f, 60.0f } })
+        {
+            const auto sized { build_treemap_model(fixture.result, fixture.classes, u8"", width, height) };
+            for (const treemap_cell& cell : sized->cells)
+            {
+                if (cell.tile.is_other == false)
+                {
+                    WSC_CHECK(cell.tile.rect.width >= treemap_min_tile - 0.01f);
+                    WSC_CHECK(cell.tile.rect.height >= treemap_min_tile - 0.01f);
+                }
+                if (cell.tile.is_group)
+                {
+                    WSC_CHECK(cell.tile.content.width >= treemap_group_min_width - 0.01f);
+                    WSC_CHECK(cell.tile.content.height >= treemap_group_min_height - 0.01f);
+                    WSC_CHECK(cell.tile.content.width * cell.tile.content.height >= treemap_group_min_area - 0.5f);
+                }
+            }
+        }
+        const auto small { build_treemap_model(fixture.result, fixture.classes, u8"", 90.0f, 60.0f) };
+        WSC_CHECK(small->by_owner.contains(u8"build\\vs2026\\src\\obj\\a.obj") == false);
+
+        // 큰 산출물 안의 작은 파일은 그 부모의 "+N"으로 묶이고, 한 화면은 1,500칸을 넘지 않는다.
+        // root > out(CM-01) > dir0..dir59 > file0..file59 (3,600개 파일)
+        scan_result wide {};
+        const auto add { [&wide](const node_index parent, std::u8string name, const bool directory, const std::uint64_t bytes)
+            {
+                scan_node node {};
+                node.parent = parent;
+                node.name = std::move(name);
+                node.flags = directory ? node_flag::directory : 0;
+                node.allocated_bytes = bytes;
+                node.logical_bytes = bytes;
+                wide.nodes.push_back(node);
+                return static_cast<node_index>(wide.nodes.size() - 1);
+            }
+        };
+        const node_index wide_root { add(no_node, u8"root", true, 0) };
+        const node_index out { add(wide_root, u8"out", true, 0) };
+        for (int group = 0; group < 60; ++group)
+        {
+            const node_index directory { add(out, u8"dir" + std::u8string(reinterpret_cast<const char8_t*>(std::to_string(group).c_str())), true, 0) };
+            for (int file = 0; file < 60; ++file)
+                add(directory, u8"f" + std::u8string(reinterpret_cast<const char8_t*>(std::to_string(file).c_str())), false, 4096ULL * (1 + (group * 7 + file * 13) % 97));
+        }
+        finish_tree(wide);
+        classification wide_classes {};
+        wide_classes.node_classes.assign(wide.nodes.size(), display_class::certain);
+        wide_classes.node_classes[wide_root] = display_class::other;
+        wide_classes.node_verdicts.assign(wide.nodes.size(), 0);
+        wide_classes.node_verdicts[wide_root] = -1;
+        verdict build_tree {};
+        build_tree.node = out;
+        build_tree.rule_id = u8"CM-01";
+        build_tree.grade = confidence::certain;
+        wide_classes.verdicts.push_back(build_tree);
+        const auto crowded { build_treemap_model(wide, wide_classes, u8"", 1200.0f, 800.0f) };
+        WSC_CHECK(crowded->cells.size() <= treemap_max_tiles);
+        WSC_CHECK(crowded->cells.size() > 100);
+        std::size_t inner_others { 0 };
+        std::uint16_t deepest { 0 };
+        for (const treemap_cell& cell : crowded->cells)
+        {
+            deepest = std::max(deepest, cell.tile.depth);
+            // "+N"은 산출물 안쪽 폴더(dirN)의 몫이다. 그 칸의 키는 묶인 칸들의 부모다.
+            if (cell.tile.is_other && cell.key.starts_with(u8"out\\dir"))
+                ++inner_others;
+        }
+        WSC_CHECK(inner_others > 0);
+        // out › dirN › fN — 산출물 안이 두 단계 이상 열린다.
+        WSC_CHECK(deepest >= 2);
     }
 
     WSC_TEST("presentation: zooming into a closed node draws its inside at every depth")
@@ -305,7 +413,7 @@ namespace wsc {
         if (git->by_owner.contains(u8".git\\objects"))
             WSC_CHECK(git->cells[git->by_owner.at(u8".git\\objects")].tile.is_group);
 
-        // 산출물 판정 노드로 들어가면 개관에서 닫았던 한 단계 아래(obj)와 그 아래 파일까지 그린다.
+        // 산출물 판정 노드로 들어가도 안쪽(obj)과 그 아래 파일까지 그린다.
         const auto artifact { build_treemap_model(fixture.result, fixture.classes, u8"build\\vs2026", 1200.0f, 800.0f) };
         WSC_CHECK(artifact->by_owner.contains(u8"build\\vs2026\\src"));
         WSC_CHECK(artifact->by_owner.contains(u8"build\\vs2026\\src\\obj"));

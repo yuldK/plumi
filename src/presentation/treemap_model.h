@@ -51,8 +51,11 @@ namespace wsc {
         // 셋째 줄: 근거나 경계 안내.
         std::u8string tooltip_note {};
         display_class kind { display_class::other };
-        // 판정 노드의 자손이다(산출물 안쪽 — 더 옅게 그린다).
+        // 판정 노드의 자손이다(산출물 안쪽 — 더 옅게 그린다). 보호 판정 안도 참이다.
         bool inner { false };
+        // 산출물 안쪽이면 품은 후보의 키다(`enclosing_candidate`). 보호 판정 안이면 비어 있다.
+        // 누르면 이 폴더를 고르고 표는 이 후보 행을 고른다. Ctrl+누르기·가운데 누르기·Space는 이 후보의 체크를 뒤집는다.
+        std::u8string container {};
         // 두 번 눌러 들어갈 수 있는 폴더다.
         bool zoomable { false };
         treemap_role role { treemap_role::node };
@@ -97,7 +100,7 @@ namespace wsc {
         figures counts {};
     };
 
-    // 작업 영역이 없으면(작업 영역 하나로 열었다) 비어 있다.
+    // 폴더 열기가 아니면(작업 영역 하나로 열었다) 비어 있다. 폴더 열기에서 작업 영역을 하나도 찾지 못했으면 루트 아래가 모두 밖이다.
     [[nodiscard]] std::shared_ptr<const treemap_workspace_index> index_workspaces(const scan_result& result, const classification& classes, treemap_measure measure);
 
     // 앞서 센 작업 영역 칸 계산으로 칸을 짓는다. workspaces가 비어 있으면 작업 영역 칸을 세우지 않는다.
