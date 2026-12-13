@@ -1219,6 +1219,29 @@ namespace wsc {
             driver.handle(luil::app_message { panel_resize_finished_intent {} });
         }
 
+        // fix(c8b F6): 찾는 중이면 배지가 "n / N"으로 넓어진다. 배지 몫을 글로 어림해 최소 패널에서도 단추가 창 안에 남는다.
+        driver.handle(luil::app_message { select_workspace_intent { u8"a-really-long-workspace-folder-name-for-review-purposes" } });
+        driver.handle(luil::app_message { panel_resize_intent { -2000.0f } });
+        driver.handle(luil::app_message { panel_resize_finished_intent {} });
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_search, .command = luil::text::text_edit_command::insert, .text = u8"." } } });
+        WSC_CHECK(artifact_count_text(driver.state()).find(u8" / ") != std::u8string::npos);
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            const float width { 1280.0f * scale };
+            driver.handle(luil::app_message { metrics_intent { width, 800.0f * scale, scale } });
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const lock { frame != nullptr ? frame->tree->find({ kind_button, u8"artifact-hide-protected" }) : nullptr };
+            const luil::ui_element* const filter { frame != nullptr ? frame->tree->find({ kind_button, u8"artifact-filter" }) : nullptr };
+            WSC_CHECK(lock != nullptr && filter != nullptr);
+            if (lock == nullptr || filter == nullptr)
+                continue;
+            WSC_CHECK(lock->bounds().x + lock->bounds().width <= width + 0.5f);
+            WSC_CHECK(filter->bounds().x + filter->bounds().width <= lock->bounds().x + 0.5f);
+        }
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_search, .command = luil::text::text_edit_command::clear } } });
+        driver.handle(luil::app_message { panel_resize_intent { 100.0f } });
+        driver.handle(luil::app_message { panel_resize_finished_intent {} });
+
         // "전체"의 묶음 표에서도 긴 작업 영역 이름은 이름 열 안에서 가운데를 줄인다. 줄이지 않으면 크기 칸 위로 겹쳐 그려진다.
         driver.handle(luil::app_message { select_workspace_intent {} });
         driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });

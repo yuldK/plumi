@@ -66,9 +66,13 @@ namespace wsc {
         // 작업 영역 칩 이름의 글자 수 상한이다. 12px 글꼴에서 칩이 110px 안팎에 멈춰, 최소 패널 폭에서도 찾기 칸·거르기·자물쇠
         // 단추가 패널 안에 든다.
         constexpr std::size_t workspace_chip_limit { 12 };
-        // 표 머리 줄의 늘 차지하는 폭(좌우 여백 28 + 배지 어림 40 + 사이 간격 8×4 + 단추 26×2)과 제목 어림 폭(글 + 간격 8)이다.
-        constexpr float head_fixed_width { 28.0f + 40.0f + 32.0f + 52.0f };
+        // 표 머리 줄의 늘 차지하는 폭(좌우 여백 28 + 사이 간격 8×4 + 단추 26×2)과 제목 어림 폭(글 + 간격 8)이다.
+        // 개수 배지는 글에 따라 "12"에서 "1,234 / 5,678"까지 늘어 따로 센다(head_badge_width).
+        constexpr float head_fixed_width { 28.0f + 32.0f + 52.0f };
         constexpr float head_title_width { 86.0f };
+        // 개수 배지의 최소 폭 어림과 글 밖 좌우 안쪽 여백이다.
+        constexpr float head_badge_minimum_width { 40.0f };
+        constexpr float head_badge_padding { 14.0f };
         // 칩이 섰을 때 찾기 칸의 최소 폭과 칩 단추의 좌우 안쪽 여백(글 밖) 어림이다.
         constexpr float minimum_chip_search_width { 72.0f };
         constexpr float chip_padding { 16.0f };
@@ -549,7 +553,10 @@ namespace wsc {
         bool show_title { true };
         if (current != nullptr && panel_width > 0.0f)
         {
-            const float room_with_title { panel_width - head_fixed_width - head_title_width - minimum_chip_search_width };
+            // 배지 몫은 지금 글로 어림한다. 거르는 중의 "1,234 / 5,678"을 40으로 잡으면 칩이 그만큼 넓어 거르기·자물쇠 단추가
+            // 최소 패널 폭에서 밖으로 밀린다.
+            const float badge_width { std::max(head_badge_minimum_width, estimated_text_width(artifact_count_text(state)) + head_badge_padding) };
+            const float room_with_title { panel_width - head_fixed_width - badge_width - head_title_width - minimum_chip_search_width };
             const auto fit_chars = [&current](const float room) -> std::size_t
             {
                 // 글자 폭은 어림이다(12px 글꼴: 라틴 7, 그 밖 12). 줄인 이름이 room 안에 드는 가장 긴 글자 수를 찾는다.

@@ -1310,6 +1310,56 @@ namespace wsc {
         WSC_CHECK((posted_items == std::vector<std::size_t> { 1 }));
     }
 
+    WSC_TEST("fix: 빠른 지정 저장 거절 글은 까닭에 맞고, 스캔이 끝나 대상이 남았으면 걷힌다")
+    {
+        const quick_scratch folder { L"wsc-fix-quick-wait" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, workspace));
+        // 열기 대화상자 요청을 둔 채 빠른 지정을 연다. 대화상자가 같은 곳을 돌려주면 빠른 지정이 떠 있는 채 다시 스캔한다.
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::open } } });
+        WSC_CHECK(driver.state().file_dialog.has_value());
+        driver.handle(luil::app_message { select_node_intent { u8"tools\\gen-out" } });
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::mark_artifact }, true } });
+        WSC_CHECK(driver.state().quick.has_value());
+        if (driver.state().quick.has_value() == false || driver.state().file_dialog.has_value() == false)
+        {
+            driver.stop_workers();
+            return;
+        }
+        type_into(driver, target_quick_name, u8"생성 출력");
+        luil::file_dialog_result result {};
+        result.id = driver.state().file_dialog->id;
+        result.status = luil::file_dialog_status::chosen;
+        result.paths.push_back(to_utf8(workspace.native()));
+        driver.handle(luil::app_message { std::move(result) });
+        // 스캔 중의 저장은 "사라졌습니다"가 아니라 기다리라는 글이다. 쓴 글은 그대로다.
+        WSC_CHECK(driver.state().stage != app_stage::main);
+        if (driver.state().stage != app_stage::main && driver.state().quick.has_value())
+        {
+            driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::save } });
+            WSC_CHECK(driver.state().quick.has_value());
+            if (driver.state().quick.has_value())
+            {
+                WSC_CHECK(driver.state().quick->save_error == quick_wait_scan_text);
+                WSC_CHECK(driver.state().quick->name.text == u8"생성 출력");
+            }
+        }
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        // 스캔이 끝나 대상이 남았으면 글을 걷고, 다시 누르면 저장된다.
+        WSC_CHECK(driver.state().quick.has_value());
+        if (driver.state().quick.has_value())
+        {
+            WSC_CHECK(driver.state().quick->save_error.empty());
+            driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::save } });
+            WSC_CHECK(driver.state().settings.user_rules.rules.size() == 1);
+        }
+        driver.stop_workers();
+    }
+
     WSC_TEST("fix: 빠른 지정 직접 입력이 거의 모든 곳에 맞으면 센 뒤에 규칙 창과 같은 글로 경고한다")
     {
         const quick_scratch folder { L"wsc-fix-quick-broad" };

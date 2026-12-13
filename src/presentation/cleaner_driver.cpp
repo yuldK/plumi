@@ -2276,6 +2276,9 @@ namespace wsc {
             }
             else
             {
+                // 스캔 중에 저장을 눌러 기다리라고 했던 글은 대상이 남아 있으니 걷는다. 다시 누르면 저장된다.
+                if (state_.quick->save_error == quick_wait_scan_text)
+                    state_.quick->save_error.clear();
                 schedule_rules_preview(true);
             }
         }
@@ -5276,9 +5279,11 @@ namespace wsc {
             return;
         if (state_.result == nullptr || state_.stage != app_stage::main || node_exists(*state_.result, quick.target) == false)
         {
-            // 대상이 사라졌다(다시 스캔). 쓴 글을 말없이 버리지 않는다 — 창 닫기 물음의 "저장"이었으면 앱이 그대로 꺼져
-            // 글이 사라진다. 대화상자에 남겨 알린다(settle_window_close가 닫기를 거둔다).
-            quick.save_error = std::u8string { quick_target_gone_text };
+            // 대상이 사라졌거나(다시 스캔) 아직 스캔·판정하는 중이다. 쓴 글을 말없이 버리지 않는다 — 창 닫기 물음의 "저장"이었으면
+            // 앱이 그대로 꺼져 글이 사라진다. 대화상자에 남겨 까닭을 알린다(settle_window_close가 닫기를 거둔다).
+            //  - 스캔 중이면 대상이 사라졌는지 아직 모른다. 끝나면(finish_scan) 대상을 다시 보고 이 글을 걷거나 "사라졌습니다"로 바꾼다.
+            const bool waiting { state_.result != nullptr && state_.stage != app_stage::main };
+            quick.save_error = std::u8string { waiting ? quick_wait_scan_text : quick_target_gone_text };
             quick.confirm_close = false;
             return;
         }

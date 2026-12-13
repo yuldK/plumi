@@ -139,6 +139,8 @@ namespace wsc {
     [[nodiscard]] bool quick_rule_has_typed(const quick_rule_state& quick) noexcept;
     // 대화상자가 떠 있는 사이 다시 스캔으로 대상이 사라졌을 때의 글이다. 쓴 글은 "자세히 편집…"으로 옮길 수 있다.
     inline constexpr std::u8string_view quick_target_gone_text { u8"대상 폴더가 사라졌습니다 — 쓴 내용은 \"자세히 편집…\"으로 옮길 수 있습니다" };
+    // 스캔·판정하는 중에 저장을 눌렀을 때의 글이다. 대상은 아직 있을 수 있다 — 끝나면 대상을 다시 보고 이 글을 걷는다.
+    inline constexpr std::u8string_view quick_wait_scan_text { u8"스캔을 마친 뒤 저장할 수 있습니다 — 쓴 내용은 그대로 둡니다" };
 
     // 산출물 쪽인데 대상이 작업 영역 안이 아니다(`quick_rule_state::outside_workspaces`). "이 폴더만"과 "이 작업 영역"을 끈다.
     [[nodiscard]] bool quick_rule_outside(const quick_rule_state& quick) noexcept;
