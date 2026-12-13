@@ -655,6 +655,22 @@ namespace wsc {
         driver.handle(luil::app_message { path_menu_select_intent { path_menu_kind::collapsed, {}, keys[3] } });
         WSC_CHECK(driver.state().zoom == keys[3]);
         WSC_CHECK(driver.state().path_menu.has_value() == false);
+
+        // 꺾쇠 메뉴(하위 폴더 25개)도 960×600에서는 단추 아래 남는 줄 수까지만 보이고 "N개 더…"가 나머지를 받는다.
+        driver.handle(luil::app_message { navigate_intent { u8"big" } });
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::children, .key = u8"big" } } });
+        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        const luil::ui_element* const chevron { frame->tree->find(luil::breadcrumb_chevron_id(path_bar_owner, u8"big")) };
+        const auto popup { std::ranges::find_if(frame->popups, [](const luil::ui_popup& item) { return item.id == u8"path-menu"; }) };
+        WSC_CHECK(chevron != nullptr && popup != frame->popups.end());
+        if (chevron != nullptr && popup != frame->popups.end())
+        {
+            WSC_CHECK(popup->y >= chevron->bounds().y + chevron->bounds().height - 0.01f);
+            WSC_CHECK(popup->y + popup->height <= 600.0f + 0.01f);
+            const std::size_t room { static_cast<std::size_t>((popup->height - luil::menu_padding * 2.0f - luil::menu_separator_height) / luil::menu_row_height() + 0.01f) };
+            WSC_CHECK(room < path_children_limit + 1);
+            WSC_CHECK(popup->tree->find({ luil::ui_element_kind::menu_item, std::u8string { path_menu_more_key } }) != nullptr);
+        }
         driver.stop_workers();
     }
 
