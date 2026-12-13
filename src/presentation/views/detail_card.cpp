@@ -28,6 +28,8 @@ namespace wsc {
         constexpr float padding_y { 12.0f };
         constexpr float line_gap { 8.0f };
         constexpr float title_height { 20.0f };
+        // 제목 줄 끝 "체크"와 그 앞 배지 사이의 최소 빈 자리다.
+        constexpr float title_trailing_gap { 12.0f };
         constexpr float path_height { 22.0f };
         constexpr float path_button_size { 22.0f };
         constexpr float numbers_height { 36.0f };
@@ -216,7 +218,8 @@ namespace wsc {
             const luil::ui_action toggle { check.toggle };
             const std::u8string tooltip { check.tooltip };
             check.label.clear();
-            auto row { make_row(owner + u8"-row", 4.0f) };
+            // 상자와 글 사이는 6이다(MainV2). 4면 상자 테와 "체"가 1px로 붙어 보인다.
+            auto row { make_row(owner + u8"-row", 6.0f) };
             auto box { std::make_unique<luil::check_element>(std::move(check)) };
             box->set_access_name(std::move(name));
             // 글은 상자의 누르는 자리를 넓힐 뿐이다. 상자가 꺼져 있으면 글도 누를 수 없다 — 상자 밖으로 새 체크 길을 내지 않는다.
@@ -414,10 +417,9 @@ namespace wsc {
             auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
             float height { padding_y * 2.0f };
 
-            auto title { make_row(u8"detail-title-row", 6.0f) };
-            title->add_fit(make_label(u8"detail-name", format_count(summary.rows) + u8"개 선택", 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
-            title->add_fit(make_neutral_badge(u8"detail-badge-checked", format_count(summary.checked) + u8"개 체크됨"));
-            title->add_flexible_gap();
+            auto title { std::make_unique<title_row>(u8"detail-title-row", 6.0f) };
+            title->set_name(make_label(u8"detail-name", format_count(summary.rows) + u8"개 선택", 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
+            title->add_badge(make_neutral_badge(u8"detail-badge-checked", format_count(summary.checked) + u8"개 체크됨"));
             if (summary.checkable > 0)
             {
                 // 고른 행 모두에 같은 값을 준다(Space와 같은 명령). 다 체크돼 있으면 풀고, 아니면 체크한다(의심 행은 건너뛴다).
@@ -430,7 +432,7 @@ namespace wsc {
                 check.toggle = luil::make_message_action(run_command_intent { std::u8string { command_ids::check_selected } });
                 check.tooltip = all ? u8"고른 항목의 체크를 모두 풉니다 (Space)" : u8"고른 항목을 모두 체크합니다 — 의심 항목은 건너뜁니다 (Space)";
                 // 보이는 글은 "체크" 하나지만 보조 기술에는 무엇을 체크하는지 말한다(design.md 보조 기술 이름 "<이름> 체크").
-                title->add_fit(labeled_check(std::move(check), u8"고른 항목 " + format_count(summary.rows) + u8"개 체크"));
+                title->set_trailing(labeled_check(std::move(check), u8"고른 항목 " + format_count(summary.rows) + u8"개 체크"), title_trailing_gap);
             }
             column->add(std::move(title), title_height);
             height += title_height;
@@ -522,12 +524,11 @@ namespace wsc {
             auto column { make_column(u8"detail-column", line_gap, luil::edge_insets::symmetric(padding_x, padding_y)) };
             float height { padding_y * 2.0f };
 
-            auto title { make_row(u8"detail-title-row", 6.0f) };
+            auto title { std::make_unique<title_row>(u8"detail-title-row", 6.0f) };
             auto name { make_label(u8"detail-name", item.name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold) };
             name->set_tooltip(item.name);
-            title->add_fit(std::move(name));
-            title->add_fit(make_neutral_badge(u8"detail-badge-rule", u8"산출물 안쪽"));
-            title->add_flexible_gap();
+            title->set_name(std::move(name));
+            title->add_badge(make_neutral_badge(u8"detail-badge-rule", u8"산출물 안쪽"));
             if (owner.checkable)
             {
                 luil::check_config check {};
@@ -539,7 +540,7 @@ namespace wsc {
                     ? u8"후보 " + owner_name + u8"의 체크를 풉니다 (Space)"
                     : u8"후보 " + owner_name + u8" 전체를 휴지통으로 보낼 목록에 넣습니다 (Space)"
                 ;
-                title->add_fit(std::make_unique<luil::check_element>(std::move(check)));
+                title->set_trailing(std::make_unique<luil::check_element>(std::move(check)), title_trailing_gap);
             }
             column->add(std::move(title), title_height);
             height += title_height;
@@ -678,31 +679,33 @@ namespace wsc {
         float height { padding_y * 2.0f };
 
         // 제목 줄: 이름 + 배지들 + 오른쪽 끝 "체크". 체크 상자는 표의 그 행 체크와 같은 값이고, 체크할 수 없는 곳(보호·후보 밖)에는 두지 않는다.
-        auto title { make_row(u8"detail-title-row", 6.0f) };
+        // 폭이 모자라면 이름을 먼저 줄이고 배지를 뒤(규칙 이름)부터 숨긴다. "체크"는 늘 오른쪽 끝에 선다(title_row).
+        auto title { std::make_unique<title_row>(u8"detail-title-row", 6.0f) };
         auto name { make_label(u8"detail-name", item.name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold) };
         name->set_tooltip(item.name);
-        title->add_fit(std::move(name));
+        title->set_name(std::move(name));
         if (value == nullptr)
         {
-            title->add_fit(make_neutral_badge(u8"detail-badge-class", u8"기타"));
-            title->add_fit(make_neutral_badge(u8"detail-badge-rule", u8"판정 없음"));
+            title->add_badge(make_neutral_badge(u8"detail-badge-class", u8"기타"));
+            title->add_badge(make_neutral_badge(u8"detail-badge-rule", u8"판정 없음"));
         }
         else if (exclusion)
         {
-            title->add_fit(make_class_badge(u8"detail-badge-class", display_class_of(*value), value->grade));
-            title->add_fit(make_neutral_badge(u8"detail-badge-rule", u8"예외 폴더"));
+            title->add_badge(make_class_badge(u8"detail-badge-class", display_class_of(*value), value->grade));
+            title->add_badge(make_neutral_badge(u8"detail-badge-rule", u8"예외 폴더"));
         }
         else
         {
-            title->add_fit(make_class_badge(u8"detail-badge-class", display_class_of(*value), value->grade));
+            title->add_badge(make_class_badge(u8"detail-badge-class", display_class_of(*value), value->grade));
+            // 비용은 표·크기 지도와 같은 값이다 — 다시 받을 의존성(_deps)을 품은 빌드 트리는 R2로 읽는다(표의 비용 칸이 R2인데 카드만
+            // "재빌드 R1"이면 둘 중 하나가 틀린 것으로 읽힌다).
             if (value->grade != confidence::protected_)
-                title->add_fit(make_cost_badge(u8"detail-badge-cost", value->cost));
+                title->add_badge(make_cost_badge(u8"detail-badge-cost", value->contains_redownload && value->cost < regen_cost::r2_redownload ? regen_cost::r2_redownload : value->cost));
             if (condition)
-                title->add_fit(make_neutral_badge(u8"detail-badge-rule", u8"산출물 조건"));
+                title->add_badge(make_neutral_badge(u8"detail-badge-rule", u8"산출물 조건"));
             else if (const artifact_rule* const rule { find_rule(value->rule_id) }; rule != nullptr)
-                title->add_fit(make_neutral_badge(u8"detail-badge-rule", std::u8string { rule->name }));
+                title->add_badge(make_neutral_badge(u8"detail-badge-rule", std::u8string { rule->name }));
         }
-        title->add_flexible_gap();
         if (const artifact_row* const row { find_row(state, state.selected) }; row != nullptr && row->checkable)
         {
             luil::check_config check {};
@@ -711,7 +714,7 @@ namespace wsc {
             check.checked = state.checked.contains(row->key);
             check.toggle = luil::make_message_action(toggle_check_intent { row->key });
             check.tooltip = check.checked ? u8"이 항목의 체크를 풉니다 (Space)" : u8"이 항목을 휴지통으로 보낼 목록에 넣습니다 (Space)";
-            title->add_fit(labeled_check(std::move(check), item.name + u8" 체크"));
+            title->set_trailing(labeled_check(std::move(check), item.name + u8" 체크"), title_trailing_gap);
         }
         column->add(std::move(title), title_height);
         height += title_height;

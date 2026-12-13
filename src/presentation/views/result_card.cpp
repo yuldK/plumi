@@ -89,7 +89,12 @@ namespace wsc {
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_badge(std::u8string owner, std::u8string text, theme_color color)
         {
-            theme_color background { [color](const luil::ui_color_palette& palette, const luil::color_theme theme) { return luil::with_alpha(color(palette, theme), 0.2f); } };
+            // 빈 선택자도 그리는 길에서 예외가 나지 않게 기본색(accent)으로 떨어진다. 글자 색은 pill_badge가 같은 규칙으로 고른다.
+            theme_color background { [color](const luil::ui_color_palette& palette, const luil::color_theme theme)
+                {
+                    return luil::with_alpha(color != nullptr ? color(palette, theme) : palette.accent, 0.2f);
+                }
+            };
             return std::make_unique<pill_badge>(std::move(owner), std::move(text), std::move(background), std::move(color));
         }
     }

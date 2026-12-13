@@ -564,7 +564,7 @@ namespace wsc {
             const std::vector<judge_row> costs {
                 { .owner = u8"help-judgment-cost-r0", .name = u8"즉시", .letter = u8"R0", .letter_color = cost_letter(regen_cost::r0_instant), .meaning = u8"곧바로 다시 생기는 캐시", .example = u8".vs, __pycache__", .check = u8"등급대로" }
                 , { .owner = u8"help-judgment-cost-r1", .name = u8"재빌드", .letter = u8"R1", .letter_color = cost_letter(regen_cost::r1_rebuild), .meaning = u8"다시 빌드하면 생깁니다", .check = u8"등급대로" }
-                , { .owner = u8"help-judgment-cost-r2", .swatch = display_class::dependency, .name = u8"다시 받기", .letter = u8"R2", .letter_color = cost_letter(regen_cost::r2_redownload), .meaning = u8"네트워크에서 다시 받습니다", .example = u8"_deps, vcpkg_installed, *-prep", .check = redownload_check, .configurable = true }
+                , { .owner = u8"help-judgment-cost-r2", .swatch = display_class::dependency, .name = u8"다시 받기", .letter = u8"R2", .letter_color = cost_letter(regen_cost::r2_redownload), .meaning = u8"네트워크에서 다시 받습니다", .example = u8"*-prep, 빌드 트리 안 _deps · vcpkg_installed", .check = redownload_check, .configurable = true }
                 , { .owner = u8"help-judgment-cost-r3", .name = u8"재생성 불가", .letter = u8"R3", .letter_color = cost_letter(regen_cost::r3_irreplaceable), .meaning = u8"다시 만들 수 있는지 모릅니다", .example = u8"고아 빌드 트리, 이름만 맞은 폴더", .check = u8"등급대로" }
             };
             auto costs_table { make_table(u8"help-judgment-costs", u8"비용", u8"비용", costs, table_height) };
@@ -589,7 +589,7 @@ namespace wsc {
         }
 
         // 우선순위 · 지우기 전에 두 절이다(넓으면 오른쪽 열).
-        void add_priority_and_safety(column_builder& column, const float width)
+        void add_priority_and_safety(column_builder& column, const float width, const bool has_settings_file)
         {
             column_builder priority { u8"help-judgment-priority-column" };
             priority.add(make_section_head(u8"help-judgment-priority-head", u8"우선순위", u8"여러 규칙이 같은 곳에 맞을 때"), section_head_height);
@@ -597,13 +597,18 @@ namespace wsc {
             auto chain { make_row(u8"help-judgment-priority-chain", 4.0f) };
             add_priority_pieces(*chain, u8"help-judgment-priority", priority_parts, -1);
             chain->add_flexible_gap();
-            priority.add(framed(u8"help-judgment-priority-order", luil::access_role::static_text, std::u8string { priority_name }, std::move(chain)), chain_height);
             auto yield { make_row(u8"help-judgment-priority-yield", 4.0f) };
             yield->add_fit(make_label(u8"help-judgment-priority-but", u8"다만", 11.0f, luil::label_color_role::dim));
             const std::array<std::u8string_view, 2> yield_parts { u8"산출물 조건", u8"짐작 판정 CM-06 · CM-07" };
             add_priority_pieces(*yield, u8"help-judgment-priority-yield", yield_parts, -1);
             yield->add_flexible_gap();
-            priority.add(std::move(yield), chain_height);
+            // 두 줄(차례와 "다만")을 한 문장으로 읽힌다. 이름은 규칙·예외 관리 우선순위 줄(ⓘ)과 같은 글이다 — 조각 글은 따로 읽지 않는다.
+            auto lines { make_column(u8"help-judgment-priority-lines", 0.0f) };
+            lines->add(std::move(chain), chain_height);
+            lines->add(std::move(yield), chain_height);
+            priority.add(std::make_unique<access_leaf>(luil::ui_element_id { kind_layout, u8"help-judgment-priority-order" }, luil::access_role::static_text, std::u8string { priority_name }, std::move(lines))
+                , chain_height * 2.0f
+            );
             priority.gap(note_gap);
             wrapped_text tip { make_wrapped(u8"help-judgment-priority-tip", std::u8string { priority_tip }, 12.0f, width) };
             priority.add(std::move(tip.element), tip.height);
@@ -626,7 +631,7 @@ namespace wsc {
                 make_safety_item(u8"help-judgment-safety-suspect", luil::codicons::icon_warning
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
                     , u8"손으로 쓴 파일이 의심되면 새로 체크하지 않습니다"
-                    , u8"후보 안에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 등급을 낮추고 처음에 체크하지 않습니다. 기본 규칙의 확실(C)은 마커로 확인한 것이라 낮추지 않습니다. 모두 체크 · 체크 반전 · 분류별 체크 같은 묶음 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다."
+                    , u8"후보 바로 아래(산출물 조건·설치 위치는 그 안 전체)에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 등급을 낮추고 처음에 체크하지 않습니다. 기본 규칙의 확실(C)은 마커로 확인한 것이라 등급도 처음 체크도 그대로 두고 근거에만 적습니다. 모두 체크 · 체크 반전 · 분류별 체크 같은 묶음 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다."
                     , width, item_height
                 )
             };
@@ -650,7 +655,8 @@ namespace wsc {
             };
             safety.add(std::move(recycle), item_height);
             safety.add(link_row(u8"help-open-logs-row"
-                    , make_link(u8"help-open-logs", u8"로그 폴더 열기", std::u8string { logs_tip }, luil::make_message_action(settings_open_logs_intent {}))
+                    // 설정 파일 없이 돌면 로그를 남기지 않는다. 정보 탭의 같은 단추처럼 끄고 까닭을 툴팁에 둔다.
+                    , make_link(u8"help-open-logs", u8"로그 폴더 열기", std::u8string { has_settings_file ? logs_tip : no_logs_text }, luil::make_message_action(settings_open_logs_intent {}), has_settings_file)
                 ), link_height
             );
             const float safety_height { safety.height() };
@@ -669,7 +675,7 @@ namespace wsc {
                 column_builder left { u8"help-judgment-left" };
                 add_grades_and_costs(left, state, judgment_left_width);
                 column_builder right { u8"help-judgment-right" };
-                add_priority_and_safety(right, right_width);
+                add_priority_and_safety(right, right_width, state.settings_path.empty() == false);
                 const float tallest { std::max(left.height(), right.height()) };
                 luil::stack_config config {};
                 config.direction = luil::stack_direction::row;
@@ -688,7 +694,7 @@ namespace wsc {
                 column_builder single { u8"help-judgment-single" };
                 add_grades_and_costs(single, state, inner_width);
                 single.gap(section_gap);
-                add_priority_and_safety(single, inner_width);
+                add_priority_and_safety(single, inner_width, state.settings_path.empty() == false);
                 content_height = single.height();
                 content = single.take();
             }
@@ -723,9 +729,10 @@ namespace wsc {
             else
                 text->add(make_label(owner + u8"-description", std::move(description), 11.0f, luil::label_color_role::dim), line_height);
             text->add_flexible_gap();
+            // 단추 묶음 id는 줄 이름에서 짓는다. 단추 수로 지으면 로그 줄과 고지 줄이 같은 id가 되어 tree.find·보조 기술이 둘을 가르지 못한다.
+            auto controls { make_row(owner + u8"-controls", button_gap) };
             auto row { make_row(std::move(owner), 16.0f) };
             row->add_flexible(std::move(text));
-            auto controls { make_row(u8"help-about-controls-" + format_count(buttons.size()), button_gap) };
             for (std::unique_ptr<luil::ui_element>& button : buttons)
                 controls->add_fit(std::move(button));
             row->add_fit(std::move(controls));
@@ -753,7 +760,8 @@ namespace wsc {
             version_row->add_fit(make_label(u8"help-about-version-number", version, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             version_row->add_fit(make_label(u8"help-about-version-stack", u8"· luil · Skia", 12.0f, luil::label_color_role::dim));
             version_row->add_flexible_gap();
-            names->add(framed(u8"help-about-version", luil::access_role::static_text, u8"판 " + version + u8", luil, Skia", std::move(version_row)), 20.0f);
+            // 판 줄은 조각 셋을 한 문장으로 읽힌다(조각 글을 따로 내지 않는다).
+            names->add(std::make_unique<access_leaf>(luil::ui_element_id { kind_layout, u8"help-about-version" }, luil::access_role::static_text, u8"판 " + version + u8", luil, Skia", std::move(version_row)), 20.0f);
             names->add(make_label(u8"help-about-description", u8"C++ 작업 영역의 빌드 산출물을 찾아 휴지통으로 정리합니다", 12.0f, luil::label_color_role::dim), 20.0f);
             auto hero { make_top_row(u8"help-about-hero", logo_gap) };
             hero->add(std::move(logo), { .length = logo_size, .cross_length = logo_size });

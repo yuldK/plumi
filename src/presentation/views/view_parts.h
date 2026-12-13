@@ -68,6 +68,51 @@ namespace wsc {
 
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_region(std::u8string owner, luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content);
 
+    // 보조 기술에 잎 하나로 서는 감싸개다(우선순위 조각 줄, 판 줄). 한 문장으로 읽혀야 하는 줄을 조각 글로 쪼개 읽지 않게 한다.
+    //  - luil은 이름 있는 요소의 자식도 접근 tree에 낸다(구조 none만 접는다). 그래서 안의 그림(글 조각·배지)을 tree의 자식으로 두지
+    //    않고 이 요소가 들고 배치·그리기만 한다. 찾기·누름·초점에도 서지 않으므로 안에 누르는 요소를 두지 않는다.
+    class access_leaf final : public luil::ui_element
+    {
+    public:
+        access_leaf(luil::ui_element_id id, luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content);
+
+        void arrange(const luil::arrange_context& context) override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+        [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
+        [[nodiscard]] luil::access_info accessibility() const override;
+
+    private:
+        luil::access_role role_ { luil::access_role::static_text };
+        std::u8string name_ {};
+        std::unique_ptr<luil::ui_element> content_ {};
+    };
+
+    // 제목 줄이다: [이름] [배지…] ─ 빈 자리 ─ [끝 요소]. 상세 카드(이름·배지·"체크")와 규칙 편집 머리(이름·ID·켜짐 스위치)가 쓴다.
+    //  - 끝 요소는 늘 오른쪽 끝에 제 폭으로 선다. 맞춤(add_fit) 줄은 줄지 않아 긴 이름·배지가 끝 요소를 창 밖으로 밀었다.
+    //  - 폭이 모자라면 먼저 이름을 name_minimum까지 줄이고(말줄임은 글 요소가 그린다), 그래도 모자라면 배지를 뒤에서부터 숨긴다.
+    //    앞의 배지일수록 중요하다(분류 → 비용 → 규칙 이름).
+    class title_row final : public luil::ui_element
+    {
+    public:
+        title_row(std::u8string owner, float gap, float name_minimum = 72.0f);
+
+        void set_name(std::unique_ptr<luil::ui_element> name);
+        void add_badge(std::unique_ptr<luil::ui_element> badge);
+        // 끝 요소와 그 앞 빈 자리의 최소 폭이다(논리 픽셀).
+        void set_trailing(std::unique_ptr<luil::ui_element> trailing, float gap);
+
+        void arrange(const luil::arrange_context& context) override;
+        void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
+
+    private:
+        float gap_ { 6.0f };
+        float name_minimum_ { 72.0f };
+        float trailing_gap_ { 8.0f };
+        luil::ui_element* name_ { nullptr };
+        std::vector<luil::ui_element*> badges_ {};
+        luil::ui_element* trailing_ { nullptr };
+    };
+
     // 글자 단추다(add_fit으로 담는다).
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_text_button(
         std::u8string owner

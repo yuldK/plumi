@@ -1,0 +1,430 @@
+#include "test_support.h"
+
+#include "presentation/app_state.h"
+#include "presentation/cleaner_driver.h"
+#include "presentation/commands.h"
+#include "presentation/intents.h"
+#include "presentation/path_text.h"
+
+#include "luil/text/fonts.h"
+#include "luil/ui/draw_primitives.h"
+#include "luil/ui/image_encode.h"
+#include "luil/ui/ui_image.h"
+#include "luil/ui/ui_interaction.h"
+
+// luil의 화면 밖 그리기는 공개 API에 없다. 주 tree와 팝업(우클릭 메뉴)을 창과 같은 차례로 그리는 길은
+// 비공개 `draw_frame`뿐이라 그 헤더를 읽는다(앱 시험만 쓴다. luil은 고치지 않는다).
+#include "host/font_registry.h"
+#include "host/frame_state.h"
+
+#include "include/core/SkBitmap.h"
+#include "include/core/SkCanvas.h"
+#include "include/core/SkImageInfo.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <process.h>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+// 화면 밖 그리기 test다. 환경 변수 WSC_SNAPSHOT_DIR이 가리키는 폴더에 화면마다 PNG를 쓴다(값이 없으면 바로 끝난다).
+// 배율 1.0·1.5·2.0, 창 1280×800·960×600, 다크·라이트로 시작 화면·메인·산출물 안쪽·대화상자·우클릭 메뉴를 그린다.
+// 사람이 눈으로 잘림·겹침을 보는 장치다. 픽셀을 단언하지 않는다(글꼴·OS 대체 글꼴에 매이기 때문이다).
+namespace wsc {
+    namespace {
+        [[nodiscard]] std::filesystem::path snapshot_folder()
+        {
+            wchar_t* raw { nullptr };
+            std::size_t length { 0 };
+            if (_wdupenv_s(&raw, &length, L"WSC_SNAPSHOT_DIR") != 0 || raw == nullptr)
+                return {};
+            std::filesystem::path folder { raw };
+            std::free(raw);
+            return folder;
+        }
+
+        class snapshot_scratch
+        {
+        public:
+            explicit snapshot_scratch(const std::wstring_view name)
+            {
+                path_ = std::filesystem::temp_directory_path() / (std::wstring { name } + L"-" + std::to_wstring(_getpid()));
+                std::error_code error {};
+                std::filesystem::remove_all(path_, error);
+                std::filesystem::create_directories(path_, error);
+            }
+
+            snapshot_scratch(const snapshot_scratch&) = delete;
+            snapshot_scratch& operator=(const snapshot_scratch&) = delete;
+
+            ~snapshot_scratch()
+            {
+                std::error_code error {};
+                std::filesystem::remove_all(path_, error);
+            }
+
+            [[nodiscard]] const std::filesystem::path& path() const noexcept
+            {
+                return path_;
+            }
+
+        private:
+            std::filesystem::path path_ {};
+        };
+
+        void put_file(const std::filesystem::path& path, const std::string_view text)
+        {
+            std::error_code error {};
+            std::filesystem::create_directories(path.parent_path(), error);
+            std::ofstream stream { path, std::ios::binary };
+            stream << text;
+        }
+
+        [[nodiscard]] std::string slashed(const std::filesystem::path& path)
+        {
+            std::string text { reinterpret_cast<const char*>(to_utf8(path.native()).c_str()) };
+            for (char& unit : text)
+            {
+                if (unit == '\\')
+                    unit = '/';
+            }
+            return text;
+        }
+
+        // CMake 작업 영역 하나다. 빌드 트리(확실)와 그 안의 여러 단계, .vs(후보), 손으로 쓴 파일이 든 out\gen(의심), .git(보호)이 있다.
+        void make_workspace(const std::filesystem::path& root, const int weight)
+        {
+            put_file(root / L"CMakeLists.txt", "project(app)");
+            put_file(root / L".git" / L"HEAD", "ref: refs/heads/main");
+            put_file(root / L".git" / L"objects" / L"pack" / L"p.pack", std::string(static_cast<std::size_t>(5000 * weight), 'g'));
+            put_file(root / L"src" / L"main.cpp", std::string(3000, 's'));
+            put_file(root / L"src" / L"detail" / L"util.cpp", std::string(2000, 's'));
+            const std::filesystem::path build { root / L"build" / L"vs2026" };
+            std::string cache {};
+            cache += "# This is the CMakeCache file.\r\n";
+            cache += "CMAKE_CACHEFILE_DIR:INTERNAL=" + slashed(build) + "\r\n";
+            cache += "CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026\r\n";
+            cache += "CMAKE_HOME_DIRECTORY:INTERNAL=" + slashed(root) + "\r\n";
+            put_file(build / L"CMakeCache.txt", cache);
+            put_file(build / L"CMakeFiles" / L"cmake.check_cache", "x");
+            put_file(build / L"CMakeFiles" / L"app.dir" / L"main.obj", std::string(static_cast<std::size_t>(9000 * weight), 'o'));
+            put_file(build / L"Debug" / L"app.exe", std::string(static_cast<std::size_t>(16000 * weight), 'e'));
+            put_file(build / L"Debug" / L"app.pdb", std::string(static_cast<std::size_t>(24000 * weight), 'p'));
+            put_file(build / L"luil" / L"luil.dir" / L"Debug" / L"ui.obj", std::string(static_cast<std::size_t>(20000 * weight), 'l'));
+            put_file(build / L"luil" / L"luil.dir" / L"Debug" / L"text.obj", std::string(static_cast<std::size_t>(12000 * weight), 'l'));
+            put_file(build / L"_deps" / L"skia-build" / L"skia.lib", std::string(static_cast<std::size_t>(14000 * weight), 'k'));
+            put_file(root / L".vs" / L"app" / L"Browse.VC.db", std::string(static_cast<std::size_t>(11000 * weight), 'v'));
+            put_file(root / L"out" / L"gen" / L"app.bin", std::string(static_cast<std::size_t>(7000 * weight), 'a'));
+            put_file(root / L"out" / L"gen" / L"notes.md", "# 손으로 쓴 메모");
+            put_file(root / L"tools" / L"__pycache__" / L"x.pyc", std::string(4000, 'y'));
+        }
+
+        [[nodiscard]] bool settle(cleaner_driver& driver, const std::function<bool(const app_state&)>& done)
+        {
+            for (int round { 0 }; round < 1000; ++round)
+            {
+                driver.handle(luil::app_message { relay_drain_intent {} });
+                driver.tick(std::chrono::steady_clock::now());
+                if (done(driver.state()))
+                    return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds { 10 });
+            }
+            return false;
+        }
+
+        [[nodiscard]] bool open_and_wait(cleaner_driver& driver, const std::filesystem::path& root, const open_mode mode)
+        {
+            driver.handle(luil::app_message { open_workspace_intent { to_utf8(root.native()), mode } });
+            return settle(driver, [mode](const app_state& state)
+                {
+                    return state.stage == app_stage::main && state.classes != nullptr && state.row_items != nullptr
+                        && (mode == open_mode::workspace || state.overview != nullptr);
+                }
+            );
+        }
+
+        void run(cleaner_driver& driver, const std::u8string_view id)
+        {
+            driver.handle(luil::app_message { run_command_intent { std::u8string { id } } });
+        }
+
+        // 떠 있는 대화상자·메뉴를 Esc로 닫는다(사용자가 하는 길). 바꾼 것이 있어 묻는 상자는 버리기로 닫는다.
+        void close_all(cleaner_driver& driver)
+        {
+            driver.handle(luil::app_message { close_node_menu_intent {} });
+            for (int round { 0 }; round < 3 && driver.state().modal != modal_kind::none; ++round)
+            {
+                if (driver.state().rules.has_value() && driver.state().rules->confirm_close)
+                    driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+                if (driver.state().quick.has_value() && driver.state().quick->confirm_close)
+                    driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::discard } });
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                cleaner_policy policy {};
+                luil::interaction_controller controller { &policy };
+                controller.set_tree(frame->tree);
+                luil::key_pressed_event event {};
+                event.key = luil::key_code::escape;
+                for (const luil::input_action& action : controller.process(event))
+                {
+                    if (const luil::app_message* const message { std::get_if<luil::app_message>(&action) }; message != nullptr)
+                        driver.handle(*message);
+                }
+            }
+        }
+
+        // 창이 하는 것처럼 글자마다 대체 글꼴(한글 → 맑은 고딕)을 찾는다. 등록하지 않으면 한글이 빈 네모로 그려진다.
+        struct registry_fallback final : luil::font_fallback
+        {
+            [[nodiscard]] sk_sp<SkTypeface> for_codepoint(const char32_t codepoint) const override
+            {
+                return luil::fallback_typeface(codepoint);
+            }
+
+            [[nodiscard]] sk_sp<SkTypeface> for_styled_codepoint(const char32_t codepoint, const luil::font_style style) const override
+            {
+                return luil::fallback_typeface(codepoint, style);
+            }
+        };
+
+        // 이 test 동안만 대체 글꼴을 등록한다. 다른 test는 지금처럼 대체 없이 잰다.
+        class fallback_scope
+        {
+        public:
+            fallback_scope()
+            {
+                luil::set_font_fallback(&fallback_);
+            }
+
+            fallback_scope(const fallback_scope&) = delete;
+            fallback_scope& operator=(const fallback_scope&) = delete;
+
+            ~fallback_scope()
+            {
+                luil::set_font_fallback(nullptr);
+            }
+
+        private:
+            registry_fallback fallback_ {};
+        };
+
+        struct snapshot_fonts
+        {
+            sk_sp<SkTypeface> ui {};
+            sk_sp<SkTypeface> code {};
+            sk_sp<SkTypeface> codicon {};
+        };
+
+        // 앱 main과 같은 글꼴 차례다(Segoe UI, 한글은 맑은 고딕 대체). 배치(재기)도 같은 전역 글꼴을 보므로 test 안에서만 정한다.
+        [[nodiscard]] const snapshot_fonts& load_fonts()
+        {
+            static const snapshot_fonts fonts { []
+                {
+                    luil::set_ui_typeface_families({ u8"Segoe UI", u8"Malgun Gothic" });
+                    luil::set_configured_fonts({}, u8"Consolas");
+                    snapshot_fonts loaded {};
+                    loaded.ui = luil::configured_ui_typeface();
+                    loaded.code = luil::configured_code_typeface();
+                    loaded.codicon = luil::load_typeface_file(std::filesystem::path { WSC_CODICON_FONT });
+                    return loaded;
+                }()
+            };
+            return fonts;
+        }
+
+        struct snapshot_case
+        {
+            float width { 1280.0f };
+            float height { 800.0f };
+            float scale { 1.0f };
+            luil::color_theme theme { luil::color_theme::dark };
+        };
+
+        [[nodiscard]] std::string case_name(const snapshot_case& value)
+        {
+            char text[64] {};
+            std::snprintf(text, sizeof(text), "%s-%dx%d-s%02d"
+                , value.theme == luil::color_theme::light ? "light" : "dark"
+                , static_cast<int>(value.width), static_cast<int>(value.height)
+                , static_cast<int>(value.scale * 10.0f + 0.5f)
+            );
+            return text;
+        }
+
+        // 지금 frame을 창과 같은 차례로 그려 PNG로 쓴다. 팝업은 앵커 표면의 자리에 겹친다(물리 픽셀).
+        [[nodiscard]] bool write_snapshot(cleaner_driver& driver, const snapshot_case& value, const std::filesystem::path& path)
+        {
+            const snapshot_fonts& fonts { load_fonts() };
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            if (frame == nullptr || frame->tree == nullptr)
+                return false;
+            const int width { static_cast<int>(value.width * value.scale + 0.5f) };
+            const int height { static_cast<int>(value.height * value.scale + 0.5f) };
+            std::map<std::u8string, std::pair<float, float>, std::less<>> origins { { std::u8string {}, { 0.0f, 0.0f } } };
+            std::vector<luil::overlay_layer> overlays {};
+            for (const luil::ui_popup& popup : frame->popups)
+            {
+                const auto anchor { origins.find(popup.anchor) };
+                const std::pair<float, float> base { anchor == origins.end() ? std::pair { 0.0f, 0.0f } : anchor->second };
+                const float x { base.first + popup.x * value.scale };
+                const float y { base.second + popup.y * value.scale };
+                origins[popup.id] = { x, y };
+                luil::overlay_layer layer {};
+                layer.tree = popup.tree.get();
+                layer.bounds = { static_cast<int>(x + 0.5f), static_cast<int>(y + 0.5f), static_cast<int>(popup.width * value.scale + 0.5f), static_cast<int>(popup.height * value.scale + 0.5f) };
+                layer.border = popup.border;
+                overlays.push_back(layer);
+            }
+            luil::frame_state state {};
+            state.width = width;
+            state.height = height;
+            state.dpi_scale = value.scale;
+            state.theme = value.theme;
+            state.style = frame->style.get();
+            state.tree = frame->tree.get();
+            state.code_typeface = fonts.code.get();
+            state.overlays = overlays;
+
+            SkBitmap bitmap {};
+            bitmap.allocN32Pixels(width, height);
+            SkCanvas canvas { bitmap };
+            luil::draw_frame(canvas, fonts.codicon.get(), fonts.ui.get(), state);
+
+            const SkImageInfo info { SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType) };
+            std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+            if (bitmap.readPixels(info, pixels.data(), static_cast<std::size_t>(width) * 4u, 0, 0) == false)
+                return false;
+            std::u8string error {};
+            const std::vector<std::uint8_t> png { luil::encode_png(luil::make_rgba_image(width, height, pixels), error) };
+            if (png.empty())
+                return false;
+            std::error_code made {};
+            std::filesystem::create_directories(path.parent_path(), made);
+            std::ofstream stream { path, std::ios::binary };
+            stream.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+            return stream.good();
+        }
+    }
+
+    WSC_TEST("snapshot: draw every screen to PNG at scale 1.0, 1.5, 2.0 (WSC_SNAPSHOT_DIR)")
+    {
+        const std::filesystem::path folder { snapshot_folder() };
+        if (folder.empty())
+            return;
+        static_cast<void>(load_fonts());
+        const fallback_scope fallback {};
+        const snapshot_scratch scratch { L"wsc-snapshot" };
+        const std::filesystem::path root { scratch.path() / L"many" };
+        make_workspace(root / L"ws-alpha", 3);
+        make_workspace(root / L"ws-beta", 1);
+        put_file(root / L"outside" / L"build" / L"cache.bin", std::string(6000, 'z'));
+
+        std::size_t written { 0 };
+        for (const luil::color_theme theme : { luil::color_theme::dark, luil::color_theme::light })
+        {
+            cleaner_options options {};
+            options.settings_path = (scratch.path() / (theme == luil::color_theme::light ? L"settings-light.json" : L"settings-dark.json")).native();
+            options.theme = theme == luil::color_theme::light ? theme_choice::light : theme_choice::dark;
+            options.fixed_drive = [](const std::wstring&) { return true; };
+            options.drive_reader = [](const std::wstring&) { return std::optional<drive_space> { drive_space { .label = L"C:", .total_bytes = 500ULL << 30, .free_bytes = 120ULL << 30 } }; };
+
+            for (const snapshot_case base : { snapshot_case { 1280.0f, 800.0f }, snapshot_case { 960.0f, 600.0f } })
+            {
+                for (const float scale : { 1.0f, 1.5f, 2.0f })
+                {
+                    snapshot_case value { base };
+                    value.scale = scale;
+                    value.theme = theme;
+                    const std::string name { case_name(value) };
+                    const auto shoot = [&](cleaner_driver& driver, const std::string_view scene)
+                    {
+                        const bool ok { write_snapshot(driver, value, folder / (std::string { scene } + "-" + name + ".png")) };
+                        WSC_CHECK(ok);
+                        if (ok)
+                            ++written;
+                    };
+
+                    const auto window = [&value](cleaner_driver& driver)
+                    {
+                        driver.handle(luil::app_message { metrics_intent { value.width * value.scale, value.height * value.scale, value.scale } });
+                    };
+
+                    // 작업 영역 하나: 메인, 산출물 안쪽, 검토 후보 카드, 우클릭 메뉴, 대화상자들, 닫은 뒤의 시작 화면.
+                    {
+                        cleaner_driver single { options };
+                        window(single);
+                        WSC_CHECK(open_and_wait(single, root / L"ws-alpha", open_mode::workspace));
+                        single.handle(luil::app_message { select_node_intent { u8"build\\vs2026" } });
+                        shoot(single, "02-main-single");
+                        run(single, command_ids::zoom);
+                        single.handle(luil::app_message { select_node_intent { u8"build\\vs2026\\luil" } });
+                        shoot(single, "03-inner");
+                        run(single, command_ids::home);
+                        single.handle(luil::app_message { select_node_intent { u8"out\\gen" } });
+                        shoot(single, "04-review-card");
+                        single.handle(luil::app_message { open_node_menu_intent { u8".vs", 640.0f, 260.0f, u8".vs" } });
+                        shoot(single, "05-menu-table-row");
+                        close_all(single);
+                        single.handle(luil::app_message { open_node_menu_intent { u8"build\\vs2026\\Debug", 220.0f, 260.0f } });
+                        shoot(single, "06-menu-map-tile");
+                        close_all(single);
+                        run(single, command_ids::shortcuts);
+                        shoot(single, "07-help-shortcuts");
+                        single.handle(luil::app_message { help_tab_intent { help_tab::judgment } });
+                        shoot(single, "08-help-judgment");
+                        single.handle(luil::app_message { help_tab_intent { help_tab::about } });
+                        shoot(single, "09-help-about");
+                        close_all(single);
+                        run(single, command_ids::settings);
+                        shoot(single, "10-settings");
+                        close_all(single);
+                        run(single, command_ids::manage_rules);
+                        shoot(single, "11-rules");
+                        single.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+                        single.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = to_utf8((root / L"ws-alpha" / L"tools" / L"very-long-generated-output-folder-name").native()) } } });
+                        static_cast<void>(settle(single, [](const app_state& state) { return state.rules.has_value() && state.rules->preview != nullptr && state.rules->preview_revision == state.rules->draft_revision; }));
+                        shoot(single, "11b-rules-pasted-path");
+                        close_all(single);
+                        single.handle(luil::app_message { select_node_intent { u8"out\\gen" } });
+                        run(single, command_ids::mark_artifact);
+                        static_cast<void>(settle(single, [](const app_state& state) { return state.quick.has_value() && state.quick->counts_ready; }));
+                        shoot(single, "12-quick-artifact");
+                        close_all(single);
+                        run(single, command_ids::mark_exclusion);
+                        shoot(single, "12b-quick-exclusion");
+                        close_all(single);
+                        run(single, command_ids::recycle);
+                        shoot(single, "13-confirm-delete");
+                        close_all(single);
+                        run(single, command_ids::close_workspace);
+                        shoot(single, "01-welcome");
+                        single.stop_workers();
+                    }
+
+                    // 여러 작업 영역: 메인, 사이드바의 작업 영역·밖 폴더 우클릭 메뉴(크기 지도의 같은 칸이 여는 메뉴다).
+                    {
+                        cleaner_driver many { options };
+                        window(many);
+                        WSC_CHECK(open_and_wait(many, root, open_mode::folder_of_workspaces));
+                        many.handle(luil::app_message { select_node_intent { u8"ws-alpha\\build\\vs2026" } });
+                        shoot(many, "20-main-many");
+                        many.handle(luil::app_message { open_node_menu_intent { u8"ws-beta", 300.0f, 300.0f } });
+                        shoot(many, "21-menu-workspace");
+                        close_all(many);
+                        many.handle(luil::app_message { open_node_menu_intent { u8"outside", 300.0f, 300.0f } });
+                        shoot(many, "22-menu-outside");
+                        close_all(many);
+                        many.stop_workers();
+                    }
+                }
+            }
+        }
+        std::printf("    snapshots written: %zu\n", written);
+    }
+}

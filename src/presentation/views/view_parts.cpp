@@ -294,6 +294,133 @@ namespace wsc {
         return std::make_unique<access_frame>(luil::ui_element_id { kind_layout, std::move(owner) }, role, std::move(name), std::move(content));
     }
 
+    access_leaf::access_leaf(luil::ui_element_id id, const luil::access_role role, std::u8string name, std::unique_ptr<luil::ui_element> content)
+        : ui_element(std::move(id))
+        , role_ { role }
+        , name_ { std::move(name) }
+        , content_ { std::move(content) }
+    {
+        set_hit_opaque(false);
+    }
+
+    void access_leaf::arrange(const luil::arrange_context& context)
+    {
+        set_bounds(context.slot);
+        if (content_ != nullptr)
+            content_->arrange(context);
+    }
+
+    void access_leaf::draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const
+    {
+        if (content_ != nullptr)
+            content_->draw(context, interaction);
+    }
+
+    std::optional<luil::size_f> access_leaf::preferred_size(const luil::measure_context& context, const float available_width) const
+    {
+        return content_ == nullptr ? std::nullopt : content_->preferred_size(context, available_width);
+    }
+
+    luil::access_info access_leaf::accessibility() const
+    {
+        return { .role = role_, .name = name_ };
+    }
+
+    title_row::title_row(std::u8string owner, const float gap, const float name_minimum)
+        : ui_element({ kind_layout, std::move(owner) })
+        , gap_ { gap }
+        , name_minimum_ { name_minimum }
+    {
+        set_hit_opaque(false);
+    }
+
+    void title_row::set_name(std::unique_ptr<luil::ui_element> name)
+    {
+        name_ = name.get();
+        add_child(std::move(name));
+    }
+
+    void title_row::add_badge(std::unique_ptr<luil::ui_element> badge)
+    {
+        badges_.push_back(badge.get());
+        add_child(std::move(badge));
+    }
+
+    void title_row::set_trailing(std::unique_ptr<luil::ui_element> trailing, const float gap)
+    {
+        trailing_ = trailing.get();
+        trailing_gap_ = gap;
+        add_child(std::move(trailing));
+    }
+
+    void title_row::arrange(const luil::arrange_context& context)
+    {
+        set_bounds(context.slot);
+        const luil::rect_f box { context.slot };
+        const float scale { context.scale > 0.0f ? context.scale : 1.0f };
+        const luil::measure_context measure { context.measure() };
+        const auto wanted_width = [&](const luil::ui_element& child)
+        {
+            const std::optional<luil::size_f> size { child.preferred_size(measure, box.width / scale) };
+            return size.has_value() ? size->width * scale : 0.0f;
+        };
+        // 세로는 줄 높이를 다 받는다. 배지·글·체크 상자는 제 높이 안에서 가운데에 그린다(stack의 가운데 맞춤과 같다).
+        const auto place = [&](luil::ui_element& child, const float x, const float width)
+        {
+            const std::optional<luil::size_f> size { child.preferred_size(measure, width / scale) };
+            const float height { size.has_value() ? std::min(box.height, size->height * scale) : box.height };
+            child.arrange(context.for_child({ x, box.y + (box.height - height) / 2.0f, std::max(0.0f, width), height }));
+        };
+
+        float right { box.x + box.width };
+        if (trailing_ != nullptr)
+        {
+            const float width { std::min(wanted_width(*trailing_), box.width) };
+            place(*trailing_, right - width, width);
+            right -= width + trailing_gap_ * scale;
+        }
+        const float room { std::max(0.0f, right - box.x) };
+        const float gap { gap_ * scale };
+        const float name_wanted { name_ != nullptr ? wanted_width(*name_) : 0.0f };
+        const float name_floor { std::min(name_wanted, name_minimum_ * scale) };
+        std::vector<float> badge_widths {};
+        for (const luil::ui_element* badge : badges_)
+            badge_widths.push_back(wanted_width(*badge));
+        // 이름을 바닥까지 줄여도 들어가는 배지만 남긴다(앞에서부터).
+        std::size_t shown { 0 };
+        float badges_total { 0.0f };
+        while (shown < badges_.size() && name_floor + badges_total + gap + badge_widths[shown] <= room)
+        {
+            badges_total += gap + badge_widths[shown];
+            ++shown;
+        }
+        const float name_width { std::max(0.0f, std::min(name_wanted, room - badges_total)) };
+        float x { box.x };
+        if (name_ != nullptr)
+        {
+            place(*name_, x, name_width);
+            x += name_width;
+        }
+        for (std::size_t index { 0 }; index < badges_.size(); ++index)
+        {
+            const bool visible { index < shown };
+            badges_[index]->set_visible(visible);
+            if (visible == false)
+            {
+                place(*badges_[index], x, 0.0f);
+                continue;
+            }
+            x += gap;
+            place(*badges_[index], x, badge_widths[index]);
+            x += badge_widths[index];
+        }
+    }
+
+    void title_row::draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const
+    {
+        draw_children(context, interaction);
+    }
+
     std::unique_ptr<luil::ui_element> make_text_button(
         std::u8string owner
         , std::u8string text
@@ -882,7 +1009,7 @@ namespace wsc {
     {
         luil::draw_text_block(context, text_, bounds()
             , { .font = { .size = size_, .face = luil::text_layout_face::code }, .elide = elide_ }
-            , luil::solid_paint(color_(context.palette, context.theme))
+            , luil::solid_paint(pick(color_, context, context.palette.primary_foreground))
         );
     }
 

@@ -1302,6 +1302,58 @@ namespace wsc {
         WSC_CHECK(recent_date_text(0, std::chrono::system_clock::now()) == u8"—");
     }
 
+    WSC_TEST("fix: 제목 줄은 끝 요소를 늘 오른쪽 끝에 두고, 좁으면 이름을 줄인 뒤 배지를 뒤에서부터 숨긴다")
+    {
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            for (const float width : { 420.0f, 260.0f, 180.0f })
+            {
+                auto row { std::make_unique<title_row>(u8"t-row", 6.0f) };
+                row->set_name(make_label(u8"t-name", u8"very-long-generated-output-folder-name-that-does-not-fit", 13.0f));
+                row->add_badge(make_neutral_badge(u8"t-badge-1", u8"후보 B"));
+                row->add_badge(make_neutral_badge(u8"t-badge-2", u8"재빌드 R1"));
+                row->add_badge(make_neutral_badge(u8"t-badge-3", u8"CMake 빌드 트리"));
+                row->set_trailing(make_label(u8"t-end", u8"체크", 12.0f), 12.0f);
+                const luil::rect_f box { 0.0f, 0.0f, width * scale, 20.0f * scale };
+                const luil::ui_tree tree { luil::make_arranged_tree(std::move(row), box, scale) };
+                const luil::ui_element* const name { tree.find({ kind_label, u8"t-name" }) };
+                const luil::ui_element* const end { tree.find({ kind_label, u8"t-end" }) };
+                WSC_CHECK(name != nullptr && end != nullptr);
+                if (name == nullptr || end == nullptr)
+                    continue;
+                // 끝 요소는 오른쪽 끝에 붙고 제 폭을 다 받는다.
+                WSC_CHECK(std::abs(end->bounds().x + end->bounds().width - box.width) < 0.5f);
+                WSC_CHECK(end->bounds().width > 8.0f * scale);
+                // 보이는 것은 모두 끝 요소 앞(빈 자리 12)에서 멈추고 서로 겹치지 않는다.
+                float right { name->bounds().x + name->bounds().width };
+                WSC_CHECK(name->bounds().width >= std::min(72.0f * scale, box.width) - 0.5f || width < 120.0f);
+                int hidden { 0 };
+                for (const std::u8string_view owner : { u8"t-badge-1", u8"t-badge-2", u8"t-badge-3" })
+                {
+                    const luil::ui_element* const badge { tree.find({ kind_mark, std::u8string { owner } }) };
+                    WSC_CHECK(badge != nullptr);
+                    if (badge == nullptr)
+                        continue;
+                    if (badge->visible() == false)
+                    {
+                        ++hidden;
+                        continue;
+                    }
+                    // 앞 배지가 숨었는데 뒤 배지가 보이면 안 된다(뒤에서부터 숨긴다).
+                    WSC_CHECK(hidden == 0);
+                    WSC_CHECK(badge->bounds().x >= right - 0.5f);
+                    right = badge->bounds().x + badge->bounds().width;
+                }
+                WSC_CHECK(right <= end->bounds().x - 12.0f * scale + 0.5f);
+                // 넓으면 배지를 다 보이고, 아주 좁으면 적어도 하나는 숨긴다.
+                if (width >= 420.0f)
+                    WSC_CHECK(hidden == 0);
+                if (width <= 180.0f)
+                    WSC_CHECK(hidden > 0);
+            }
+        }
+    }
+
     WSC_TEST("presentation: the root of a folder of workspaces says how many it found")
     {
         tree_builder tree { L"C:\\ws\\many" };

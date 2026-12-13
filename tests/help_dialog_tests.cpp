@@ -8,7 +8,9 @@
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
 #include "presentation/views/help_dialog.h"
+#include "presentation/views/view_parts.h"
 
+#include "luil/ui/accessibility.h"
 #include "luil/ui/commands.h"
 #include "luil/ui/dialog_elements.h"
 #include "luil/ui/scroll_area_element.h"
@@ -750,6 +752,90 @@ namespace wsc {
         driver.handle(luil::app_message { text_composition_intent { tail } });
         WSC_CHECK(click(driver, { kind_button, u8"help-keys-palette" }));
         WSC_CHECK(driver.state().palette_open && driver.state().palette_query.text == u8"체zzqㅋ");
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 우선순위 줄과 판 줄은 조각 글 없이 한 문장으로 읽히고, 이름은 규칙 창 우선순위 줄과 같다")
+    {
+        const help_scratch folder { L"wsc-fix-help-leaf" };
+        cleaner_driver driver { options_in(folder) };
+        set_window(driver, 1280.0f, 800.0f);
+        // 그 id의 발행 항목과, 그 아래로 매달린 항목 수다.
+        const auto published = [&](const luil::ui_element_id& id, std::size_t& children) -> std::optional<luil::access_info>
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::access_snapshot snapshot { luil::make_access_snapshot(*frame->tree) };
+            std::optional<luil::access_info> found {};
+            children = 0;
+            for (const luil::access_snapshot_entry& entry : snapshot.entries)
+            {
+                if (entry.id == id)
+                    found = entry.info;
+                if (entry.parent == id)
+                    ++children;
+                // 조각 하나하나(알약·화살표·"다만")는 따로 읽히지 않는다.
+                WSC_CHECK(entry.id.owner.starts_with(u8"help-judgment-priority-0") == false);
+                WSC_CHECK(entry.id.owner != u8"help-judgment-priority-but" && entry.id.owner != u8"help-about-version-prefix");
+            }
+            return found;
+        };
+
+        run(driver, command_ids::judgment);
+        std::size_t children { 0 };
+        const std::optional<luil::access_info> order { published({ kind_layout, u8"help-judgment-priority-order" }, children) };
+        WSC_CHECK(order.has_value() && order->role == luil::access_role::static_text && order->name == priority_name);
+        WSC_CHECK(children == 0);
+        // 보이는 조각은 그대로 그린다(자리를 받는다).
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const leaf { frame->tree->find({ kind_layout, u8"help-judgment-priority-order" }) };
+            WSC_CHECK(leaf != nullptr && leaf->bounds().width > 100.0f && leaf->bounds().height > 30.0f);
+        }
+
+        driver.handle(luil::app_message { help_tab_intent { help_tab::about } });
+        const std::optional<luil::access_info> version { published({ kind_layout, u8"help-about-version" }, children) };
+        WSC_CHECK(version.has_value() && version->name.starts_with(u8"판 ") && version->name.ends_with(u8", luil, Skia"));
+        WSC_CHECK(children == 0);
+        driver.handle(luil::app_message { close_help_intent {} });
+
+        // 규칙·예외 관리의 우선순위 줄도 같은 이름 하나로 읽힌다. ⓘ는 까닭(툴팁 글)을 읽는다.
+        run(driver, command_ids::manage_rules);
+        WSC_CHECK(driver.state().modal == modal_kind::rules);
+        const std::optional<luil::access_info> strip { published({ kind_layout, u8"rules-priority-order" }, children) };
+        WSC_CHECK(strip.has_value() && order.has_value() && strip->name == order->name);
+        WSC_CHECK(children == 0);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const info { frame->tree->find({ kind_mark, u8"rules-priority-info" }) };
+            WSC_CHECK(info != nullptr && info->accessibility().name == priority_tip);
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 설정 파일 없이 돌면 로그 폴더 링크는 꺼지고, 명령은 그 까닭을 말한다")
+    {
+        const help_scratch folder { L"wsc-fix-help-nologs" };
+        {
+            cleaner_driver driver { options_in(folder) };
+            set_window(driver, 1280.0f, 800.0f);
+            run(driver, command_ids::judgment);
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const link { frame->tree->find({ kind_button, u8"help-open-logs" }) };
+            WSC_CHECK(link != nullptr && luil::access_info_of(*link).enabled);
+            driver.stop_workers();
+        }
+        cleaner_driver driver { cleaner_options {} };
+        set_window(driver, 1280.0f, 800.0f);
+        run(driver, command_ids::judgment);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const link { frame->tree->find({ kind_button, u8"help-open-logs" }) };
+            WSC_CHECK(link != nullptr && luil::access_info_of(*link).enabled == false);
+        }
+        driver.handle(luil::app_message { close_help_intent {} });
+        // 명령 찾기·메뉴로 부르면 "아직 기록이 없다"가 아니라 남기지 못하는 까닭을 말한다.
+        run(driver, command_ids::open_logs);
+        WSC_CHECK(driver.state().toasts.empty() == false && driver.state().toasts.back().text == u8"설정 파일 위치를 몰라 로그를 남기지 못합니다");
         driver.stop_workers();
     }
 }

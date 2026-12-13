@@ -15,6 +15,7 @@ wsc_add_source_filter(wsc_test_files "tests"
     scanner_tests.cpp
     settings_dialog_tests.cpp
     settings_store_tests.cpp
+    snapshot_tests.cpp
     states_tests.cpp
     table_selection_tests.cpp
     test_main.cpp
@@ -26,6 +27,9 @@ wsc_add_source_filter(wsc_test_files "tests"
 
 add_executable(wsc_tests ${wsc_test_files})
 target_include_directories(wsc_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+# 화면 밖 그리기 test(snapshot_tests.cpp)가 luil의 비공개 draw_frame·글꼴 등록을 읽는다. 아이콘 글꼴은 rc 자원 대신 파일로 싣는다.
+target_include_directories(wsc_tests PRIVATE "${LUIL_SOURCE_DIRECTORY}")
+target_compile_definitions(wsc_tests PRIVATE WSC_CODICON_FONT="${LUIL_ASSET_DIRECTORY}/codicon.ttf")
 # 잠긴 폴더 fixture가 SetFileSecurityW를 쓴다.
 target_link_libraries(wsc_tests PRIVATE wsc_lib advapi32)
 add_test(NAME wsc_tests COMMAND wsc_tests)

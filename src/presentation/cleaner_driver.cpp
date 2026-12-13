@@ -3035,6 +3035,12 @@ namespace wsc {
 
     void cleaner_driver::open_log_folder()
     {
+        // 설정 파일 없이 돌면 로그를 남기지 않는다. "아직 기록이 없다"는 틀린 까닭이라 화면 단추의 툴팁과 같은 글을 쓴다.
+        if (options_.settings_path.empty())
+        {
+            push_toast(u8"설정 파일 위치를 몰라 로그를 남기지 못합니다", luil::ui_severity::info);
+            return;
+        }
         const std::wstring directory { delete_log_directory(options_.settings_path) };
         // 없는 폴더를 만들어 열지 않는다. 빈 폴더를 여는 것보다 아직 기록이 없다고 말하는 쪽이 맞다.
         if (folder_exists(directory) == false)

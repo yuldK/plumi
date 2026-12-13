@@ -547,6 +547,9 @@ namespace wsc {
         // 0이 아닌 몫이 반올림으로 0%가 되면 "없다"로 읽힌다. 있다는 것을 남긴다("전체의 1% 미만", "산출물 1% 미만").
         if (part > 0 && value <= 0)
             return u8"1% 미만";
+        // 위쪽도 같다. 하나라도 남았는데 반올림으로 100%가 되면 "전부"로 읽힌다(체크 비율 100%인데 남은 후보가 있음). 99%에서 멈춘다.
+        if (part < whole && value >= 100)
+            return u8"99%";
         return format_count(static_cast<std::uint64_t>(std::max(0LL, value))) + u8"%";
     }
 }

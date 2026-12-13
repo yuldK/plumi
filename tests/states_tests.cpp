@@ -347,6 +347,10 @@ namespace wsc {
         WSC_CHECK(percent_text(5, 1000) == u8"1%");
         WSC_CHECK(percent_text(500, 1000) == u8"50%");
         WSC_CHECK(percent_text(1000, 1000) == u8"100%");
+        // 위쪽도 같다. 남은 것이 있으면 100%로 올리지 않는다.
+        WSC_CHECK(percent_text(996, 1000) == u8"99%");
+        WSC_CHECK(percent_text(999'999'999'999ull, 1'000'000'000'000ull) == u8"99%");
+        WSC_CHECK(percent_text(994, 1000) == u8"99%");
         WSC_CHECK(percent_text(7, 0) == u8"0%");
         // 아주 큰 몫도 넘치지 않는다.
         WSC_CHECK(has_text(percent_text(~0ull, 1), u8"%"));

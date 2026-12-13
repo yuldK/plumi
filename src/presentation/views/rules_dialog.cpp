@@ -724,12 +724,15 @@ namespace wsc {
             const int me { tab == rules_tab::conditions ? 3 : (tab == rules_tab::exclusions ? 0 : 2) };
             auto row { make_row(u8"rules-priority", 4.0f) };
             row->add_flexible_gap();
-            // 좁은 창에서는 머리 "우선순위"를 뺀다. 뜻은 끝의 ⓘ(접근 이름·툴팁)가 그대로 말한다.
+            auto pieces { make_row(u8"rules-priority-pieces", 4.0f) };
+            // 좁은 창에서는 머리 "우선순위"를 뺀다. 뜻은 조각 줄의 접근 이름과 끝 ⓘ의 툴팁이 그대로 말한다.
             if (narrow == false)
-                row->add_fit(make_label(u8"rules-priority-label", u8"우선순위", 11.0f, luil::label_color_role::dim));
+                pieces->add_fit(make_label(u8"rules-priority-label", u8"우선순위", 11.0f, luil::label_color_role::dim));
             // 조각은 도움말 판정 방식 탭과 같은 도우미다(view_parts). 지금 탭이 맡는 조각만 옅은 accent로 칠한다.
-            add_priority_pieces(*row, u8"rules-priority", priority_parts, me);
-            auto info { std::make_unique<glyph_mark>(u8"rules-priority-info", luil::codicons::icon_info, 14.0f, secondary_color(), std::u8string { priority_name }) };
+            add_priority_pieces(*pieces, u8"rules-priority", priority_parts, me);
+            // 조각 줄은 한 문장으로 읽힌다(도움말 판정 방식 탭의 우선순위 줄과 같은 이름). ⓘ는 그 까닭(툴팁 글)을 읽는다.
+            row->add_fit(std::make_unique<access_leaf>(luil::ui_element_id { kind_layout, u8"rules-priority-order" }, luil::access_role::static_text, std::u8string { priority_name }, std::move(pieces)));
+            auto info { std::make_unique<glyph_mark>(u8"rules-priority-info", luil::codicons::icon_info, 14.0f, secondary_color(), std::u8string { priority_tip }) };
             info->set_tooltip(std::u8string { priority_tip });
             info->set_hit_opaque(true);
             row->add(std::move(info), { .length = 18.0f, .cross_length = 18.0f });
@@ -832,7 +835,8 @@ namespace wsc {
                         .key = item.id
                         , .title = title
                         , .id = item.id
-                        , .detail = std::u8string { user_match_kind_name(item.kind) } + u8" · " + item.pattern
+                        // 패턴이 비면(막 추가함) "폴더 이름 ·"로 끝나지 않게 구분점도 함께 뺀다.
+                        , .detail = std::u8string { user_match_kind_name(item.kind) } + (item.pattern.empty() ? std::u8string {} : u8" · " + item.pattern)
                         , .count = std::move(count)
                         , .warn = warn
                         , .enabled = item.enabled
@@ -1017,35 +1021,46 @@ namespace wsc {
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_form_header(std::u8string title, const bool mono, const std::u8string& id, const bool enabled, const rules_tab tab)
         {
-            auto row { make_row(u8"rules-form-header", 8.0f) };
+            // 제목(이름 또는 패턴)은 남은 폭까지만 쓰고 줄임표로 줄인다. 붙여 넣은 긴 절대 경로도 ID·"켜짐"·스위치를 밀어내지 않는다(title_row).
+            auto row { std::make_unique<title_row>(u8"rules-form-header", 8.0f, 120.0f) };
+            const bool same_as_id { title == id };
             if (mono)
             {
-                row->add_fit(std::make_unique<mono_text>(u8"rules-form-title", std::move(title), 13.0f
+                // 경로·패턴은 앞(작업 영역)과 끝(폴더 이름)이 다 뜻이 있어 가운데를 줄인다.
+                row->set_name(std::make_unique<mono_text>(u8"rules-form-title", std::move(title), 13.0f
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
+                    , luil::text_elide::middle
                 ));
             }
             else
             {
-                row->add_fit(make_label(u8"rules-form-title", std::move(title), 13.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+                auto label { make_label(u8"rules-form-title", title, 13.0f, luil::label_color_role::primary, luil::font_weight::semibold) };
+                label->set_tooltip(std::move(title));
+                row->set_name(std::move(label));
             }
-            auto badge {
-                std::make_unique<pill_badge>(u8"rules-form-id", id
-                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; }
-                    , secondary_color()
-                )
-            };
-            badge->set_tooltip(tab == rules_tab::conditions
-                ? u8"조건 ID — 만들 때 정해지고 바뀌지 않습니다. 표의 규칙 열과 판정 근거에 보입니다"
-                : u8"예외 ID — 보호 판정의 규칙 열에 보입니다"
-            );
-            row->add_fit(std::move(badge));
-            row->add_flexible_gap();
-            row->add_fit(make_label(u8"rules-form-enabled-label", u8"켜짐", 12.0f, luil::label_color_role::dim));
-            row->add(make_switch(u8"rules-item-enabled", tab == rules_tab::conditions ? u8"조건 켜짐" : u8"예외 켜짐", enabled
+            // 이름이 비어 제목이 곧 ID면 배지를 두지 않는다("US-4 · US-4"로 겹쳐 읽힌다).
+            if (same_as_id == false)
+            {
+                auto badge {
+                    std::make_unique<pill_badge>(u8"rules-form-id", id
+                        , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; }
+                        , secondary_color()
+                    )
+                };
+                badge->set_tooltip(tab == rules_tab::conditions
+                    ? u8"조건 ID — 만들 때 정해지고 바뀌지 않습니다. 표의 규칙 열과 판정 근거에 보입니다"
+                    : u8"예외 ID — 보호 판정의 규칙 열에 보입니다"
+                );
+                row->add_badge(std::move(badge));
+            }
+            auto toggle { make_row(u8"rules-form-enabled-row", 8.0f) };
+            toggle->add_fit(make_label(u8"rules-form-enabled-label", u8"켜짐", 12.0f, luil::label_color_role::dim));
+            toggle->add(make_switch(u8"rules-item-enabled", tab == rules_tab::conditions ? u8"조건 켜짐" : u8"예외 켜짐", enabled
                     , luil::make_message_action(rules_set_enabled_intent { tab, id, enabled == false })
                     , tab == rules_tab::conditions ? u8"끄면 이 조건은 판정하지 않습니다" : u8"끄면 이 예외는 보호하지 않습니다"
                 ), { .length = luil::check_switch_width, .cross_length = luil::check_switch_height }
             );
+            row->set_trailing(std::move(toggle), 16.0f);
             return row;
         }
 
