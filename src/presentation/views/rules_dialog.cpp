@@ -69,6 +69,9 @@ namespace wsc {
         constexpr float preview_group_height { 24.0f };
         constexpr float preview_size_width { 50.0f };
         constexpr float preview_tag_width { 60.0f };
+        // 미리 보기 줄에서 이름(경로)이 늘 차지하는 최소 폭이다. 좁은 열에서 상태 글보다 앞선다.
+        constexpr float preview_path_minimum { 64.0f };
+        constexpr float preview_tag_minimum { 36.0f };
         constexpr float form_padding_x { 20.0f };
         constexpr float form_padding_y { 14.0f };
         constexpr float form_gap { 8.0f };
@@ -300,14 +303,18 @@ namespace wsc {
                     luil::draw_centered_glyph(context.canvas, glyph(), { box.x, box.y, 16.0f * scale, box.height }, font, luil::solid_paint(glyph_color(context)));
                 }
                 // 상태 글 자리는 60이다. "수동 파일 의심"처럼 더 긴 글은 그만큼 왼쪽으로 늘리고 경로가 줄어든다.
-                const float tag_room { preview_tag_width * 1.8f * scale };
+                // 다만 이름이 사라지면(창 최소의 좁은 열) 어느 곳인지 알 수 없다. 이름 몫을 먼저 남기고 상태 글을 줄인다(툴팁·접근 이름은 전체다).
+                const float path_reserve { (22.0f + preview_path_minimum + 6.0f + preview_size_width + 6.0f) * scale };
+                const float tag_room { std::clamp(box.width - path_reserve, preview_tag_minimum * scale, preview_tag_width * 1.8f * scale) };
+                const bool tight { tag_room < preview_tag_width * scale };
                 const luil::rect_f tag_box {
                     luil::draw_text_block(context, row_.tag, { box.x + box.width - tag_room, box.y, tag_room, box.height }
                         , { .font = { .size = 11.0f }, .align = luil::text_align::end }
                         , luil::solid_paint(row_.mark == rules_preview_mark::suspect ? palette.warning_accent : palette.secondary_foreground)
                     )
                 };
-                const float tag_left { std::min(box.x + box.width - preview_tag_width * scale, tag_box.x - 6.0f * scale) };
+                // 넉넉하면 상태 글 칸(60)을 줄마다 같게 두어 크기 열이 한 줄로 선다. 좁으면 글이 차지한 만큼만 쓴다.
+                const float tag_left { tight ? tag_box.x - 6.0f * scale : std::min(box.x + box.width - preview_tag_width * scale, tag_box.x - 6.0f * scale) };
                 const float size_left { tag_left - preview_size_width * scale };
                 luil::draw_text_block(context, format_bytes(row_.bytes), { size_left, box.y, preview_size_width * scale, box.height }
                     , { .font = { .size = 12.0f }, .align = luil::text_align::end }
@@ -1408,7 +1415,8 @@ namespace wsc {
 
             auto header { make_row(u8"rules-preview-header", 6.0f) };
             header->add_fit(make_label(u8"rules-preview-title", u8"미리 보기", 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
-            if (state.workspace_name.empty() == false)
+            // 좁은 열에서는 작업 영역 배지를 빼고 "저장 전"을 남긴다 — 둘이 함께 서면 "저장 전"이 열 밖으로 밀린다. 작업 영역은 창 제목에 있다.
+            if (state.workspace_name.empty() == false && narrow == false)
             {
                 header->add_fit(std::make_unique<pill_badge>(u8"rules-preview-workspace", state.workspace_name
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.input_background; }
