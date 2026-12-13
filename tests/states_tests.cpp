@@ -383,6 +383,28 @@ namespace wsc {
             WSC_CHECK(stop != nullptr && stop->accessibility().name == command_label(state, command_ids::stop_scan));
             WSC_CHECK(stop != nullptr && stop->enabled());
         }
+        // 큰 배율: 도는 글리프 · 경과 글 · 스캔 중지 단추가 줄 안에 서고 서로 겹치지 않는다.
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            for (const float width : { 1280.0f, 960.0f })
+            {
+                menu_bar_row row { build_menu_bar_row(state, u8"3분 전 스캔") };
+                const luil::rect_f slot { 0.0f, 0.0f, width * scale, 28.0f * scale };
+                const auto tree { luil::make_arranged_tree(std::move(row.element), slot, scale) };
+                const luil::ui_element* const spinner { find_owner(*tree.root(), u8"menu-bar-scan-spinner") };
+                const luil::ui_element* const label { find_owner(*tree.root(), u8"menu-bar-scan-age") };
+                const luil::ui_element* const stop { find_owner(*tree.root(), u8"tool-rescan") };
+                WSC_CHECK(spinner != nullptr && label != nullptr && stop != nullptr);
+                if (spinner == nullptr || label == nullptr || stop == nullptr)
+                    continue;
+                const luil::measure_context measure {};
+                WSC_CHECK(label->bounds().width + 0.5f >= measure.text_width(u8"스캔하는 중… 12초", 11.0f) * scale);
+                WSC_CHECK(spinner->bounds().x + spinner->bounds().width <= label->bounds().x + 0.5f);
+                WSC_CHECK(intersects(label->bounds(), stop->bounds()) == false);
+                WSC_CHECK(label->bounds().y >= -0.5f && label->bounds().y + label->bounds().height <= slot.height + 0.5f);
+                WSC_CHECK(stop->bounds().x + stop->bounds().width <= slot.width + 0.5f);
+            }
+        }
         // 스캔이 끝나면 같은 자리가 "N분 전 스캔"과 다시 스캔이다.
         state.stage = app_stage::main;
         {
@@ -755,6 +777,26 @@ namespace wsc {
             WSC_CHECK(find_owner(*frame, u8"welcome-recent-pin:" + gone) != nullptr);
             WSC_CHECK(find_owner(*frame, u8"welcome-recent-forget:" + gone) != nullptr);
         }
+        // 큰 배율: 없어진 행의 고정 풀기·빼기 단추가 창 안에 서고 겹치지 않는다. 패널 단추도 꺼진 채다.
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            for (const auto [width, height] : { std::pair { 1280.0f, 800.0f }, std::pair { 960.0f, 600.0f } })
+            {
+                driver.handle(luil::app_message { metrics_intent { width * scale, height * scale, scale } });
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element* const pin { find_owner(*frame, u8"welcome-recent-pin:" + gone) };
+                const luil::ui_element* const forget { find_owner(*frame, u8"welcome-recent-forget:" + gone) };
+                WSC_CHECK(pin != nullptr && forget != nullptr);
+                if (pin == nullptr || forget == nullptr)
+                    continue;
+                WSC_CHECK(pin->bounds().width >= 20.0f * scale && forget->bounds().width >= 20.0f * scale);
+                WSC_CHECK(intersects(pin->bounds(), forget->bounds()) == false);
+                WSC_CHECK(forget->bounds().x + forget->bounds().width <= width * scale + 0.5f);
+                const luil::ui_element* const tool { find_owner(*frame, u8"tool-panel") };
+                WSC_CHECK(tool != nullptr && tool->enabled() == false && tool->accessibility().checked.value_or(false) == false);
+            }
+        }
+        driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
 
         // 고정 풀기는 된다. 없어진 곳을 새로 고정하지는 않는다.
         driver.handle(luil::app_message { pin_recent_intent { gone, false } });
