@@ -51,7 +51,10 @@ namespace wsc {
     using help_shortcut_lookup = std::function<std::u8string(std::u8string_view id)>;
 
     // 묶음 여덟이다. text는 첫 단축키 글, extra는 둘째 단축키 글이다. 글이 빈 명령의 줄은 빠진다(키가 없다).
-    [[nodiscard]] std::vector<help_key_group> make_help_key_groups(const help_shortcut_lookup& text, const help_shortcut_lookup& extra);
+    //  - menu_keys는 메뉴 막대 접근 키를 " · "로 이은 글이다("F · E · V · R · H", `menu_access_keys_text`).
+    [[nodiscard]] std::vector<help_key_group> make_help_key_groups(const help_shortcut_lookup& text, const help_shortcut_lookup& extra, const std::u8string& menu_keys = u8"F · E · V · R · H");
+    // 메뉴 막대(`menu_bar_items`)의 접근 키를 차례로 " · "로 이은 글이다. 단축키 탭의 "메뉴 막대로" 보조 줄이 쓴다.
+    [[nodiscard]] std::u8string menu_access_keys_text();
 
     // 명령 표(`command_shortcut_text`·`command_extra_shortcut_text`)로 지은 묶음이다. 명령 표가 바뀌지 않으므로 한 번만 짓는다.
     [[nodiscard]] const std::vector<help_key_group>& help_key_groups();

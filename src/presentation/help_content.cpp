@@ -1,5 +1,6 @@
 #include "presentation/help_content.h"
 
+#include "presentation/app_state.h"
 #include "presentation/commands.h"
 
 #include <algorithm>
@@ -199,7 +200,7 @@ namespace wsc {
         }
     }
 
-    std::vector<help_key_group> make_help_key_groups(const help_shortcut_lookup& text, const help_shortcut_lookup& extra)
+    std::vector<help_key_group> make_help_key_groups(const help_shortcut_lookup& text, const help_shortcut_lookup& extra, const std::u8string& menu_keys)
     {
         namespace id = command_ids;
         std::vector<help_key_group> groups {};
@@ -262,7 +263,7 @@ namespace wsc {
         groups.push_back(group_builder { u8"help", u8"도움말·명령", text, extra }
             .command(id::shortcuts, u8"단축키")
             .command(id::palette, u8"명령 찾기…")
-            .local(u8"menu-bar", u8"메뉴 막대로", { keys({ { u8"Alt" } }), keys({ { u8"F10" } }) }, {}, u8"Alt+F · E · V · R · H로 그 메뉴를 바로 엽니다")
+            .local(u8"menu-bar", u8"메뉴 막대로", { keys({ { u8"Alt" } }), keys({ { u8"F10" } }) }, {}, u8"Alt+" + menu_keys + u8"로 그 메뉴를 바로 엽니다")
             .local(u8"context-menu", u8"우클릭 메뉴", { keys({ { u8"Shift" }, { u8"F10" } }) })
             .covered(u8"escape", id::stop_scan, u8"닫기·취소", u8"차례로 하나만: 메뉴 → 대화상자 → 스캔 → 분류 강조 → 검색 글")
             .take()
@@ -274,6 +275,7 @@ namespace wsc {
             .local(u8"treemap-sibling", u8"형제 칸", { keys({ { u8"←", u8"→" } }) })
             .local(u8"treemap-check", u8"칸 체크 뒤집기", { keys({ { u8"Ctrl" }, { u8"누르기" } }), keys({ { u8"가운데 누르기" } }) }, {}, u8"선택은 그대로 둡니다")
             .local(u8"treemap-wheel", u8"한 단계 확대 · 축소", { keys({ { u8"휠" } }) })
+            .local(u8"treemap-double", u8"그 칸으로 확대", { keys({ { u8"두 번 누르기" } }) })
             .take()
         );
 
@@ -284,9 +286,27 @@ namespace wsc {
             .local(u8"table-range", u8"선택 넓히기", { keys({ { u8"Shift" }, { u8"↑", u8"↓" } }) }, u8"이동 키와 함께")
             .local(u8"table-cursor", u8"커서만 옮기기", { keys({ { u8"Ctrl" }, { u8"↑", u8"↓" } }) }, u8"선택은 그대로")
             .local(u8"table-toggle", u8"커서 행 선택 더하기 · 빼기", { keys({ { u8"Ctrl" }, { u8"Space" } }) })
+            .local(u8"table-fold", u8"묶음 접기 · 펴기", { keys({ { u8"←", u8"→" } }) }, u8"묶음 행에서")
+            .local(u8"table-type", u8"이름으로 행 찾아가기", { keys({ { u8"글자 입력" } }) }, u8"표에 초점이 있을 때")
             .take()
         );
         return groups;
+    }
+
+    std::u8string menu_access_keys_text()
+    {
+        // 막대의 항목과 접근 키는 상태와 무관하다(켜짐만 바뀐다). 빈 상태로 짓는다.
+        std::u8string text {};
+        for (const luil::menu_bar_item_config& item : menu_bar_items(app_state {}))
+        {
+            if (item.access_key == 0 || item.access_key >= 0x80)
+                continue;
+            if (text.empty() == false)
+                text += u8" · ";
+            const char32_t key { item.access_key >= U'a' && item.access_key <= U'z' ? item.access_key - U'a' + U'A' : item.access_key };
+            text += static_cast<char8_t>(key);
+        }
+        return text;
     }
 
     const std::vector<help_key_group>& help_key_groups()
@@ -295,6 +315,7 @@ namespace wsc {
             make_help_key_groups(
                 [](const std::u8string_view id) { return command_shortcut_text(id); }
                 , [](const std::u8string_view id) { return command_extra_shortcut_text(id); }
+                , menu_access_keys_text()
             )
         };
         return groups;

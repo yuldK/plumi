@@ -1534,6 +1534,13 @@ namespace wsc {
                 WSC_CHECK_EQ(expected.total_bytes, state.confirm->plan->total_bytes);
                 for (std::size_t index = 0; index < expected.items.size() && index < state.confirm->plan->items.size(); ++index)
                     WSC_CHECK(expected.items[index].node == state.confirm->plan->items[index].node);
+                // fix(verify F7): 사이드바로 한 작업 영역만 보는데 다른 작업 영역의 체크가 들었으면 경고 절 맨 앞이 그것을 말한다.
+                const bool hidden_rows {
+                    state.workspace_filter.empty() == false
+                    && std::ranges::any_of(checked_rows, [&state](const std::u8string& key) { return key.starts_with(state.workspace_filter + u8"\\") == false; })
+                };
+                const bool warned { state.confirm->warnings.empty() == false && state.confirm->warnings.front() == u8"지금 보이지 않는 다른 작업 영역 1곳의 항목도 들어 있습니다" };
+                WSC_CHECK(warned == hidden_rows);
             }
             driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
             WSC_CHECK(state.modal == modal_kind::none);

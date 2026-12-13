@@ -91,12 +91,20 @@ namespace wsc {
         constexpr std::u8string_view logs_tip { u8"설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다" };
         constexpr std::u8string_view no_logs_text { u8"설정 파일 위치를 몰라 로그를 남기지 못합니다" };
 
-        // 꼬리 안내다(탭마다 한 줄).
-        constexpr std::array<std::u8string_view, 3> footer_notes {
-            u8"단축키가 없는 명령도 명령 찾기(Ctrl+Shift+P)로 찾아 실행할 수 있습니다."
-            , u8"판정 근거는 크기 지도나 표에서 항목을 고르면 상세 카드에 보입니다."
-            , u8"이 PC의 이 사용자에게만 저장합니다. 연 작업 영역 안에는 아무것도 쓰지 않습니다."
-        };
+        // 꼬리 안내다(탭마다 한 줄). 첫 줄의 명령 찾기 키는 명령 표에서 짓는다 — 표의 키를 바꾸면 꼬리도 따라 바뀐다.
+        [[nodiscard]] std::u8string footer_note(const help_tab tab)
+        {
+            switch (tab)
+            {
+            case help_tab::shortcuts:
+                return u8"단축키가 없는 명령도 명령 찾기(" + command_shortcut_text(command_ids::palette) + u8")로 찾아 실행할 수 있습니다.";
+            case help_tab::judgment:
+                return u8"판정 근거는 크기 지도나 표에서 항목을 고르면 상세 카드에 보입니다.";
+            case help_tab::about:
+                return u8"이 PC의 이 사용자에게만 저장합니다. 연 작업 영역 안에는 아무것도 쓰지 않습니다.";
+            }
+            return {};
+        }
 
         [[nodiscard]] theme_color secondary_color()
         {
@@ -262,7 +270,7 @@ namespace wsc {
         {
             auto row { make_row(u8"help-footer", 6.0f, luil::edge_insets::symmetric(footer_padding_x, 0.0f)) };
             row->add(std::make_unique<glyph_mark>(u8"help-footer-glyph", luil::codicons::icon_info, 14.0f, secondary_color()), { .length = 14.0f, .cross_length = 16.0f });
-            row->add_flexible(make_label(u8"help-footer-note", std::u8string { footer_notes[static_cast<std::size_t>(tab)] }, 11.0f, luil::label_color_role::dim));
+            row->add_flexible(make_label(u8"help-footer-note", footer_note(tab), 11.0f, luil::label_color_role::dim));
             // 보통 단추다 — 확정할 것이 없다. 초점이 서 있으면 Enter도 닫는다.
             auto close { make_text_button(u8"help-close", u8"닫기", luil::text_button_visual::normal, 0, luil::make_message_action(close_help_intent {})) };
             close->set_tooltip(u8"닫기 (Esc)");

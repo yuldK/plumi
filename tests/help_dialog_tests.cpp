@@ -838,4 +838,46 @@ namespace wsc {
         WSC_CHECK(driver.state().toasts.empty() == false && driver.state().toasts.back().text == u8"설정 파일 위치를 몰라 로그를 남기지 못합니다");
         driver.stop_workers();
     }
+
+    WSC_TEST("fix: 단축키 탭은 빠졌던 줄을 보이고, 꼬리·메뉴 막대 줄의 키를 명령 표와 메뉴 막대에서 짓는다")
+    {
+        // 메뉴 막대 접근 키는 막대 항목에서 짓는다.
+        std::u8string expected {};
+        for (const luil::menu_bar_item_config& item : menu_bar_items(app_state {}))
+        {
+            if (item.access_key == 0)
+                continue;
+            if (expected.empty() == false)
+                expected += u8" · ";
+            expected += static_cast<char8_t>(item.access_key >= U'a' && item.access_key <= U'z' ? item.access_key - U'a' + U'A' : item.access_key);
+        }
+        WSC_CHECK(menu_access_keys_text() == expected);
+        WSC_CHECK(expected.empty() == false);
+        bool menu_bar_row { false };
+        std::set<std::u8string> ids {};
+        for (const help_key_group& group : help_key_groups())
+        {
+            for (const help_key_row& row : group.rows)
+            {
+                ids.insert(row.id);
+                if (row.id == u8"local.menu-bar")
+                    menu_bar_row = row.sub == u8"Alt+" + expected + u8"로 그 메뉴를 바로 엽니다";
+            }
+        }
+        WSC_CHECK(menu_bar_row);
+        for (const std::u8string_view id : { u8"local.treemap-double", u8"local.table-fold", u8"local.table-type" })
+            WSC_CHECK(ids.contains(std::u8string { id }));
+
+        // 꼬리의 명령 찾기 키는 명령 표의 글이다.
+        const help_scratch folder { L"wsc-fix-help-footer" };
+        cleaner_driver driver { options_in(folder) };
+        set_window(driver, 1280.0f, 800.0f);
+        run(driver, command_ids::shortcuts);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const note { frame->tree->find({ kind_label, u8"help-footer-note" }) };
+            WSC_CHECK(note != nullptr && note->accessibility().name == u8"단축키가 없는 명령도 명령 찾기(" + command_shortcut_text(command_ids::palette) + u8")로 찾아 실행할 수 있습니다.");
+        }
+        driver.stop_workers();
+    }
 }

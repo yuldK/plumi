@@ -32,6 +32,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <set>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -2656,6 +2657,23 @@ namespace wsc {
         state_.palette_open = false;
         state_.confirm = make_confirm_view(*state_.result, *state_.classes, std::move(plan));
         state_.confirm->rescan_after = state_.settings.rescan_after_delete;
+        // 사이드바에서 작업 영역 하나를 보고 있어도 확인 목록은 체크한 행 전부다(design.md). 표에 보이지 않는 작업 영역의 행이
+        // 들었으면 경고 절 맨 앞에 말한다 — 목록에 낯선 경로가 섞여 놀라지 않게 한다.
+        if (const std::u8string shown { current_workspace(state_) }; shown.empty() == false)
+        {
+            std::set<std::u8string> others {};
+            for (const std::u8string& key : state_.checked)
+            {
+                if (const artifact_row* const row { find_row(state_, key) }; row != nullptr && row->workspace.empty() == false && row->workspace != shown)
+                    others.insert(row->workspace);
+            }
+            if (others.empty() == false)
+            {
+                state_.confirm->warnings.insert(state_.confirm->warnings.begin()
+                    , u8"지금 보이지 않는 다른 작업 영역 " + format_count(others.size()) + u8"곳의 항목도 들어 있습니다"
+                );
+            }
+        }
         state_.modal = modal_kind::confirm_delete;
     }
 
