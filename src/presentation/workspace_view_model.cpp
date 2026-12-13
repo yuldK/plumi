@@ -646,6 +646,53 @@ namespace wsc {
         return restored;
     }
 
+    std::vector<std::u8string> moved_checked_keys(
+        const scan_result& result
+        , const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+        , const std::vector<delete_report_item>& report
+    )
+    {
+        struct row_outcome
+        {
+            const std::u8string* key { nullptr };
+            bool moved { false };
+            bool left { false };
+        };
+        std::unordered_map<node_index, row_outcome> by_node {};
+        for (const artifact_row& row : rows)
+        {
+            if (row.node != no_node && checked.contains(row.key))
+                by_node.emplace(row.node, row_outcome { .key = &row.key });
+        }
+        for (const delete_report_item& entry : report)
+        {
+            row_outcome* owner { nullptr };
+            for (node_index cursor { entry.item.node }; cursor != no_node && cursor < result.nodes.size(); cursor = result.nodes[cursor].parent)
+            {
+                if (const auto found { by_node.find(cursor) }; found != by_node.end())
+                {
+                    owner = &found->second;
+                    break;
+                }
+            }
+            if (owner == nullptr)
+                continue;
+            if (entry.outcome == delete_outcome::recycled || entry.outcome == delete_outcome::permanent_fallback)
+                owner->moved = true;
+            else
+                owner->left = true;
+        }
+        std::vector<std::u8string> keys {};
+        for (const auto& [node, outcome] : by_node)
+        {
+            if (outcome.moved && outcome.left == false)
+                keys.push_back(*outcome.key);
+        }
+        std::ranges::sort(keys);
+        return keys;
+    }
+
     bulk_check_result apply_bulk_check(
         const app_state& state
         , const bulk_check_kind kind

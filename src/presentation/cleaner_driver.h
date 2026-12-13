@@ -163,6 +163,9 @@ namespace wsc {
         void toggle_target_check(const std::u8string& key);
         // 한 행을 손으로 바꾸면 살아 있는 되돌리기 사본에도 그 값을 적는다(되돌려도 방금 고른 값이 남는다).
         void keep_hand_check_in_undos(const std::u8string& key, bool checked);
+        // 폴더 열기 개관의 캐시(바탕·자리·판을 쥔 공유 포인터)를 비운다. 판이 바뀌거나 개관을 쓰지 않게 되면 부른다 — 남기면
+        // 닫거나 바꾼 작업 영역의 판(노드 수백만이면 수백 MB)을 다음 폴더 열기 판정이 끝날 때까지 쥔다.
+        void clear_overview_cache();
         void set_checks(std::set<std::u8string> checked, const std::vector<std::u8string>& touched);
         // 묶음 체크가 수동 파일 의심 행을 건너뛰었으면 알린다. [보기]가 그 행들을 표에서 골라 보인다(`reveal_held_back`).
         void notify_held_back(const std::vector<std::u8string>& keys);
@@ -258,7 +261,7 @@ namespace wsc {
         [[nodiscard]] std::u8string scope_workspace() const;
         void edit_rules_text(const luil::text_edit_request& request);
         // 패턴 칸의 글이 조건 범위 작업 영역 아래 절대 경로면 그 기준 상대 경로로 바꾼다. 조건(rule.pattern)에 옮기는 것은 부르는 쪽이다.
-        void relativize_rules_pattern(const user_artifact_rule& rule);
+        void relativize_rules_pattern(user_artifact_rule& rule);
         // 명령 찾기를 연다. query가 있으면 그 글로 채워 연다(도움말 빈 상태의 "명령 찾기에서 찾기").
         void open_palette(std::u8string_view query = {});
         void edit_text(const luil::text_edit_request& request);
@@ -294,6 +297,9 @@ namespace wsc {
         std::uint64_t scan_generation_ { 0 };
         std::chrono::steady_clock::time_point scan_started_ {};
         check_carry carry_ { check_carry::defaults };
+        // 설정 파일을 읽지 못했거나(잠김·권한) 깨졌는데 옮기지 못했다. 이번 실행은 그 파일에 쓰지 않는다 — 기본값으로 덮으면
+        // 사용자 예외·조건이 디스크에서 사라진다.
+        bool settings_write_blocked_ { false };
         // 다시 스캔하기 전의 체크다. 결과가 오면 남아 있는 키만 되살린다.
         std::set<std::u8string> carried_checked_ {};
         std::set<std::u8string> carried_manual_ {};

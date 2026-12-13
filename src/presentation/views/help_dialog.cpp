@@ -335,7 +335,8 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_shortcuts_tab(const app_state& state, const help_view_state& help, const float width, const float height)
         {
             const std::vector<help_key_group>& all { help_key_groups() };
-            const std::u8string query { help.search.text };
+            // 칸에 보이는 글(IME 조합 중인 음절 포함)로 거른다. 확정 글만 보면 한글 검색이 한 음절 늦다(표 찾기와 같은 규칙).
+            const std::u8string query { luil::make_text_input_view(help.search, help.composition, target_help_search).displayed_text() };
             const std::vector<help_key_group> groups { filter_help_groups(all, query) };
             const std::size_t total { help_row_count(all) };
             const std::size_t shown { help_row_count(groups) };
@@ -350,7 +351,7 @@ namespace wsc {
             search.placeholder = u8"단축키 찾기";
             search.leading_glyph = luil::codicons::icon_search;
             // 지울 글이 있을 때만 지우기 단추를 세운다(시안: 빈 칸에는 없다). 빈 칸에서 Tab이 쓸모없는 단추에 서지 않는다.
-            if (help.search.text.empty() == false)
+            if (query.empty() == false)
             {
                 search.clear = luil::make_message_action(text_edit_intent { luil::text_edit_request { .target = target_help_search, .command = luil::text::text_edit_command::clear } });
                 search.clear_tooltip = u8"찾기 지우기";

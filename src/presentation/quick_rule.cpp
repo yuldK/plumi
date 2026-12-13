@@ -100,6 +100,7 @@ namespace wsc {
         if (pick.ok == false)
             return fail(kind == quick_rule_kind::exclusion ? exclusion_outside_text : std::u8string_view { u8"작업 영역 안의 폴더 하나를 고르세요" });
         quick.workspace = pick.workspace;
+        quick.scope_locked = kind == quick_rule_kind::exclusion && exclusion_scope_locked(state, pick.workspace);
         quick.relative = pick.pattern;
         const scan_node& item { result.nodes[node] };
         quick.leaf = item.name;
@@ -186,6 +187,8 @@ namespace wsc {
             quick.this_workspace = choice == quick_rule_choice::this_folder;
         if (quick_rule_outside(quick))
             quick.this_workspace = false;
+        if (quick.scope_locked)
+            quick.this_workspace = true;
         ++quick.revision;
     }
 
@@ -264,7 +267,8 @@ namespace wsc {
         exclusion.id = quick.item_id;
         exclusion.kind = quick_rule_match_kind(quick);
         exclusion.pattern = quick_rule_pattern(quick);
-        exclusion.workspace = quick.this_workspace ? quick.workspace : std::u8string {};
+        // 묶인 범위는 낡은 frame·UIA로 범위가 풀려 와도 연 폴더에 둔다(scope_locked).
+        exclusion.workspace = quick.this_workspace || quick.scope_locked ? quick.workspace : std::u8string {};
         exclusion.note = quick.note.text;
         return exclusion;
     }

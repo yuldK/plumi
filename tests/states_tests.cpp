@@ -844,7 +844,7 @@ namespace wsc {
             cleaner_driver driver { options };
             WSC_CHECK(driver.state().toasts.size() == 1);
             if (driver.state().toasts.empty() == false)
-                WSC_CHECK(driver.state().toasts.front().text == u8"설정이 깨져 기본값으로 시작했습니다. 원본은 옮기지 못했습니다");
+                WSC_CHECK(driver.state().toasts.front().text == u8"설정이 깨져 기본값으로 시작했습니다. 원본을 두려고 저장하지 않습니다");
             driver.stop_workers();
             if (held != INVALID_HANDLE_VALUE)
                 CloseHandle(held);
@@ -854,8 +854,8 @@ namespace wsc {
         const luil::measure_context measure {};
         const std::vector<std::u8string_view> texts {
             u8"설정이 깨져 기본값으로 시작했습니다. 원본: settings.json.bad"
-            , u8"설정이 깨져 기본값으로 시작했습니다. 원본은 옮기지 못했습니다"
-            , u8"설정 파일을 읽지 못해 기본값으로 시작했습니다"
+            , u8"설정이 깨져 기본값으로 시작했습니다. 원본을 두려고 저장하지 않습니다"
+            , u8"설정 파일을 읽지 못해 기본값으로 시작했습니다. 저장하지 않습니다"
         };
         for (const std::u8string_view text : texts)
         {
@@ -1103,5 +1103,67 @@ namespace wsc {
                     WSC_CHECK(intersects(copy_all->bounds(), close->bounds()) == false);
             }
         }
+    }
+
+    WSC_TEST("fix: 읽지 못했거나 옮기지 못한 설정 파일은 그 실행의 저장이 기본값으로 덮지 않는다")
+    {
+        const states_scratch folder { L"wsc-fix-settings-locked" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        {
+            saved_settings kept {};
+            kept.user_rules.exclusions.push_back(user_exclusion { .id = u8"EX-1", .kind = user_match_kind::folder_name, .pattern = u8".vs" });
+            WSC_CHECK(save_settings(path.native(), kept));
+        }
+        cleaner_options options {};
+        options.settings_path = path.native();
+
+        // (가) 다른 프로그램이 공유 없이 열고 있어 읽지 못한다(백업·동기화·다른 인스턴스). 기본값으로 시작하지만, 잠금이 풀린 뒤
+        // 작업 영역을 열어도(최근 목록 저장) 원본의 예외가 디스크에 남아야 한다(s3n 검토 1 F1).
+        {
+            const HANDLE held { CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+            WSC_CHECK(held != INVALID_HANDLE_VALUE);
+            cleaner_driver driver { options };
+            if (held != INVALID_HANDLE_VALUE)
+                CloseHandle(held);
+            WSC_CHECK(has_toast(driver.state(), u8"설정 파일을 읽지 못해 기본값으로 시작했습니다. 저장하지 않습니다"));
+            WSC_CHECK(driver.state().settings.user_rules.exclusions.empty());
+            WSC_CHECK(open_and_wait(driver, root));
+            driver.stop_workers();
+        }
+        {
+            const settings_load_result after { load_settings(path.native()) };
+            WSC_CHECK(after.ok);
+            WSC_CHECK(after.settings.user_rules.exclusions.size() == 1);
+            WSC_CHECK(after.settings.recents.empty());
+        }
+
+        // (나) 깨졌는데 .bad로 옮기지 못했다(지우기 공유 없이 열림). 사용자가 손으로 고칠 수 있는 원본을 덮지 않는다.
+        put_file(path, "{ broken again");
+        {
+            const HANDLE held { CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+            WSC_CHECK(held != INVALID_HANDLE_VALUE);
+            cleaner_driver driver { options };
+            if (held != INVALID_HANDLE_VALUE)
+                CloseHandle(held);
+            WSC_CHECK(open_and_wait(driver, root));
+            driver.stop_workers();
+        }
+        {
+            std::ifstream stream { path, std::ios::binary };
+            const std::string text { std::istreambuf_iterator<char> { stream }, std::istreambuf_iterator<char> {} };
+            WSC_CHECK(text == "{ broken again");
+        }
+
+        // (다) 깨진 파일을 옮겼으면 원본은 .bad에 있다. 그때는 새 파일을 써도 된다(지금 동작 그대로).
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(std::filesystem::exists(folder.path() / L"settings.json.bad"));
+            WSC_CHECK(open_and_wait(driver, root));
+            driver.stop_workers();
+        }
+        WSC_CHECK(load_settings(path.native()).ok);
+        WSC_CHECK(load_settings(path.native()).settings.recents.empty() == false);
     }
 }

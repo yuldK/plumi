@@ -69,13 +69,14 @@ namespace wsc {
         // 설정 파일을 쓰지 못하고 기본값으로 시작한 까닭의 알림 글이다. 알림은 한 줄(폭 420)이라 짧게 쓴다.
         //  - 깨져서 옮겼으면 실제로 옮긴 파일 이름을 댄다(--settings로 이름이 다를 수 있다).
         //  - 깨졌는데 옮기지 못했거나, 읽지 못했으면(잠김·권한) 옮겼다고 말하지 않는다.
+        //  - 원본이 그 자리에 남는 두 경우는 이번 실행에서 저장하지 않는다(settings_write_blocked_). 그것도 말한다.
         [[nodiscard]] std::u8string settings_failure_text(const settings_load_result& loaded)
         {
             if (loaded.moved_to.empty() == false)
                 return u8"설정이 깨져 기본값으로 시작했습니다. 원본: " + to_utf8(std::filesystem::path { loaded.moved_to }.filename().wstring());
             if (loaded.damaged)
-                return u8"설정이 깨져 기본값으로 시작했습니다. 원본은 옮기지 못했습니다";
-            return u8"설정 파일을 읽지 못해 기본값으로 시작했습니다";
+                return u8"설정이 깨져 기본값으로 시작했습니다. 원본을 두려고 저장하지 않습니다";
+            return u8"설정 파일을 읽지 못해 기본값으로 시작했습니다. 저장하지 않습니다";
         }
 
         [[nodiscard]] std::u8string parent_key(const std::u8string& key)
@@ -381,6 +382,9 @@ namespace wsc {
             // (--settings로 이름이 다를 수 있다). 읽기 실패나 옮기기 실패는 옮겼다고 말하지 않는다.
             if (loaded.ok == false)
                 push_toast(settings_failure_text(loaded), luil::ui_severity::warning, {}, toast_action::none, toast_long);
+            // 읽지 못했거나 깨진 파일을 옮기지 못했으면 원본이 그 자리에 있다. 첫 저장(작업 영역 열기의 최근 목록 등)이 기본값으로
+            // 덮으면 사용자 예외 폴더·산출물 조건이 디스크에서 사라진다 — 다음 실행에서 예외가 지키던 곳이 처음 체크된다.
+            settings_write_blocked_ = loaded.found && loaded.ok == false && loaded.moved_to.empty();
         }
         state_.settings.panel_width = std::clamp(state_.settings.panel_width, minimum_panel_width, maximum_panel_width);
         state_.settings_path = to_utf8(options_.settings_path);
@@ -1661,12 +1665,8 @@ namespace wsc {
             if (kind.has_value() == false)
                 return;
             // 모두 체크돼 있으면 해제하고, 아니면 모두 체크한다(메뉴의 체크 표시와 같은 뜻 — class_fully_checked).
-            const std::set<std::u8string> before { state_.checked };
-            const std::set<std::u8string> before_manual { state_.manual_checks };
-            bulk_check_result bulk { apply_bulk_check(state_, bulk_check_kind::check_class, kind, status.checked) };
-            set_checks(std::move(bulk.checked), bulk.touched);
-            notify_bulk_check(before, before_manual);
-            notify_held_back(bulk.held_back_keys);
+            // 다른 묶음 체크와 같은 길(commit_bulk_check)로 적는다 — 의심 행 건너뜀 알림과 [되돌리기]가 한곳에서 선다.
+            commit_bulk_check(apply_bulk_check(state_, bulk_check_kind::check_class, kind, status.checked));
             return;
         }
         if (id == ids::reset_checks)
@@ -1962,6 +1962,7 @@ namespace wsc {
             ++drive_generation_;
             state_.dismissed_notices.clear();
             treemap_.clear();
+            clear_overview_cache();
             carry_ = check_carry::defaults;
             // 앞 작업 영역의 체크를 든 되돌리기가 이곳 행에 체크를 되살리지 않게 한다.
             detach_check_undos();
@@ -2004,6 +2005,7 @@ namespace wsc {
             , .sidebar_search = std::move(state_.sidebar_search)
         };
         treemap_.clear();
+        clear_overview_cache();
         carry_ = check_carry::defaults;
         restore_checks_.reset();
         judgment_pending_.reset();
@@ -2341,12 +2343,23 @@ namespace wsc {
     {
         // 앞선 되돌리기(묶음 체크·규칙·기본 체크)는 그때의 체크를 통째로 되살린다. 그 뒤 손으로 바꾼 행은 사용자가 방금 고른
         // 값이 이긴다 — 지키려고 푼 행이 [되돌리기]로 다시 체크되어 휴지통으로 가면 안 된다. 사본마다 이 행을 지금 값으로 고친다.
-        const auto apply = [&key, checked](std::set<std::u8string>& snapshot, std::set<std::u8string>& manual)
+        //  - 푼 것이면 그 행의 안쪽·바깥 키도 사본에서 뺀다. 규칙·판정 되돌리기는 행 집합이 바뀐다 — 조건 `out`을 저장해 행이
+        //    alpha\out 하나가 된 뒤 그 행을 풀고 되돌리면, 저장 전 사본의 alpha\out\Debug가 되살아나 푼 폴더 안이 지워졌다.
+        //    덜 지우는 쪽이다. 체크한 것이면 그 키만 넣는다.
+        const auto related = [&key](const std::u8string& other)
+        {
+            const auto under = [](const std::u8string_view inner, const std::u8string_view outer)
+            {
+                return inner.size() > outer.size() && inner.starts_with(outer) && inner[outer.size()] == u8'\\';
+            };
+            return other == key || under(other, key) || under(key, other);
+        };
+        const auto apply = [&key, checked, &related](std::set<std::u8string>& snapshot, std::set<std::u8string>& manual)
         {
             if (checked)
                 snapshot.insert(key);
             else
-                snapshot.erase(key);
+                std::erase_if(snapshot, related);
             manual.insert(key);
         };
         for (check_undo& undo : state_.check_undos)
@@ -2397,8 +2410,18 @@ namespace wsc {
             return;
         // 표에서 가려진 행을 드러낸다. 분류별 체크는 강조·찾기에 가린 행도 다루므로 [보기]가 그 거르기를 푼다.
         //  - 분류 강조와 표 찾기는 보기 거르기라 풀어도 체크는 그대로다. 접은 묶음은 편다.
-        //  - 사이드바에서 고른 작업 영역은 그대로 둔다. 묶음 체크는 그 작업 영역 안에서만 일한다.
+        //  - 사이드바에서 고른 작업 영역은 그대로 둔다. 묶음 체크는 그 작업 영역 안에서만 일한다. 다만 알림이 뜬 뒤 다른 작업
+        //    영역을 골라 건너뛴 행이 하나도 그 안에 없으면, 거르기만 풀고 아무것도 고르지 못했다. 그 행들의 작업 영역으로
+        //    옮긴다(여러 곳이면 "전체").
         bool refilter { false };
+        if (const std::u8string shown { current_workspace(state_) }; shown.empty() == false
+            && std::ranges::none_of(rows, [&shown](const artifact_row* row) { return row->workspace == shown; }))
+        {
+            const std::u8string& first_workspace { rows.front()->workspace };
+            const bool one_workspace { std::ranges::all_of(rows, [&first_workspace](const artifact_row* row) { return row->workspace == first_workspace; }) };
+            select_workspace(one_workspace ? first_workspace : std::u8string {}, false);
+            refilter = true;
+        }
         for (const artifact_row* row : rows)
         {
             if (highlight_shows(state_.highlight, row->kind) == false && state_.highlight != 0)
@@ -2489,6 +2512,20 @@ namespace wsc {
         for (const std::u8string& key : touched)
             state_.manual_checks.insert(key);
         state_.checked = std::move(checked);
+        // 같은 곳 다시 스캔이 도는 동안이면 스캔 끝에 carried_ 사본으로 체크를 되살린다(finish_scan keep_keys). 스캔이 시작된 뒤
+        // 늦게 온 손 체크(F5 직전에 누른 체크 상자의 낡은 frame·UIA)가 사본에 없으면, 지키려고 푼 행이 스캔 끝에 다시 체크된다.
+        // 바꾼 행만 사본에 옮긴다.
+        if (carry_ == check_carry::keep_keys)
+        {
+            for (const std::u8string& key : touched)
+            {
+                if (state_.checked.contains(key))
+                    carried_checked_.insert(key);
+                else
+                    carried_checked_.erase(key);
+                carried_manual_.insert(key);
+            }
+        }
         refresh_totals();
     }
 
@@ -2635,6 +2672,20 @@ namespace wsc {
             return;
         state_.delete_result = make_result_view(*state_.result, *finished.report, state_.workspace_path);
         state_.result_scroll = 0.0f;
+        // 옮긴 행의 체크를 푼다. 다시 스캔하지 않으면 결과 화면이 떠 있는 동안 요약 막대가 옮긴 크기를 그대로 세고, "휴지통으로
+        // 이동"이 이미 옮긴 행으로 확인 창을 다시 열었다(확인 목록·합계가 디스크와 어긋난다). 되돌리기 사본에서도 뺀다 —
+        // [되돌리기]가 옮긴 행을 다시 체크하지 않게 한다. 다시 스캔하면 행이 사라지므로 이어 가기 사본(carried_)을 뜨기 전에 한다.
+        if (state_.rows != nullptr)
+        {
+            const std::vector<std::u8string> moved { moved_checked_keys(*state_.result, *state_.rows, state_.checked, *finished.report) };
+            for (const std::u8string& key : moved)
+            {
+                state_.checked.erase(key);
+                keep_hand_check_in_undos(key, false);
+            }
+            if (moved.empty() == false)
+                refresh_totals();
+        }
         // 휴지통으로 옮긴 뒤 드라이브 게이지를 다시 읽는다. 휴지통을 비우기 전에는 남은 공간이 거의 그대로다 —
         // 툴팁이 그 까닭을 말한다. 다시 스캔하면 끝날 때 또 읽는다(번호가 앞 결과를 버린다).
         request_drive_space();
@@ -2800,7 +2851,8 @@ namespace wsc {
             if (shown == false)
                 return true;
             // 다른 대화상자로 가는 링크는 도움말을 닫고 연다(한 번에 모달 하나).
-            const std::u8string query { state_.help->search.text };
+            // 칸에 보이는 글(조합 중인 음절 포함)을 넘긴다.
+            const std::u8string query { luil::make_text_input_view(state_.help->search, state_.help->composition, target_help_search).displayed_text() };
             close_help();
             switch (link->link)
             {
@@ -2917,6 +2969,9 @@ namespace wsc {
             slot->reset();
         if (event.target == target_search)
             refresh_visible_rows();
+        // 도움말 찾기는 조합 중인 음절로도 거른다. 거른 목록을 맨 위부터 보인다(칠 때와 같다).
+        if (event.target == target_help_search && state_.help.has_value())
+            state_.help->keys_scroll = 0.0f;
     }
 
     void cleaner_driver::sort_by(const std::u8string& column)
@@ -3185,7 +3240,7 @@ namespace wsc {
 
     void cleaner_driver::persist()
     {
-        if (options_.settings_path.empty())
+        if (options_.settings_path.empty() || settings_write_blocked_)
             return;
         std::u8string error {};
         if (save_settings(options_.settings_path, state_.settings, &error))
@@ -3257,6 +3312,7 @@ namespace wsc {
         {
             state_.totals = {};
             state_.overview.reset();
+            clear_overview_cache();
             refresh_table_summary();
             return;
         }
@@ -3288,8 +3344,17 @@ namespace wsc {
         else
         {
             state_.overview.reset();
+            clear_overview_cache();
         }
         refresh_table_summary();
+    }
+
+    void cleaner_driver::clear_overview_cache()
+    {
+        overview_key_ = {};
+        overview_owner_ = {};
+        overview_base_.reset();
+        overview_slots_ = {};
     }
 
     void cleaner_driver::ensure_row_index()
@@ -3932,13 +3997,24 @@ namespace wsc {
             finish_rules_preview(*finished);
             return true;
         }
+        // 규칙 창을 여는 링크(상세 카드·표의 "산출물 조건 추가…")는 모달 아래 화면에 있어 낡은 frame·UIA로도 온다. 설정 대화상자의
+        // 관리 링크와 이미 떠 있는 규칙 창의 탭 바꾸기만 받는다. 빠른 지정이 떠 있으면 쓴 글을 묻지 않고 버리고, 창 닫기를 묻는 중이면
+        // 물음만 거둬 다음 평범한 저장이 앱을 끈다(exit_after_close_).
+        const bool accepts_open {
+            state_.modal == modal_kind::none
+            || state_.modal == modal_kind::settings
+            || (state_.modal == modal_kind::rules && state_.rules.has_value() && state_.rules->confirm_close == false)
+        };
         if (const auto* const open { message.get<open_rules_intent>() }; open != nullptr)
         {
-            open_rules(open->tab, open->select);
+            if (accepts_open)
+                open_rules(open->tab, open->select);
             return true;
         }
         if (const auto* const open { message.get<open_rules_with_draft_intent>() }; open != nullptr)
         {
+            if (accepts_open == false)
+                return true;
             if (open->rule.has_value())
             {
                 open_rules(rules_tab::conditions, {});
@@ -4286,6 +4362,10 @@ namespace wsc {
         }
         else if (user_exclusion* const exclusion { state_.rules->tab == rules_tab::exclusions ? selected_exclusion() : nullptr }; exclusion != nullptr)
         {
+            // 범위가 연 폴더 자신인 예외(작업 영역 루트·품은 폴더)는 풀지 않는다. 패턴이 연 폴더 기준이라 "모든 작업 영역"이 되면
+            // 그 작업 영역을 따로 열 때 보호가 풀린다(exclusion_scope_locked). 화면은 바꾸기 링크를 숨긴다.
+            if (exclusion_scope_locked(state_, exclusion->workspace))
+                return;
             const std::u8string next { next_of(exclusion->workspace) };
             if (exclusion->workspace != next)
             {
@@ -4404,7 +4484,8 @@ namespace wsc {
     {
         saved_settings next { state_.settings };
         next.user_rules = next_rules;
-        if (options_.settings_path.empty() == false)
+        // 읽지 못한 원본을 덮지 않는다(settings_write_blocked_). 이번 실행의 메모리에만 둔다 — 시작 알림이 저장하지 않는다고 말했다.
+        if (options_.settings_path.empty() == false && settings_write_blocked_ == false)
         {
             std::u8string reason {};
             if (save_settings(options_.settings_path, next, &reason) == false)
@@ -4685,7 +4766,8 @@ namespace wsc {
 
     void cleaner_driver::pick_exclusion_folder(const bool new_item)
     {
-        if (state_.workspace_path.empty() || state_.file_dialog.has_value())
+        // 화면이 끈 때(폴더 열기의 첫 스캔 중)도 낡은 frame·UIA로 올 수 있다. 메뉴의 예외 폴더 추가와 같은 조건으로 막는다.
+        if (add_exclusion_available(state_) == false || state_.file_dialog.has_value())
             return;
         dialog_for_exclusion_ = true;
         dialog_new_exclusion_ = new_item;
@@ -4713,7 +4795,8 @@ namespace wsc {
         if (pick.ok == false)
         {
             // 작업 영역 밖이다. 새로 더하려던 것이면 빈 예외를 남기지 않고 꼬리에 알리고, 고치던 예외면 그 패턴 칸 아래에 둔다.
-            constexpr std::u8string_view outside { exclusion_outside_text };
+            // 고르는 사이 다시 스캔이 시작됐으면(폴더 열기는 찾은 작업 영역이 있어야 안·밖을 안다) 밖이라고 하지 않는다.
+            const std::u8string_view outside { add_exclusion_available(state_) ? exclusion_outside_text : exclusion_wait_scan_text };
             if (new_item)
             {
                 editor.save_error = std::u8string { outside };
@@ -4737,7 +4820,7 @@ namespace wsc {
         rules_changed();
     }
 
-    void cleaner_driver::relativize_rules_pattern(const user_artifact_rule& rule)
+    void cleaner_driver::relativize_rules_pattern(user_artifact_rule& rule)
     {
         // 범위가 비었으면(모든 작업 영역) 지금 범위로 정해지는 작업 영역 루트를 쓴다. "전체"를 보고 있으면 바꾸지 않는다.
         if (state_.rules.has_value() == false)
@@ -4751,6 +4834,13 @@ namespace wsc {
         editor.pattern.text = *relative;
         editor.pattern.caret = relative->size();
         editor.pattern.anchor = relative->size();
+        // 붙여 넣은 것은 한 폴더의 경로다. 범위를 그 기준 작업 영역으로 묶는다 — "모든 작업 영역"에 두면 다른 작업 영역의 같은
+        // 상대 경로까지 후보가 되고 새 조건의 기본값(처음부터 체크)으로 저장과 함께 체크된다.
+        if (rule.workspace.empty())
+        {
+            rule.workspace = root;
+            rules_changed();
+        }
     }
 
     void cleaner_driver::edit_rules_text(const luil::text_edit_request& request)
@@ -4784,7 +4874,8 @@ namespace wsc {
             {
                 // 범위 작업 영역 아래의 절대 경로를 붙여 넣으면 그 기준 상대 경로로 바꿔 넣는다(design.md 패턴 검사 표).
                 //  - 조건의 상대 경로 칸만이다. 예외는 절대 경로 하나를 보호할 수 있어 그대로 둔다.
-                //  - 범위가 비었으면(모든 작업 영역) 지금 범위로 정해지는 작업 영역 루트를 쓴다. "전체"를 보고 있으면 바꾸지 않는다.
+                //  - 범위가 비었으면(모든 작업 영역) 지금 범위로 정해지는 작업 영역 루트를 쓰고, 범위도 그 작업 영역으로 묶는다.
+                //    "전체"를 보고 있으면 바꾸지 않는다.
                 //  - 붙여 넣기(insert)와 통째 바꾸기(replace_all — UIA 값 쓰기·IME 확정)에서만 본다. 한 글자씩 치는 중에는 바꾸지 않는다.
                 if (pastes_text(request) && rule->kind == user_match_kind::relative_path)
                     relativize_rules_pattern(*rule);
@@ -5061,6 +5152,9 @@ namespace wsc {
                 return true;
             if (scope->this_workspace && quick_rule_outside(*state_.quick))
                 return true;
+            // 작업 영역 루트·품은 폴더의 예외는 연 폴더에 묶어 둔다(화면은 토글을 끈다. 낡은 frame·UIA로 와도 풀지 않는다).
+            if (scope->this_workspace == false && state_.quick->scope_locked)
+                return true;
             state_.quick->this_workspace = scope->this_workspace;
             state_.quick->scope_touched = true;
             quick_changed();
@@ -5245,6 +5339,13 @@ namespace wsc {
                     quick.pattern.text = *relative;
                     quick.pattern.caret = relative->size();
                     quick.pattern.anchor = relative->size();
+                    // 한 폴더의 경로였다. 범위를 그 작업 영역으로 묶는다(규칙·예외 관리의 붙여 넣기와 같다). 밖 폴더 대상은
+                    // "이 작업 영역"이 어디에도 맞지 않아 묶지 않는다(quick_rule_outside).
+                    if (quick_rule_outside(quick) == false && quick.this_workspace == false)
+                    {
+                        quick.this_workspace = true;
+                        quick.scope_touched = true;
+                    }
                 }
             }
             if (quick.pattern.text != before)

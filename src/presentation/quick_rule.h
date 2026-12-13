@@ -106,6 +106,9 @@ namespace wsc {
         bool this_workspace { true };
         // 사용자가 적용 범위를 한 번 바꿨다. 그 뒤로는 선택지를 바꿔도 범위를 따라 바꾸지 않는다.
         bool scope_touched { false };
+        // 예외 대상이 폴더 열기의 작업 영역 루트 자신이거나 작업 영역을 품은 폴더다(exclusion_scope_locked). 경로가 연 폴더 기준이라
+        // 범위를 연 폴더에 묶어 둔다 — "모든 작업 영역"으로 저장하면 그 작업 영역을 따로 열 때 보호가 풀린다.
+        bool scope_locked { false };
         // 직접 입력의 "맞출 것" 드롭다운이 열렸다.
         bool kind_open { false };
         // 설정 파일에 쓰지 못했다. 대화상자는 그대로 두고 꼬리에 알린다.

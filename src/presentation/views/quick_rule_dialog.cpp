@@ -347,6 +347,14 @@ namespace wsc {
                     , hint_label(u8"quick-scope-hint", u8"작업 영역 밖의 폴더라 모든 작업 영역에만 쓸 수 있습니다")
                 );
             }
+            if (quick.scope_locked)
+            {
+                // 작업 영역 루트 자신·작업 영역을 품은 폴더다. 경로가 연 폴더 기준이라 범위를 연 폴더에 묶어 둔다(exclusion_scope_locked).
+                scope->set_enabled(false);
+                return field_row(u8"quick-scope", u8"적용 범위", std::move(scope), luil::choice_toggle_height
+                    , hint_label(u8"quick-scope-hint", u8"연 폴더 기준 경로입니다 — 연 폴더 = " + quick.workspace)
+                );
+            }
             return field_row(u8"quick-scope", u8"적용 범위", std::move(scope), luil::choice_toggle_height, hint_label(u8"quick-scope-hint", u8"이 작업 영역 = " + quick.workspace));
         }
 

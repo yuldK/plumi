@@ -1,8 +1,10 @@
 #include "presentation/workspace_groups.h"
 
+#include "domain/classifier.h"
 #include "domain/delete_plan.h"
 #include "domain/size_format.h"
 #include "presentation/intents.h"
+#include "presentation/path_text.h"
 #include "presentation/workspace_view_model.h"
 
 #include "luil/generated/codicons.h"
@@ -404,19 +406,29 @@ namespace wsc {
         // 폴더 열기는 찾은 작업 영역이 있어야 어디가 안인지 안다(스캔이 끝나야 찾는다).
         if (workspace_groups_active(state) == false || state.overview == nullptr)
             return {};
-        const relative_pick from_root { pick_relative_path(chosen, state.workspace_path, open_mode::workspace, nullptr, nullptr) };
-        if (from_root.ok == false)
-            return {};
-        // 작업 영역 안이거나 루트 자신이다.
-        if (containing_workspace(state, from_root.pattern) != nullptr)
-            return pick;
-        // 작업 영역을 품은 폴더다. 예외가 그 안의 작업 영역을 통째로 지킨다.
+        // 안·밖 판단은 절대 경로를 대소문자·구분자를 가리지 않고 견준다(same_path 규칙). 대화상자 주소 칸에 노드 이름과
+        // 대소문자를 다르게 적어 고르면 pick_relative_path는 받는데 키 비교(key_within)는 가려서 "밖"으로 거절했다.
+        const std::wstring path { to_wide(chosen) };
         for (const workspace_summary& summary : state.overview->workspaces)
         {
-            if (key_within(summary.key, from_root.pattern))
+            const std::wstring root { to_wide(workspace_absolute_path(state, summary.key)) };
+            // 작업 영역 안이거나 루트 자신이다.
+            if (is_path_under(path, root))
+                return pick;
+            // 작업 영역을 품은 폴더다. 예외가 그 안의 작업 영역을 통째로 지킨다.
+            if (is_path_under(root, path))
                 return pick;
         }
         return {};
+    }
+
+    bool exclusion_scope_locked(const app_state& state, const std::u8string_view workspace)
+    {
+        return state.mode == open_mode::folder_of_workspaces
+            && workspace.empty() == false
+            && state.workspace_path.empty() == false
+            && same_path(to_wide(workspace), to_wide(state.workspace_path))
+            ;
     }
 
     bool is_outside_workspaces(const app_state& state, const std::u8string_view node_key)

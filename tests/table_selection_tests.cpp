@@ -934,6 +934,30 @@ namespace wsc {
         }
     }
 
+    namespace {
+        // 스캔이 한 메시지 사이에 끝나지 않을 만큼 파일을 더한다(작은 파일 count개). 스캔 중에 온 메시지를 보는 시험이 쓴다.
+        void add_bulk(const std::filesystem::path& folder, const int count)
+        {
+            std::error_code error {};
+            std::filesystem::create_directories(folder, error);
+            for (int index { 0 }; index < count; ++index)
+            {
+                std::ofstream stream { folder / (L"f" + std::to_wstring(index) + L".txt"), std::ios::binary };
+                stream << "x";
+            }
+        }
+
+        void type_into(cleaner_driver& driver, const luil::text_input_target target, const std::u8string_view text)
+        {
+            driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target, .command = luil::text::text_edit_command::insert, .text = std::u8string { text } } } });
+        }
+
+        [[nodiscard]] bool wait_new_classes(cleaner_driver& driver, const std::shared_ptr<const classification>& before)
+        {
+            return settle(driver, [&before](const app_state& state) { return state.classes != before && state.stage == app_stage::main && state.row_items != nullptr; });
+        }
+    }
+
     WSC_TEST("fix: 묶음 체크·규칙의 [되돌리기]는 그 뒤 손으로 바꾼 행을 되살리지 않는다")
     {
         const selection_scratch folder { L"wsc-fix-undo" };
@@ -1223,6 +1247,8 @@ namespace wsc {
         put_file(many / L"alpha" / L"build" / L"obj" / L"a.obj", std::string(7000, 'o'));
         put_file(many / L"beta" / L"build" / L"CMakeCache.txt", "CMAKE_PROJECT_NAME:STATIC=beta");
         put_file(many / L"beta" / L"build" / L"obj" / L"b.obj", std::string(7000, 'p'));
+        // 판정이 한 메시지 사이에 끝나지 않을 만큼 노드를 더한다(판정이 도는 중의 길을 실제로 타게 한다).
+        add_bulk(many / L"loose" / L"bulk", 3000);
         cleaner_options options {};
         options.settings_path = (folder.path() / L"settings.json").native();
         cleaner_driver driver { options };
@@ -1271,22 +1297,28 @@ namespace wsc {
         driver.handle(luil::app_message { settings_switch_intent { settings_switch::check_medium_by_default, true } });
         driver.handle(luil::app_message { close_settings_intent {} });
         driver.handle(luil::app_message { toggle_check_intent { u8"beta\\.vs" } });
-        const bool toggled_while_judging { is_checked(driver, u8"beta\\.vs") == false };
-        WSC_CHECK(settle(driver, [&before_switch](const app_state& state) { return state.classes != before_switch && state.stage == app_stage::main; }));
-        if (toggled_while_judging)
-        {
-            WSC_CHECK(is_checked(driver, u8"beta\\.vs") == false);
-            const app_toast* const pending { toast_of(driver.state(), toast_action::undo_judgment) };
-            WSC_CHECK(pending != nullptr);
-            const std::uint64_t pending_id { pending != nullptr ? pending->id : 0 };
-            const std::shared_ptr<const classification> before { driver.state().classes };
-            driver.handle(luil::app_message { toast_action_intent { pending_id } });
-            WSC_CHECK(settle(driver, [&before](const app_state& state) { return state.classes != before && state.stage == app_stage::main; }));
-            WSC_CHECK(is_checked(driver, u8"beta\\.vs") == false);
-            WSC_CHECK(is_checked(driver, u8"alpha\\.vs"));
-            WSC_CHECK(is_checked(driver, u8"beta\\build") == false);
-        }
+        // handle()은 메시지마다 결과를 먼저 비운다. 토글 뒤에도 판정이 그대로면 손 체크가 판정이 도는 중(judgment_pending_ 사본)에
+        // 들어간 것이다. 아니면 "판정이 끝난 뒤" 길을 탄 것이라 이 시험이 보려는 길이 아니다(s3n review_c8b F4).
+        const bool toggled_while_judging { driver.state().classes == before_switch && is_checked(driver, u8"beta\\.vs") == false };
         std::printf("    judgment while running: toggled=%d\n", toggled_while_judging ? 1 : 0);
+        WSC_CHECK(toggled_while_judging);
+        WSC_CHECK(settle(driver, [&before_switch](const app_state& state) { return state.classes != before_switch && state.stage == app_stage::main; }));
+        WSC_CHECK(is_checked(driver, u8"beta\\.vs") == false);
+        const app_toast* const pending { toast_of(driver.state(), toast_action::undo_judgment) };
+        WSC_CHECK(pending != nullptr);
+        const std::uint64_t pending_id { pending != nullptr ? pending->id : 0 };
+        // [되돌리기]를 누른 직후 되돌리는 판정이 도는 동안(restore_checks_ 사본) alpha\.vs를 손으로 푼다. 되돌린 뒤에도 풀린 채여야 한다.
+        const std::shared_ptr<const classification> before { driver.state().classes };
+        driver.handle(luil::app_message { toast_action_intent { pending_id } });
+        WSC_CHECK(is_checked(driver, u8"alpha\\.vs"));
+        driver.handle(luil::app_message { toggle_check_intent { u8"alpha\\.vs" } });
+        const bool toggled_while_restoring { driver.state().classes == before && is_checked(driver, u8"alpha\\.vs") == false };
+        std::printf("    undo while running: toggled=%d\n", toggled_while_restoring ? 1 : 0);
+        WSC_CHECK(toggled_while_restoring);
+        WSC_CHECK(settle(driver, [&before](const app_state& state) { return state.classes != before && state.stage == app_stage::main; }));
+        WSC_CHECK(is_checked(driver, u8"beta\\.vs") == false);
+        WSC_CHECK(is_checked(driver, u8"alpha\\.vs") == false);
+        WSC_CHECK(is_checked(driver, u8"beta\\build") == false);
         driver.stop_workers();
     }
 
@@ -1314,9 +1346,483 @@ namespace wsc {
         driver.handle(luil::app_message { toggle_column_intent { u8"cost" } });
         WSC_CHECK(driver.state().settings.sort_column == u8"size");
         WSC_CHECK(driver.state().settings.sort_descending);
+        {
+            // 값만이 아니라 표 행 순서도 크기 내림차순으로 돌아온다(s3n review_c8b — 정렬 되돌림 시험 약점).
+            const std::vector<std::u8string> keys { visible_keys(driver.state()) };
+            WSC_CHECK(keys.size() >= 2);
+            std::uint64_t previous { UINT64_MAX };
+            for (const std::u8string& key : keys)
+            {
+                const artifact_row* const row { find_row(driver.state(), key) };
+                WSC_CHECK(row != nullptr && row->bytes <= previous);
+                previous = row != nullptr ? row->bytes : previous;
+            }
+        }
         driver.handle(luil::app_message { table_sort_intent { u8"size" } });
         driver.handle(luil::app_message { toggle_column_intent { u8"size" } });
         WSC_CHECK(driver.state().settings.sort_column == u8"name");
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 작업 영역 루트를 지킨 예외는 범위를 풀 수 없고, 그 작업 영역을 따로 열어도 지킨다")
+    {
+        const selection_scratch folder { L"wsc-fix-root-exclusion" };
+        const std::filesystem::path many { folder.path() / L"many" };
+        make_wide_folder(many);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(open_and_wait(driver, many, open_mode::folder_of_workspaces));
+
+            // (가) 빠른 지정 "이 폴더만": 범위를 "모든 작업 영역"으로 바꾸려 해도 연 폴더에 묶인다(s3n review_c8b F3).
+            driver.handle(luil::app_message { select_node_intent { u8"alpha" } });
+            run(driver, command_ids::mark_exclusion);
+            WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+            if (driver.state().quick.has_value())
+            {
+                driver.handle(luil::app_message { quick_rule_scope_intent { false } });
+                WSC_CHECK(driver.state().quick->this_workspace);
+                const std::shared_ptr<const classification> before { driver.state().classes };
+                driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::save } });
+                WSC_CHECK(wait_new_classes(driver, before));
+            }
+            // (나) 빠른 지정 "같은 이름 모두"(폴더 이름)도 루트 대상이면 연 폴더에 묶인다.
+            driver.handle(luil::app_message { select_node_intent { u8"beta" } });
+            run(driver, command_ids::mark_exclusion);
+            WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+            if (driver.state().quick.has_value())
+            {
+                driver.handle(luil::app_message { quick_rule_choice_intent { quick_rule_choice::same_name } });
+                WSC_CHECK(driver.state().quick->this_workspace);
+                const std::shared_ptr<const classification> before { driver.state().classes };
+                driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::save } });
+                WSC_CHECK(wait_new_classes(driver, before));
+            }
+            const std::vector<user_exclusion>& saved { driver.state().settings.user_rules.exclusions };
+            WSC_CHECK(saved.size() == 2);
+            for (const user_exclusion& item : saved)
+                WSC_CHECK(same_path(to_wide(item.workspace), many.native()));
+
+            // (다) 규칙·예외 관리의 "모든 작업 영역으로 바꾸기"도 그 예외에는 없고, 와도 범위를 풀지 않는다.
+            driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
+            WSC_CHECK(driver.state().modal == modal_kind::rules);
+            if (driver.state().rules.has_value() && saved.empty() == false)
+            {
+                driver.handle(luil::app_message { rules_select_intent { rules_tab::exclusions, saved.front().id } });
+                {
+                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                    WSC_CHECK(frame->tree->find({ kind_button, u8"rules-scope-all" }) == nullptr);
+                }
+                driver.handle(luil::app_message { rules_set_scope_intent { false } });
+                const user_exclusion* const draft { find_user_exclusion(driver.state().rules->draft, saved.front().id) };
+                WSC_CHECK(draft != nullptr && draft->workspace.empty() == false);
+                driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+            }
+            driver.stop_workers();
+        }
+
+        // (라) 같은 설정으로 alpha·beta를 따로 열면 루트를 지킨 예외가 그 작업 영역 전체를 지킨다(.vs가 체크되지 않는다).
+        for (const wchar_t* const name : { L"alpha", L"beta" })
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(open_and_wait(driver, many / name));
+            WSC_CHECK(is_checked(driver, u8".vs") == false);
+            const artifact_row* const row { find_row(driver.state(), u8".vs") };
+            WSC_CHECK(row == nullptr || row->checkable == false);
+            driver.stop_workers();
+        }
+    }
+
+    WSC_TEST("fix: 다시 스캔 중 늦게 온 손 체크 해제는 스캔 끝에 되살아나지 않는다")
+    {
+        const selection_scratch folder { L"wsc-fix-carried" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        add_bulk(root / L"src" / L"bulk", 3000);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root));
+        WSC_CHECK(is_checked(driver, u8".vs"));
+
+        // F5 직전에 누른 체크 상자의 메시지(낡은 frame·UIA)가 다시 스캔이 시작된 뒤에 온다(s3n review_c8b F9).
+        const std::shared_ptr<const classification> before { driver.state().classes };
+        run(driver, command_ids::rescan);
+        driver.handle(luil::app_message { toggle_check_intent { u8".vs" } });
+        const bool during_scan { driver.state().stage == app_stage::scanning };
+        WSC_CHECK(wait_new_classes(driver, before));
+        if (during_scan)
+            WSC_CHECK(is_checked(driver, u8".vs") == false);
+        std::printf("    toggle during rescan: %d\n", during_scan ? 1 : 0);
+        WSC_CHECK(during_scan);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 규칙 [되돌리기]는 손으로 푼 폴더의 안쪽 행을 되살리지 않는다")
+    {
+        const selection_scratch folder { L"wsc-fix-nested-undo" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        // 마커로 확인한 빌드 트리 둘(CM-01 확실, 처음부터 체크)이다. CMakeFiles가 있고 캐시가 가리키는 소스·자기 위치가 실제와
+        // 같아야 확실이다.
+        for (const wchar_t* const config : { L"Debug", L"Release" })
+        {
+            const std::filesystem::path tree { root / L"out" / config };
+            const std::string cache {
+                "CMAKE_HOME_DIRECTORY:INTERNAL=" + tree.parent_path().parent_path().generic_string() + "\r\n"
+                + "CMAKE_CACHEFILE_DIR:INTERNAL=" + tree.generic_string() + "\r\n"
+            };
+            put_file(tree / L"CMakeCache.txt", cache);
+            put_file(tree / L"CMakeFiles" / L"cmake.check_cache", "# generated");
+            put_file(tree / L"obj" / L"a.obj", std::string(7000, 'd'));
+        }
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root));
+        WSC_CHECK(is_checked(driver, u8"out\\Debug") && is_checked(driver, u8"out\\Release"));
+
+        // 조건 `out`(상대 경로)을 저장하면 행이 out 하나로 바뀐다(s3n review_c8b F5).
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, {} } });
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+        driver.handle(luil::app_message { rules_set_kind_intent { user_match_kind::relative_path } });
+        type_into(driver, target_rules_pattern, u8"out");
+        {
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            driver.handle(luil::app_message { rules_close_intent { rules_close::save } });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            WSC_CHECK(wait_new_classes(driver, before));
+        }
+        WSC_CHECK(find_row(driver.state(), u8"out") != nullptr);
+        WSC_CHECK(find_row(driver.state(), u8"out\\Debug") == nullptr);
+        const app_toast* const saved { toast_of(driver.state(), toast_action::undo_rules_save) };
+        WSC_CHECK(saved != nullptr);
+        const std::uint64_t saved_id { saved != nullptr ? saved->id : 0 };
+        // 지키려고 out을 손으로 푼다.
+        if (is_checked(driver, u8"out") == false)
+            driver.handle(luil::app_message { toggle_check_intent { u8"out" } });
+        driver.handle(luil::app_message { toggle_check_intent { u8"out" } });
+        WSC_CHECK(is_checked(driver, u8"out") == false);
+        {
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            driver.handle(luil::app_message { toast_action_intent { saved_id } });
+            WSC_CHECK(wait_new_classes(driver, before));
+        }
+        WSC_CHECK(find_row(driver.state(), u8"out\\Debug") != nullptr);
+        WSC_CHECK(is_checked(driver, u8"out\\Debug") == false);
+        WSC_CHECK(is_checked(driver, u8"out\\Release") == false);
+        // 관계없는 행은 되돌린 값 그대로다.
+        WSC_CHECK(is_checked(driver, u8".vs"));
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 창 닫기를 묻는 중 늦게 온 규칙 열기는 물음을 거두지 않고, 빠른 지정의 쓴 글을 버리지 않는다")
+    {
+        const selection_scratch folder { L"wsc-fix-late-open-rules" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root));
+
+        // 규칙·예외 관리: 초안을 바꾼 채 창 닫기 → 묻는 중에 상세 카드 링크(낡은 frame·UIA)가 온다(s3n review_c8b F8).
+        run(driver, command_ids::manage_rules);
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::exclusions } });
+        type_into(driver, target_rules_pattern, u8"keep-me");
+        driver.handle(luil::app_message { window_close_request_intent {} });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->confirm_close);
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, {} } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->confirm_close);
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->tab == rules_tab::exclusions);
+        driver.handle(luil::app_message { open_rules_with_draft_intent { .rule = user_artifact_rule { .pattern = u8"late" } } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->confirm_close);
+        WSC_CHECK(driver.state().rules.has_value() && std::ranges::none_of(driver.state().rules->draft.rules, [](const user_artifact_rule& rule) { return rule.pattern == u8"late"; }));
+        driver.handle(luil::app_message { rules_close_intent { rules_close::keep } });
+        // 묻지 않는 동안의 규칙 창에서는 탭 바꾸기 링크를 받는다.
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::builtin, {} } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->tab == rules_tab::builtin);
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+
+        // 빠른 지정: 메모를 쓴 채 늦게 온 링크가 대화상자를 말없이 바꾸지 않는다.
+        driver.handle(luil::app_message { select_node_intent { u8"out\\gen" } });
+        run(driver, command_ids::mark_exclusion);
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        type_into(driver, target_quick_note, u8"손으로 받은 것");
+        driver.handle(luil::app_message { window_close_request_intent {} });
+        WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->confirm_close);
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, {} } });
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->note.text == u8"손으로 받은 것");
+        WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->confirm_close);
+
+        // 설정 대화상자의 관리 링크는 그대로 연다.
+        driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 폴더 열기 첫 스캔 중에는 규칙 창의 폴더 고르기가 꺼지고, 고른 경로의 대소문자가 달라도 같은 폴더로 받는다")
+    {
+        const selection_scratch folder { L"wsc-fix-pick-scan" };
+        const std::filesystem::path many { folder.path() / L"many" };
+        make_wide_folder(many);
+        add_bulk(many / L"loose" / L"bulk", 3000);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+
+        // (가) 첫 스캔이 도는 동안: 폴더 고르기를 거절 글("밖")로 받지 않는다(s3n review_c8b F1).
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(many.native()), open_mode::folder_of_workspaces } });
+        run(driver, command_ids::manage_rules);
+        driver.handle(luil::app_message { rules_tab_intent { rules_tab::exclusions } });
+        driver.handle(luil::app_message { rules_pick_folder_intent { true } });
+        const bool during_scan { driver.state().stage == app_stage::scanning };
+        if (during_scan)
+        {
+            WSC_CHECK(driver.state().file_dialog.has_value() == false);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element* const pick { frame->tree->find({ kind_button, u8"rules-pick-folder" }) };
+                WSC_CHECK(pick == nullptr || pick->enabled() == false);
+            }
+            answer_dialog(driver, luil::file_dialog_status::chosen, many / L"alpha" / L"src");
+            WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->save_error != exclusion_outside_text);
+        }
+        std::printf("    pick during first scan: %d\n", during_scan ? 1 : 0);
+        WSC_CHECK(during_scan);
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.overview != nullptr; }));
+
+        // (나) 스캔이 끝나면 고를 수 있다. 대소문자를 바꿔 적어도 작업 영역 안으로 받는다(s3n review_c8b F10).
+        const std::filesystem::path shouting { many / L"ALPHA" / L"SRC" };
+        WSC_CHECK(exclusion_pick(driver.state(), to_utf8(shouting.native())).ok);
+        WSC_CHECK(exclusion_pick(driver.state(), to_utf8((many / L"LOOSE").native())).ok == false);
+        driver.handle(luil::app_message { rules_pick_folder_intent { true } });
+        WSC_CHECK(driver.state().file_dialog.has_value());
+        answer_dialog(driver, luil::file_dialog_status::chosen, shouting);
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->save_error.empty());
+        if (driver.state().rules.has_value() && driver.state().rules->draft.exclusions.empty() == false)
+        {
+            const user_exclusion& added { driver.state().rules->draft.exclusions.back() };
+            WSC_CHECK(same_path(to_wide(added.pattern), L"src"));
+            WSC_CHECK(same_path(to_wide(added.workspace), (many / L"alpha").native()));
+        }
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 붙여 넣은 절대 경로는 범위도 그 작업 영역으로 묶어 다른 작업 영역의 같은 경로를 잡지 않는다")
+    {
+        const selection_scratch folder { L"wsc-fix-paste-scope" };
+        const std::filesystem::path many { folder.path() / L"many" };
+        make_wide_folder(many);
+        put_file(many / L"alpha" / L"tools" / L"gen" / L"x.bin", std::string(3000, 'x'));
+        put_file(many / L"beta" / L"tools" / L"gen" / L"y.bin", std::string(3000, 'y'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, many, open_mode::folder_of_workspaces));
+        const std::u8string alpha { to_utf8((many / L"alpha").native()) };
+        const std::u8string absolute { to_utf8((many / L"alpha" / L"tools" / L"gen").native()) };
+
+        // (가) 규칙·예외 관리의 조건(상대 경로)에 붙여 넣기(s3n 검토 2 A).
+        driver.handle(luil::app_message { select_node_intent { u8"alpha\\src" } });
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, {} } });
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+        driver.handle(luil::app_message { rules_set_kind_intent { user_match_kind::relative_path } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.rules.back().workspace.empty());
+        type_into(driver, target_rules_pattern, absolute);
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.rules.back().pattern == u8"tools\\gen");
+        WSC_CHECK(driver.state().rules.has_value() && same_path(to_wide(driver.state().rules->draft.rules.back().workspace), to_wide(alpha)));
+        // (나) 폴더 이름 칸에 붙여 넣은 뒤 "상대 경로로 바꾸기"도 같다.
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+        type_into(driver, target_rules_pattern, absolute);
+        driver.handle(luil::app_message { rules_set_kind_intent { user_match_kind::relative_path } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.rules.back().pattern == u8"tools\\gen");
+        WSC_CHECK(driver.state().rules.has_value() && same_path(to_wide(driver.state().rules->draft.rules.back().workspace), to_wide(alpha)));
+        // 저장하면 beta의 같은 경로는 후보가 아니고 체크되지 않는다.
+        {
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            driver.handle(luil::app_message { rules_close_intent { rules_close::save } });
+            WSC_CHECK(wait_new_classes(driver, before));
+        }
+        WSC_CHECK(find_row(driver.state(), u8"alpha\\tools\\gen") != nullptr);
+        WSC_CHECK(find_row(driver.state(), u8"beta\\tools\\gen") == nullptr);
+        WSC_CHECK(is_checked(driver, u8"beta\\tools\\gen") == false);
+
+        // (다) 빠른 지정 직접 입력: 범위를 "모든 작업 영역"으로 둔 채 붙여 넣어도 그 작업 영역으로 묶는다.
+        driver.handle(luil::app_message { select_node_intent { u8"alpha\\src" } });
+        run(driver, command_ids::mark_artifact);
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        if (driver.state().quick.has_value())
+        {
+            driver.handle(luil::app_message { quick_rule_choice_intent { quick_rule_choice::this_folder } });
+            driver.handle(luil::app_message { quick_rule_choice_intent { quick_rule_choice::custom } });
+            driver.handle(luil::app_message { quick_rule_scope_intent { false } });
+            WSC_CHECK(driver.state().quick->this_workspace == false);
+            driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_quick_pattern, .command = luil::text::text_edit_command::select_all } } });
+            type_into(driver, target_quick_pattern, absolute);
+            WSC_CHECK(driver.state().quick->pattern.text == u8"tools\\gen");
+            WSC_CHECK(driver.state().quick->this_workspace);
+            driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 의심 행 [보기]는 다시 스캔 중에는 기다리고, 다른 작업 영역을 고른 뒤에는 그 행의 작업 영역으로 간다")
+    {
+        const selection_scratch folder { L"wsc-fix-reveal" };
+        const std::filesystem::path many { folder.path() / L"many" };
+        make_wide_folder(many);
+        add_bulk(many / L"loose" / L"bulk", 3000);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, many, open_mode::folder_of_workspaces));
+        const artifact_row* const suspect { suspect_row(driver.state()) };
+        WSC_CHECK(suspect != nullptr && suspect->workspace == u8"alpha");
+        const std::u8string suspect_key { suspect != nullptr ? suspect->key : std::u8string {} };
+        const auto held_toast = [&driver]
+        {
+            run(driver, command_ids::uncheck_all);
+            run(driver, command_ids::check_all);
+            const app_toast* const toast { toast_of(driver.state(), toast_action::reveal_held_back) };
+            return toast != nullptr ? toast->id : std::uint64_t { 0 };
+        };
+
+        // (가) 다시 스캔 중에 누르면 알림과 기록이 남는다(s3n 검토 1 F5).
+        {
+            const std::uint64_t toast { held_toast() };
+            WSC_CHECK(toast != 0);
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            run(driver, command_ids::rescan);
+            driver.handle(luil::app_message { toast_action_intent { toast } });
+            const bool during_scan { driver.state().stage == app_stage::scanning };
+            if (during_scan)
+            {
+                WSC_CHECK(std::ranges::any_of(driver.state().toasts, [toast](const app_toast& item) { return item.id == toast; }));
+                WSC_CHECK(driver.state().held_back_reveals.empty() == false);
+            }
+            std::printf("    reveal during rescan: %d\n", during_scan ? 1 : 0);
+            WSC_CHECK(during_scan);
+            WSC_CHECK(wait_new_classes(driver, before));
+        }
+
+        // (나) 사이드바에서 beta를 고른 뒤 누르면 alpha로 가서 그 행을 고른다.
+        {
+            const std::uint64_t toast { held_toast() };
+            WSC_CHECK(toast != 0);
+            driver.handle(luil::app_message { select_workspace_intent { u8"beta" } });
+            WSC_CHECK(driver.state().workspace_filter == u8"beta");
+            driver.handle(luil::app_message { toast_action_intent { toast } });
+            WSC_CHECK(driver.state().workspace_filter == u8"alpha");
+            WSC_CHECK(std::ranges::find(driver.state().table_selection.keys, suspect_key) != driver.state().table_selection.keys.end());
+            WSC_CHECK(is_checked(driver, suspect_key) == false);
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 작업 영역을 닫거나 다른 곳을 열면 개관 캐시가 옛 판을 놓는다")
+    {
+        const selection_scratch folder { L"wsc-fix-overview-cache" };
+        const std::filesystem::path many { folder.path() / L"many" };
+        make_wide_folder(many);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+
+        // (가) 닫기(s3n review_c8b F2).
+        WSC_CHECK(open_and_wait(driver, many, open_mode::folder_of_workspaces));
+        {
+            const std::weak_ptr<const scan_result> old { driver.state().result };
+            const std::weak_ptr<const classification> old_classes { driver.state().classes };
+            run(driver, command_ids::close_workspace);
+            WSC_CHECK(driver.state().stage == app_stage::welcome);
+            WSC_CHECK(old.expired());
+            WSC_CHECK(old_classes.expired());
+        }
+        // (나) 다른 곳을 작업 영역 하나로 연다.
+        WSC_CHECK(open_and_wait(driver, many, open_mode::folder_of_workspaces));
+        {
+            const std::weak_ptr<const scan_result> old { driver.state().result };
+            WSC_CHECK(open_and_wait(driver, many / L"alpha"));
+            WSC_CHECK(old.expired());
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 휴지통으로 옮긴 행은 체크에서 빠지고, 나눠 지운 행은 모두 옮겨졌을 때만 빠진다")
+    {
+        const selection_scratch folder { L"wsc-fix-moved-keys" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root));
+        const app_state& state { driver.state() };
+        const artifact_row* const vs { find_row(state, u8".vs") };
+        const artifact_row* const pa { find_row(state, u8"a\\__pycache__") };
+        const artifact_row* const pb { find_row(state, u8"b\\__pycache__") };
+        WSC_CHECK(vs != nullptr && pa != nullptr && pb != nullptr);
+        if (vs == nullptr || pa == nullptr || pb == nullptr || state.result == nullptr || state.rows == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const scan_result& result { *state.result };
+        const auto child_of = [&result](const node_index parent)
+        {
+            return result.nodes[parent].child_count > 0 ? result.child(result.nodes[parent], 0) : no_node;
+        };
+        const std::set<std::u8string> checked { u8".vs", u8"a\\__pycache__", u8"b\\__pycache__" };
+        std::vector<delete_report_item> report {};
+        // .vs는 통째로 옮겼다.
+        report.push_back({ .item = { .node = vs->node }, .outcome = delete_outcome::recycled });
+        // a\__pycache__는 안의 항목으로 나눠 지웠고 모두 옮겨졌다(하나는 영구 삭제로).
+        report.push_back({ .item = { .node = child_of(pa->node) }, .outcome = delete_outcome::permanent_fallback });
+        // b\__pycache__는 나눠 지우다 하나가 건너뛰어졌다 — 체크를 남긴다.
+        report.push_back({ .item = { .node = child_of(pb->node) }, .outcome = delete_outcome::recycled });
+        report.push_back({ .item = { .node = pb->node }, .outcome = delete_outcome::skipped_revalidation });
+        // 체크하지 않은 행의 항목은 보지 않는다.
+        report.push_back({ .item = { .node = 0 }, .outcome = delete_outcome::recycled });
+        const std::vector<std::u8string> moved { moved_checked_keys(result, *state.rows, checked, report) };
+        WSC_CHECK((moved == std::vector<std::u8string> { u8".vs", u8"a\\__pycache__" }));
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 작업 영역을 품은 폴더를 예외로 두면 그 안의 작업 영역을 통째로 지킨다")
+    {
+        const selection_scratch folder { L"wsc-fix-group-exclusion" };
+        const std::filesystem::path many { folder.path() / L"many" };
+        make_wide_folder(many);
+        put_file(many / L"group" / L"inner" / L"CMakeLists.txt", "project(inner)");
+        put_file(many / L"group" / L"inner" / L".vs" / L"Browse.VC.db", std::string(5000, 'i'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, many, open_mode::folder_of_workspaces));
+        WSC_CHECK(is_checked(driver, u8"group\\inner\\.vs"));
+
+        // 편집 ▸ 예외 폴더 추가…로 group(작업 영역 inner를 품은 폴더)을 고른다(s3n review_c8b "문제없다고 본 것"의 빈 시험).
+        run(driver, command_ids::add_exclusion);
+        answer_dialog(driver, luil::file_dialog_status::chosen, many / L"group");
+        WSC_CHECK(driver.state().modal == modal_kind::rules);
+        if (driver.state().rules.has_value() && driver.state().rules->draft.exclusions.empty() == false)
+        {
+            const user_exclusion& added { driver.state().rules->draft.exclusions.back() };
+            WSC_CHECK(added.pattern == u8"group");
+            WSC_CHECK(same_path(to_wide(added.workspace), many.native()));
+        }
+        const std::shared_ptr<const classification> before { driver.state().classes };
+        driver.handle(luil::app_message { rules_close_intent { rules_close::save } });
+        WSC_CHECK(wait_new_classes(driver, before));
+        WSC_CHECK(find_row(driver.state(), u8"group\\inner\\.vs") == nullptr);
+        WSC_CHECK(is_checked(driver, u8"group\\inner\\.vs") == false);
+        WSC_CHECK(std::ranges::none_of(driver.state().checked, [](const std::u8string& key) { return key.starts_with(u8"group\\"); }));
+        // 다른 작업 영역은 그대로다.
+        WSC_CHECK(is_checked(driver, u8"beta\\.vs"));
         driver.stop_workers();
     }
 }

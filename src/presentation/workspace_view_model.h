@@ -4,6 +4,7 @@
 // make_frame은 진행 중 100ms마다 불리므로 거기서 노드를 훑지 않는다.
 
 #include "domain/artifact_model.h"
+#include "domain/delete_plan.h"
 #include "domain/scan_model.h"
 #include "presentation/app_state.h"
 
@@ -124,6 +125,17 @@ namespace wsc {
         , const std::set<std::u8string>& checked
         , const std::set<std::u8string>& manual
         , const std::set<std::u8string>& suspects
+    );
+
+    // 휴지통으로 옮긴(영구 삭제로 처리된 것 포함) 체크 행의 키다. 삭제 결과를 받으면 이 행들의 체크를 푼다.
+    //  - 나눠 지우는 행(안에 남길 것이 있는 후보)은 그 행의 항목이 모두 옮겨졌을 때만 든다. 하나라도 실패·건너뜀·취소면
+    //    체크를 그대로 둔다(다시 시도할 수 있게).
+    //  - 항목은 그 노드나 가장 가까운 조상의 체크 행에 속한다.
+    [[nodiscard]] std::vector<std::u8string> moved_checked_keys(
+        const scan_result& result
+        , const std::vector<artifact_row>& rows
+        , const std::set<std::u8string>& checked
+        , const std::vector<delete_report_item>& report
     );
 
     // 묶음 체크 명령이다(편집 ▸ 모두 체크 · 체크 반전 · 분류별 체크).

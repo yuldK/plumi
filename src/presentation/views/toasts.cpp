@@ -227,6 +227,10 @@ namespace wsc {
     }
     bool toast_action_blocked(const app_state& state, const toast_action action) noexcept
     {
+        // 건너뛴 의심 행 [보기]는 표가 있어야 고른다. 다시 스캔 중에는 단추를 숨겼다가 스캔이 끝나면 다시 세운다 — 누르면 알림만
+        // 사라지고 아무것도 고르지 않아 다시 볼 길이 없었다.
+        if (action == toast_action::reveal_held_back && state.stage != app_stage::main)
+            return true;
         if (state.modal == modal_kind::none)
             return false;
         // 규칙·예외 관리가 떠 있는 동안에는 되돌리지 않는다. 사본이 견주는 저장값이 발밑에서 바뀐다.

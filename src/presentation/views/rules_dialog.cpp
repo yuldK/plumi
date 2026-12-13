@@ -8,6 +8,7 @@
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
 #include "presentation/views/view_parts.h"
+#include "presentation/workspace_groups.h"
 
 #include "luil/app/menu_popup.h"
 #include "luil/generated/codicons.h"
@@ -634,8 +635,17 @@ namespace wsc {
         // 적용 범위 줄이다. 다른 작업 영역으로 묶인 항목은 선택 묶음 대신 "범위: <경로>"와 "모든 작업 영역으로 바꾸기"를 보인다.
         // 그렇지 않으면 "모든 작업 영역 / 이 작업 영역"이고 힌트가 이 작업 영역의 경로다.
         // item은 그 항목의 미리 보기다(없으면 세는 중이거나 연 곳이 없다). opened는 작업 영역이나 폴더를 열었는가다.
-        [[nodiscard]] sized_element scope_row(const std::u8string& bound, const std::u8string& scope, const rules_item_preview* const item, const bool opened)
+        // locked면 범위가 연 폴더 자신인 예외다(exclusion_scope_locked). 바꾸기 링크를 두지 않는다.
+        [[nodiscard]] sized_element scope_row(const std::u8string& bound, const std::u8string& scope, const rules_item_preview* const item, const bool opened, const bool locked = false)
         {
+            if (locked)
+            {
+                auto path { make_label(u8"rules-scope-bound", u8"범위: " + bound, 12.0f, luil::label_color_role::primary) };
+                path->set_tooltip(bound);
+                return field_row(u8"rules-scope", u8"적용 범위", std::move(path), field_height
+                    , hint_label(u8"rules-scope-hint", u8"연 폴더 기준 경로라 범위를 바꿀 수 없습니다")
+                );
+            }
             if (bound.empty() == false && (scope.empty() || same_folder(bound, scope) == false))
             {
                 // 경로는 길 수 있다. 남는 자리를 경로가 갖고 끝을 줄여, 바꾸기 링크가 늘 보이게 한다.
@@ -904,13 +914,17 @@ namespace wsc {
                 add.owner = u8"rules-add-exclusion";
                 add.look.text = u8"예외 추가";
                 add.look.glyph = luil::codicons::icon_add;
-                // 폴더 고르기는 작업 영역이 열려 있어야 한다. 없으면 본체가 "패턴 직접 입력"이다.
-                add.invoke = state.workspace_path.empty()
-                    ? luil::make_message_action(rules_add_intent { rules_tab::exclusions })
-                    : luil::make_message_action(rules_pick_folder_intent { true });
+                // 폴더 고르기는 작업 영역이 열려 있어야 하고, 폴더 열기면 스캔이 작업 영역을 찾은 뒤라야 한다(메뉴의 예외 폴더
+                // 추가와 같은 조건 — add_exclusion_available). 못 쓰면 본체가 "패턴 직접 입력"이다.
+                const bool can_pick { add_exclusion_available(state) };
+                add.invoke = can_pick
+                    ? luil::make_message_action(rules_pick_folder_intent { true })
+                    : luil::make_message_action(rules_add_intent { rules_tab::exclusions });
                 add.open = editor.add_menu_open;
                 add.set_open = [](const bool open) { return luil::make_app_action(rules_add_menu_intent { open }); };
-                add.tooltip = state.workspace_path.empty() ? u8"패턴을 직접 써서 예외를 더합니다 (Ctrl+N)" : u8"폴더를 골라 예외로 더합니다";
+                add.tooltip = can_pick
+                    ? u8"폴더를 골라 예외로 더합니다"
+                    : (state.workspace_path.empty() ? u8"패턴을 직접 써서 예외를 더합니다 (Ctrl+N)" : u8"패턴을 직접 써서 예외를 더합니다 — 스캔을 마치면 폴더를 고를 수 있습니다");
                 add.arrow_name = u8"예외 추가 방법";
                 add.arrow_tooltip = u8"폴더 고르기… / 패턴 직접 입력";
                 toolbar->add_fit(std::make_unique<luil::split_button_element>(std::move(add)));
@@ -1243,10 +1257,15 @@ namespace wsc {
             pattern_box->add_flexible(make_text_field(kind_rules_pattern, std::u8string { rules_pattern_owner }, editor.pattern, editor.composition, target_rules_pattern, pattern_placeholder(exclusion.kind), u8"패턴", error));
             auto pick {
                 make_text_button(u8"rules-pick-folder", u8"폴더 고르기…", luil::text_button_visual::normal, luil::codicons::icon_folder_opened
-                    , luil::make_message_action(rules_pick_folder_intent { false }), state.workspace_path.empty() == false
+                    , luil::make_message_action(rules_pick_folder_intent { false }), add_exclusion_available(state)
                 )
             };
-            pick->set_tooltip(state.workspace_path.empty() ? u8"작업 영역을 열면 폴더를 고를 수 있습니다" : u8"작업 영역 안의 폴더를 골라 상대 경로로 채웁니다");
+            if (state.workspace_path.empty())
+                pick->set_tooltip(u8"작업 영역을 열면 폴더를 고를 수 있습니다");
+            else if (add_exclusion_available(state) == false)
+                pick->set_tooltip(u8"스캔을 마치면 폴더를 고를 수 있습니다");
+            else
+                pick->set_tooltip(u8"작업 영역 안의 폴더를 골라 상대 경로로 채웁니다");
             auto pick_column { make_column(u8"rules-pick-column", 0.0f) };
             pick_column->add(std::move(pick), field_height);
             pick_column->add_flexible_gap();
@@ -1259,7 +1278,9 @@ namespace wsc {
             add_field(*form, field_row(u8"rules-pattern", u8"패턴", std::move(pattern_box), pattern_height, std::move(pattern_hint_element)));
 
             form->add_gap(form_gap);
-            add_field(*form, scope_row(exclusion.workspace, scope, item_preview(editor, exclusion.id), state.workspace_path.empty() == false));
+            add_field(*form, scope_row(exclusion.workspace, scope, item_preview(editor, exclusion.id), state.workspace_path.empty() == false
+                , exclusion_scope_locked(state, exclusion.workspace)
+            ));
 
             form->add_gap(form_gap);
             luil::text_area_config note {};
@@ -2049,7 +2070,7 @@ namespace wsc {
                 pick.key = u8"pick";
                 pick.label = u8"폴더 고르기…";
                 pick.icon = luil::codicons::icon_folder_opened;
-                pick.enabled = state.workspace_path.empty() == false;
+                pick.enabled = add_exclusion_available(state);
                 luil::menu_item_config pattern {};
                 pattern.key = u8"pattern";
                 pattern.label = u8"패턴 직접 입력";

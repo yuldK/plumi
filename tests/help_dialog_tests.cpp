@@ -10,6 +10,7 @@
 #include "presentation/views/help_dialog.h"
 
 #include "luil/ui/commands.h"
+#include "luil/ui/dialog_elements.h"
 #include "luil/ui/scroll_area_element.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/ui_tree.h"
@@ -692,6 +693,63 @@ namespace wsc {
             const auto* const area { dynamic_cast<const luil::scroll_area_element*>(frame->tree->find({ luil::ui_element_kind::scroll_area, u8"help-keys-scroll" })) };
             WSC_CHECK(area != nullptr && area->metrics().overflowing());
         }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 도움말 찾기는 IME로 조합 중인 음절로도 거르고 명령 찾기에도 그 글을 넘긴다")
+    {
+        const help_scratch folder { L"wsc-fix-help-ime" };
+        cleaner_driver driver { options_in(folder) };
+        set_window(driver, 1280.0f, 800.0f);
+        run(driver, command_ids::shortcuts);
+        const auto count_text = [&driver]
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const count { frame->tree->find({ kind_label, u8"help-keys-count" }) };
+            return count == nullptr ? std::u8string {} : count->accessibility().name;
+        };
+        const std::u8string all { count_text() };
+        driver.handle(luil::app_message { help_scroll_intent { help_tab::shortcuts, 50.0f, true, 100.0f } });
+
+        // "체"를 조합하는 동안(아직 확정 전)에도 칸에 보이는 글로 거른다. 확정 글만 보면 한 음절 늦다(s3n 검토 1 F4).
+        luil::text_composition_event composing {};
+        composing.target = target_help_search;
+        composing.text = u8"체";
+        composing.caret = composing.text.size();
+        composing.composing_begin = 0;
+        composing.composing_end = composing.text.size();
+        composing.composing = true;
+        driver.handle(luil::app_message { text_composition_intent { composing } });
+        const std::u8string while_composing { count_text() };
+        WSC_CHECK(while_composing != all);
+        WSC_CHECK(while_composing.find(u8"가운데") != std::u8string::npos);
+        WSC_CHECK(driver.state().help.has_value() && driver.state().help->keys_scroll == 0.0f);
+        {
+            // 조합 중에도 지울 글이 보이므로 지우기 단추가 선다.
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const auto* const field { dynamic_cast<const luil::text_input_element*>(frame->tree->find({ kind_help_search, std::u8string { help_search_owner } })) };
+            WSC_CHECK(field != nullptr && static_cast<bool>(field->config().clear));
+        }
+
+        // 확정하면 같은 값이다.
+        luil::text_composition_event done {};
+        done.target = target_help_search;
+        driver.handle(luil::app_message { text_composition_intent { done } });
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_help_search, .command = luil::text::text_edit_command::insert, .text = u8"체" } } });
+        WSC_CHECK(count_text() == while_composing);
+
+        // "명령 찾기에서 찾기"로 넘길 때도 조합 중인 음절까지 넘긴다.
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_help_search, .command = luil::text::text_edit_command::insert, .text = u8"zzq" } } });
+        luil::text_composition_event tail {};
+        tail.target = target_help_search;
+        tail.text = u8"체zzqㅋ";
+        tail.caret = tail.text.size();
+        tail.composing_begin = std::u8string { u8"체zzq" }.size();
+        tail.composing_end = tail.text.size();
+        tail.composing = true;
+        driver.handle(luil::app_message { text_composition_intent { tail } });
+        WSC_CHECK(click(driver, { kind_button, u8"help-keys-palette" }));
+        WSC_CHECK(driver.state().palette_open && driver.state().palette_query.text == u8"체zzqㅋ");
         driver.stop_workers();
     }
 }
