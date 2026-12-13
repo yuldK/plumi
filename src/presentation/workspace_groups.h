@@ -125,6 +125,12 @@ namespace wsc {
     // 사이드바에 보일 작업 영역이다. 찾기 글로 거르고 정렬한다. 크기 지도는 거르지 않는다.
     [[nodiscard]] std::vector<const workspace_summary*> sidebar_workspaces(const app_state& state);
 
+    // 사이드바가 스캔 중의 "찾는 중" 목록을 보이는가(폴더 열기를 스캔하는 중이다). 끝나면 판정의 목록(sidebar_workspaces)이다.
+    [[nodiscard]] bool sidebar_finding(const app_state& state) noexcept;
+
+    // 스캔 중 사이드바에 보일 찾은 작업 영역이다. 찾은 차례 그대로이고 찾기 글로만 거른다(정렬은 크기가 생긴 뒤에 한다).
+    [[nodiscard]] std::vector<const found_workspace*> sidebar_found_workspaces(const app_state& state);
+
     // 산출물 몫(0~1)이다. 전체가 0이면 0이다.
     [[nodiscard]] float workspace_artifact_share(const workspace_summary& summary) noexcept;
     // "81%"꼴이다. 0이 아닌 몫이 반올림으로 0%가 되면 "1% 미만"이다. 전체가 0이면 "0%"다.

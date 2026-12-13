@@ -68,6 +68,8 @@ namespace wsc {
         std::function<bool(const std::wstring& path)> fixed_drive {};
         // 휴지통으로 옮기기다. 비면 실제 휴지통이다. 테스트가 파일을 건드리지 않는 가짜를 끼운다(delete_controller::mover_function).
         delete_controller::mover_function mover {};
+        // 폴더를 훑는 함수다. 비면 실제 스캐너다. 테스트가 스캔 도중(찾는 중 사이드바)을 붙잡아 두려고 바꿔 끼운다.
+        scan_controller::scan_function scan {};
     };
 
     class cleaner_driver final : public luil::logic_driver

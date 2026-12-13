@@ -58,6 +58,14 @@ namespace wsc {
     // 폴더 열기의 작업 영역 찾기와 effective_open_mode가 이 한 함수를 쓴다.
     [[nodiscard]] bool is_workspace_root(const scan_result& result, node_index index);
 
+    // 작업 영역 루트 판단의 알맹이다. 폴더 바로 아래에 무엇이 있는지만 받아 종류(CMake → Visual Studio → 저장소 차례)를
+    // 정하고, 표지가 없으면 nullopt다. is_workspace_root·판정의 작업 영역 찾기와 스캐너의 "찾는 중" 목록이 이 한 함수를 쓴다 —
+    // 스캐너는 열거하는 동안 노드 트리 없이 표지만 알기 때문이다.
+    [[nodiscard]] std::optional<workspace_kind> workspace_kind_of(bool has_git, bool has_cmake_lists, bool has_solution) noexcept;
+
+    // 솔루션 파일 이름(*.sln·*.slnx, 대소문자 무시)이다. 작업 영역 표지 가운데 플래그가 없는 하나다.
+    [[nodiscard]] bool is_solution_file_name(std::u8string_view name) noexcept;
+
     // 실제로 쓸 열기 방식이다. 폴더 열기(folder_of_workspaces)로 연 폴더 자신이 작업 영역 루트면 작업 영역 하나로 연다
     // (그 안의 중첩 저장소가 경계가 되어 "다른 저장소 소속"이 바르게 선다). 그 밖에는 요청한 방식 그대로다.
     // 스캔과 판정 사이에서 부르고, 화면은 classification.mode로 바뀐 것을 안다.

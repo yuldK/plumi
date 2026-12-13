@@ -1,10 +1,13 @@
 #include "infrastructure/win32/workspace_scanner.h"
 
+#include "domain/classifier.h"
+
 #include <windows.h>
 
 #include <algorithm>
 #include <array>
 #include <condition_variable>
+#include <optional>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -28,6 +31,9 @@ namespace wsc {
             node_index node { no_node };
             // `\\?\` 접두를 붙인 절대 경로다. 끝 구분자는 없다.
             std::wstring path {};
+            // 조상(또는 연 폴더)이 작업 영역이다. 판정의 작업 영역 찾기가 찾은 작업 영역 안으로 내려가지 않으므로 그 아래의
+            // 표지 폴더는 "찾는 중" 목록에 세우지 않는다. 공유 상태 없이 부모에서 자식 작업으로 값으로 물려준다.
+            bool inside_workspace { false };
         };
 
         // 워커가 함께 쓰는 상태다. 노드 벡터와 작업 큐를 한 mutex로 지킨다. 잠금은 디렉터리 하나를 다 열거한 뒤
@@ -44,6 +50,9 @@ namespace wsc {
             std::vector<scan_failure> failures {};
             std::uint64_t cluster_size { 4096 };
             scan_progress* progress { nullptr };
+            // scan_options::find_workspaces다. 찾은 폴더의 상대 경로는 연 폴더의 `\\?\` 경로 길이 뒤를 잘라 얻는다.
+            bool find_workspaces { false };
+            std::size_t root_length { 0 };
         };
 
         [[nodiscard]] bool equals_ignore_case(const std::wstring_view left, const std::wstring_view right) noexcept
@@ -322,6 +331,9 @@ namespace wsc {
             std::vector<scan_node> children {};
             std::vector<descend_entry> descend {};
             std::uint32_t marker_flags { 0 };
+            // *.sln·*.slnx는 플래그가 없는 작업 영역 표지다. 찾을 때만, 작업 영역 밖에서만 본다.
+            const bool look_for_workspace { state.find_workspaces && !task.inside_workspace };
+            bool has_solution { false };
             bool cancelled { false };
             do
             {
@@ -376,6 +388,9 @@ namespace wsc {
                         }
                     }
                     state.progress->add_file(node.allocated_bytes);
+                    if (look_for_workspace
+                        && !has_solution)
+                        has_solution = is_solution_file_name(node.name);
                 }
                 children.push_back(std::move(node));
             } while (FindNextFileW(find.get(), &data));
@@ -383,6 +398,17 @@ namespace wsc {
             const DWORD enumeration_error { cancelled ? static_cast<DWORD>(ERROR_SUCCESS) : GetLastError() };
             if (cancelled)
                 return;
+
+            // 판정의 작업 영역 찾기와 같은 판단이다(classifier.h workspace_kind_of). 이 폴더가 작업 영역이면 그 아래는 모두 안쪽이다.
+            std::optional<workspace_kind> found_kind {};
+            if (look_for_workspace)
+            {
+                found_kind = workspace_kind_of((marker_flags & node_flag::has_git_marker) != 0
+                    , (marker_flags & node_flag::has_cmake_lists) != 0
+                    , has_solution
+                );
+            }
+            const bool children_inside { task.inside_workspace || found_kind.has_value() };
 
             std::size_t pushed { 0 };
             {
@@ -425,13 +451,30 @@ namespace wsc {
                 );
                 for (descend_entry& entry : descend)
                 {
-                    state.queue.push_back({ static_cast<node_index>(base + entry.local_index), task.path + L"\\" + entry.name });
+                    state.queue.push_back({ static_cast<node_index>(base + entry.local_index), task.path + L"\\" + entry.name, children_inside });
                     ++state.pending;
                     ++pushed;
                 }
             }
             if (pushed > 0)
                 state.wake.notify_all();
+
+            // 자식과 표지 플래그가 노드에 붙은 뒤에만 알린다. 항목 수 넘침으로 자식을 버린 폴더는 판정도 작업 영역으로 보지 않으므로
+            // 그 길(위의 return)에서는 알리지 않는다. 노드 0(연 폴더)은 행이 아니다 — 판정이 작업 영역 하나로 연다.
+            if (found_kind.has_value())
+            {
+                if (task.node == 0)
+                {
+                    state.progress->set_root_workspace();
+                }
+                else
+                {
+                    const std::wstring_view relative { std::wstring_view { task.path }.substr(std::min(task.path.size(), state.root_length + 1)) };
+                    const std::size_t separator { relative.rfind(L'\\') };
+                    const std::wstring_view name { separator == std::wstring_view::npos ? relative : relative.substr(separator + 1) };
+                    state.progress->add_workspace({ .key = to_utf8(relative), .name = to_utf8(name), .kind = *found_kind });
+                }
+            }
         }
 
         void run_worker(scan_state& state, const std::stop_token& stop)
@@ -588,17 +631,37 @@ namespace wsc {
         current_path_ = path;
     }
 
+    void scan_progress::add_workspace(found_workspace value)
+    {
+        std::scoped_lock lock { workspaces_mutex_ };
+        workspaces_.push_back(std::move(value));
+    }
+
+    void scan_progress::set_root_workspace() noexcept
+    {
+        root_workspace_.store(true, std::memory_order_relaxed);
+    }
+
     scan_progress_snapshot scan_progress::snapshot() const
     {
         scan_progress_snapshot result {};
         result.files = files_.load(std::memory_order_relaxed);
         result.directories = directories_.load(std::memory_order_relaxed);
         result.bytes = bytes_.load(std::memory_order_relaxed);
+        result.root_workspace = root_workspace_.load(std::memory_order_relaxed);
         {
             std::scoped_lock lock { path_mutex_ };
             result.current_path = current_path_;
         }
         return result;
+    }
+
+    std::vector<found_workspace> scan_progress::workspaces_since(const std::size_t first) const
+    {
+        std::scoped_lock lock { workspaces_mutex_ };
+        if (first >= workspaces_.size())
+            return {};
+        return { workspaces_.begin() + static_cast<std::ptrdiff_t>(first), workspaces_.end() };
     }
 
     scan_result scan_workspace(const scan_options& options, scan_progress& progress, const std::stop_token stop)
@@ -641,6 +704,8 @@ namespace wsc {
         scan_state state {};
         state.cluster_size = result.cluster_size;
         state.progress = &progress;
+        state.find_workspaces = options.find_workspaces;
+        state.root_length = extended_root.size();
         state.nodes.push_back(std::move(root));
         state.queue.push_back({ 0, extended_root });
         state.pending = 1;

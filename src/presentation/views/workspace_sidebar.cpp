@@ -53,6 +53,8 @@ namespace wsc {
         constexpr float bar_height { 4.0f };
         constexpr float bar_minimum { 4.0f };
         constexpr float bar_gap { 8.0f };
+        // 찾는 중 행의 막대 자리다. 막대 자리(72)를 다 그리면 "가장 큰 작업 영역"으로 읽혀 짧게 둔다.
+        constexpr float finding_bar_width { 24.0f };
         constexpr float check_glyph_size { 12.0f };
         constexpr float name_font_size { 12.0f };
         constexpr float small_font_size { 11.0f };
@@ -61,6 +63,8 @@ namespace wsc {
         constexpr float second_line_top { 23.0f };
         constexpr float second_line_height { 14.0f };
         constexpr float empty_padding { 14.0f };
+        // 스캔 중 크기 자리다(design.md "여러 작업 영역 메인 ▸ 스캔 중").
+        constexpr std::u8string_view finding_size_text { u8"…" };
 
         // 행 한 줄의 값이다. "전체" 행과 작업 영역 행이 같은 모양으로 그린다.
         struct row_values
@@ -77,6 +81,9 @@ namespace wsc {
             std::u8string share_text {};
             // 체크한 크기다. 비면 "—"다.
             std::u8string checked {};
+            // 스캔 중의 "찾는 중" 행이다. 크기 자리는 보조 색 "…"이고, 둘째 줄은 채우지 않은 막대 자리만 둔다 —
+            // 끝나서 수치가 들어와도 행 높이·글 자리가 그대로라 목록이 출렁이지 않는다.
+            bool finding { false };
         };
 
         // 사이드바 목록 행의 내용이다. 목록이 행 바탕·선택·초점을 그리고, 이 요소는 글·막대만 그린다.
@@ -127,7 +134,7 @@ namespace wsc {
                 }
                 const float size_width { luil::measure_text(values_.size, regular_font) + scale };
                 luil::draw_text_block(context, values_.size, { right - size_width, line1, size_width, line1_height }, regular_end
-                    , luil::solid_paint(context.palette.primary_foreground)
+                    , luil::solid_paint(values_.finding ? context.palette.secondary_foreground : context.palette.primary_foreground)
                 );
                 float x { left + (glyph_size + glyph_gap) * scale };
                 const float text_right { right - size_width - glyph_gap * scale };
@@ -152,6 +159,15 @@ namespace wsc {
                 const float line2 { box.y + second_line_top * scale };
                 const float line2_height { second_line_height * scale };
                 const float bar_left { left + second_indent * scale };
+                if (values_.finding)
+                {
+                    // 아직 크기를 모른다. 막대가 설 자리만 옅게 둔다(길이를 말하지 않게 짧은 고정 폭, 산출물 몫·체크 글 없음).
+                    const float bar_y { line2 + (line2_height - bar_height * scale) / 2.0f };
+                    const float corner { bar_height * scale / 2.0f };
+                    const SkRect track { SkRect::MakeXYWH(bar_left, bar_y, finding_bar_width * scale, bar_height * scale) };
+                    context.canvas.drawRRect(SkRRect::MakeRectXY(track, corner, corner), luil::solid_paint(context.palette.input_border));
+                    return;
+                }
                 float text_x { bar_left };
                 if (values_.has_artifacts)
                 {
@@ -285,7 +301,8 @@ namespace wsc {
             [[nodiscard]] luil::access_info accessibility() const override
             {
                 // 누를 때마다 켜고 끄는 단추다(토글). 고르기(selected)로 말하면 보조 기술이 누를 길을 잃는다.
-                luil::access_info info { .role = luil::access_role::button, .name = text_ + u8", " + size_ };
+                // 스캔 중의 "…"는 보조 기술이 말줄임표로 읽는다. 행과 같은 말("찾는 중")로 읽힌다.
+                luil::access_info info { .role = luil::access_role::button, .name = text_ + u8", " + (size_ == finding_size_text ? std::u8string { u8"찾는 중" } : size_) };
                 info.checked = pressed_;
                 return info;
             }
@@ -333,6 +350,13 @@ namespace wsc {
             values.glyph = luil::codicons::icon_folder_library;
             values.name = u8"전체";
             values.tag = state.workspace_path;
+            // 다시 스캔 중에는 앞 결과의 합계가 남아 있다. 새 스캔의 행과 섞어 보이지 않는다.
+            if (sidebar_finding(state))
+            {
+                values.size = std::u8string { finding_size_text };
+                values.finding = true;
+                return values;
+            }
             const workspace_totals& totals { state.totals };
             values.size = format_bytes(totals.total_bytes);
             values.bar = 1.0f;
@@ -360,8 +384,21 @@ namespace wsc {
             return values;
         }
 
+        [[nodiscard]] row_values found_values(const found_workspace& item)
+        {
+            row_values values {};
+            values.glyph = workspace_kind_glyph(item.kind);
+            values.name = item.name;
+            values.tag = std::u8string { workspace_kind_short(item.kind) };
+            values.size = std::u8string { finding_size_text };
+            values.finding = true;
+            return values;
+        }
+
         [[nodiscard]] std::u8string all_access_name(const app_state& state)
         {
+            if (sidebar_finding(state))
+                return u8"전체, " + state.workspace_path + u8", 찾는 중";
             const workspace_totals& totals { state.totals };
             std::u8string name { u8"전체, " + state.workspace_path + u8", 전체 " + format_bytes(totals.total_bytes) };
             name += u8", 산출물 " + format_bytes(totals.artifact_bytes) + u8" " + percent_text(totals.artifact_bytes, totals.total_bytes);
@@ -374,19 +411,29 @@ namespace wsc {
         {
             auto row { make_row(u8"sidebar-head", 6.0f, luil::edge_insets { .left = header_padding_x, .top = 0.0f, .right = 6.0f, .bottom = 0.0f }) };
             row->add_fit(make_label(u8"sidebar-title", u8"작업 영역", 12.0f, luil::label_color_role::primary, luil::font_weight::bold));
+            const bool finding { sidebar_finding(state) };
             const std::size_t count { state.overview != nullptr ? state.overview->workspaces.size() : 0 };
-            auto badge { make_neutral_badge(u8"sidebar-count", state.overview != nullptr ? format_count(count) : std::u8string { u8"—" }) };
+            std::u8string count_text { state.overview != nullptr ? format_count(count) : std::u8string { u8"—" } };
+            // 스캔 중에는 지금까지 찾은 수다. 찾기 글로 거른 수가 아니라 찾은 수 전부다(끝난 뒤의 배지와 같다).
+            if (finding)
+                count_text = u8"찾는 중 " + format_count(state.progress.found.size()) + u8"곳";
+            auto badge { make_neutral_badge(u8"sidebar-count", std::move(count_text)) };
             auto badge_column { make_column(u8"sidebar-count-column", 0.0f) };
             badge_column->add_flexible_gap();
             badge_column->add(std::move(badge), pill_badge::height());
             badge_column->add_flexible_gap();
             row->add_fit(std::move(badge_column));
             row->add_flexible_gap();
-            const bool ready { state.overview != nullptr && count > 1 };
-            row->add(make_icon_button(std::u8string { sidebar_sort_owner }, luil::codicons::icon_sort_precedence, u8"정렬", u8"정렬"
-                    , luil::make_message_action(sidebar_sort_menu_intent { state.sidebar_sort_open == false }), ready
-                ), { .length = header_button_size, .cross_length = header_button_size }
-            );
+            // 스캔 중에는 정렬 단추를 두지 않는다. 행이 찾은 차례로 서고 크기가 없어 고를 정렬이 없다 — 그 자리를 넓어진
+            // 배지("찾는 중 N곳")가 쓴다. 가장 좁은 폭(200)에서도 접기 단추와 겹치지 않는다.
+            if (finding == false)
+            {
+                const bool ready { state.overview != nullptr && count > 1 };
+                row->add(make_icon_button(std::u8string { sidebar_sort_owner }, luil::codicons::icon_sort_precedence, u8"정렬", u8"정렬"
+                        , luil::make_message_action(sidebar_sort_menu_intent { state.sidebar_sort_open == false }), ready
+                    ), { .length = header_button_size, .cross_length = header_button_size }
+                );
+            }
             row->add(make_icon_button(u8"sidebar-collapse", luil::codicons::icon_layout_sidebar_left, u8"작업 영역 목록 접기", u8"작업 영역 목록 접기 (Ctrl+Shift+B)"
                     , luil::make_message_action(run_command_intent { std::u8string { command_ids::sidebar } })
                 ), { .length = header_button_size, .cross_length = header_button_size }
@@ -427,8 +474,70 @@ namespace wsc {
             return column;
         }
 
+        // 스캔 중의 목록이다. "전체" + 찾은 차례의 "찾는 중" 행이다. 고르면 적어 두었다가 끝나면 그 작업 영역을 고른다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_found_list(const app_state& state)
+        {
+            const std::vector<const found_workspace*> shown { sidebar_found_workspaces(state) };
+            auto items { std::make_shared<std::vector<luil::virtual_list_item>>() };
+            items->push_back({ .key = std::u8string { sidebar_all_key }, .label = all_access_name(state), .height = row_height });
+            items->push_back({ .key = std::u8string { sidebar_separator_key }, .label = {}, .height = separator_height, .enabled = false });
+            auto values { std::make_shared<std::vector<std::pair<row_values, std::u8string>>>() };
+            for (const found_workspace* item : shown)
+            {
+                items->push_back({ .key = item->key, .label = item->name + u8", 찾는 중", .height = row_height });
+                values->emplace_back(found_values(*item), item->key);
+            }
+            const auto all { std::make_shared<const row_values>(all_values(state)) };
+
+            luil::virtual_list_config list {};
+            list.owner = std::u8string { sidebar_list_owner };
+            list.shared_items = items;
+            list.row_height = row_height;
+            const std::optional<std::u8string>& pick { state.progress.pick };
+            list.selected = pick.has_value() && pick->empty() == false ? *pick : std::u8string { sidebar_all_key };
+            list.scroll_offset = state.sidebar_scroll;
+            list.build_row = [values, all](const luil::virtual_list_item& item, std::size_t, bool) -> std::unique_ptr<luil::ui_element>
+            {
+                if (item.key == sidebar_separator_key)
+                    return std::make_unique<separator_element>();
+                if (item.key == sidebar_all_key)
+                    return std::make_unique<workspace_row_element>(u8"workspace-row:*", *all);
+                for (const auto& [value, key] : *values)
+                {
+                    if (key == item.key)
+                        return std::make_unique<workspace_row_element>(u8"workspace-row:" + key, value);
+                }
+                return nullptr;
+            };
+            // 누르기·화살표·Enter·두 번 누르기가 모두 고르기다. 판정이 없어 확대할 곳이 아직 없다.
+            const auto pick_found = [](const std::u8string& key)
+            {
+                return luil::make_app_action(pick_found_workspace_intent { key == sidebar_all_key ? std::u8string {} : key });
+            };
+            list.select = pick_found;
+            list.move = pick_found;
+            list.activate = pick_found;
+            list.double_click = pick_found;
+            list.scroll = [](const float delta) { return luil::make_app_action(sidebar_scroll_intent { delta }); };
+            list.scroll_to = [](const float offset) { return luil::make_app_action(sidebar_scroll_to_intent { offset }); };
+            auto element { std::make_unique<luil::virtual_list_element>(std::move(list)) };
+            element->set_access_name(u8"작업 영역");
+
+            if (shown.empty())
+            {
+                auto column { make_column(u8"sidebar-list-column", 0.0f) };
+                column->add(std::move(element), row_height + separator_height);
+                const bool searching { sidebar_query(state).empty() == false && state.progress.found.empty() == false };
+                column->add_flexible(make_empty(searching ? u8"맞는 작업 영역이 없습니다" : u8"작업 영역을 찾는 중입니다"));
+                return column;
+            }
+            return element;
+        }
+
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_list(const app_state& state)
         {
+            if (sidebar_finding(state))
+                return make_found_list(state);
             const std::vector<const workspace_summary*> shown { sidebar_workspaces(state) };
             const std::u8string current { current_workspace(state) };
             const std::uint64_t largest { state.overview != nullptr ? state.overview->largest_bytes : 0 };
@@ -496,6 +605,9 @@ namespace wsc {
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_footer(const app_state& state)
         {
+            // 작업 영역 밖은 판정이 끝나야 안다. 행과 같이 크기 자리를 "…"로 두고 누를 수 없다.
+            if (sidebar_finding(state))
+                return std::make_unique<outside_row_element>(u8"작업 영역 밖", std::u8string { finding_size_text }, false, false);
             const workspace_overview* const overview { state.overview.get() };
             const std::size_t count { overview != nullptr ? overview->outside_count : 0 };
             const std::uint64_t bytes { overview != nullptr ? overview->outside_bytes : 0 };
@@ -506,8 +618,13 @@ namespace wsc {
 
     bool sidebar_shown(const app_state& state) noexcept
     {
+        // 스캔 중에도 선다(찾는 중 행). 연 폴더 자신이 작업 영역이면 판정이 작업 영역 하나로 열므로 세우지 않는다.
+        const bool stage_ready {
+            state.stage == app_stage::main
+            || (state.stage == app_stage::scanning && state.progress.root_workspace == false)
+        };
         return state.mode == open_mode::folder_of_workspaces
-            && state.stage == app_stage::main
+            && stage_ready
             && state.settings.sidebar_visible
         ;
     }
@@ -557,7 +674,7 @@ namespace wsc {
 
     std::optional<luil::ui_popup> build_sidebar_sort_menu(const app_state& state, const luil::ui_tree& tree, const float scale)
     {
-        if (state.sidebar_sort_open == false || sidebar_shown(state) == false)
+        if (state.sidebar_sort_open == false || sidebar_shown(state) == false || sidebar_finding(state))
             return std::nullopt;
         const luil::ui_element* const button { tree.find(luil::ui_element_id { kind_button, std::u8string { sidebar_sort_owner } }) };
         if (button == nullptr)

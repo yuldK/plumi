@@ -30,10 +30,13 @@ namespace wsc {
         }
     }
 
-    scan_controller::scan_controller(post_function post)
+    scan_controller::scan_controller(post_function post, scan_function scan)
         : post_ { std::move(post) }
+        , scan_ { std::move(scan) }
         , progress_ { std::make_shared<scan_progress>() }
     {
+        if (scan_ == nullptr)
+            scan_ = [](const scan_options& options, scan_progress& progress, const std::stop_token stop) { return scan_workspace(options, progress, stop); };
     }
 
     scan_controller::~scan_controller()
@@ -50,7 +53,7 @@ namespace wsc {
 
         const std::uint64_t generation { generation_ };
         const unsigned threads { thread_count_ };
-        worker_ = std::jthread { [post = post_, progress = progress_, generation, threads, options, root = std::move(root_path)](const std::stop_token stop)
+        worker_ = std::jthread { [post = post_, walk = scan_, progress = progress_, generation, threads, options, root = std::move(root_path)](const std::stop_token stop)
             {
                 scan_finished_intent finished {};
                 finished.generation = generation;
@@ -61,7 +64,9 @@ namespace wsc {
                     scan_options scan {};
                     scan.root_path = root;
                     scan.thread_count = threads;
-                    auto result { std::make_shared<scan_result>(scan_workspace(scan, *progress, stop)) };
+                    // 폴더 열기의 사이드바가 스캔 중에 찾은 작업 영역을 찾은 차례대로 보인다(design.md "여러 작업 영역 메인").
+                    scan.find_workspaces = options.mode == open_mode::folder_of_workspaces;
+                    auto result { std::make_shared<scan_result>(walk(scan, *progress, stop)) };
                     if (result->cancelled || stop.stop_requested())
                     {
                         finished.cancelled = true;
@@ -149,6 +154,11 @@ namespace wsc {
     scan_progress_snapshot scan_controller::snapshot() const
     {
         return progress_ != nullptr ? progress_->snapshot() : scan_progress_snapshot {};
+    }
+
+    std::vector<found_workspace> scan_controller::found_workspaces_since(const std::size_t first) const
+    {
+        return progress_ != nullptr ? progress_->workspaces_since(first) : std::vector<found_workspace> {};
     }
 
     unsigned scan_controller::thread_count() const noexcept

@@ -464,8 +464,11 @@ namespace wsc {
             WSC_CHECK(evaluate_command(driver.state(), command_ids::recycle).enabled == false);
             WSC_CHECK(evaluate_command(driver.state(), command_ids::settings).enabled);
             WSC_CHECK(evaluate_command(driver.state(), command_ids::manage_rules).enabled);
-            // 폴더 열기의 사이드바는 스캔이 끝나야 선다(스캐너가 도중에 작업 영역을 알려 주지 않는다, design.md).
-            WSC_CHECK(find_owner(*frame, u8"sidebar-column") == nullptr);
+            // 폴더 열기의 사이드바는 스캔 중에도 선다. 머리는 "찾는 중 N곳"이고 정렬 단추는 없다(찾은 차례로 선다).
+            WSC_CHECK(find_owner(*frame, u8"sidebar-column") != nullptr);
+            const luil::ui_element* const count { find_owner(*frame, u8"sidebar-count") };
+            WSC_CHECK(count != nullptr && has_text(count->accessibility().name, u8"찾는 중 "));
+            WSC_CHECK(find_owner(*frame, u8"sidebar-sort") == nullptr);
             // 요약 막대 수치는 "—"다.
             const luil::ui_element* const total { find_owner(*frame, u8"summary-total") };
             WSC_CHECK(total != nullptr && total->accessibility().name == u8"—");

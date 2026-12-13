@@ -269,7 +269,7 @@ namespace wsc {
                 return u8"pane-table";
             if (message.get<select_node_intent>() != nullptr || message.get<tile_check_intent>() != nullptr)
                 return u8"pane-treemap";
-            if (message.get<select_workspace_intent>() != nullptr)
+            if (message.get<select_workspace_intent>() != nullptr || message.get<pick_found_workspace_intent>() != nullptr)
                 return u8"pane-sidebar";
             return {};
         }
@@ -382,7 +382,7 @@ namespace wsc {
 
     cleaner_driver::cleaner_driver(cleaner_options options)
         : options_ { std::move(options) }
-        , scanner_ { [this](luil::app_message message) { relay_.post(std::move(message)); } }
+        , scanner_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.scan }
         , deleter_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.mover }
         , previewer_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.preview_reader }
         , drive_reader_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.drive_reader }
@@ -874,12 +874,29 @@ namespace wsc {
         }
         if (const auto* const pick { message.get<select_workspace_intent>() }; pick != nullptr)
         {
-            select_workspace(pick->key);
+            // 다시 스캔 중에는 사이드바가 찾는 중 행(pick_found_workspace_intent)을 낸다. 스캔 전 frame에서 늦게 온 고르기가
+            // 앞 결과의 작업 영역 수치로 거르기·확대를 움직이지 않게 한다.
+            if (state_.stage != app_stage::scanning)
+                select_workspace(pick->key);
+            return;
+        }
+        if (const auto* const found { message.get<pick_found_workspace_intent>() }; found != nullptr)
+        {
+            // 스캔 중에만 받는다. 늦게 온 메시지(스캔이 끝난 뒤의 낡은 행)는 버린다 — 그때는 판정의 사이드바가 선다.
+            const bool listed {
+                found->key.empty()
+                || std::ranges::any_of(state_.progress.found, [&found](const found_workspace& item) { return item.key == found->key; })
+            };
+            if (state_.stage == app_stage::scanning
+                && state_.mode == open_mode::folder_of_workspaces
+                && state_.modal == modal_kind::none
+                && listed)
+                state_.progress.pick = found->key;
             return;
         }
         if (const auto* const zoom { message.get<zoom_workspace_intent>() }; zoom != nullptr)
         {
-            if (state_.modal != modal_kind::none || find_workspace(state_, zoom->key) == nullptr)
+            if (state_.modal != modal_kind::none || state_.stage == app_stage::scanning || find_workspace(state_, zoom->key) == nullptr)
                 return;
             // 거르기·선택만 바꾸고 확대는 한 번에 간다. 맨 위를 거쳐 가면 뒤로 한 번이 본 적 없는 중간 단계에 선다.
             select_workspace(zoom->key, true);
@@ -888,7 +905,7 @@ namespace wsc {
         }
         if (const auto* const menu { message.get<sidebar_sort_menu_intent>() }; menu != nullptr)
         {
-            state_.sidebar_sort_open = menu->open && sidebar_shown(state_) && state_.modal == modal_kind::none;
+            state_.sidebar_sort_open = menu->open && sidebar_shown(state_) && state_.stage == app_stage::main && state_.modal == modal_kind::none;
             if (state_.sidebar_sort_open)
                 state_.path_menu.reset();
             return;
@@ -901,7 +918,7 @@ namespace wsc {
         }
         if (message.get<toggle_outside_emphasis_intent>() != nullptr)
         {
-            if (state_.overview != nullptr && state_.overview->outside_keys.empty() == false)
+            if (state_.stage == app_stage::main && state_.overview != nullptr && state_.overview->outside_keys.empty() == false)
                 state_.outside_emphasis = state_.outside_emphasis == false;
             return;
         }
@@ -2041,8 +2058,11 @@ namespace wsc {
         close_scan_errors();
         state_.stage = app_stage::scanning;
         std::erase_if(state_.notices, [](const workspace_notice& notice) { return notice.key == u8"scan-failed"; });
+        // 진행률과 함께 찾는 중 사이드바의 행·고른 행도 비운다. 다시 스캔·다른 곳 열기에서 앞 스캔의 행이 남지 않는다.
         state_.progress = {};
         state_.table_scroll = 0.0f;
+        state_.sidebar_scroll = 0.0f;
+        state_.sidebar_sort_open = false;
         scan_started_ = std::chrono::steady_clock::now();
         state_.menu.reset();
         state_.tooltip_tile.clear();
@@ -2060,6 +2080,9 @@ namespace wsc {
         scan_generation_ = 0;
         carry_ = check_carry::defaults;
         focus_after_scan_.clear();
+        // 찾는 중 행은 끝나지 않은 스캔의 것이다. 앞 결과로 돌아가면 그 결과의 사이드바가 선다.
+        state_.progress = {};
+        state_.sidebar_scroll = 0.0f;
         if (state_.result != nullptr)
         {
             state_.stage = app_stage::main;
@@ -2103,6 +2126,9 @@ namespace wsc {
         {
             carry_ = check_carry::defaults;
             restore_checks_.reset();
+            state_.progress.found.clear();
+            state_.progress.pick.reset();
+            state_.progress.root_workspace = false;
             if (state_.result != nullptr)
             {
                 state_.stage = app_stage::main;
@@ -2212,7 +2238,28 @@ namespace wsc {
         refresh_totals();
         if (find_workspace(state_, state_.workspace_filter) == nullptr)
             state_.workspace_filter.clear();
+        // 찾는 중 사이드바를 판정의 사이드바(크기 순)로 바꾼다. 스캔 중에 고른 행은 판정 뒤에도 남은 작업 영역일 때만 고른다
+        // (예외 폴더 안의 저장소처럼 빠졌으면 그대로 둔다). 거르기·선택만 바꾸는 길이라 체크는 건드리지 않는다.
+        bool picked_during_scan { false };
+        {
+            const std::optional<std::u8string> pick { std::exchange(state_.progress.pick, std::nullopt) };
+            state_.progress.found.clear();
+            state_.progress.root_workspace = false;
+            // 다시 판정만 한 것(메인 화면)은 사이드바 자리를 그대로 둔다. 스캔이 끝난 것이면 행 차례가 통째로 바뀌어 맨 위로 간다.
+            if (state_.stage == app_stage::scanning)
+            {
+                state_.sidebar_scroll = 0.0f;
+                if (pick.has_value())
+                {
+                    select_workspace(*pick);
+                    picked_during_scan = true;
+                }
+            }
+        }
         refresh_visible_rows();
+        // 결과는 tick에서도 온다(handle의 뒤처리를 거치지 않는다). 사이드바로 고른 것처럼 표 선택을 그 작업 영역에 맞춘다.
+        if (picked_during_scan)
+            sync_table_to_selected();
         prune_held_back_reveals();
         state_.stage = app_stage::main;
         update_progress(std::chrono::steady_clock::now());
@@ -3796,6 +3843,14 @@ namespace wsc {
         state_.progress.current_path = to_utf8(snapshot.current_path);
         const auto elapsed { std::chrono::duration_cast<std::chrono::seconds>(now - scan_started_) };
         state_.progress.elapsed_seconds = elapsed.count() > 0 ? static_cast<std::uint64_t>(elapsed.count()) : 0;
+        // 찾는 중 사이드바다. 스캔하는 동안만 받는다 — 끝(finish_scan)이 이 함수를 다시 불러도 다 비운 목록을 되채우지 않는다.
+        // 받은 수 뒤의 꼬리만 가져온다. 진행률은 스캔마다 새것이라 앞 스캔의 행이 섞이지 않는다.
+        if (state_.stage == app_stage::scanning)
+        {
+            state_.progress.root_workspace = snapshot.root_workspace;
+            std::vector<found_workspace> fresh { scanner_.found_workspaces_since(state_.progress.found.size()) };
+            state_.progress.found.insert(state_.progress.found.end(), std::make_move_iterator(fresh.begin()), std::make_move_iterator(fresh.end()));
+        }
     }
 
     void cleaner_driver::dismiss_notice(const std::u8string_view key)

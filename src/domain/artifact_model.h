@@ -138,6 +138,18 @@ namespace wsc {
         bool has_git { false };
     };
 
+    // 스캔이 끝나기 전에 스캐너가 찾은 작업 영역 하나다(폴더 열기의 사이드바 "찾는 중" 행). 판정이 아니다 —
+    // 스캐너는 사용자 예외를 모르므로 판정 뒤 빠질 수 있다(infrastructure/win32/workspace_scanner.h `find_workspaces`).
+    struct found_workspace
+    {
+        // 연 폴더 기준 상대 경로다(`node_relative_path`와 같은 모양). 끝난 뒤 사이드바 행의 키와 같다.
+        std::u8string key {};
+        std::u8string name {};
+        workspace_kind kind { workspace_kind::repository };
+
+        [[nodiscard]] bool operator==(const found_workspace&) const = default;
+    };
+
     struct classification
     {
         // 후보와 보호 판정 전부다. 표의 행이 된다. 할당 크기 내림차순이다.

@@ -459,6 +459,14 @@ namespace wsc {
         std::u8string key {};
     };
 
+    // 스캔 중 사이드바의 "찾는 중" 행을 고른다(누르기·화살표·Enter). 빈 키는 "전체"다. 판정이 없어 거르기·확대는 하지 않고
+    // 고른 것만 적어 두었다가 스캔이 끝나면 그 작업 영역을 고른다. select_workspace_intent와 나눈 것은 다시 스캔 중에 남은
+    // 앞 결과의 작업 영역 수치로 거르기·확대가 움직이지 않게 하려는 것이다.
+    struct pick_found_workspace_intent
+    {
+        std::u8string key {};
+    };
+
     // 사이드바 행 두 번 누르기·Enter, 상세 카드의 "여기로 확대": 그 작업 영역을 고르고 그 안으로 확대한다.
     struct zoom_workspace_intent
     {

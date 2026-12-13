@@ -536,6 +536,27 @@ namespace wsc {
         return shown;
     }
 
+    bool sidebar_finding(const app_state& state) noexcept
+    {
+        return state.stage == app_stage::scanning
+            && state.mode == open_mode::folder_of_workspaces
+            ;
+    }
+
+    std::vector<const found_workspace*> sidebar_found_workspaces(const app_state& state)
+    {
+        std::vector<const found_workspace*> shown {};
+        if (sidebar_finding(state) == false)
+            return shown;
+        const std::u8string query { sidebar_query(state) };
+        for (const found_workspace& item : state.progress.found)
+        {
+            if (contains_folded(item.name, query) || contains_folded(item.key, query))
+                shown.push_back(&item);
+        }
+        return shown;
+    }
+
     float workspace_artifact_share(const workspace_summary& summary) noexcept
     {
         if (summary.total_bytes == 0)

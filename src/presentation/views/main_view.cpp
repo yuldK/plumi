@@ -576,7 +576,7 @@ namespace wsc {
             return panel;
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_content(const app_state& state, const float panel_width, std::shared_ptr<const treemap_model> treemap)
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_content(const app_state& state, const float width, const float panel_width, std::shared_ptr<const treemap_model> treemap)
         {
             // make_row는 교차축 가운데 정렬이다. 판들이 높이를 꽉 채워 받도록 stretch로 따로 짓는다.
             luil::stack_config config {};
@@ -584,7 +584,8 @@ namespace wsc {
             config.cross_alignment = luil::stack_alignment::stretch;
             auto content { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"content" }, config) };
             // 폴더 열기의 작업 영역 목록이다. 접으면 폭 0이라 담지 않는다(보기 ▸ 작업 영역 목록, Ctrl+Shift+B).
-            if (const float side { sidebar_width(state) }; side > 0.0f)
+            const float side { sidebar_width(state) };
+            if (side > 0.0f)
                 content->add(build_workspace_sidebar(state), side);
             if (state.stage == app_stage::main)
                 content->add_flexible(make_treemap_area(state, std::move(treemap)));
@@ -592,6 +593,12 @@ namespace wsc {
                 content->add_flexible(build_scanning_area(state));
             // 보기 ▸ 오른쪽 패널(Ctrl+B)로 접으면 트리맵이 창 폭을 다 쓴다.
             if (state.settings.panel_visible == false)
+                return content;
+            // 폴더 열기를 스캔하는 동안 사이드바(찾는 중 행)까지 서면 좁은 창에서 진행 카드가 설 폭이 모자란다. 그때 패널은 빈 안내
+            // ("스캔이 끝나면 …")뿐이라 그 자리를 카드에 내준다. 설정(panel_visible)은 그대로라 스캔이 끝나면 패널이 다시 선다.
+            if (state.stage == app_stage::scanning
+                && side > 0.0f
+                && width - side - panel_width - split_width < scanning_area_minimum_width)
                 return content;
 
             luil::split_handle_config split {};
@@ -843,7 +850,7 @@ namespace wsc {
             const float notice_height { luil::info_bar_element::measure(config, measure, width).height };
             column->add(std::make_unique<luil::info_bar_element>(std::move(config)), notice_height);
         }
-        column->add_flexible(make_content(state, panel_width, std::move(treemap)));
+        column->add_flexible(make_content(state, width, panel_width, std::move(treemap)));
         column->add(build_summary_bar(state, width, scale), summary_bar_height);
         // 작업 영역을 연 뒤에도 폴더를 끌어 놓으면 그곳을 연다(시작 화면과 같은 판별).
         column->set_drop_target(make_folder_drop_target());

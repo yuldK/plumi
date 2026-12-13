@@ -1,6 +1,9 @@
 #include "test_support.h"
 
+#include "domain/artifact_model.h"
+#include "domain/classifier.h"
 #include "domain/scan_model.h"
+#include "domain/user_rules.h"
 #include "infrastructure/win32/workspace_scanner.h"
 
 #include <windows.h>
@@ -8,7 +11,10 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -538,6 +544,167 @@ WSC_TEST("scanner: 루트 경로를 정규화한다(접두·끝 구분자·슬�
     WSC_CHECK(result.root_path == root_path);
 }
 
+namespace wsc {
+    namespace {
+        // 폴더 열기의 "찾는 중" 목록을 보는 작은 트리다. 정션은 만들지 않는다(지울 때 따라 들어갈 일이 없다).
+        //  - alpha: CMakeLists.txt. 안의 third_party\nested(.git)와 sub(*.sln)는 작업 영역 안이라 목록에 없다
+        //  - beta: beta.slnx(Visual Studio) · gamma: .git 파일(worktree, 저장소)
+        //  - group: 표지 없음. 그 아래 delta(CMakeLists.txt + .git → CMake)와 epsilon(.git 폴더 → 저장소)
+        //  - kept\zeta: CMakeLists.txt. 판정에서 "kept" 예외로 덮으면 판정의 작업 영역에서 빠진다
+        //  - loose: 표지 없음
+        class find_scratch
+        {
+        public:
+            explicit find_scratch(const std::wstring_view name)
+            {
+                static int counter { 0 };
+                path_ = std::filesystem::temp_directory_path()
+                    / (std::wstring { name } + L"-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++counter));
+                std::error_code error {};
+                std::filesystem::remove_all(path_, error);
+                std::filesystem::create_directories(path_, error);
+            }
+
+            find_scratch(const find_scratch&) = delete;
+            find_scratch& operator=(const find_scratch&) = delete;
+
+            ~find_scratch()
+            {
+                std::error_code error {};
+                std::filesystem::remove_all(path_, error);
+            }
+
+            void put(const std::filesystem::path& relative, const std::string_view text) const
+            {
+                std::error_code error {};
+                std::filesystem::create_directories((path_ / relative).parent_path(), error);
+                std::ofstream stream { path_ / relative, std::ios::binary };
+                stream << text;
+            }
+
+            [[nodiscard]] const std::filesystem::path& path() const noexcept
+            {
+                return path_;
+            }
+
+        private:
+            std::filesystem::path path_ {};
+        };
+
+        void make_find_tree(const find_scratch& folder)
+        {
+            folder.put(L"notes.txt", "메모");
+            folder.put(L"alpha\\CMakeLists.txt", "project(alpha)");
+            folder.put(L"alpha\\third_party\\nested\\.git\\HEAD", "ref: refs/heads/main");
+            folder.put(L"alpha\\sub\\tool.sln", "sln");
+            folder.put(L"beta\\beta.slnx", "<Solution />");
+            folder.put(L"gamma\\.git", "gitdir: elsewhere");
+            folder.put(L"group\\delta\\CMakeLists.txt", "project(delta)");
+            folder.put(L"group\\delta\\.git\\HEAD", "ref: refs/heads/main");
+            folder.put(L"group\\epsilon\\.git\\HEAD", "ref: refs/heads/main");
+            folder.put(L"kept\\zeta\\CMakeLists.txt", "project(zeta)");
+            folder.put(L"loose\\z.bin", "zz");
+        }
+
+        // 키 → 종류다. 찾은 차례는 병렬 워커에 달려 견주지 않는다.
+        [[nodiscard]] std::map<std::u8string, workspace_kind> kinds_of(const std::vector<found_workspace>& found)
+        {
+            std::map<std::u8string, workspace_kind> kinds {};
+            for (const found_workspace& item : found)
+                kinds.emplace(item.key, item.kind);
+            return kinds;
+        }
+
+        [[nodiscard]] std::map<std::u8string, workspace_kind> kinds_of(const scan_result& result, const classification& classes)
+        {
+            std::map<std::u8string, workspace_kind> kinds {};
+            for (const discovered_workspace& item : classes.workspaces)
+                kinds.emplace(node_relative_path(result, item.node), item.kind);
+            return kinds;
+        }
+    }
+}
+
+WSC_TEST("scanner: 폴더 열기는 조상에 작업 영역이 없는 표지 폴더를 찾아 쌓고, 판정의 작업 영역과 같다")
+{
+    const wsc::find_scratch folder { L"wsc-scan-find" };
+    wsc::make_find_tree(folder);
+    for (const unsigned threads : { 1U, 8U })
+    {
+        wsc::scan_progress progress {};
+        std::stop_source source {};
+        wsc::scan_options options { folder.path().native(), threads };
+        options.find_workspaces = true;
+        const wsc::scan_result result { wsc::scan_workspace(options, progress, source.get_token()) };
+        const std::vector<wsc::found_workspace> found { progress.workspaces_since(0) };
+        // 한 곳은 한 번만 선다. 이름은 키의 끝 조각이다.
+        WSC_CHECK_EQ(std::size_t { 6 }, found.size());
+        for (const wsc::found_workspace& item : found)
+            WSC_CHECK(item.key.ends_with(item.name));
+        const std::map<std::u8string, wsc::workspace_kind> expected {
+            { u8"alpha", wsc::workspace_kind::cmake }
+            , { u8"beta", wsc::workspace_kind::visual_studio }
+            , { u8"gamma", wsc::workspace_kind::repository }
+            , { u8"group\\delta", wsc::workspace_kind::cmake }
+            , { u8"group\\epsilon", wsc::workspace_kind::repository }
+            , { u8"kept\\zeta", wsc::workspace_kind::cmake }
+        };
+        WSC_CHECK(wsc::kinds_of(found) == expected);
+        WSC_CHECK(progress.snapshot().root_workspace == false);
+        // 꼬리만 가져가는 길: 받은 수 뒤는 비고, 앞을 건너뛰면 나머지만 온다.
+        WSC_CHECK(progress.workspaces_since(found.size()).empty());
+        WSC_CHECK_EQ(found.size() - 2, progress.workspaces_since(2).size());
+
+        // 예외가 없으면 판정의 작업 영역과 키·종류가 같다(같은 표지·같은 종류 함수).
+        wsc::classify_options judge {};
+        judge.mode = wsc::open_mode::folder_of_workspaces;
+        const wsc::classification plain { wsc::classify(result, judge, {}) };
+        WSC_CHECK(wsc::kinds_of(result, plain) == expected);
+
+        // 예외 폴더 안의 작업 영역은 판정이 내려가지 않아 빠진다. 스캐너는 예외를 모르므로 찾는 중 목록에는 남는다 —
+        // 잠정 목록 = 판정의 작업 영역 ∪ 예외 폴더 아래의 것이다.
+        wsc::user_exclusion keep {};
+        keep.id = u8"EX-1";
+        keep.kind = wsc::user_match_kind::folder_name;
+        keep.pattern = u8"kept";
+        judge.user_rules.exclusions.push_back(keep);
+        const wsc::classification ruled { wsc::classify(result, judge, {}) };
+        std::map<std::u8string, wsc::workspace_kind> judged { wsc::kinds_of(result, ruled) };
+        WSC_CHECK(judged.contains(u8"kept\\zeta") == false);
+        judged.emplace(u8"kept\\zeta", wsc::workspace_kind::cmake);
+        WSC_CHECK(judged == expected);
+    }
+}
+
+WSC_TEST("scanner: 연 폴더 자신이 작업 영역이면 찾는 중 목록을 쌓지 않고 표시만 하며, 끄면 아무것도 쌓지 않는다")
+{
+    const wsc::find_scratch folder { L"wsc-scan-find-root" };
+    folder.put(L"CMakeLists.txt", "project(root)");
+    folder.put(L"child\\.git\\HEAD", "ref: refs/heads/main");
+    folder.put(L"lib\\CMakeLists.txt", "add_library(lib)");
+    {
+        wsc::scan_progress progress {};
+        std::stop_source source {};
+        wsc::scan_options options { folder.path().native(), 4 };
+        options.find_workspaces = true;
+        const wsc::scan_result result { wsc::scan_workspace(options, progress, source.get_token()) };
+        WSC_CHECK(progress.snapshot().root_workspace);
+        WSC_CHECK(progress.workspaces_since(0).empty());
+        // 판정도 작업 영역 하나로 연다(effective_open_mode). 둘이 같은 표지를 본다.
+        WSC_CHECK(wsc::effective_open_mode(result, wsc::open_mode::folder_of_workspaces) == wsc::open_mode::workspace);
+    }
+    {
+        const wsc::find_scratch other { L"wsc-scan-find-off" };
+        wsc::make_find_tree(other);
+        wsc::scan_progress progress {};
+        std::stop_source source {};
+        const wsc::scan_result result { wsc::scan_workspace({ other.path().native(), 4 }, progress, source.get_token()) };
+        WSC_CHECK(result.nodes.size() > 10);
+        WSC_CHECK(progress.workspaces_since(0).empty());
+        WSC_CHECK(progress.snapshot().root_workspace == false);
+    }
+}
+
 // 실측 스모크다. 결과를 출력만 하고 판정하지 않는다. 대상은 읽기만 한다.
 WSC_TEST("scanner: 실측 스모크(WSC_SCAN_SMOKE_PATH)")
 {
@@ -607,5 +774,19 @@ WSC_TEST("scanner: 실측 스모크(WSC_SCAN_SMOKE_PATH)")
         const wsc::node_index child { result.child(root, position) };
         const std::wstring child_path { wsc::node_absolute_path(result, child) };
         std::fprintf(stdout, "    %8.3f GiB  %ls\n", static_cast<double>(result.nodes[child].allocated_bytes) / gib, child_path.c_str());
+    }
+
+    // 폴더 열기의 찾는 중 목록(find_workspaces)을 끄고 켠 스캔 시간을 번갈아 잰다. 캐시는 위의 스캔이 데웠다.
+    for (const bool find : { false, true, false, true, false, true })
+    {
+        wsc::scan_progress timed {};
+        wsc::scan_options options { path, 0 };
+        options.find_workspaces = find;
+        const auto start { std::chrono::steady_clock::now() };
+        const wsc::scan_result again { wsc::scan_workspace(options, timed, source.get_token()) };
+        const auto spent { std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start) };
+        std::fprintf(stdout, "  찾는 중 목록 %s: 노드 %zu, %lld ms, 찾은 작업 영역 %zu\n"
+            , find ? "켬" : "끔", again.nodes.size(), static_cast<long long>(spent.count()), timed.workspaces_since(0).size()
+        );
     }
 }

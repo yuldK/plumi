@@ -135,7 +135,7 @@ namespace wsc {
             {
                 const scan_node& value { result.nodes[result.child(parent, position)] };
                 if (!value.is_directory()
-                    && (ends_with_ascii_nocase(value.name, u8".sln") || ends_with_ascii_nocase(value.name, u8".slnx")))
+                    && is_solution_file_name(value.name))
                     return true;
             }
             return false;
@@ -801,12 +801,9 @@ namespace wsc {
                 discovered_workspace value {};
                 value.node = index;
                 value.has_git = node_at(index).has(node_flag::has_git_marker);
-                if (node_at(index).has(node_flag::has_cmake_lists))
-                    value.kind = workspace_kind::cmake;
-                else if (has_solution_file(result_, index))
-                    value.kind = workspace_kind::visual_studio;
-                else
-                    value.kind = workspace_kind::repository;
+                // 스캔 중 사이드바(스캐너)와 같은 종류 차례를 쓴다. 이 자리는 이미 작업 영역 루트로 판단한 곳이다.
+                value.kind = workspace_kind_of(value.has_git, node_at(index).has(node_flag::has_cmake_lists), has_solution_file(result_, index))
+                    .value_or(workspace_kind::repository);
                 return value;
             }
 
@@ -2444,9 +2441,28 @@ namespace wsc {
         if (index >= result.nodes.size())
             return false;
         const scan_node& value { result.nodes[index] };
+        // workspace_kind_of와 같은 표지 셋이다. 플래그 둘이 먼저 답하면 자식을 훑지 않는다(폴더 열기의 걸음은 노드마다 묻는다).
         return value.has(node_flag::has_git_marker)
             || value.has(node_flag::has_cmake_lists)
             || has_solution_file(result, index)
+            ;
+    }
+
+    std::optional<workspace_kind> workspace_kind_of(const bool has_git, const bool has_cmake_lists, const bool has_solution) noexcept
+    {
+        if (has_cmake_lists)
+            return workspace_kind::cmake;
+        if (has_solution)
+            return workspace_kind::visual_studio;
+        if (has_git)
+            return workspace_kind::repository;
+        return std::nullopt;
+    }
+
+    bool is_solution_file_name(const std::u8string_view name) noexcept
+    {
+        return ends_with_ascii_nocase(name, u8".sln")
+            || ends_with_ascii_nocase(name, u8".slnx")
             ;
     }
 

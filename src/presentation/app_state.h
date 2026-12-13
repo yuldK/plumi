@@ -52,6 +52,15 @@ namespace wsc {
         std::u8string current_path {};
         std::uint64_t elapsed_seconds { 0 };
         unsigned threads { 0 };
+        // 폴더 열기 스캔이 지금까지 찾은 작업 영역이다(찾은 차례). 사이드바의 "찾는 중" 행이 된다.
+        //  - 판정이 아니다. 판정은 예외 폴더 안으로 내려가지 않으므로 여기 선 행이 끝난 뒤 빠질 수 있다.
+        //  - 이 구조체와 함께 비운다: 스캔 시작(begin_scan), 중지, 끝(결과·오류·취소), 닫기.
+        std::vector<found_workspace> found {};
+        // 연 폴더 자신이 작업 영역 표지를 가졌다. 판정이 작업 영역 하나로 열므로 사이드바를 세우지 않는다.
+        bool root_workspace { false };
+        // 스캔 중에 사이드바에서 고른 행이다. 빈 글이면 "전체", 값이 없으면 고르지 않았다. 끝나면 그 작업 영역을 고른다
+        // (찾은 행이 판정 뒤 빠졌으면 아무것도 하지 않는다). 체크·확대는 건드리지 않는다.
+        std::optional<std::u8string> pick {};
     };
 
     // 산출물 표의 행 하나다. 스캔이 끝날 때 한 번 짓고 frame마다 다시 계산하지 않는다.

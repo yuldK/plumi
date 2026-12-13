@@ -13,19 +13,24 @@
 
 #include "luil/ui/app_message.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace wsc {
     class scan_controller
     {
     public:
         using post_function = std::function<void(luil::app_message)>;
+        // 폴더를 훑는 함수다(작업 스레드에서 돈다). 비면 `scan_workspace`다. 테스트가 스캔 도중을 붙잡아 두려고 바꿔 끼운다.
+        using scan_function = std::function<scan_result(const scan_options& options, scan_progress& progress, std::stop_token stop)>;
 
-        explicit scan_controller(post_function post);
+        explicit scan_controller(post_function post, scan_function scan = {});
         scan_controller(const scan_controller&) = delete;
         scan_controller(scan_controller&&) = delete;
         scan_controller& operator=(const scan_controller&) = delete;
@@ -46,10 +51,13 @@ namespace wsc {
         void stop();
 
         [[nodiscard]] scan_progress_snapshot snapshot() const;
+        // 지금 스캔이 first번째부터 찾은 작업 영역이다(폴더 열기의 "찾는 중" 행).
+        [[nodiscard]] std::vector<found_workspace> found_workspaces_since(std::size_t first) const;
         [[nodiscard]] unsigned thread_count() const noexcept;
 
     private:
         post_function post_ {};
+        scan_function scan_ {};
         std::uint64_t generation_ { 0 };
         unsigned thread_count_ { 0 };
         // 작업 스레드와 나눠 든다. 스캔마다 새로 만들어 앞선 스레드가 늦게 쓰더라도 새 스캔의 수치를 흐리지 않는다.
