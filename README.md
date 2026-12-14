@@ -49,7 +49,7 @@ workspace-cleaner.exe [<작업 영역 폴더>] [--folder] [--settings=<설정 �
 
 - `<작업 영역 폴더>`: 시작하면서 바로 엽니다. 없으면 시작 화면이 뜹니다.
 - `--folder`: 그 폴더를 여러 작업 영역이 든 폴더로 엽니다(파일 ▸ 폴더 열기와 같습니다).
-- `--settings=<설정 파일>`: 설정 파일 위치입니다. 없으면 환경 변수 `WSC_SETTINGS_PATH`, 그것도 없으면 `%LOCALAPPDATA%\workspace-cleaner\settings.json`입니다.
+- `--settings=<설정 파일>`: 설정 파일 위치입니다. 없으면 환경 변수 `WSC_SETTINGS_PATH`, 그것도 없으면 `%LOCALAPPDATA%\workspace-cleaner\settings.json`입니다. 상대 경로(`--settings=s.json`)는 시작할 때의 작업 폴더를 기준으로 한 번 절대 경로로 정합니다.
 - `--theme=system|light|dark`: 테마를 이번 실행에만 고정합니다(설정에 쓰지 않습니다).
 - `--position=x,y`: 창 위치를 물리 픽셀로 정합니다. 저장해 둔 위치는 쓰지 않습니다.
 

@@ -618,13 +618,24 @@ namespace wsc {
         }
     }
 
+    std::wstring absolute_settings_path(const std::wstring_view path)
+    {
+        if (path.empty())
+            return {};
+        std::error_code error {};
+        const std::filesystem::path absolute { std::filesystem::absolute(std::filesystem::path { path }, error) };
+        if (error || absolute.empty())
+            return std::wstring { path };
+        return absolute.native();
+    }
+
     std::wstring resolve_settings_path(const std::wstring_view override_path)
     {
         if (!override_path.empty())
-            return std::wstring { override_path };
+            return absolute_settings_path(override_path);
 
         if (std::wstring from_environment { environment_value(L"WSC_SETTINGS_PATH") }; !from_environment.empty())
-            return from_environment;
+            return absolute_settings_path(from_environment);
 
         std::wstring base { local_app_data() };
         if (base.empty())

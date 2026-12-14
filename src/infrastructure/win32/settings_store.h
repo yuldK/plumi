@@ -32,7 +32,13 @@ namespace wsc {
     };
 
     // 설정 파일 경로를 정한다. override_path가 비지 않았으면 그것, 아니면 WSC_SETTINGS_PATH, 아니면 기본 위치다.
+    //  - 상대 경로는 지금 작업 폴더로 절대 경로로 만든다(absolute_settings_path).
     [[nodiscard]] std::wstring resolve_settings_path(std::wstring_view override_path);
+
+    // 설정 파일 경로를 절대 경로로 만든다. 비었거나 만들지 못하면 받은 그대로다.
+    //  - `s.json`처럼 파일 이름뿐이면 부모 폴더가 비어, 옆의 .bad를 찾는 목록·설정 폴더 열기·삭제 기록 폴더가 모두 빈 폴더를
+    //    본다. 실행 중 작업 폴더가 바뀌어도 같은 파일을 가리키게 시작할 때 한 번 정한다.
+    [[nodiscard]] std::wstring absolute_settings_path(std::wstring_view path);
 
     [[nodiscard]] settings_load_result load_settings(const std::wstring& path);
 

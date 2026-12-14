@@ -3086,6 +3086,72 @@ namespace wsc {
         }
     }
 
+    WSC_TEST("fix: 설정 경로가 파일 이름뿐이어도(--settings=s.json) 남은 .bad를 알아채 처음 체크를 켜지 않는다")
+    {
+        // 부모가 빈 상대 경로에서 directory_iterator가 오류로 끝나 남은 .bad를 놓치고 처음 체크를 켰다(열린 쪽 실패).
+        const states_scratch folder { L"wsc-fix-settings-relative" };
+        // 작업 폴더를 scratch로 옮기고, scratch를 지우기 전에 되돌린다(folder보다 뒤에 두어 먼저 소멸한다).
+        struct current_folder_guard
+        {
+            std::filesystem::path previous { std::filesystem::current_path() };
+
+            ~current_folder_guard()
+            {
+                std::error_code error {};
+                std::filesystem::current_path(previous, error);
+            }
+        } const guard {};
+        std::filesystem::current_path(folder.path());
+
+        WSC_CHECK(resolve_settings_path(L"s.json") == (folder.path() / L"s.json").native());
+
+        cleaner_options options {};
+        options.settings_path = L"s.json";
+        put_file(folder.path() / L"s.json", "{ broken");
+        // 실행 1: 깨진 파일을 s.json.bad로 옮기고 표시를 바로 쓴다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::damaged_moved);
+            WSC_CHECK(driver.state().settings_bad_name == u8"s.json.bad");
+            WSC_CHECK(driver.state().settings_path == to_utf8((folder.path() / L"s.json").native()));
+            driver.stop_workers();
+        }
+        WSC_CHECK(std::filesystem::is_regular_file(folder.path() / L"s.json.bad"));
+        WSC_CHECK(disk_mark(folder.path() / L"s.json") == std::optional<std::u8string> { u8"s.json.bad" });
+
+        // 실행 2: 사용자가 s.json만 지웠다(또는 바로 쓰기가 실패했다). 같은 상대 경로로 띄워도 남은 .bad를 알아챈다.
+        std::filesystem::remove(folder.path() / L"s.json");
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name == u8"s.json.bad");
+            const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+            WSC_CHECK(notice.has_value() && notice->message == carry_bar_text(u8"s.json.bad"));
+            driver.stop_workers();
+        }
+
+        // 없는 폴더의 설정 파일은 처음 실행이다. 목록을 못 읽은 까닭이 '없음'이면 닫힌 쪽으로 치지 않는다.
+        {
+            cleaner_options fresh {};
+            fresh.settings_path = (folder.path() / L"missing" / L"settings.json").native();
+            cleaner_driver driver { fresh };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
+            driver.stop_workers();
+        }
+
+        // 설정 파일은 없는데 폴더 목록을 읽지 못하면(권한) 남은 .bad가 있는지 모른다. 닫힌 쪽으로 unreviewed(이름 모름)다.
+        {
+            const locked_folder locked { folder.path() / L"locked" };
+            WSC_CHECK(locked.locked());
+            cleaner_options closed {};
+            closed.settings_path = (folder.path() / L"locked" / L"settings.json").native();
+            cleaner_driver driver { closed };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name.empty());
+            driver.stop_workers();
+        }
+    }
+
     WSC_TEST("fix: 표시가 가리키는 .bad가 없거나 이름이 이상하거나 값의 타입이 틀려도 unreviewed(이름 모름)이고, 평범한 저장 뒤에도 남는다")
     {
         struct mark_case

@@ -118,14 +118,17 @@ namespace wsc {
         //  - `<파일>.bad` 하나만 있으면 그 경로다.
         //  - `<파일>.bad.N`이 있으면 어느 것이 사용자 예외가 든 원본인지 모르므로 빈 경로(이름 모름)다. .bad 없이 .bad.N만 있어도
         //    닫힌 쪽으로 같게 본다.
+        //  - 폴더 목록을 끝까지 읽지 못하면 닫힌 쪽으로 이름 모름이다. 폴더가 없으면(처음 실행) 남은 것도 없으니 nullopt다.
         [[nodiscard]] std::optional<std::wstring> orphan_bad_file(const std::wstring& settings_path)
         {
             const std::filesystem::path file { settings_path };
+            // 부모가 빈 상대 경로는 지금 작업 폴더다. 빈 경로로 목록을 열면 오류로 끝나 남은 .bad를 놓친다.
+            const std::filesystem::path folder { file.has_parent_path() ? file.parent_path() : std::filesystem::path { L"." } };
             const std::wstring stem { folded(file.filename().native() + L".bad") };
             bool single { false };
             bool numbered { false };
             std::error_code error {};
-            for (std::filesystem::directory_iterator entry { file.parent_path(), error }, end {}; error == std::error_code {} && entry != end; entry.increment(error))
+            for (std::filesystem::directory_iterator entry { folder, error }, end {}; error == std::error_code {} && entry != end; entry.increment(error))
             {
                 const std::wstring name { folded(entry->path().filename().native()) };
                 if (name == stem)
@@ -138,10 +141,12 @@ namespace wsc {
                 if (std::all_of(name.begin() + static_cast<std::ptrdiff_t>(stem.size() + 1), name.end(), [](const wchar_t letter) { return letter >= L'0' && letter <= L'9'; }))
                     numbered = true;
             }
-            if (numbered)
+            if (error == std::errc::no_such_file_or_directory || error == std::errc::not_a_directory)
+                return std::nullopt;
+            if (numbered || error)
                 return std::wstring {};
             if (single)
-                return (file.parent_path() / (file.filename().native() + L".bad")).native();
+                return (folder / (file.filename().native() + L".bad")).native();
             return std::nullopt;
         }
 
@@ -512,6 +517,9 @@ namespace wsc {
         }
 
         state_.theme_override = options_.theme;
+        // 상대 경로(`--settings=s.json`)면 부모 폴더가 비어 남은 .bad 목록·설정 폴더 열기·삭제 기록 폴더가 빈 폴더를 본다.
+        // 남은 .bad를 놓치면 처음 체크가 켜진다(열린 쪽 실패). 그래서 처음에 한 번 절대 경로로 정한다.
+        options_.settings_path = absolute_settings_path(options_.settings_path);
         if (options_.settings_path.empty() == false)
         {
             settings_load_result loaded { load_settings(options_.settings_path) };
