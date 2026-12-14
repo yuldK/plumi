@@ -1605,6 +1605,9 @@ namespace wsc {
                     // 글 툴팁은 tree가 hover 대상(툴팁이 있는 것)의 글을 머무름 지연 뒤에 그린다(ui_tree::draw_tooltip). 그 대상이 꺼진 단추다.
                     WSC_CHECK(controller.snapshot().hovered == action->id() && controller.snapshot().hover_started_at.has_value());
                     WSC_CHECK(action->has_tooltip());
+                    // 툴팁 때문에 포인터를 받아도 모양은 화살표다. 손 모양이면 누를 수 있는 것처럼 보인다.
+                    WSC_CHECK(frame->tree->hit_test(box.x + box.width / 2.0f, box.y + box.height / 2.0f) == action);
+                    WSC_CHECK(frame->tree->cursor_at(box.x + box.width / 2.0f, box.y + box.height / 2.0f, {}) == luil::ui_cursor::arrow);
                 }
             }
             driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
@@ -1613,6 +1616,13 @@ namespace wsc {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             const luil::ui_element* const action { frame->tree->find({ luil::ui_element_kind::info_bar_action, action_owner }) };
             WSC_CHECK(action != nullptr && action->enabled());
+            if (action != nullptr)
+            {
+                // 켜진 단추는 luil이 지은 손 모양 그대로다.
+                const luil::rect_f box { action->bounds() };
+                WSC_CHECK(frame->tree->hit_test(box.x + box.width / 2.0f, box.y + box.height / 2.0f) == action);
+                WSC_CHECK(frame->tree->cursor_at(box.x + box.width / 2.0f, box.y + box.height / 2.0f, {}) == luil::ui_cursor::hand);
+            }
         }
 
         // (나) 아직 잠겨 있으면 실패한다. 막대와 체크는 그대로이고 알림이 까닭을 말한다.
@@ -3352,6 +3362,12 @@ namespace wsc {
             WSC_CHECK(close->enabled() == blocked.empty());
             WSC_CHECK(close->tooltip() == (blocked.empty() ? carry_close_tooltip : blocked));
             WSC_CHECK(close->access_name() == carry_close_tooltip);
+            // 꺼진 X 위의 포인터는 화살표다. 켜진 X는 luil이 지은 손 모양 그대로다.
+            const luil::rect_f box { close->bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + box.height / 2.0f };
+            WSC_CHECK(frame->tree->hit_test(x, y) == close);
+            WSC_CHECK(frame->tree->cursor_at(x, y, {}) == (blocked.empty() ? luil::ui_cursor::hand : luil::ui_cursor::arrow));
             const luil::ui_element* const action { frame->tree->find({ luil::ui_element_kind::info_bar_action, owner }) };
             WSC_CHECK(action != nullptr && action->enabled());
         };
