@@ -222,7 +222,9 @@ namespace wsc {
             config.checked = selected;
             config.toggle = luil::make_message_action(quick_rule_choice_intent { choice });
             auto check { std::make_unique<luil::check_element>(std::move(config)) };
+            // luil은 누름이 있으면 지을 때 손 모양을 건다. 끌 때는 커서도 함께 되돌린다.
             check->set_enabled(enabled);
+            check->set_cursor(button_cursor(enabled));
             row->add_fit(std::move(check));
             if (pattern.empty() == false)
             {
@@ -288,6 +290,7 @@ namespace wsc {
             auto dropdown { std::make_unique<luil::dropdown_element>(std::move(kind)) };
             dropdown->set_access_name(u8"맞출 것");
             dropdown->set_enabled(custom);
+            dropdown->set_cursor(button_cursor(custom));
             line->add(std::move(dropdown), { .length = kind_width, .cross_length = luil::dropdown_height });
 
             const std::u8string error { custom ? quick_rule_error(quick) : std::u8string {} };

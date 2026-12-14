@@ -41,6 +41,10 @@ namespace wsc {
     [[nodiscard]] std::unique_ptr<luil::stack_element> make_row(std::u8string owner, float spacing, luil::edge_insets padding = {});
     [[nodiscard]] std::unique_ptr<luil::stack_element> make_column(std::u8string owner, float spacing, luil::edge_insets padding = {});
 
+    // 누르는 요소의 포인터 모양이다. 켜진 동안만 손 모양이고 꺼지면 화살표다.
+    //  - luil은 지을 때 건 커서를 끌 때 바꾸지 않는데, 툴팁·커서·액션이 있으면 꺼져도 포인터를 받는다. 손 모양이 남으면 누를 수 있는 것처럼 보인다.
+    [[nodiscard]] luil::ui_cursor button_cursor(bool enabled) noexcept;
+
     // 아이콘만 있는 단추다. 이름은 동작("경로 복사")이고 툴팁은 이름 + 단축키, 꺼졌으면 까닭이다(design.md 보조 기술 이름).
     //  - 이름을 따로 주지 않으면 luil이 툴팁을 이름으로 읽어 단축키와 꺼진 까닭이 이름이 된다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, bool enabled = true);

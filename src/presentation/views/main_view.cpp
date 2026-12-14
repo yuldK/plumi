@@ -655,7 +655,7 @@ namespace wsc {
             return bar;
         // luil 정보 막대에는 단추를 끄거나 동작 툴팁을 다는 칸이 없다. 지은 막대의 단추 자식을 찾아 끄고 까닭을 단다(꺼져도 툴팁은
         // 선다). 닫기 단추는 툴팁만 바꾼다 — 접근 이름은 info_bar가 close_tooltip으로 따로 단 그대로 남는다.
-        // 끈 단추는 커서를 화살표로 둔다 — luil은 손 모양을 단추를 지을 때 정하고 끌 때 바꾸지 않는데, 꺼진 단추도 툴팁 때문에 포인터를 받는다.
+        // 끈 단추는 커서를 화살표로 둔다 — luil은 손 모양을 단추를 지을 때 정하고 끌 때 바꾸지 않는데, 툴팁·커서·액션이 있으면 꺼져도 포인터를 받는다.
         for (const std::unique_ptr<luil::ui_element>& child : bar->children())
         {
             if (child->id().kind == luil::ui_element_kind::info_bar_action)

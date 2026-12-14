@@ -1605,7 +1605,7 @@ namespace wsc {
                     // 글 툴팁은 tree가 hover 대상(툴팁이 있는 것)의 글을 머무름 지연 뒤에 그린다(ui_tree::draw_tooltip). 그 대상이 꺼진 단추다.
                     WSC_CHECK(controller.snapshot().hovered == action->id() && controller.snapshot().hover_started_at.has_value());
                     WSC_CHECK(action->has_tooltip());
-                    // 툴팁 때문에 포인터를 받아도 모양은 화살표다. 손 모양이면 누를 수 있는 것처럼 보인다.
+                    // 툴팁·커서·액션이 있으면 꺼져도 포인터를 받지만 모양은 화살표다. 손 모양이면 누를 수 있는 것처럼 보인다.
                     WSC_CHECK(frame->tree->hit_test(box.x + box.width / 2.0f, box.y + box.height / 2.0f) == action);
                     WSC_CHECK(frame->tree->cursor_at(box.x + box.width / 2.0f, box.y + box.height / 2.0f, {}) == luil::ui_cursor::arrow);
                 }
@@ -3510,6 +3510,52 @@ namespace wsc {
         WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
         WSC_CHECK(has_toast(driver.state(), carry_closed_toast));
         WSC_CHECK(disk_mark(path).has_value() == false);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 꺼진 도우미 단추(휴지통으로 이동·규칙 저장) 위에서는 손 모양 대신 화살표가 뜨고, 켜지면 손 모양이다")
+    {
+        const states_scratch folder { L"wsc-fix-disabled-cursor" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, root));
+        // 단추 가운데의 hit가 그 단추인지 먼저 본다. 꺼진 단추도 툴팁·커서가 있으면 포인터를 받으므로 그 모양이 화살표여야 한다.
+        const auto check_pointer = [&driver](const luil::ui_element_id& id, const bool enabled)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const button { frame->tree->find(id) };
+            WSC_CHECK(button != nullptr && button->enabled() == enabled);
+            if (button == nullptr)
+                return;
+            const luil::rect_f box { button->bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + box.height / 2.0f };
+            WSC_CHECK(frame->tree->hit_test(x, y) == button);
+            WSC_CHECK(frame->tree->cursor_at(x, y, {}) == (enabled ? luil::ui_cursor::hand : luil::ui_cursor::arrow));
+        };
+
+        // 휴지통으로 이동은 체크가 없으면 꺼지고, 체크가 생기면 켜진다.
+        const luil::ui_element_id trash { kind_button, u8"summary-trash" };
+        run(driver, command_ids::uncheck_all);
+        WSC_CHECK(driver.state().checked.empty());
+        check_pointer(trash, false);
+        driver.handle(luil::app_message { table_header_check_intent {} });
+        WSC_CHECK(driver.state().checked.empty() == false);
+        check_pointer(trash, true);
+
+        // 규칙·예외 관리의 저장은 바꾼 것이 없으면 꺼지고, 항목을 더하면 켜진다.
+        const luil::ui_element_id save { kind_button, u8"rules-save" };
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
+        WSC_CHECK(driver.state().modal == modal_kind::rules);
+        check_pointer(save, false);
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::exclusions } });
+        check_pointer(save, true);
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
         driver.stop_workers();
     }
 }

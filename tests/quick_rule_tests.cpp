@@ -34,6 +34,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -497,6 +498,23 @@ namespace wsc {
         WSC_CHECK(frame->tree->find({ kind_quick_pattern, std::u8string { quick_pattern_owner } }) != nullptr);
         WSC_CHECK(frame->tree->find({ kind_button, u8"quick-save" }) != nullptr);
         WSC_CHECK(frame->tree->find({ kind_button, u8"quick-details" }) != nullptr);
+        // 켜진 "이 폴더만"은 손 모양이고, 직접 입력을 고르지 않아 꺼진 "맞출 것" 드롭다운은 화살표다(luil은 지을 때 손 모양을 건다).
+        const std::pair<luil::ui_element_id, bool> pointer_cases[] {
+            { luil::ui_element_id { luil::ui_element_kind::check, u8"quick-this" }, true }
+            , { luil::ui_element_id { luil::ui_element_kind::dropdown, u8"quick-kind" }, false }
+        };
+        for (const auto& [id, enabled] : pointer_cases)
+        {
+            const luil::ui_element* const control { frame->tree->find(id) };
+            WSC_CHECK(control != nullptr && control->enabled() == enabled);
+            if (control == nullptr)
+                continue;
+            const luil::rect_f box { control->bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + box.height / 2.0f };
+            WSC_CHECK(frame->tree->hit_test(x, y) == control);
+            WSC_CHECK(frame->tree->cursor_at(x, y, {}) == (enabled ? luil::ui_cursor::hand : luil::ui_cursor::arrow));
+        }
 
         cleaner_policy policy {};
         luil::interaction_controller controller { &policy };
@@ -1141,6 +1159,15 @@ namespace wsc {
             {
                 const luil::ui_element* const this_option { frame->tree->find(luil::ui_element_id { luil::ui_element_kind::check, u8"quick-this" }) };
                 WSC_CHECK(this_option != nullptr && this_option->enabled() == false);
+                // 꺼진 라디오 위의 포인터는 화살표다.
+                if (this_option != nullptr)
+                {
+                    const luil::rect_f box { this_option->bounds() };
+                    const float x { box.x + box.width / 2.0f };
+                    const float y { box.y + box.height / 2.0f };
+                    WSC_CHECK(frame->tree->hit_test(x, y) == this_option);
+                    WSC_CHECK(frame->tree->cursor_at(x, y, {}) == luil::ui_cursor::arrow);
+                }
             }
             driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
         }

@@ -234,6 +234,11 @@ namespace wsc {
         return std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, std::move(owner) }, config);
     }
 
+    luil::ui_cursor button_cursor(const bool enabled) noexcept
+    {
+        return enabled ? luil::ui_cursor::hand : luil::ui_cursor::arrow;
+    }
+
     std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, const char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, const bool enabled)
     {
         luil::button_config config {};
@@ -243,7 +248,7 @@ namespace wsc {
         auto button { std::make_unique<luil::button_element>(luil::ui_element_id { kind_button, std::move(owner) }, std::move(config)) };
         button->set_access_name(std::move(name));
         button->set_tooltip(std::move(tooltip));
-        button->set_cursor(luil::ui_cursor::hand);
+        button->set_cursor(button_cursor(enabled));
         if (action != nullptr)
             button->set_action(luil::ui_trigger::left_click, std::move(action));
         button->set_enabled(enabled);
@@ -437,7 +442,7 @@ namespace wsc {
         config.glyph = glyph;
         config.default_button = default_button;
         auto button { std::make_unique<luil::text_button_element>(luil::ui_element_id { kind_button, std::move(owner) }, std::move(config)) };
-        button->set_cursor(luil::ui_cursor::hand);
+        button->set_cursor(button_cursor(enabled));
         if (action != nullptr)
             button->set_action(luil::ui_trigger::left_click, std::move(action));
         button->set_enabled(enabled);
@@ -513,7 +518,7 @@ namespace wsc {
         , accent_ { accent }
     {
         set_tooltip(std::move(tooltip));
-        set_cursor(luil::ui_cursor::hand);
+        set_cursor(button_cursor(enabled));
         set_enabled(enabled);
         if (action != nullptr)
             set_action(luil::ui_trigger::left_click, std::move(action));
