@@ -108,6 +108,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/app"
     presentation/workspace_view_model.h)
 
 wsc_add_source_filter(wsc_lib_files "presentation/views"
+    presentation/app_style.cpp
+    presentation/app_style.h
     presentation/category_colors.cpp
     presentation/category_colors.h
     presentation/views/app_caption.cpp

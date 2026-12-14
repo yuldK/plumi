@@ -1,5 +1,6 @@
 #include "presentation/cleaner_driver.h"
 
+#include "presentation/app_style.h"
 #include "presentation/commands.h"
 #include "presentation/element_kinds.h"
 #include "presentation/path_text.h"
@@ -4152,6 +4153,8 @@ namespace wsc {
         for (luil::ui_popup& popup : build_quick_rule_popups(state_, *frame->tree, scale, { 0.0f, 0.0f, width, height }))
             frame->popups.push_back(std::move(popup));
         frame->appearance = luil::appearance_settings { .theme = to_theme_preference(effective_theme(state_)) };
+        // 라이트 테마 입력 칸 테두리만 짙게 한 스타일이다(app_style.h). 한 번 지은 같은 포인터를 싣는다.
+        frame->style = app_ui_style();
         // 판정 근거·현재 경로는 열이 맞아야 읽힌다. 한글은 luil이 UI 글꼴로 메운다.
         frame->fonts.code_family = u8"Consolas";
         frame->file_dialog = state_.file_dialog;

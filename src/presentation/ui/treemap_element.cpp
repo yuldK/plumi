@@ -1,5 +1,6 @@
 #include "presentation/ui/treemap_element.h"
 
+#include "presentation/app_style.h"
 #include "presentation/category_colors.h"
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
@@ -575,7 +576,7 @@ namespace wsc {
             if (box.width < 1.0f || box.height < 1.0f)
                 continue;
             const SkRect rect { to_sk(box) };
-            // 폴더 열기의 작업 영역 칸은 채우지 않고 1px input_border 테만, 작업 영역 밖 칸은 점선 테만 긋는다(design.md 여러 작업 영역 메인).
+            // 폴더 열기의 작업 영역 칸은 채우지 않고 1px 옅은 테(quiet_border, 입력 칸 테두리의 옛 색)만, 작업 영역 밖 칸은 점선 테만 긋는다(design.md 여러 작업 영역 메인).
             const bool workspace_tile { cell.role == treemap_role::workspace };
             const bool outside_tile { cell.role == treemap_role::outside };
             const bool framed { workspace_tile || outside_tile };
@@ -602,7 +603,7 @@ namespace wsc {
             }
 
             // 테. 1px을 안쪽 반 픽셀에 그어 이웃 칸과 겹치지 않게 한다.
-            SkPaint border { luil::solid_paint(framed ? context.palette.input_border : colors.border) };
+            SkPaint border { luil::solid_paint(framed ? quiet_border(context.palette, context.theme) : colors.border) };
             border.setStyle(SkPaint::kStroke_Style);
             border.setStrokeWidth(scale);
             const SkRect edge { rect.makeInset(scale / 2.0f, scale / 2.0f) };

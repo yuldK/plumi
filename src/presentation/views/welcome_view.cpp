@@ -1,6 +1,7 @@
 #include "presentation/views/welcome_view.h"
 
 #include "domain/size_format.h"
+#include "presentation/app_style.h"
 #include "presentation/commands.h"
 #include "presentation/help_content.h"
 #include "presentation/intents.h"
@@ -429,7 +430,7 @@ namespace wsc {
                 const float scale { context.scale };
                 const luil::rect_f box { bounds() };
                 const bool dragging { interaction.drag.has_value() && interaction.drag->payload.files.empty() == false };
-                SkPaint border { luil::solid_paint(dragging ? context.palette.accent : context.palette.input_border) };
+                SkPaint border { luil::solid_paint(dragging ? context.palette.accent : quiet_border(context.palette, context.theme)) };
                 border.setStyle(SkPaint::kStroke_Style);
                 border.setStrokeWidth(scale);
                 border.setAntiAlias(true);

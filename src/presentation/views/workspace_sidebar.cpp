@@ -1,6 +1,7 @@
 #include "presentation/views/workspace_sidebar.h"
 
 #include "domain/size_format.h"
+#include "presentation/app_style.h"
 #include "presentation/commands.h"
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
@@ -165,7 +166,7 @@ namespace wsc {
                     const float bar_y { line2 + (line2_height - bar_height * scale) / 2.0f };
                     const float corner { bar_height * scale / 2.0f };
                     const SkRect track { SkRect::MakeXYWH(bar_left, bar_y, finding_bar_width * scale, bar_height * scale) };
-                    context.canvas.drawRRect(SkRRect::MakeRectXY(track, corner, corner), luil::solid_paint(context.palette.input_border));
+                    context.canvas.drawRRect(SkRRect::MakeRectXY(track, corner, corner), luil::solid_paint(quiet_border(context.palette, context.theme)));
                     return;
                 }
                 float text_x { bar_left };
@@ -175,7 +176,7 @@ namespace wsc {
                     const float bar_y { line2 + (line2_height - bar_height * scale) / 2.0f };
                     const float corner { bar_height * scale / 2.0f };
                     const SkRect track { SkRect::MakeXYWH(bar_left, bar_y, length, bar_height * scale) };
-                    context.canvas.drawRRect(SkRRect::MakeRectXY(track, corner, corner), luil::solid_paint(context.palette.input_border));
+                    context.canvas.drawRRect(SkRRect::MakeRectXY(track, corner, corner), luil::solid_paint(quiet_border(context.palette, context.theme)));
                     const float filled { length * std::clamp(values_.share, 0.0f, 1.0f) };
                     if (filled > 0.0f)
                     {
