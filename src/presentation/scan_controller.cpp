@@ -82,6 +82,7 @@ namespace wsc {
                         finished.cancelled = stop.stop_requested();
                         finished.result = std::move(result);
                         finished.classes = std::move(classes);
+                        finished.options = std::move(effective);
                     }
                 }
                 catch (const std::exception& error)
@@ -124,6 +125,7 @@ namespace wsc {
                         finished.cancelled = stop.stop_requested();
                         finished.result = result;
                         finished.classes = std::move(classes);
+                        finished.options = std::move(effective);
                     }
                 }
                 catch (const std::exception& error)

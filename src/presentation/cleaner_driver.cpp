@@ -512,7 +512,7 @@ namespace wsc {
         if (state_.zoom != zoom_before || state_.stage != app_stage::main)
             state_.path_menu.reset();
         refresh_zoom_info();
-        state_.judging = scan_generation_ != 0;
+        state_.judging = judgment();
     }
 
     const app_state& cleaner_driver::state() const noexcept
@@ -523,7 +523,7 @@ namespace wsc {
     void cleaner_driver::dispatch(luil::app_message message)
     {
         // 메시지마다 판정 중 표시를 맞춘다. 앞서 꺼낸 작업 결과가 판정을 끝냈으면 이 메시지(휴지통으로 이동 명령)가 바로 안다.
-        state_.judging = scan_generation_ != 0;
+        state_.judging = judgment();
         if (message.get<close_intent>() != nullptr)
         {
             // 스캔·삭제는 여기서 멈춤만 청한다. join은 종료 순서의 stop_workers가 한다.
@@ -2280,6 +2280,11 @@ namespace wsc {
         if (state_.result != nullptr)
         {
             state_.stage = app_stage::main;
+            // 스캔하는 동안 규칙·예외·기본 체크가 바뀌었으면 그 다시 판정은 스캔 끝(finish_scan)에 맡겨져 있었다. 취소한 스캔은
+            // 거기 닿지 않으므로 여기서 잇는다. 판정이 오기 전까지는 judgment()가 휴지통으로 이동을 막고, 오면 verdict_policy가
+            // 새 판정으로 체크를 맞춘다(방금 예외로 지킨 폴더의 체크가 빠진다).
+            if (judgment() == judgment_state::stale)
+                reclassify();
         }
         else
         {
@@ -2415,6 +2420,7 @@ namespace wsc {
 
         state_.result = finished.result;
         state_.classes = finished.classes;
+        judged_options_ = finished.options;
         state_.rows = rows;
         // 확인 창이 떠 있는 사이 판정이 왔다. 그 계획은 옛 판정으로 지은 것이다(지금 길로는 열 수 없지만 늦은 메시지에 대비한다).
         if (state_.modal == modal_kind::confirm_delete && state_.confirm.has_value() && state_.confirm->judged != state_.classes)
@@ -2543,12 +2549,9 @@ namespace wsc {
         }
 
         // 스캔·판정하는 사이 판정 옵션이 바뀌었으면 새 옵션으로 다시 판정한다. 값으로 견준다(classify_options::operator==).
-        if (pending_options_ != current_classify_options())
-        {
-            carry_ = check_carry::verdict_policy;
-            pending_options_ = current_classify_options();
-            scan_generation_ = scanner_.reclassify(state_.result, pending_options_);
-        }
+        // 휴지통으로 이동의 게이트(judgment)와 같은 비교라 둘이 어긋나지 않는다.
+        if (judgment() == judgment_state::stale)
+            reclassify();
     }
 
     classify_options cleaner_driver::current_classify_options() const
@@ -2560,6 +2563,19 @@ namespace wsc {
             , .mode = state_.mode
             , .suppress_default_checks = state_.settings_issue != settings_trouble::none
         };
+    }
+
+    judgment_state cleaner_driver::judgment() const
+    {
+        // 스캔·다시 판정이 돌고 있다. 결과가 오면 판정과 체크가 맞춰진다.
+        if (scan_generation_ != 0)
+            return judgment_state::running;
+        // 판정이 없으면 체크도 확인 목록도 없다. 막을 것이 없다.
+        if (state_.classes == nullptr)
+            return judgment_state::current;
+        // 도는 작업 없이 판정이 지금 옵션과 다르다. 스캔을 멈췄으면 cancel_scan이 다시 판정을 이으므로 여기 머무는 것은 판정이
+        // 오류로 끝난 때다 — 같은 오류를 되풀이하지 않게 저절로 다시 부르지 않고, 다시 스캔(F5)을 가리킨다.
+        return judged_options_ == current_classify_options() ? judgment_state::current : judgment_state::stale;
     }
 
     bool cleaner_driver::workspace_locked() const noexcept
@@ -2904,11 +2920,12 @@ namespace wsc {
             return;
         if (state_.result == nullptr || state_.classes == nullptr || state_.rows == nullptr)
             return;
-        // 다시 판정을 기다리는 중이다(규칙·예외 저장, [다시 읽기], 기본 체크 바꾸기 뒤). 지금 체크는 옛 판정의 것이라, 새 예외가
-        // 지킬 폴더가 그대로 확인 목록에 든다. 판정이 와서 체크가 맞춰진 뒤에 받는다. 단추·명령은 꺼져 있어도 키·UIA로 올 수 있다.
-        if (scan_generation_ != 0)
+        // 다시 판정을 기다리는 중이거나(규칙·예외 저장, [다시 읽기], 기본 체크 바꾸기 뒤) 판정이 지금 옵션보다 낡았다(판정이 오류로
+        // 끝났다). 지금 체크는 옛 판정의 것이라, 새 예외가 지킬 폴더가 그대로 확인 목록에 든다. 판정이 와서 체크가 맞춰진 뒤에
+        // 받는다. 단추·명령은 꺼져 있어도 키·UIA로 올 수 있다.
+        if (const judgment_state judging { judgment() }; judging != judgment_state::current)
         {
-            push_toast(std::u8string { judging_delete_text }, luil::ui_severity::info);
+            push_toast(std::u8string { judgment_delete_text(judging) }, luil::ui_severity::info);
             return;
         }
         // 요약 막대가 센 것과 같은 길(checked_delete_plan)로 짓는다. 확인 목록과 합계는 체크한 행과 정확히 같다.
@@ -2963,8 +2980,8 @@ namespace wsc {
         // 수동 파일 의심 묶음이 있으면 "목록을 확인했습니다"가 켜져야 한다. 단추가 꺼져 있어도 UIA Invoke·키로 intent가 바로 올 수 있다.
         if (state_.confirm->can_confirm() == false)
             return;
-        // 계획을 지은 뒤 판정이 바뀌었거나 다시 판정을 기다린다. 그 계획은 새 규칙·예외를 모른다 — 실행하지 않고 닫는다.
-        if (scan_generation_ != 0 || state_.confirm->judged != state_.classes)
+        // 계획을 지은 뒤 판정이 바뀌었거나 다시 판정을 기다리거나 판정이 낡았다. 그 계획은 새 규칙·예외를 모른다 — 실행하지 않고 닫는다.
+        if (judgment() != judgment_state::current || state_.confirm->judged != state_.classes)
         {
             close_stale_confirm();
             return;
@@ -4128,7 +4145,7 @@ namespace wsc {
         refresh_zoom_info();
         // 설정 경고 막대의 [다시 읽기]를 끌 까닭이다(스캔·판정·삭제 중). driver의 세대 번호로 정해 화면이 읽는다.
         state_.settings_reload_block = settings_reload_block();
-        state_.judging = scan_generation_ != 0;
+        state_.judging = judgment();
 
         auto root { std::make_unique<luil::root_element>() };
         root->arrange({ { 0.0f, 0.0f, width, height }, scale });
@@ -5889,7 +5906,7 @@ namespace wsc {
         if (state_.rules.has_value() && state_.rules->deleted.has_value() && state_.rules->deleted->until <= now)
             state_.rules->deleted.reset();
         expire_toasts(now);
-        state_.judging = scan_generation_ != 0;
+        state_.judging = judgment();
     }
 
     result_relay& cleaner_driver::relay() noexcept

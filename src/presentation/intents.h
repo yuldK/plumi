@@ -5,6 +5,7 @@
 
 #include "application/saved_settings.h"
 #include "domain/artifact_model.h"
+#include "domain/classifier.h"
 #include "domain/delete_plan.h"
 #include "domain/scan_model.h"
 #include "domain/user_rules.h"
@@ -136,6 +137,9 @@ namespace wsc {
         std::uint64_t generation { 0 };
         std::shared_ptr<const scan_result> result {};
         std::shared_ptr<const classification> classes {};
+        // classes를 실제로 지은 판정 옵션이다(mode는 effective_open_mode로 맞춘 것). 판정과 함께 와야 driver가 "지금 판정이
+        // 지금 옵션의 것인가"를 세대 짝 맞추기 없이 안다.
+        classify_options options {};
         bool cancelled { false };
         // 비어 있지 않으면 스캔이 실패했다. 사람이 읽는 사유다.
         std::u8string error {};

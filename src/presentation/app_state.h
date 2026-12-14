@@ -229,8 +229,29 @@ namespace wsc {
     inline constexpr std::u8string_view settings_unsaved_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 설정은 앱을 닫으면 사라집니다" };
     // 저장이 막힌 실행에서 규칙을 저장한 뒤의 알림 글이다. 알림은 한 줄(글 자리 376)이라 대화상자 줄보다 짧다.
     inline constexpr std::u8string_view settings_unsaved_toast_text { u8"이번 실행은 저장하지 않습니다 — 앱을 닫으면 사라집니다" };
-    // 다시 판정을 기다리는 동안 "휴지통으로 이동"이 꺼진 까닭이다(app_state::judging).
+    // 화면의 판정(app_state::classes)이 지금 판정 옵션(규칙·예외·기본 체크·열기 방식)의 것인가다. current가 아니면 휴지통으로
+    // 이동을 받지 않는다. 판정이 없으면 current다 — 지울 것도 없다.
+    enum class judgment_state : std::uint8_t
+    {
+        current,
+        // 스캔·다시 판정이 돌고 있다. 끝나면 판정이 맞춰진다.
+        running,
+        // 도는 작업이 없는데 판정이 낡았다(다시 판정이 오류로 끝났다). 다시 스캔해야 풀린다.
+        stale,
+    };
+
+    // 다시 판정을 기다리는 동안 "휴지통으로 이동"이 꺼진 까닭이다(judgment_state::running).
     inline constexpr std::u8string_view judging_delete_text { u8"판정하는 동안에는 휴지통으로 옮길 수 없습니다" };
+    // 판정이 지금 규칙·예외·기본 체크보다 낡았는데 도는 판정이 없어 "휴지통으로 이동"이 꺼진 까닭이다(judgment_state::stale).
+    // 기다려도 풀리지 않으므로 출구(다시 스캔)를 함께 말한다. 알림 한 줄(글 자리 376)에 들게 짧게 쓴다.
+    inline constexpr std::u8string_view stale_judgment_delete_text { u8"판정이 지금 규칙보다 낡았습니다 — 다시 스캔(F5)하세요" };
+
+    // 휴지통으로 이동이 꺼진 까닭 글이다. 요약 막대 툴팁·명령·request_delete 알림이 같은 글을 쓴다.
+    [[nodiscard]] constexpr std::u8string_view judgment_delete_text(const judgment_state judging) noexcept
+    {
+        return judging == judgment_state::stale ? stale_judgment_delete_text : judging_delete_text;
+    }
+
     // 확인 창이 떠 있는 사이 판정이 바뀌어 그 창을 닫은 알림 글이다.
     inline constexpr std::u8string_view stale_confirm_text { u8"판정이 바뀌어 확인 창을 닫았습니다 — 다시 확인하세요" };
     // [다시 읽기]에 성공한 알림 글이다.
@@ -694,9 +715,10 @@ namespace wsc {
         std::u8string settings_bad_name {};
         // 비어 있지 않으면 [다시 읽기]를 끄고 까닭을 툴팁으로 단다. driver가 frame마다 맞춘다(스캔·판정·삭제 중).
         std::u8string settings_reload_block {};
-        // 다시 판정을 기다리는 중이다(규칙 저장·다시 읽기·기본 체크 바꾸기 뒤). 지금 체크는 옛 판정의 것이라 "휴지통으로 이동"을
-        // 끈다 — 새 규칙·예외가 지킬 폴더가 옛 판정으로 확인 목록에 들지 않게 한다. driver가 메시지와 frame마다 맞춘다.
-        bool judging { false };
+        // 지금 판정이 지금 판정 옵션의 것인가다. current가 아니면 지금 체크는 옛 판정의 것이라 "휴지통으로 이동"을 끈다 — 새
+        // 규칙·예외가 지킬 폴더가 옛 판정으로 확인 목록에 들지 않게 한다. running은 판정이 오고 있고(규칙 저장·다시 읽기·기본 체크
+        // 바꾸기·스캔 뒤), stale은 도는 판정 없이 낡았다(판정이 오류로 끝났다). driver가 메시지와 frame마다 맞춘다.
+        judgment_state judging { judgment_state::current };
         // [다시 읽기]가 버릴 이번 실행의 규칙 변경 수다(modal_kind::settings_reload).
         std::size_t settings_reload_changes { 0 };
         // 규칙·예외 관리가 떠 있는 동안의 상태(사본·고른 항목·미리 보기)다. 닫으면 비운다.

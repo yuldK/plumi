@@ -304,6 +304,10 @@ namespace wsc {
         std::uint64_t push_toast(std::u8string text, luil::ui_severity severity, std::u8string action_label = {}, toast_action action = toast_action::none, std::chrono::milliseconds duration = {}, std::u8string target = {});
         void expire_toasts(std::chrono::steady_clock::time_point now);
         [[nodiscard]] classify_options current_classify_options() const;
+        // 화면의 판정이 지금 판정 옵션의 것인가다. current가 아니면 휴지통으로 이동을 받지 않는다. 저장한 표시가 아니라 부를
+        // 때마다 판정이 실제로 지어진 옵션(judged_options_)과 지금 옵션을 견준다 — 옵션을 바꾸는 길 하나가 다시 판정을 빠뜨려도
+        // 옛 판정으로 지우지 않는다. 판정이 없으면 current다(지울 것이 없다).
+        [[nodiscard]] judgment_state judgment() const;
         [[nodiscard]] std::u8string absolute_path(const std::u8string& key) const;
         // 모달이 떠 있거나 스캔 중이면 작업 영역을 바꾸는 조작을 받지 않는다.
         [[nodiscard]] bool workspace_locked() const noexcept;
@@ -335,6 +339,9 @@ namespace wsc {
         // 지금 스캔·판정이 들고 간 판정 옵션이다. 결과가 왔을 때 지금 옵션과 값이 다르면 그 사이 옵션(기본 체크·사용자 규칙)이
         // 바뀐 것이라 새 옵션으로 다시 판정한다. 열기 방식은 결과가 정한 실제 방식(classification::mode)으로 맞춘 뒤 견준다.
         classify_options pending_options_ {};
+        // 화면의 판정(state_.classes)을 실제로 지은 판정 옵션이다. 작업 스레드가 판정과 함께 돌려준 것(scan_finished_intent::options)을
+        // state_.classes와 같은 자리에서 받는다. 취소·오류로 끝난 작업은 둘 다 바꾸지 않으므로 짝이 어긋나지 않는다.
+        classify_options judged_options_ {};
         // 지금 삭제의 번호다. 0이면 기다리는 삭제가 없다.
         std::uint64_t delete_generation_ { 0 };
         // 확인 대화상자의 "끝나면 다시 스캔"이다. 실행을 누를 때 옮겨 둔다.

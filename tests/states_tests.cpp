@@ -16,6 +16,7 @@
 #include "presentation/views/toasts.h"
 #include "presentation/views/welcome_view.h"
 #include "infrastructure/win32/settings_store.h"
+#include "infrastructure/win32/workspace_scanner.h"
 
 #include "luil/theme/ui_style.h"
 #include "luil/ui/message_box.h"
@@ -40,6 +41,8 @@
 #include <optional>
 #include <process.h>
 #include <set>
+#include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -935,6 +938,7 @@ namespace wsc {
             , settings_reloaded_toast_text
             , u8"스캔하는 동안에는 다시 읽을 수 없습니다"
             , judging_delete_text
+            , stale_judgment_delete_text
             , stale_confirm_text
         };
         const luil::font_style body { .weight = luil::default_ui_style().metrics.font_weights.body_text };
@@ -2040,6 +2044,240 @@ namespace wsc {
             WSC_CHECK(driver.state().checked.contains(key) == false);
             driver.stop_workers();
         }
+    }
+
+    namespace {
+        // 붙잡을 수 있는 스캔·다시 판정이다. 원자 플래그가 켜져 있는 동안 작업 스레드가 기다린다. 멈춤을 청하면 곧 돌아온다 —
+        // 스캔 중지·새 작업이 앞 작업 스레드를 join하므로 붙잡힌 채 남으면 시험이 멈춘다.
+        struct held_jobs
+        {
+            std::atomic<bool> hold_scan { false };
+            std::atomic<bool> hold_judge { false };
+            // 켜 두면 다시 판정이 작업 스레드에서 예외를 던진다(판정이 오류로 끝나는 길).
+            std::atomic<bool> fail_judge { false };
+
+            [[nodiscard]] scan_controller::scan_function scan()
+            {
+                return [this](const scan_options& options, scan_progress& progress, const std::stop_token stop)
+                {
+                    while (hold_scan.load() && stop.stop_requested() == false)
+                        std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
+                    return scan_workspace(options, progress, stop);
+                };
+            }
+
+            [[nodiscard]] scan_controller::judge_gate gate()
+            {
+                return [this](const std::stop_token stop)
+                {
+                    while (hold_judge.load() && stop.stop_requested() == false)
+                        std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
+                    if (fail_judge.load())
+                        throw std::runtime_error { "judge failed" };
+                };
+            }
+        };
+
+        // 규칙·예외 관리에서 상대 경로 예외 하나를 더하고 저장한다(commit_rules를 탄다). 저장되면 참이다.
+        [[nodiscard]] bool save_rules_exclusion(cleaner_driver& driver, const std::u8string_view key)
+        {
+            const std::size_t before { driver.state().settings.user_rules.exclusions.size() };
+            driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::manage_rules } } });
+            driver.handle(luil::app_message { rules_add_intent { rules_tab::exclusions } });
+            if (driver.state().modal != modal_kind::rules || driver.state().rules.has_value() == false)
+                return false;
+            driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::select_all } } });
+            driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = std::u8string { key } } } });
+            driver.handle(luil::app_message { rules_close_intent { rules_close::save } });
+            return driver.state().modal == modal_kind::none
+                && driver.state().settings.user_rules.exclusions.size() == before + 1
+                && driver.state().settings.user_rules.exclusions.back().pattern == key
+                ;
+        }
+
+        // 휴지통으로 이동을 청해 확인 창이 섰는지 본다. 섰으면 그 목록에 key가 있는지 적고 바로 취소한다(실제로 옮기지 않는다).
+        struct delete_probe
+        {
+            bool opened { false };
+            bool listed { false };
+        };
+
+        [[nodiscard]] delete_probe probe_delete(cleaner_driver& driver, const std::u8string_view key)
+        {
+            delete_probe probe {};
+            driver.handle(luil::app_message { request_delete_intent {} });
+            probe.opened = driver.state().modal == modal_kind::confirm_delete && driver.state().confirm.has_value();
+            if (driver.state().confirm.has_value())
+            {
+                for (const confirm_row& row : driver.state().confirm->rows)
+                    probe.listed = probe.listed || row.path.ends_with(key);
+            }
+            if (driver.state().modal == modal_kind::confirm_delete)
+                driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            return probe;
+        }
+    }
+
+    WSC_TEST("fix: 다시 스캔 중에 예외로 지정하고 스캔을 멈추면 다시 판정이 오기 전까지 휴지통으로 이동을 받지 않고, 그 폴더는 확인 목록에 들지 않는다")
+    {
+        const states_scratch folder { L"wsc-fix-cancel-stale-judgment" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        const std::u8string key { u8"a\\__pycache__" };
+        const std::u8string other { u8"b\\__pycache__" };
+        held_jobs jobs {};
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.scan = jobs.scan();
+        options.judge_gate = jobs.gate();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root));
+        // 처음 체크된 후보다. 손으로 체크하지 않는다 — 판정의 처음 체크가 남는 이야기다.
+        WSC_CHECK(driver.state().checked.contains(key));
+        WSC_CHECK(driver.state().checked.contains(other));
+        const std::shared_ptr<const classification> before { driver.state().classes };
+
+        // F5를 붙잡은 채 규칙·예외 관리에서 그 폴더를 예외로 저장한다. 스캔 중이라 다시 판정은 스캔 끝으로 미뤄진다.
+        jobs.hold_scan.store(true);
+        run(driver, command_ids::rescan);
+        WSC_CHECK(driver.state().stage == app_stage::scanning);
+        WSC_CHECK(save_rules_exclusion(driver, key));
+        WSC_CHECK(driver.state().stage == app_stage::scanning);
+
+        // 스캔을 멈추면 앞 결과로 돌아간다. 그 판정은 방금 저장한 예외를 모른다.
+        jobs.hold_judge.store(true);
+        run(driver, command_ids::stop_scan);
+        jobs.hold_scan.store(false);
+        WSC_CHECK(driver.state().stage == app_stage::main);
+        // (가) 새 판정이 오기 전에는 받지 않는다.
+        {
+            const delete_probe probe { probe_delete(driver, key) };
+            std::printf("    after stop: confirm=%d listed=%d\n", probe.opened ? 1 : 0, probe.listed ? 1 : 0);
+            WSC_CHECK(probe.opened == false);
+            WSC_CHECK(probe.listed == false);
+        }
+        run(driver, command_ids::recycle);
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+        if (driver.state().modal == modal_kind::confirm_delete)
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+        // (나) 판정이 오면 그 폴더는 지켜져 체크에서 빠진다.
+        jobs.hold_judge.store(false);
+        WSC_CHECK(wait_classes(driver, before));
+        WSC_CHECK(driver.state().checked.contains(key) == false);
+        WSC_CHECK(driver.state().checked.contains(other));
+        // (다) 다른 체크된 행으로는 확인 창이 다시 선다(영영 막히지 않는다). 그 목록에 지킨 폴더는 없다.
+        {
+            const delete_probe probe { probe_delete(driver, key) };
+            WSC_CHECK(probe.opened);
+            WSC_CHECK(probe.listed == false);
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 예외 저장의 다시 판정이 도는 중에 다시 스캔을 시작했다가 멈춰도 옛 판정으로 휴지통으로 이동을 받지 않는다")
+    {
+        const states_scratch folder { L"wsc-fix-cancel-over-reclassify" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        const std::u8string key { u8"a\\__pycache__" };
+        const std::u8string other { u8"b\\__pycache__" };
+        held_jobs jobs {};
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.scan = jobs.scan();
+        options.judge_gate = jobs.gate();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root));
+        WSC_CHECK(driver.state().checked.contains(key));
+        const std::shared_ptr<const classification> before { driver.state().classes };
+
+        // 메인에서 예외를 저장한다. 다시 판정을 붙잡아 진행 중으로 둔다.
+        jobs.hold_judge.store(true);
+        WSC_CHECK(save_rules_exclusion(driver, key));
+        WSC_CHECK(driver.state().stage == app_stage::main && driver.state().classes == before);
+        // 그 사이 F5를 누른다. 새 스캔은 새 옵션으로 시작하지만 붙잡힌 채 멈춘다 — 화면의 판정은 예외 전의 것 그대로다.
+        jobs.hold_scan.store(true);
+        run(driver, command_ids::rescan);
+        WSC_CHECK(driver.state().stage == app_stage::scanning);
+        run(driver, command_ids::stop_scan);
+        jobs.hold_scan.store(false);
+        WSC_CHECK(driver.state().stage == app_stage::main);
+        WSC_CHECK(driver.state().classes == before);
+        {
+            const delete_probe probe { probe_delete(driver, key) };
+            std::printf("    after stop over reclassify: confirm=%d listed=%d\n", probe.opened ? 1 : 0, probe.listed ? 1 : 0);
+            WSC_CHECK(probe.opened == false);
+            WSC_CHECK(probe.listed == false);
+        }
+        jobs.hold_judge.store(false);
+        WSC_CHECK(wait_classes(driver, before));
+        WSC_CHECK(driver.state().checked.contains(key) == false);
+        WSC_CHECK(driver.state().checked.contains(other));
+        {
+            const delete_probe probe { probe_delete(driver, key) };
+            WSC_CHECK(probe.opened);
+            WSC_CHECK(probe.listed == false);
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 예외 저장의 다시 판정이 오류로 끝나면 휴지통으로 이동을 받지 않고 다시 스캔(F5)을 가리키며, 다시 스캔하면 열린다")
+    {
+        const states_scratch folder { L"wsc-fix-failed-reclassify" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        const std::u8string key { u8"a\\__pycache__" };
+        const std::u8string other { u8"b\\__pycache__" };
+        const std::u8string stale_text { u8"판정이 지금 규칙보다 낡았습니다 — 다시 스캔(F5)하세요" };
+        held_jobs jobs {};
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.judge_gate = jobs.gate();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, root));
+        WSC_CHECK(driver.state().checked.contains(key));
+        const std::shared_ptr<const classification> before { driver.state().classes };
+
+        jobs.fail_judge.store(true);
+        WSC_CHECK(save_rules_exclusion(driver, key));
+        WSC_CHECK(settle(driver, [](const app_state& state) { return notice_of(state, u8"scan-failed") != nullptr; }));
+        jobs.fail_judge.store(false);
+        WSC_CHECK(driver.state().stage == app_stage::main && driver.state().classes == before);
+        // 도는 작업이 없는데 판정은 예외 전의 것이다. 단추·명령·알림이 "판정하는 동안"이 아니라 낡은 판정과 출구를 말한다.
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const trash { frame->tree->find({ kind_button, u8"summary-trash" }) };
+            WSC_CHECK(trash != nullptr && trash->enabled() == false);
+            if (trash != nullptr)
+                WSC_CHECK(trash->tooltip() == stale_text);
+        }
+        const command_status status { evaluate_command(driver.state(), command_ids::recycle) };
+        WSC_CHECK(status.enabled == false && status.reason == stale_text);
+        {
+            const delete_probe probe { probe_delete(driver, key) };
+            std::printf("    after failed reclassify: confirm=%d listed=%d\n", probe.opened ? 1 : 0, probe.listed ? 1 : 0);
+            WSC_CHECK(probe.opened == false);
+            WSC_CHECK(probe.listed == false);
+        }
+        WSC_CHECK(has_toast(driver.state(), stale_text));
+
+        // 출구: 실패 막대의 [다시 시도](다시 스캔과 같다)로 새 옵션의 판정을 받으면 다시 열린다.
+        driver.handle(luil::app_message { notice_action_intent { std::u8string { u8"scan-failed" } } });
+        WSC_CHECK(driver.state().stage == app_stage::scanning);
+        WSC_CHECK(wait_classes(driver, before));
+        WSC_CHECK(notice_of(driver.state(), u8"scan-failed") == nullptr);
+        WSC_CHECK(driver.state().checked.contains(key) == false);
+        WSC_CHECK(driver.state().checked.contains(other));
+        {
+            const delete_probe probe { probe_delete(driver, key) };
+            WSC_CHECK(probe.opened);
+            WSC_CHECK(probe.listed == false);
+        }
+        driver.stop_workers();
     }
 
     namespace {
