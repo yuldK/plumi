@@ -93,9 +93,9 @@ def body():
 <section class="qsec" id="s6" aria-labelledby="h6">
 <div class="qsh" id="h6">정보</div>
 <div class="qsr s">
-<div class="ql"><div>Workspace Cleaner <b style="font-weight:600">0.2.0</b> <span style="color:@fg2@">· luil · Skia</span></div></div>
+<div class="ql"><div>Workspace Cleaner <b style="font-weight:600">0.2.0</b> <span style="color:@fg2@">· luil · Skia</span> <a class="qlink" href="#" style="margin-left:12px" title="설정을 닫고 도움말의 판정 방식 탭을 엽니다">판정 방식 보기</a></div></div>
 <button class="qb" style="padding:0 10px" title="설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다">{ci('EAF7')}로그 폴더 열기</button>
-<button class="qb" style="padding:0 10px" title="함께 배포하는 제3자 소프트웨어 고지를 엽니다">{ci('EB14')}제3자 고지 열기</button>
+<button class="qb off" disabled aria-disabled="true" style="padding:0 10px" title="아직 준비되지 않았습니다 — 다음 판에서 엽니다">{ci('EB14')}제3자 고지 열기</button>
 </div>
 </section>
 </div>

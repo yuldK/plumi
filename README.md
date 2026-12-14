@@ -1,0 +1,58 @@
+# Workspace Cleaner
+
+C++ 작업 영역에 쌓인 빌드 산출물을 찾아서 휴지통으로 정리하는 Windows 앱입니다. 작업 영역(또는 작업 영역이 여럿 든 폴더)을 열면 디스크를 훑어 CMake·Visual Studio 빌드 트리와 `.vs`, 의존성 내려받기 폴더 같은 산출물 후보를 규칙으로 판정하고, 크기 지도와 표로 보여 줍니다. 후보마다 등급(확실·후보·검토·보호)과 다시 만드는 비용을 붙이고, 사용자가 체크한 것만 휴지통으로 옮깁니다. 규칙과 예외는 앱 안에서 고칠 수 있습니다. UI는 [luil](https://github.com/yuldk/luil)(Skia + Win32, C++20)로 만들었고 판은 0.2.0입니다.
+
+## 안전 원칙
+
+- 지우지 않고 **휴지통으로만** 옮깁니다(고정 드라이브만). 휴지통에 넣지 못하는 항목(용량 초과 등)은 Windows가 영구 삭제할지 먼저 묻고, 그렇게 지운 항목은 결과에 따로 적습니다.
+- 지우기 **직전에 다시 확인**합니다. 스캔한 뒤 경로가 바뀌었거나 표지가 사라졌거나 링크·`.git`이 생긴 항목은 건너뛰고 까닭을 결과에 적습니다.
+- 손으로 쓴 파일이 들어 있을 것 같은 항목(수동 파일 의심)은 **일괄 체크로 새로 체크하지 않습니다.** 하나씩 직접 체크할 수 있고, 계획에 들면 확인 대화상자가 목록을 보이며 "목록을 확인했습니다"를 켜야 실행됩니다.
+- 예외·보호 항목(`.git`, 작업 영역 루트, 프로젝트 정의 파일 등)은 어느 길로도 체크되지 않습니다.
+- 설정 파일이 있으면 휴지통으로 옮길 때마다 계획과 결과를 설정 파일 옆 `logs\delete-YYYYMMDD.jsonl`에 남깁니다. 로그는 로컬에만 둡니다.
+
+## 빌드와 테스트
+
+필요한 것은 Windows 11 SDK(10.0.22621.0 이상), Visual Studio 2022 또는 2026(MSVC 19.40 이상), CMake 4.2 이상입니다. luil은 서브모듈이라 처음에 받아야 합니다.
+
+```powershell
+git submodule update --init --recursive
+
+# 앱 (VS 2026 기준. VS 2022는 vs2022로 바꿉니다)
+cmake --preset vs2026
+cmake --build --preset vs2026-debug       # 또는 vs2026-release
+
+# 테스트
+cmake --preset vs2026-tests
+cmake --build --preset vs2026-tests-debug
+ctest --preset vs2026-tests-debug         # 또는 vs2026-tests-release
+```
+
+프리셋 이름은 `CMakePresets.json`이 정합니다.
+
+| 종류 | 이름 |
+| --- | --- |
+| 구성(configure) | `vs2022`, `vs2026`, `vs2022-tests`, `vs2026-tests`, `vs2022-analysis`, `vs2026-analysis` |
+| 빌드(build) | `vs2022-debug`, `vs2022-release`, `vs2026-debug`, `vs2026-release`, `vs2022-tests-debug`, `vs2022-tests-release`, `vs2026-tests-debug`, `vs2026-tests-release`, `vs2022-analysis`, `vs2026-analysis` |
+| 테스트(test) | `vs2022-tests-debug`, `vs2022-tests-release`, `vs2026-tests-debug`, `vs2026-tests-release` |
+
+결과물은 `build/<프리셋 이름>/` 아래에 생기고 앱은 `workspace-cleaner.exe`입니다. 소스 스타일(CRLF·UTF-8 무 BOM 등)은 `scripts\check_source_style.ps1`로 검사합니다.
+
+## 실행
+
+```text
+workspace-cleaner.exe [<작업 영역 폴더>] [--folder] [--settings=<설정 파일>] [--theme=system|light|dark] [--position=x,y]
+```
+
+- `<작업 영역 폴더>`: 시작하면서 바로 엽니다. 없으면 시작 화면이 뜹니다.
+- `--folder`: 그 폴더를 여러 작업 영역이 든 폴더로 엽니다(파일 ▸ 폴더 열기와 같습니다).
+- `--settings=<설정 파일>`: 설정 파일 위치입니다. 없으면 환경 변수 `WSC_SETTINGS_PATH`, 그것도 없으면 `%LOCALAPPDATA%\workspace-cleaner\settings.json`입니다.
+- `--theme=system|light|dark`: 테마를 이번 실행에만 고정합니다(설정에 쓰지 않습니다).
+- `--position=x,y`: 창 위치를 물리 픽셀로 정합니다. 저장해 둔 위치는 쓰지 않습니다.
+
+## 문서
+
+- [docs/spec.md](docs/spec.md): 제품 기능 명세(흐름, 화면 목록, 데이터 모델, 안전 원칙).
+- [docs/design.md](docs/design.md): 화면 설계와 수치, v0.2 UX 체크 목록. 구현이 하나씩 지워 나갑니다.
+- [docs/luil-requests.md](docs/luil-requests.md): luil에 보낼 요청 글(1부)과 luil이 받지 못해 앱이 우회한 곳의 기록(2부).
+- [docs/design/](docs/design/): 시안 보드(`*.dc.html`)와 미리보기(`preview/*.png`). 손으로 고치지 않고 `docs/design/generator`의 스크립트를 고친 뒤 `python docs/design/generator/regen.py`로 다시 만듭니다(Microsoft Edge가 필요합니다).
+- [docs/research.md](docs/research.md): 규칙과 휴지통 동작을 조사한 기록.

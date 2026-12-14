@@ -914,7 +914,7 @@ body{margin:0}
 <i role="img" aria-label="산출물 가운데 체크한 비율 46%" style="width:160px;height:6px;border-radius:3px;background:#ffffff14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:46%;background:#009070"></i></i>
 </div>
 <div style="flex:1"></div>
-<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 — 931 GB 가운데 41.2 GB 남음. 휴지통을 비워야 공간이 늘어납니다">
+<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 · 전체 931 GB&#10;사용 890 GB (96%) · 남음 41.2 GB&#10;휴지통을 비워야 남은 공간이 늘어납니다">
 <i class="ci" style="font-size:14px;color:#ffffffbf;" aria-hidden="true">&#xEACE;</i><span>S: 남은 공간</span> <b>41.2 GB</b>
 <i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:#ffffff14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:#dcaa2d"></i></i>
 </div>
@@ -939,7 +939,7 @@ body{margin:0}
 <label class="qopt"><span class="qrd" role="radio" aria-checked="false" aria-label="직접 입력"></span><span>직접 입력</span></label>
 <div style="display:flex;gap:6px;margin:2px 0 0 22px"><div class="qdd dis" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="맞출 것" aria-disabled="true" style="width:112px"><span>폴더 이름</span><i class="ci" aria-hidden="true">&#xEAB4;</i></div><div class="qin mono dis ph" role="textbox" aria-label="패턴" aria-placeholder="패턴" style="flex:1;min-width:0"><span>패턴</span></div></div>
 </div>
-<div class="qfq"><label class="qlab">이름</label><div class="qin" role="textbox" aria-label="조건 이름"  style=""><span>배포 출력</span></div></div>
+<div class="qfq"><label class="qlab">이름</label><div class="qin ph" role="textbox" aria-label="조건 이름" aria-placeholder="비워 두면 패턴이 이름이 됩니다" style=""><span>비워 두면 패턴이 이름이 됩니다</span></div></div>
 <div class="qfq"><label class="qlab">등급</label><div><div class="qseg" role="radiogroup" aria-label="등급"><span class="" role="radio" aria-checked="false">확실 C</span><span class="on" role="radio" aria-checked="true">후보 H</span><span class="" role="radio" aria-checked="false">검토 M</span></div></div></div>
 <div class="qfq"><label class="qlab">비용</label><div><div class="qseg" role="radiogroup" aria-label="재생성 비용"><span class="" role="radio" aria-checked="false">즉시 R0</span><span class="on" role="radio" aria-checked="true">재빌드 R1</span><span class="" role="radio" aria-checked="false">다시 받기 R2</span></div></div></div>
 <div class="qfq"><label class="qlab">적용 범위</label><div class="qseg fill" role="radiogroup" aria-label="적용 범위"><span class="on" role="radio" aria-checked="true">모든 작업 영역</span><span class="" role="radio" aria-checked="false">이 작업 영역</span></div></div>
@@ -987,12 +987,13 @@ body{margin:0}
 <div class="qnote" style="left:656px;top:58px">우클릭 ▸ 예외로 지정… (Ctrl+E) — 실제로는 한 번에 하나만 뜹니다</div>
 
 <!-- 주석: 직접 입력을 골랐을 때, 명령이 켜지는 곳과 꺼지는 곳 -->
-<div class="qann" style="left:156px;top:668px;width:468px;height:104px">
+<div class="qann" style="left:156px;top:660px;width:468px;height:134px">
 <div class="qat">"직접 입력"을 골랐을 때 — 맞출 것과 패턴이 켜지고, 오류는 칸 아래 한 줄</div>
 <label class="qopt"><span class="qrd on" role="radio" aria-checked="true" aria-label="직접 입력"></span><span>직접 입력</span></label>
 <div style="display:flex;gap:6px;margin:2px 0 0 22px"><div class="qdd" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="맞출 것" style="width:112px"><span>폴더 이름</span><i class="ci" aria-hidden="true">&#xEAB4;</i></div><div class="qin mono err" role="textbox" aria-label="패턴"  aria-invalid="true" style="flex:1;min-width:0"><span>tools\dist</span><i class="car" aria-hidden="true"></i></div></div>
 <div class="qerr" role="alert" style="margin:2px 0 0 140px">이름에는 \ 를 쓸 수 없습니다</div>
 <div class="qhint" style="position:absolute;right:14px;top:12px">"조건 만들기" 꺼짐</div>
+<div class="qpv" role="status" style="margin-top:8px;height:28px"><span class="spin" aria-hidden="true" style="width:12px;height:12px;box-sizing:border-box;border-radius:6px;border:2px solid #ffffff59;border-top-color:#2ca483;display:inline-block;flex:none"></span><b style="font-weight:400;color:#ffffffbf">맞는 곳을 세는 중…</b><span>세는 일이 끝나기 전 — 선택지의 개수 자리도 "폴더 이름 · 세는 중…"</span></div>
 </div>
 <!-- 켜고 끄는 기준은 등급이 아니라 규칙이다(user_rule_overrides_builtin): 짐작 판정 CM-06·CM-07에서는 켜지고, 확인한 판정에서는 꺼진다 -->
 <div class="qann" style="left:656px;top:638px;width:468px;height:134px;display:flex;flex-direction:column;gap:5px">

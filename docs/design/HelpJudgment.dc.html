@@ -151,7 +151,7 @@ body{margin:0}
 .hptool{height:40px;flex:none;display:flex;align-items:center;gap:10px;padding:0 20px}
 .hpcount{font-size:11px;color:#ffffffbf;white-space:nowrap}
 .hphint{margin-left:auto;font-size:11px;color:#ffffffbf;white-space:nowrap}
-.hpcols{flex:1;min-height:0;display:flex;align-items:flex-start;gap:28px;padding:2px 20px 8px;overflow:hidden}
+.hpcols{position:relative;flex:1;min-height:0;display:flex;align-items:flex-start;gap:28px;padding:2px 20px 8px;overflow:hidden}
 .hpcol{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
 .hpgh{height:24px;display:flex;align-items:center;font-weight:600;border-bottom:1px solid #ffffff1f;box-sizing:border-box}
 .hpr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center}
@@ -162,7 +162,7 @@ body{margin:0}
 kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1px solid #ffffff40;border-radius:3px;background:#38383c;color:#ffffff;font:inherit;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
 .hpplus{font-style:normal;font-size:11px;color:#ffffffbf}
 .hpor{font-size:11px;color:#ffffffbf;margin:0 4px}
-.hpj{flex:1;min-height:0;display:flex;gap:32px;padding:14px 20px 12px;overflow:hidden}
+.hpj{position:relative;flex:1;min-height:0;display:flex;gap:32px;padding:14px 20px 12px;overflow:hidden}
 .hpjl{width:580px;flex:none;display:flex;flex-direction:column}
 .hpjr{flex:1;min-width:0;display:flex;flex-direction:column}
 .hpsh{font-size:13px;font-weight:600;line-height:20px;margin-bottom:4px;display:flex;align-items:baseline;gap:8px}
@@ -967,7 +967,7 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <i role="img" aria-label="산출물 가운데 체크한 비율 46%" style="width:160px;height:6px;border-radius:3px;background:#ffffff14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:46%;background:#009070"></i></i>
 </div>
 <div style="flex:1"></div>
-<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 — 931 GB 가운데 41.2 GB 남음. 휴지통을 비워야 공간이 늘어납니다">
+<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 · 전체 931 GB&#10;사용 890 GB (96%) · 남음 41.2 GB&#10;휴지통을 비워야 남은 공간이 늘어납니다">
 <i class="ci" style="font-size:14px;color:#ffffffbf;" aria-hidden="true">&#xEACE;</i><span>S: 남은 공간</span> <b>41.2 GB</b>
 <i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:#ffffff14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:#dcaa2d"></i></i>
 </div>
@@ -998,12 +998,13 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="hpt hph" role="row"><span></span><span role="columnheader">등급</span><span role="columnheader">뜻</span><span role="columnheader">처음 체크</span></div>
 <div class="hpt" role="row"><span class="hpsw c" aria-hidden="true"></span><span class="hpnm" role="cell">확실<b style="color:#f1a7ad">C</b></span><span class="hpmean" role="cell">CMake 마커로 확인한 빌드 트리</span><span class="hpck" role="cell">체크</span></div>
 <div class="hpt" role="row"><span class="hpsw h" aria-hidden="true"></span><span class="hpnm" role="cell">후보<b style="color:#dcaa2d">H</b></span><span class="hpmean" role="cell">근거가 충분한 산출물 <span>— .vs, 마커가 있는 VS 출력, __pycache__</span></span><span class="hpck" role="cell">체크</span></div>
-<div class="hpt" role="row"><span class="hpsw m" aria-hidden="true"></span><span class="hpnm" role="cell">검토<b style="color:#ffffffbf">M</b></span><span class="hpmean" role="cell">직접 확인할 후보 <span>— 마커 없는 VS 출력, 옮겨진 빌드 트리</span></span><span class="hpck" role="cell">안 함<i class="ci" role="img" aria-label="설정 ▸ 판정에서 바꿀 수 있습니다" title="설정 ▸ 판정에서 바꿀 수 있습니다">&#xEB51;</i></span></div>
+<div class="hpt" role="row"><span class="hpsw m" aria-hidden="true"></span><span class="hpnm" role="cell">검토<b style="color:#ffffffbf">M</b></span><span class="hpmean" role="cell">직접 확인할 후보 <span>— 마커 없는 VS 출력, 옮겨진 빌드 트리, 설치 위치</span></span><span class="hpck" role="cell">안 함<i class="ci" role="img" aria-label="설정 ▸ 판정에서 바꿀 수 있습니다" title="설정 ▸ 판정에서 바꿀 수 있습니다">&#xEB51;</i></span></div>
 <div class="hpt" role="row"><span class="hpsw m" aria-hidden="true"></span><span class="hpnm" role="cell">검토<b style="color:#ffffffbf">A</b></span><span class="hpmean" role="cell">이름만 맞은 곳 <span>— build·out 아래 마커 없는 폴더</span></span><span class="hpck" role="cell">안 함</span></div>
 <div class="hpt" role="row"><span class="hpsw p" aria-hidden="true"><i class="ci" style="font-size:11px;" aria-hidden="true">&#xEA75;</i></span><span class="hpnm" role="cell">보호<b style="color:#ffffffbf">P</b></span><span class="hpmean" role="cell">지우지 않는 곳 <span>— .git, 중첩 저장소, 링크, 소스 루트, 예외 폴더</span></span><span class="hpck" role="cell">할 수 없음</span></div>
 <div class="hpt" role="row"><span class="hpsw o" aria-hidden="true"></span><span class="hpnm" role="cell">판정 없음</span><span class="hpmean" role="cell">규칙이 잡지 않은 곳 <span>— 소스 등. 크기 지도의 기타 색</span></span><span class="hpck" role="cell">—</span></div>
 </div>
-<div class="hpnote">다른 저장소 소속 빌드 트리와 손으로 쓴 파일이 의심되는 후보는 처음에 체크하지 않습니다. 산출물 조건이 잡은 곳은 조건에 적은 등급과 처음 체크를 따릅니다. <a class="qlink" href="#" title="도움말을 닫고 설정의 판정 절을 엽니다">설정 ▸ 판정 열기</a></div>
+<div class="hpnote">다른 저장소에 속한 후보와 손으로 쓴 파일이 의심되는 후보는 처음에 체크하지 않습니다. 산출물 조건이 잡은 곳은 조건에 적은 등급과 처음 체크를 따르되, 이 두 경우는 똑같이 체크하지 않고 다시 받기(R2)는 설정을 켜기 전에는 체크하지 않습니다.</div>
+<div class="hpnote" style="margin-top:2px"><a class="qlink" href="#" title="도움말을 닫고 설정의 판정 절을 엽니다">설정 ▸ 판정 열기</a></div>
 </section>
 
 <section class="hpsec" aria-labelledby="hp-costs">
@@ -1012,10 +1013,10 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="hpt hph" role="row"><span></span><span role="columnheader">비용</span><span role="columnheader">뜻</span><span role="columnheader">처음 체크</span></div>
 <div class="hpt" role="row"><span></span><span class="hpnm" role="cell">즉시<b style="color:#ffffffbf">R0</b></span><span class="hpmean" role="cell">곧바로 다시 생기는 캐시 <span>— .vs, __pycache__</span></span><span class="hpck" role="cell">등급대로</span></div>
 <div class="hpt" role="row"><span></span><span class="hpnm" role="cell">재빌드<b style="color:#ffffffbf">R1</b></span><span class="hpmean" role="cell">다시 빌드하면 생깁니다</span><span class="hpck" role="cell">등급대로</span></div>
-<div class="hpt" role="row"><span class="hpsw d" aria-hidden="true"></span><span class="hpnm" role="cell">다시 받기<b style="color:#dcaa2d">R2</b></span><span class="hpmean" role="cell">네트워크에서 다시 받습니다 <span>— _deps, vcpkg_installed, *-prep</span></span><span class="hpck" role="cell">안 함<i class="ci" role="img" aria-label="설정 ▸ 판정에서 바꿀 수 있습니다" title="설정 ▸ 판정에서 바꿀 수 있습니다">&#xEB51;</i></span></div>
+<div class="hpt" role="row"><span class="hpsw d" aria-hidden="true"></span><span class="hpnm" role="cell">다시 받기<b style="color:#dcaa2d">R2</b></span><span class="hpmean" role="cell">네트워크에서 다시 받습니다 <span>— *-prep, 빌드 트리 안 _deps · vcpkg_installed</span></span><span class="hpck" role="cell">안 함<i class="ci" role="img" aria-label="설정 ▸ 판정에서 바꿀 수 있습니다" title="설정 ▸ 판정에서 바꿀 수 있습니다">&#xEB51;</i></span></div>
 <div class="hpt" role="row"><span></span><span class="hpnm" role="cell">재생성 불가<b style="color:#ffffffbf">R3</b></span><span class="hpmean" role="cell">다시 만들 수 있는지 모릅니다 <span>— 고아 빌드 트리, 이름만 맞은 폴더</span></span><span class="hpck" role="cell">등급대로</span></div>
 </div>
-<div class="hpnote">다시 받기(R2)가 든 확실·후보는 크기 지도에서 의존성 색(파랑)이고, 확인 대화상자가 따로 적습니다.</div>
+<div class="hpnote">다시 받기(R2) 폴더(*-prep)는 크기 지도에서 의존성 색(파랑)입니다. 빌드 트리 안의 _deps · vcpkg_installed는 그 트리의 색으로 칠하고 근거에 “다시 받아야 하는 의존성”을 적습니다. R2이거나 R2를 품은 항목은 설정을 켜기 전에는 처음에 체크하지 않고, 확인 대화상자가 따로 적습니다.</div>
 </section>
 </div>
 
@@ -1026,16 +1027,19 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="qpri hpchain" role="img" aria-label="우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다"><b>예외 폴더</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b>보호 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b>기본 규칙</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b>산출물 조건</b></div>
 <div class="qpri hpchain" aria-hidden="true">다만 <b>산출물 조건</b><i class="ci" style="font-size:12px;" aria-hidden="true">&#xEAB6;</i><b>짐작 판정 CM-06 · CM-07</b></div>
 <p class="hpp">앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다.</p>
-<p class="hpp">같은 곳에 산출물 조건이 여럿 맞으면 목록에서 위에 있는 켜진 조건이 판정합니다. <a class="qlink" href="#" title="도움말을 닫고 규칙·예외 관리의 기본 규칙 탭을 엽니다">기본 규칙 보기</a></p>
+<p class="hpp">같은 곳에 산출물 조건이 여럿 맞으면 목록에서 위에 있는 켜진 조건이 판정합니다.</p>
+<p class="hpp" style="margin-top:2px"><a class="qlink" href="#" title="도움말을 닫고 규칙·예외 관리의 기본 규칙 탭을 엽니다">기본 규칙 보기</a></p>
 </section>
 
 <section class="hpsec" aria-labelledby="hp-safety">
 <div class="hpsh" id="hp-safety">지우기 전에<span>체크해도 바로 지우지 않습니다</span></div>
-<div class="hpsafe"><i class="ci" style="color:#dcaa2d;" aria-hidden="true">&#xEA6C;</i><div><b>손으로 쓴 파일이 의심되면 새로 체크하지 않습니다</b><span>후보 안에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 한 단계 낮추고 처음에 체크하지 않습니다. CMake 마커로 확인한 빌드 트리(확실 C)는 낮추지 않습니다. 모두 체크 · 체크 반전 · 분류별 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다.</span></div></div>
-<div class="hpsafe"><i class="ci" style="color:#ffffffbf;" aria-hidden="true">&#xEB77;</i><div><b>지우기 직전에 다시 확인합니다</b><span>경로 · 종류 · 마커가 그대로인지, 링크로 바뀌거나 새 .git이 생기지 않았는지 봅니다. 달라진 항목은 건너뛰고 결과에 까닭을 적습니다.</span></div></div>
-<div class="hpsafe"><i class="ci" style="color:#ffffffbf;" aria-hidden="true">&#xEA81;</i><div><b>지우지 않고 휴지통으로 옮깁니다</b><span>휴지통으로 옮긴 항목은 거기서 되살릴 수 있고, 디스크 공간은 휴지통을 비워야 비워집니다. 휴지통에 넣지 못해 영구 삭제된 항목은 결과에 따로 적습니다. 옮길 때마다 계획과 결과를 로그에 남깁니다. <a class="qlink" href="#" title="설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다">로그 폴더 열기</a></span></div></div>
+<div class="hpsafe"><i class="ci" style="color:#dcaa2d;" aria-hidden="true">&#xEA6C;</i><div><b>손으로 쓴 파일이 의심되면 새로 체크하지 않습니다</b><span>후보 바로 아래(산출물 조건·설치 위치는 그 안 전체)에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 등급을 낮추고 처음에 체크하지 않습니다. 기본 규칙의 확실(C)은 마커로 확인한 것이라 등급도 처음 체크도 그대로 두고 근거에만 적습니다. 모두 체크 · 체크 반전 · 분류별 체크 같은 묶음 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다.</span></div></div>
+<div class="hpsafe"><i class="ci" style="color:#ffffffbf;" aria-hidden="true">&#xEB77;</i><div><b>지우기 직전에 다시 확인합니다</b><span>경로 · 종류 · 마커가 그대로인지, 링크로 바뀌거나 새 .git이 생기지 않았는지 봅니다. 산출물 조건과 짐작 판정은 새 항목이 생겼는지도 봅니다. 달라진 항목은 건너뛰고 결과에 까닭을 적습니다.</span></div></div>
+<div class="hpsafe"><i class="ci" style="color:#ffffffbf;" aria-hidden="true">&#xEA81;</i><div><b>지우지 않고 휴지통으로 옮깁니다</b><span>고정 드라이브에서만 옮기고, 옮긴 항목은 휴지통에서 되살릴 수 있습니다. 디스크 공간은 휴지통을 비워야 비워집니다. 휴지통에 넣지 못하는 항목(용량 초과 등)은 Windows가 영구 삭제할지 먼저 묻고, 그렇게 지운 항목은 결과에 따로 적습니다. 설정 파일이 있으면 옮길 때마다 계획과 결과를 로그에 남깁니다.</span></div></div>
+<div class="hpnote" style="margin:8px 0 0 26px"><a class="qlink" href="#" title="설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다">로그 폴더 열기</a></div>
 </section>
 </div>
+<div aria-hidden="true" style="position:absolute;right:4px;top:4px;width:6px;height:410px;border-radius:3px;background:#ffffff59;opacity:.6"></div>
 </div>
 <div class="qft">
 <div style="display:flex;align-items:center;gap:6px;color:#ffffffbf;font-size:11px;min-width:0"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEA74;</i><span>판정 근거는 크기 지도나 표에서 항목을 고르면 상세 카드에 보입니다.</span></div>

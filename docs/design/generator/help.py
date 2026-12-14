@@ -31,7 +31,7 @@ CSS = BASE + borrowed(rules.CSS, ('.qtab', '.qpri')) + borrowed(settings_v2.CSS,
 .hptool{height:40px;flex:none;display:flex;align-items:center;gap:10px;padding:0 20px}
 .hpcount{font-size:11px;color:@fg2@;white-space:nowrap}
 .hphint{margin-left:auto;font-size:11px;color:@fg2@;white-space:nowrap}
-.hpcols{flex:1;min-height:0;display:flex;align-items:flex-start;gap:28px;padding:2px 20px 8px;overflow:hidden}
+.hpcols{position:relative;flex:1;min-height:0;display:flex;align-items:flex-start;gap:28px;padding:2px 20px 8px;overflow:hidden}
 .hpcol{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
 .hpgh{height:24px;display:flex;align-items:center;font-weight:600;border-bottom:1px solid @div@;box-sizing:border-box}
 .hpr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center}
@@ -42,7 +42,7 @@ CSS = BASE + borrowed(rules.CSS, ('.qtab', '.qpri')) + borrowed(settings_v2.CSS,
 kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1px solid @grp@;border-radius:3px;background:@raised@;color:@fg@;font:inherit;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
 .hpplus{font-style:normal;font-size:11px;color:@fg2@}
 .hpor{font-size:11px;color:@fg2@;margin:0 4px}
-.hpj{flex:1;min-height:0;display:flex;gap:32px;padding:14px 20px 12px;overflow:hidden}
+.hpj{position:relative;flex:1;min-height:0;display:flex;gap:32px;padding:14px 20px 12px;overflow:hidden}
 .hpjl{width:580px;flex:none;display:flex;flex-direction:column}
 .hpjr{flex:1;min-width:0;display:flex;flex-direction:column}
 .hpsh{font-size:13px;font-weight:600;line-height:20px;margin-bottom:4px;display:flex;align-items:baseline;gap:8px}
@@ -144,12 +144,14 @@ GROUPS = [
         ('view.forward', '앞으로', '', [['Alt', '→']], ''),
         ('view.up', '위로', '', [['Alt', '↑'], ['Backspace']], ''),
         ('view.home', '처음으로', '연 루트', [['Alt', 'Home']], ''),
-        ('local.focus-next', '다음 영역으로', '', [['F6']], '크기 지도 → 상세 카드 → 표 → 요약 막대'),
+        ('local.focus-next', '다음 영역으로', '', [['F6']], '작업 영역 목록 → 크기 지도 → 상세 카드 → 표 → 요약 막대'),
         ('local.focus-previous', '이전 영역으로', '', [['Shift', 'F6']], ''),
+        ('local.focus-control', '다음 · 이전 컨트롤', '', [['Tab'], ['Shift', 'Tab']], ''),
         ('edit.find', '찾기', '표 검색 상자로', [['Ctrl', 'F']], ''),
     ]),
     ('check', '선택·체크', [
         ('edit.check-selected', '선택한 항목 체크 / 체크 해제', '', [['Space']], ''),
+        ('local.group-check', '묶음 체크 / 체크 해제', '묶음 행에서', [['Space']], ''),
         ('edit.select-all', '모두 선택', '표의 보이는 행', [['Ctrl', 'A']], ''),
         ('edit.check-all', '모두 체크', '', [['Ctrl', 'Shift', 'A']], ''),
         ('edit.uncheck-all', '모두 체크 해제', '', [['Ctrl', 'Shift', 'D']], ''),
@@ -173,20 +175,26 @@ GROUPS = [
         ('help.shortcuts', '단축키', '', [['F1']], ''),
         ('help.palette', '명령 찾기…', '', [['Ctrl', 'Shift', 'P']], ''),
         ('local.menu-bar', '메뉴 막대로', '', [['Alt'], ['F10']], 'Alt+F · E · V · R · H로 그 메뉴를 바로 엽니다'),
-        ('local.context-menu', '우클릭 메뉴', '', [['Shift', 'F10'], ['메뉴 키']], ''),
-        ('local.escape', '닫기·취소', '', [['Esc']], '차례로 하나만: 메뉴 → 대화상자 → 검색 글 → 스캔 → 강조'),
+        ('local.context-menu', '우클릭 메뉴', '', [['Shift', 'F10']], ''),
+        ('local.escape', '닫기·취소', '', [['Esc']], '차례로 하나만: 메뉴 → 대화상자 → 스캔 → 분류 강조 → 검색 글'),
     ]),
     ('treemap', '크기 지도 안', [
         ('local.treemap-parent', '부모 칸', '', [['↑']], ''),
         ('local.treemap-child', '첫 자식 칸', '', [['↓']], ''),
         ('local.treemap-sibling', '형제 칸', '', [[('←', '→')]], ''),
+        ('local.treemap-check', '칸 체크 뒤집기', '', [['Ctrl', '누르기'], ['가운데 누르기']], '선택은 그대로 둡니다'),
+        ('local.treemap-wheel', '한 단계 확대 · 축소', '', [['휠']], ''),
+        ('local.treemap-double', '그 칸으로 확대', '', [['두 번 누르기']], ''),
     ]),
     ('table', '표 안', [
         ('local.table-move', '행 이동', '', [[('↑', '↓')]], ''),
         ('local.table-ends', '처음 · 끝 행', '', [[('Home', 'End')]], ''),
         ('local.table-page', '한 쪽 위 · 아래', '', [[('PageUp', 'PageDown')]], ''),
-        ('local.table-range', '범위 선택', '이동 키와 함께', [['Shift']], ''),
+        ('local.table-range', '선택 넓히기', '이동 키와 함께', [['Shift', ('↑', '↓')]], ''),
         ('local.table-cursor', '커서만 옮기기', '선택은 그대로', [['Ctrl', ('↑', '↓')]], ''),
+        ('local.table-toggle', '커서 행 선택 더하기 · 빼기', '', [['Ctrl', 'Space']], ''),
+        ('local.table-fold', '묶음 접기 · 펴기', '묶음 행에서', [[('←', '→')]], ''),
+        ('local.table-type', '이름으로 행 찾아가기', '표에 초점이 있을 때', [['글자 입력']], ''),
     ]),
 ]
 
@@ -263,6 +271,9 @@ def search_field(value='', width=300):
 def shortcuts_tab():
     total = sum(len(group[2]) for group in GROUPS)
     columns = split(GROUPS, 3)
+    # 52줄이라 1280×800에서도 흘린다. 본문 높이(약 483) 대비 가장 높은 열로 흘림 막대의 길이를 잡는다.
+    visible = 483
+    thumb = round(visible * visible / max(visible, column_height(max(columns, key=column_height))))
     cols = '\n'.join('<div class="hpcol">\n' + '\n'.join(group_html(group) for group in column) + '\n</div>' for column in columns)
     return f'''<div role="tabpanel" aria-label="단축키" style="flex:1;min-height:0;display:flex;flex-direction:column">
 
@@ -273,15 +284,17 @@ def shortcuts_tab():
 <span class="hphint">설명이나 키로 찾습니다 — 예: 체크, Ctrl+Shift</span>
 </div>
 
-<!-- 키 목록: 흘리는 창(scroll_area). 묶음 순서를 지키며 열로 나눈다 — 본문 폭 960 이상 3열, 600 이상 2열, 그보다 좁으면 1열 -->
+<!-- 키 목록: 흘리는 창(scroll_area). 묶음 순서를 지키며 열로 나눈다 — 본문 폭 960 이상 3열, 600 이상 2열, 그보다 좁으면 1열. 52줄이라 1280×800에서도 아래가 넘쳐 흐른다 -->
 <div class="hpcols" role="list" aria-label="단축키">
 {cols}
+<div aria-hidden="true" style="position:absolute;right:4px;top:4px;width:6px;height:{thumb}px;border-radius:3px;background:@inbd@;opacity:.6"></div>
 </div>
 </div>'''
 
 
 def shortcuts_note():
     """단축키 보드 아래 주석이다. 찾는 중과 맞는 것이 없을 때의 모양."""
+    total = sum(len(group[2]) for group in GROUPS)
     rows = '\n'.join(key_row(*row) for row in [GROUPS[0][2][4], GROUPS[0][2][7]])
     idle_field = text_input('단축키 찾기', '단축키 찾기', '', 'width:220px;height:26px', placeholder=True).replace('<span>', ci('EA6D', 14, '@fg2@') + '<span>', 1)
     return f'''<!-- 주석: 초점이 없을 때(placeholder) · 찾는 중 · 맞는 것이 없을 때 -->
@@ -289,7 +302,7 @@ def shortcuts_note():
 <div class="qat">찾기 칸 · 찾는 중 · 맞는 것이 없을 때 — 설명 · 묶음 이름 · 키 글에서 찾고, 맞는 줄이 없는 묶음은 감춘다</div>
 <div style="width:330px;flex:none;display:flex;flex-direction:column;gap:6px">
 <div style="display:flex;align-items:center;gap:8px">{idle_field}<span class="hpcount">초점이 없을 때</span></div>
-<div style="display:flex;align-items:center;gap:8px">{search_field('delete', 220)}<span class="hpcount" role="status">44개 가운데 2개</span></div>
+<div style="display:flex;align-items:center;gap:8px">{search_field('delete', 220)}<span class="hpcount" role="status">{total}개 가운데 2개</span></div>
 </div>
 <div style="width:320px;flex:none" role="list" aria-label="단축키">
 <div class="hpgh" style="height:20px;font-size:11px">파일·작업 영역</div>
@@ -310,7 +323,7 @@ GRADES = [
     # (견본, 이름, 글자, 글자 색, 뜻, 예, 처음 체크, 설정으로 바뀌는가)
     ('c', '확실', 'C', '@gradec@', 'CMake 마커로 확인한 빌드 트리', '', '체크', False),
     ('h', '후보', 'H', '@warn@', '근거가 충분한 산출물', '.vs, 마커가 있는 VS 출력, __pycache__', '체크', False),
-    ('m', '검토', 'M', '@fg2@', '직접 확인할 후보', '마커 없는 VS 출력, 옮겨진 빌드 트리', '안 함', True),
+    ('m', '검토', 'M', '@fg2@', '직접 확인할 후보', '마커 없는 VS 출력, 옮겨진 빌드 트리, 설치 위치', '안 함', True),
     ('m', '검토', 'A', '@fg2@', '이름만 맞은 곳', 'build·out 아래 마커 없는 폴더', '안 함', False),
     ('p', '보호', 'P', '@fg2@', '지우지 않는 곳', '.git, 중첩 저장소, 링크, 소스 루트, 예외 폴더', '할 수 없음', False),
 ]
@@ -318,7 +331,7 @@ GRADES = [
 COSTS = [
     ('', '즉시', 'R0', '@fg2@', '곧바로 다시 생기는 캐시', '.vs, __pycache__', '등급대로', False),
     ('', '재빌드', 'R1', '@fg2@', '다시 빌드하면 생깁니다', '', '등급대로', False),
-    ('d', '다시 받기', 'R2', '@warn@', '네트워크에서 다시 받습니다', '_deps, vcpkg_installed, *-prep', '안 함', True),
+    ('d', '다시 받기', 'R2', '@warn@', '네트워크에서 다시 받습니다', '*-prep, 빌드 트리 안 _deps · vcpkg_installed', '안 함', True),
     ('', '재생성 불가', 'R3', '@fg2@', '다시 만들 수 있는지 모릅니다', '고아 빌드 트리, 이름만 맞은 폴더', '등급대로', False),
 ]
 
@@ -354,7 +367,8 @@ def judgment_tab():
 {grades}
 {no_verdict}
 </div>
-<div class="hpnote">다른 저장소 소속 빌드 트리와 손으로 쓴 파일이 의심되는 후보는 처음에 체크하지 않습니다. 산출물 조건이 잡은 곳은 조건에 적은 등급과 처음 체크를 따릅니다. <a class="qlink" href="#" title="도움말을 닫고 설정의 판정 절을 엽니다">설정 ▸ 판정 열기</a></div>
+<div class="hpnote">다른 저장소에 속한 후보와 손으로 쓴 파일이 의심되는 후보는 처음에 체크하지 않습니다. 산출물 조건이 잡은 곳은 조건에 적은 등급과 처음 체크를 따르되, 이 두 경우는 똑같이 체크하지 않고 다시 받기(R2)는 설정을 켜기 전에는 체크하지 않습니다.</div>
+<div class="hpnote" style="margin-top:2px"><a class="qlink" href="#" title="도움말을 닫고 설정의 판정 절을 엽니다">설정 ▸ 판정 열기</a></div>
 </section>
 
 <section class="hpsec" aria-labelledby="hp-costs">
@@ -363,7 +377,7 @@ def judgment_tab():
 <div class="hpt hph" role="row"><span></span><span role="columnheader">비용</span><span role="columnheader">뜻</span><span role="columnheader">처음 체크</span></div>
 {costs}
 </div>
-<div class="hpnote">다시 받기(R2)가 든 확실·후보는 크기 지도에서 의존성 색(파랑)이고, 확인 대화상자가 따로 적습니다.</div>
+<div class="hpnote">다시 받기(R2) 폴더(*-prep)는 크기 지도에서 의존성 색(파랑)입니다. 빌드 트리 안의 _deps · vcpkg_installed는 그 트리의 색으로 칠하고 근거에 “다시 받아야 하는 의존성”을 적습니다. R2이거나 R2를 품은 항목은 설정을 켜기 전에는 처음에 체크하지 않고, 확인 대화상자가 따로 적습니다.</div>
 </section>
 </div>
 
@@ -374,16 +388,19 @@ def judgment_tab():
 <div class="qpri hpchain" role="img" aria-label="{rules.PRIORITY_NAME}">{chain}</div>
 <div class="qpri hpchain" aria-hidden="true">다만 <b>산출물 조건</b>{arrow}<b>짐작 판정 CM-06 · CM-07</b></div>
 <p class="hpp">{rules.PRIORITY_TIP}</p>
-<p class="hpp">같은 곳에 산출물 조건이 여럿 맞으면 목록에서 위에 있는 켜진 조건이 판정합니다. <a class="qlink" href="#" title="도움말을 닫고 규칙·예외 관리의 기본 규칙 탭을 엽니다">기본 규칙 보기</a></p>
+<p class="hpp">같은 곳에 산출물 조건이 여럿 맞으면 목록에서 위에 있는 켜진 조건이 판정합니다.</p>
+<p class="hpp" style="margin-top:2px"><a class="qlink" href="#" title="도움말을 닫고 규칙·예외 관리의 기본 규칙 탭을 엽니다">기본 규칙 보기</a></p>
 </section>
 
 <section class="hpsec" aria-labelledby="hp-safety">
 <div class="hpsh" id="hp-safety">지우기 전에<span>체크해도 바로 지우지 않습니다</span></div>
-<div class="hpsafe">{ci('EA6C', 16, '@warn@')}<div><b>손으로 쓴 파일이 의심되면 새로 체크하지 않습니다</b><span>후보 안에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 한 단계 낮추고 처음에 체크하지 않습니다. CMake 마커로 확인한 빌드 트리(확실 C)는 낮추지 않습니다. 모두 체크 · 체크 반전 · 분류별 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다.</span></div></div>
-<div class="hpsafe">{ci('EB77', 16, '@fg2@')}<div><b>지우기 직전에 다시 확인합니다</b><span>경로 · 종류 · 마커가 그대로인지, 링크로 바뀌거나 새 .git이 생기지 않았는지 봅니다. 달라진 항목은 건너뛰고 결과에 까닭을 적습니다.</span></div></div>
-<div class="hpsafe">{ci('EA81', 16, '@fg2@')}<div><b>지우지 않고 휴지통으로 옮깁니다</b><span>휴지통으로 옮긴 항목은 거기서 되살릴 수 있고, 디스크 공간은 휴지통을 비워야 비워집니다. 휴지통에 넣지 못해 영구 삭제된 항목은 결과에 따로 적습니다. 옮길 때마다 계획과 결과를 로그에 남깁니다. <a class="qlink" href="#" title="설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다">로그 폴더 열기</a></span></div></div>
+<div class="hpsafe">{ci('EA6C', 16, '@warn@')}<div><b>손으로 쓴 파일이 의심되면 새로 체크하지 않습니다</b><span>후보 바로 아래(산출물 조건·설치 위치는 그 안 전체)에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 등급을 낮추고 처음에 체크하지 않습니다. 기본 규칙의 확실(C)은 마커로 확인한 것이라 등급도 처음 체크도 그대로 두고 근거에만 적습니다. 모두 체크 · 체크 반전 · 분류별 체크 같은 묶음 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다.</span></div></div>
+<div class="hpsafe">{ci('EB77', 16, '@fg2@')}<div><b>지우기 직전에 다시 확인합니다</b><span>경로 · 종류 · 마커가 그대로인지, 링크로 바뀌거나 새 .git이 생기지 않았는지 봅니다. 산출물 조건과 짐작 판정은 새 항목이 생겼는지도 봅니다. 달라진 항목은 건너뛰고 결과에 까닭을 적습니다.</span></div></div>
+<div class="hpsafe">{ci('EA81', 16, '@fg2@')}<div><b>지우지 않고 휴지통으로 옮깁니다</b><span>고정 드라이브에서만 옮기고, 옮긴 항목은 휴지통에서 되살릴 수 있습니다. 디스크 공간은 휴지통을 비워야 비워집니다. 휴지통에 넣지 못하는 항목(용량 초과 등)은 Windows가 영구 삭제할지 먼저 묻고, 그렇게 지운 항목은 결과에 따로 적습니다. 설정 파일이 있으면 옮길 때마다 계획과 결과를 로그에 남깁니다.</span></div></div>
+<div class="hpnote" style="margin:8px 0 0 26px"><a class="qlink" href="#" title="{LOGS_TIP}">로그 폴더 열기</a></div>
 </section>
 </div>
+<div aria-hidden="true" style="position:absolute;right:4px;top:4px;width:6px;height:410px;border-radius:3px;background:@inbd@;opacity:.6"></div>
 </div>'''
 
 

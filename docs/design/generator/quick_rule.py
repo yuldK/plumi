@@ -44,7 +44,7 @@ def artifact_dialog():
 {option(False, '직접 입력', '', '')}
 <div style="display:flex;gap:6px;margin:2px 0 0 22px">{dropdown('폴더 이름', '맞출 것', 112, disabled=True)}{text_input('패턴', '패턴', 'mono dis', 'flex:1;min-width:0', placeholder=True)}</div>
 </div>
-<div class="qfq"><label class="qlab">이름</label>{text_input('배포 출력', '조건 이름')}</div>
+<div class="qfq"><label class="qlab">이름</label>{text_input('비워 두면 패턴이 이름이 됩니다', '조건 이름', '', '', placeholder=True)}</div>
 <div class="qfq"><label class="qlab">등급</label><div>{seg(['확실 C', '후보 H', '검토 M'], '후보 H', '등급')}</div></div>
 <div class="qfq"><label class="qlab">비용</label><div>{seg(['즉시 R0', '재빌드 R1', '다시 받기 R2'], '재빌드 R1', '재생성 비용')}</div></div>
 <div class="qfq"><label class="qlab">적용 범위</label>{seg(['모든 작업 영역', '이 작업 영역'], '모든 작업 영역', '적용 범위', fill=True)}</div>
@@ -92,12 +92,13 @@ def notes():
 <div class="qnote" style="left:656px;top:58px">우클릭 ▸ 예외로 지정… (Ctrl+E) — 실제로는 한 번에 하나만 뜹니다</div>
 
 <!-- 주석: 직접 입력을 골랐을 때, 명령이 켜지는 곳과 꺼지는 곳 -->
-<div class="qann" style="left:156px;top:668px;width:468px;height:104px">
+<div class="qann" style="left:156px;top:660px;width:468px;height:134px">
 <div class="qat">"직접 입력"을 골랐을 때 — 맞출 것과 패턴이 켜지고, 오류는 칸 아래 한 줄</div>
 <label class="qopt">{radio(True, '직접 입력')}<span>직접 입력</span></label>
 <div style="display:flex;gap:6px;margin:2px 0 0 22px">{dropdown('폴더 이름', '맞출 것', 112)}{text_input('tools\\dist', '패턴', 'mono err', 'flex:1;min-width:0', caret=True)}</div>
 <div class="qerr" role="alert" style="margin:2px 0 0 140px">이름에는 \\ 를 쓸 수 없습니다</div>
 <div class="qhint" style="position:absolute;right:14px;top:12px">"조건 만들기" 꺼짐</div>
+<div class="qpv" role="status" style="margin-top:8px;height:28px"><span class="spin" aria-hidden="true" style="width:12px;height:12px;box-sizing:border-box;border-radius:6px;border:2px solid @inbd@;border-top-color:@acchi@;display:inline-block;flex:none"></span><b style="font-weight:400;color:@fg2@">맞는 곳을 세는 중…</b><span>세는 일이 끝나기 전 — 선택지의 개수 자리도 "폴더 이름 · 세는 중…"</span></div>
 </div>
 <!-- 켜고 끄는 기준은 등급이 아니라 규칙이다(user_rule_overrides_builtin): 짐작 판정 CM-06·CM-07에서는 켜지고, 확인한 판정에서는 꺼진다 -->
 <div class="qann" style="left:656px;top:638px;width:468px;height:134px;display:flex;flex-direction:column;gap:5px">

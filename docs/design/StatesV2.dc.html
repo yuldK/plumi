@@ -150,13 +150,19 @@ body{margin:0}
 .sto .qb{height:24px;min-width:64px;width:64px;padding:0}
 /* 꺼진 칩: 통째로 흐리게 하지 않고 글만 꺼진 색으로 그린다 */
 .lg.dis,.lg.dis *{color:#ffffff73}
+.ssd{width:176px;flex:none;box-sizing:border-box;border-right:1px solid #ffffff1f;background:#2d2d30;display:flex;flex-direction:column}
+.ssh{height:30px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;font-size:12px}
+.ssr{height:30px;margin:0 6px;padding:0 8px;border-radius:4px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.ssr b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.ssr .k{font-size:11px;color:#ffffffbf}
+.ssr .z{margin-left:auto;color:#ffffffbf}
 .spin{width:14px;height:14px;box-sizing:border-box;border-radius:7px;border:2px solid #ffffff59;border-top-color:#2ca483;display:inline-block;flex:none}
 </style>
 </helmet>
 <div class="root">
-<div class="scp" style="left:12px;top:8px"><b>스캔 중(S1)</b> · 메뉴 막대 줄과 탐색 막대는 자리를 지킵니다. 다시 스캔 단추가 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다</div>
+<div class="scp" style="left:12px;top:8px"><b>스캔 중(S1, 폴더 열기)</b> · 다시 스캔이 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다. 왼쪽은 찾는 중 사이드바</div>
 <div class="sfr" style="left:12px;top:26px;width:622px;height:226px">
-<div class="mbar"><div role="menubar" aria-label="메뉴 막대" style="display:flex;align-items:center"><div class="mi" role="menuitem">파일(F)</div><div class="mi" role="menuitem">편집(E)</div><div class="mi" role="menuitem">보기(V)</div><div class="mi" role="menuitem">규칙(R)</div><div class="mi" role="menuitem">도움말(H)</div></div><div style="flex:1"></div><span style="font-size:11px;color:#ffffffbf;margin-right:6px;display:flex;align-items:center;gap:6px" role="status"><i class="spin" role="img" aria-label="진행 중"></i>스캔하는 중… 12초</span>
+<div class="mbar"><div role="menubar" aria-label="메뉴 막대" style="display:flex;align-items:center"><div class="mi" role="menuitem">파일(F)</div><div class="mi" role="menuitem">편집(E)</div><div class="mi" role="menuitem">보기(V)</div><div class="mi" role="menuitem">규칙(R)</div><div class="mi" role="menuitem">도움말(H)</div></div><div style="flex:1"></div><span style="font-size:11px;color:#ffffffbf;margin-right:6px;display:flex;align-items:center;gap:6px"><i class="spin" role="img" aria-label="진행 중"></i>스캔하는 중… 12초</span>
 <button class="ib" aria-label="스캔 중지" title="스캔 중지 (Esc)"><i class="ci" aria-hidden="true">&#xEAD7;</i></button>
 <button class="ib" aria-label="규칙·예외 관리" title="규칙·예외 관리 (Ctrl+Shift+R)"><i class="ci" aria-hidden="true">&#xEB12;</i></button>
 <button class="ib on" aria-label="오른쪽 패널" aria-pressed="true" title="오른쪽 패널 (Ctrl+B)"><i class="ci" aria-hidden="true">&#xEBF4;</i></button>
@@ -169,11 +175,21 @@ body{margin:0}
 <div style="flex:1;min-width:8px"></div>
 <div role="group" aria-label="분류 강조" aria-disabled="true" style="display:flex;align-items:center;gap:4px"><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="확실 — 강조" title="확실 — 스캔이 끝나면 크기가 보입니다"><i class="c"></i>확실 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="후보 — 강조" title="후보 — 스캔이 끝나면 크기가 보입니다"><i class="h"></i>후보 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="검토 — 강조" title="검토 — 스캔이 끝나면 크기가 보입니다"><i class="m"></i>검토 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="의존성 — 강조" title="의존성 — 스캔이 끝나면 크기가 보입니다"><i class="d"></i>의존성 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="보호 — 강조" title="보호 — 스캔이 끝나면 크기가 보입니다"><i class="p"></i>보호 <b>—</b></button><button class="lg dis" disabled aria-disabled="true" role="switch" aria-checked="false" aria-label="기타 강조" title="기타 — 스캔이 끝나면 크기가 보입니다"><i class="o"></i>기타</button></div>
 </div>
-<div style="flex:1;display:flex;align-items:center;justify-content:center">
-<div role="status" style="width:420px;box-sizing:border-box;background:#2d2d30;border:1px solid #ffffff1f;border-radius:8px;padding:14px 18px;display:flex;flex-direction:column;gap:8px">
+<div style="flex:1;display:flex;min-height:0">
+<aside class="ssd" aria-label="작업 영역 목록">
+<div class="ssh"><b style="font-weight:600">작업 영역</b><span class="bd" style="background:#ffffff14;color:#ffffffbf;display:inline-flex;align-items:center;gap:4px" role="status"><i class="spin" style="width:10px;height:10px;border-width:2px" aria-hidden="true"></i>찾는 중 3곳</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="ahc, 찾는 중"><i class="ci" style="font-size:14px;color:#ffffffbf;" aria-hidden="true">&#xEB46;</i><b>ahc</b><span class="k">VS</span><span class="z">…</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="luil, 찾는 중"><i class="ci" style="font-size:14px;color:#ffffffbf;" aria-hidden="true">&#xEB46;</i><b>luil</b><span class="k">CMake</span><span class="z">…</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="cyella, 찾는 중"><i class="ci" style="font-size:14px;color:#ffffffbf;" aria-hidden="true">&#xEB46;</i><b>cyella</b><span class="k">CMake</span><span class="z">…</span></div>
+<div style="flex:1"></div>
+<div class="ssr" style="color:#ffffff73;border:1px dashed #ffffff1f;height:24px;margin-bottom:6px" aria-disabled="true">작업 영역 밖 …</div>
+</aside>
+<div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center">
+<div role="status" style="width:392px;box-sizing:border-box;background:#2d2d30;border:1px solid #ffffff1f;border-radius:8px;padding:14px 18px;display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:center;gap:8px"><i class="spin" role="img" aria-label="진행 중"></i><b style="font-weight:600">스캔하는 중…</b><span style="color:#ffffffbf">파일 166,392개 · 폴더 14,938개 · 49.9 GB</span></div>
 <div style="font-family:'Cascadia Code',Consolas,'Malgun Gothic',monospace;font-size:11px;line-height:17px;background:#1e1e1e;border-radius:3px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="지금 읽는 폴더">S:\Lusain\luil\build\vs2026\third_party\skia.dir\Debug</div>
 <div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:#ffffffbf">경과 12초 · 스레드 8개</span><div style="flex:1"></div><button class="qb" title="스캔 중지 (Esc)"><i class="ci" style="font-size:14px;" aria-hidden="true">&#xEAD7;</i>취소</button></div>
+</div>
 </div>
 </div>
 </div>

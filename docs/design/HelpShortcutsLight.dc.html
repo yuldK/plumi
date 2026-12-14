@@ -151,7 +151,7 @@ body{margin:0}
 .hptool{height:40px;flex:none;display:flex;align-items:center;gap:10px;padding:0 20px}
 .hpcount{font-size:11px;color:#1f1f1fbf;white-space:nowrap}
 .hphint{margin-left:auto;font-size:11px;color:#1f1f1fbf;white-space:nowrap}
-.hpcols{flex:1;min-height:0;display:flex;align-items:flex-start;gap:28px;padding:2px 20px 8px;overflow:hidden}
+.hpcols{position:relative;flex:1;min-height:0;display:flex;align-items:flex-start;gap:28px;padding:2px 20px 8px;overflow:hidden}
 .hpcol{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
 .hpgh{height:24px;display:flex;align-items:center;font-weight:600;border-bottom:1px solid #1f1f1f1f;box-sizing:border-box}
 .hpr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center}
@@ -162,7 +162,7 @@ body{margin:0}
 kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1px solid #1f1f1f40;border-radius:3px;background:#f0f0f0;color:#1f1f1f;font:inherit;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
 .hpplus{font-style:normal;font-size:11px;color:#1f1f1fbf}
 .hpor{font-size:11px;color:#1f1f1fbf;margin:0 4px}
-.hpj{flex:1;min-height:0;display:flex;gap:32px;padding:14px 20px 12px;overflow:hidden}
+.hpj{position:relative;flex:1;min-height:0;display:flex;gap:32px;padding:14px 20px 12px;overflow:hidden}
 .hpjl{width:580px;flex:none;display:flex;flex-direction:column}
 .hpjr{flex:1;min-width:0;display:flex;flex-direction:column}
 .hpsh{font-size:13px;font-weight:600;line-height:20px;margin-bottom:4px;display:flex;align-items:baseline;gap:8px}
@@ -967,7 +967,7 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <i role="img" aria-label="산출물 가운데 체크한 비율 46%" style="width:160px;height:6px;border-radius:3px;background:#1f1f1f14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:46%;background:#007258"></i></i>
 </div>
 <div style="flex:1"></div>
-<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 — 931 GB 가운데 41.2 GB 남음. 휴지통을 비워야 공간이 늘어납니다">
+<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 · 전체 931 GB&#10;사용 890 GB (96%) · 남음 41.2 GB&#10;휴지통을 비워야 남은 공간이 늘어납니다">
 <i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEACE;</i><span>S: 남은 공간</span> <b>41.2 GB</b>
 <i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:#1f1f1f14;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:#9a6700"></i></i>
 </div>
@@ -993,11 +993,11 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <!-- 도구 줄: 40. 찾기 칸 300×26(열리면 초점) + 개수 + 오른쪽 안내 -->
 <div class="hptool">
 <div class="qin foc" role="textbox" aria-label="단축키 찾기"  style="width:300px;height:26px"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEA6D;</i><span></span><i class="car" aria-hidden="true"></i></div>
-<span class="hpcount" role="status">단축키 44개</span>
+<span class="hpcount" role="status">단축키 52개</span>
 <span class="hphint">설명이나 키로 찾습니다 — 예: 체크, Ctrl+Shift</span>
 </div>
 
-<!-- 키 목록: 흘리는 창(scroll_area). 묶음 순서를 지키며 열로 나눈다 — 본문 폭 960 이상 3열, 600 이상 2열, 그보다 좁으면 1열 -->
+<!-- 키 목록: 흘리는 창(scroll_area). 묶음 순서를 지키며 열로 나눈다 — 본문 폭 960 이상 3열, 600 이상 2열, 그보다 좁으면 1열. 52줄이라 1280×800에서도 아래가 넘쳐 흐른다 -->
 <div class="hpcols" role="list" aria-label="단축키">
 <div class="hpcol">
 <section class="hpg" role="group" aria-label="파일·작업 영역">
@@ -1021,8 +1021,9 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="hpr" role="listitem" aria-label="앞으로, Alt+→"><span class="hpm"><span>앞으로</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Alt</kbd><i class="hpplus">+</i><kbd class="hpkc">→</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="위로, Alt+↑ 또는 Backspace"><span class="hpm"><span>위로</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Alt</kbd><i class="hpplus">+</i><kbd class="hpkc">↑</kbd><span class="hpor">또는</span><kbd class="hpkc">Backspace</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="처음으로, 연 루트, Alt+Home"><span class="hpm"><span>처음으로</span><span class="hpq">연 루트</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Alt</kbd><i class="hpplus">+</i><kbd class="hpkc">Home</kbd></span></div>
-<div class="hpr" role="listitem" aria-label="다음 영역으로, F6"><span class="hpm"><span>다음 영역으로</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">F6</kbd></span><span class="hpsub">크기 지도 → 상세 카드 → 표 → 요약 막대</span></div>
+<div class="hpr" role="listitem" aria-label="다음 영역으로, F6"><span class="hpm"><span>다음 영역으로</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">F6</kbd></span><span class="hpsub">작업 영역 목록 → 크기 지도 → 상세 카드 → 표 → 요약 막대</span></div>
 <div class="hpr" role="listitem" aria-label="이전 영역으로, Shift+F6"><span class="hpm"><span>이전 영역으로</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Shift</kbd><i class="hpplus">+</i><kbd class="hpkc">F6</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="다음 · 이전 컨트롤, Tab 또는 Shift+Tab"><span class="hpm"><span>다음 · 이전 컨트롤</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Tab</kbd><span class="hpor">또는</span><kbd class="hpkc">Shift</kbd><i class="hpplus">+</i><kbd class="hpkc">Tab</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="찾기, 표 검색 상자로, Ctrl+F"><span class="hpm"><span>찾기</span><span class="hpq">표 검색 상자로</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Ctrl</kbd><i class="hpplus">+</i><kbd class="hpkc">F</kbd></span></div>
 </div>
 </section>
@@ -1032,6 +1033,7 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="hpgh">선택·체크</div>
 <div role="list">
 <div class="hpr" role="listitem" aria-label="선택한 항목 체크 / 체크 해제, Space"><span class="hpm"><span>선택한 항목 체크 / 체크 해제</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Space</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="묶음 체크 / 체크 해제, 묶음 행에서, Space"><span class="hpm"><span>묶음 체크 / 체크 해제</span><span class="hpq">묶음 행에서</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Space</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="모두 선택, 표의 보이는 행, Ctrl+A"><span class="hpm"><span>모두 선택</span><span class="hpq">표의 보이는 행</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Ctrl</kbd><i class="hpplus">+</i><kbd class="hpkc">A</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="모두 체크, Ctrl+Shift+A"><span class="hpm"><span>모두 체크</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Ctrl</kbd><i class="hpplus">+</i><kbd class="hpkc">Shift</kbd><i class="hpplus">+</i><kbd class="hpkc">A</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="모두 체크 해제, Ctrl+Shift+D"><span class="hpm"><span>모두 체크 해제</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Ctrl</kbd><i class="hpplus">+</i><kbd class="hpkc">Shift</kbd><i class="hpplus">+</i><kbd class="hpkc">D</kbd></span></div>
@@ -1066,8 +1068,8 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="hpr" role="listitem" aria-label="단축키, F1"><span class="hpm"><span>단축키</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">F1</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="명령 찾기…, Ctrl+Shift+P"><span class="hpm"><span>명령 찾기…</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Ctrl</kbd><i class="hpplus">+</i><kbd class="hpkc">Shift</kbd><i class="hpplus">+</i><kbd class="hpkc">P</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="메뉴 막대로, Alt 또는 F10"><span class="hpm"><span>메뉴 막대로</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Alt</kbd><span class="hpor">또는</span><kbd class="hpkc">F10</kbd></span><span class="hpsub">Alt+F · E · V · R · H로 그 메뉴를 바로 엽니다</span></div>
-<div class="hpr" role="listitem" aria-label="우클릭 메뉴, Shift+F10 또는 메뉴 키"><span class="hpm"><span>우클릭 메뉴</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Shift</kbd><i class="hpplus">+</i><kbd class="hpkc">F10</kbd><span class="hpor">또는</span><kbd class="hpkc">메뉴 키</kbd></span></div>
-<div class="hpr" role="listitem" aria-label="닫기·취소, Esc"><span class="hpm"><span>닫기·취소</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Esc</kbd></span><span class="hpsub">차례로 하나만: 메뉴 → 대화상자 → 검색 글 → 스캔 → 강조</span></div>
+<div class="hpr" role="listitem" aria-label="우클릭 메뉴, Shift+F10"><span class="hpm"><span>우클릭 메뉴</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Shift</kbd><i class="hpplus">+</i><kbd class="hpkc">F10</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="닫기·취소, Esc"><span class="hpm"><span>닫기·취소</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Esc</kbd></span><span class="hpsub">차례로 하나만: 메뉴 → 대화상자 → 스캔 → 분류 강조 → 검색 글</span></div>
 </div>
 </section>
 <section class="hpg" role="group" aria-label="크기 지도 안">
@@ -1076,6 +1078,9 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="hpr" role="listitem" aria-label="부모 칸, ↑"><span class="hpm"><span>부모 칸</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">↑</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="첫 자식 칸, ↓"><span class="hpm"><span>첫 자식 칸</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">↓</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="형제 칸, ← →"><span class="hpm"><span>형제 칸</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">←</kbd><kbd class="hpkc">→</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="칸 체크 뒤집기, Ctrl+누르기 또는 가운데 누르기"><span class="hpm"><span>칸 체크 뒤집기</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Ctrl</kbd><i class="hpplus">+</i><kbd class="hpkc">누르기</kbd><span class="hpor">또는</span><kbd class="hpkc">가운데 누르기</kbd></span><span class="hpsub">선택은 그대로 둡니다</span></div>
+<div class="hpr" role="listitem" aria-label="한 단계 확대 · 축소, 휠"><span class="hpm"><span>한 단계 확대 · 축소</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">휠</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="그 칸으로 확대, 두 번 누르기"><span class="hpm"><span>그 칸으로 확대</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">두 번 누르기</kbd></span></div>
 </div>
 </section>
 <section class="hpg" role="group" aria-label="표 안">
@@ -1084,11 +1089,15 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="hpr" role="listitem" aria-label="행 이동, ↑ ↓"><span class="hpm"><span>행 이동</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">↑</kbd><kbd class="hpkc">↓</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="처음 · 끝 행, Home End"><span class="hpm"><span>처음 · 끝 행</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Home</kbd><kbd class="hpkc">End</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="한 쪽 위 · 아래, PageUp PageDown"><span class="hpm"><span>한 쪽 위 · 아래</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">PageUp</kbd><kbd class="hpkc">PageDown</kbd></span></div>
-<div class="hpr" role="listitem" aria-label="범위 선택, 이동 키와 함께, Shift"><span class="hpm"><span>범위 선택</span><span class="hpq">이동 키와 함께</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Shift</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="선택 넓히기, 이동 키와 함께, Shift+↑ ↓"><span class="hpm"><span>선택 넓히기</span><span class="hpq">이동 키와 함께</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Shift</kbd><i class="hpplus">+</i><kbd class="hpkc">↑</kbd><kbd class="hpkc">↓</kbd></span></div>
 <div class="hpr" role="listitem" aria-label="커서만 옮기기, 선택은 그대로, Ctrl+↑ ↓"><span class="hpm"><span>커서만 옮기기</span><span class="hpq">선택은 그대로</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Ctrl</kbd><i class="hpplus">+</i><kbd class="hpkc">↑</kbd><kbd class="hpkc">↓</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="커서 행 선택 더하기 · 빼기, Ctrl+Space"><span class="hpm"><span>커서 행 선택 더하기 · 빼기</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">Ctrl</kbd><i class="hpplus">+</i><kbd class="hpkc">Space</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="묶음 접기 · 펴기, 묶음 행에서, ← →"><span class="hpm"><span>묶음 접기 · 펴기</span><span class="hpq">묶음 행에서</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">←</kbd><kbd class="hpkc">→</kbd></span></div>
+<div class="hpr" role="listitem" aria-label="이름으로 행 찾아가기, 표에 초점이 있을 때, 글자 입력"><span class="hpm"><span>이름으로 행 찾아가기</span><span class="hpq">표에 초점이 있을 때</span></span><span class="hpks" aria-hidden="true"><kbd class="hpkc">글자 입력</kbd></span></div>
 </div>
 </section>
 </div>
+<div aria-hidden="true" style="position:absolute;right:4px;top:4px;width:6px;height:389px;border-radius:3px;background:#1f1f1f59;opacity:.6"></div>
 </div>
 </div>
 <div class="qft">
@@ -1102,7 +1111,7 @@ kbd.hpkc{height:20px;min-width:20px;box-sizing:border-box;padding:0 6px;border:1
 <div class="qat">찾기 칸 · 찾는 중 · 맞는 것이 없을 때 — 설명 · 묶음 이름 · 키 글에서 찾고, 맞는 줄이 없는 묶음은 감춘다</div>
 <div style="width:330px;flex:none;display:flex;flex-direction:column;gap:6px">
 <div style="display:flex;align-items:center;gap:8px"><div class="qin ph" role="textbox" aria-label="단축키 찾기" aria-placeholder="단축키 찾기" style="width:220px;height:26px"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEA6D;</i><span>단축키 찾기</span></div><span class="hpcount">초점이 없을 때</span></div>
-<div style="display:flex;align-items:center;gap:8px"><div class="qin foc" role="textbox" aria-label="단축키 찾기"  style="width:220px;height:26px"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEA6D;</i><span>delete</span><i class="car" aria-hidden="true"></i><span style="margin-left:auto;display:flex;align-items:center" title="찾기 지우기"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEA76;</i></span></div><span class="hpcount" role="status">44개 가운데 2개</span></div>
+<div style="display:flex;align-items:center;gap:8px"><div class="qin foc" role="textbox" aria-label="단축키 찾기"  style="width:220px;height:26px"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEA6D;</i><span>delete</span><i class="car" aria-hidden="true"></i><span style="margin-left:auto;display:flex;align-items:center" title="찾기 지우기"><i class="ci" style="font-size:14px;color:#1f1f1fbf;" aria-hidden="true">&#xEA76;</i></span></div><span class="hpcount" role="status">52개 가운데 2개</span></div>
 </div>
 <div style="width:320px;flex:none" role="list" aria-label="단축키">
 <div class="hpgh" style="height:20px;font-size:11px">파일·작업 영역</div>

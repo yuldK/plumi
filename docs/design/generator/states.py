@@ -27,6 +27,12 @@ CSS = main_v2.CSS + KIT_CSS + '''
 .sto .qb{height:24px;min-width:64px;width:64px;padding:0}
 /* 꺼진 칩: 통째로 흐리게 하지 않고 글만 꺼진 색으로 그린다 */
 .lg.dis,.lg.dis *{color:@fg3@}
+.ssd{width:176px;flex:none;box-sizing:border-box;border-right:1px solid @div@;background:@surf@;display:flex;flex-direction:column}
+.ssh{height:30px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;font-size:12px}
+.ssr{height:30px;margin:0 6px;padding:0 8px;border-radius:4px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.ssr b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.ssr .k{font-size:11px;color:@fg2@}
+.ssr .z{margin-left:auto;color:@fg2@}
 .spin{width:14px;height:14px;box-sizing:border-box;border-radius:7px;border:2px solid @inbd@;border-top-color:@acchi@;display:inline-block;flex:none}
 '''
 
@@ -96,7 +102,7 @@ def evidence(lines):
 
 
 def scanning():
-    tools = f'''<span style="font-size:11px;color:@fg2@;margin-right:6px;display:flex;align-items:center;gap:6px" role="status"><i class="spin" role="img" aria-label="진행 중"></i>스캔하는 중… 12초</span>
+    tools = f'''<span style="font-size:11px;color:@fg2@;margin-right:6px;display:flex;align-items:center;gap:6px"><i class="spin" role="img" aria-label="진행 중"></i>스캔하는 중… 12초</span>
 <button class="ib" aria-label="스캔 중지" title="스캔 중지 (Esc)">{ci('EAD7')}</button>
 <button class="ib" aria-label="규칙·예외 관리" title="규칙·예외 관리 (Ctrl+Shift+R)">{ci('EB12')}</button>
 <button class="ib on" aria-label="오른쪽 패널" aria-pressed="true" title="오른쪽 패널 (Ctrl+B)">{ci('EBF4')}</button>
@@ -115,11 +121,21 @@ def scanning():
 <div style="flex:1;min-width:8px"></div>
 <div role="group" aria-label="분류 강조" aria-disabled="true" style="display:flex;align-items:center;gap:4px">{chips}</div>
 </div>
-<div style="flex:1;display:flex;align-items:center;justify-content:center">
-<div role="status" style="width:420px;box-sizing:border-box;background:@surf@;border:1px solid @div@;border-radius:8px;padding:14px 18px;display:flex;flex-direction:column;gap:8px">
+<div style="flex:1;display:flex;min-height:0">
+<aside class="ssd" aria-label="작업 영역 목록">
+<div class="ssh"><b style="font-weight:600">작업 영역</b><span class="bd" style="background:@inbg@;color:@fg2@;display:inline-flex;align-items:center;gap:4px" role="status"><i class="spin" style="width:10px;height:10px;border-width:2px" aria-hidden="true"></i>찾는 중 3곳</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="ahc, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>ahc</b><span class="k">VS</span><span class="z">…</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="luil, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>luil</b><span class="k">CMake</span><span class="z">…</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="cyella, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>cyella</b><span class="k">CMake</span><span class="z">…</span></div>
+<div style="flex:1"></div>
+<div class="ssr" style="color:@fg3@;border:1px dashed @div@;height:24px;margin-bottom:6px" aria-disabled="true">작업 영역 밖 …</div>
+</aside>
+<div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center">
+<div role="status" style="width:392px;box-sizing:border-box;background:@surf@;border:1px solid @div@;border-radius:8px;padding:14px 18px;display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:center;gap:8px"><i class="spin" role="img" aria-label="진행 중"></i><b style="font-weight:600">스캔하는 중…</b><span style="color:@fg2@">파일 166,392개 · 폴더 14,938개 · 49.9 GB</span></div>
 <div style="font-family:{MONO};font-size:11px;line-height:17px;background:@win@;border-radius:3px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="지금 읽는 폴더">S:\\Lusain\\luil\\build\\vs2026\\third_party\\skia.dir\\Debug</div>
 <div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:@fg2@">경과 12초 · 스레드 8개</span><div style="flex:1"></div><button class="qb" title="스캔 중지 (Esc)">{ci('EAD7', 14)}취소</button></div>
+</div>
 </div>
 </div>
 </div>'''
@@ -268,7 +284,7 @@ def tables():
 
 def body():
     return f'''<div class="root">
-<div class="scp" style="left:12px;top:{TOP}px"><b>스캔 중(S1)</b> · 메뉴 막대 줄과 탐색 막대는 자리를 지킵니다. 다시 스캔 단추가 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다</div>
+<div class="scp" style="left:12px;top:{TOP}px"><b>스캔 중(S1, 폴더 열기)</b> · 다시 스캔이 "스캔 중지"로 바뀌고 탐색·범례는 꺼집니다. 왼쪽은 찾는 중 사이드바</div>
 {scanning()}
 <div class="scp" style="left:646px;top:{TOP}px"><b>주의·오류(S6)</b> · 탐색 막대 아래 정보 막대. 닫을 수 있고, 다시 스캔하면 다시 판단합니다</div>
 {notices()}

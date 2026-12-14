@@ -149,7 +149,7 @@ def error_note():
 def rules_tab():
     items = '\n'.join([
         list_item(True, 'Ninja 출력', 'US-1', '폴더 이름 · out', '1곳 · 160 MB'),
-        list_item(True, '배포 출력', 'US-2', '폴더 이름 · dist', '7곳 · 1.2 GB', selected=True, dirty=True),
+        list_item(True, 'dist', 'US-2', '폴더 이름 · dist', '7곳 · 1.2 GB', selected=True, dirty=True),
         list_item(False, '링커 부산물', 'US-3', '파일 이름 · *.ilk', '꺼짐'),
         list_item(True, '셰이더 캐시', 'US-4', '상대 경로 · demo\\**\\shader-cache', '맞는 곳 없음', warn=True),
     ])
@@ -186,12 +186,12 @@ def rules_tab():
 <!-- 편집 폼 -->
 <form class="qform" aria-label="조건 편집">
 <div style="display:flex;align-items:center;gap:8px;height:24px">
-<div style="font-size:13px;font-weight:600">배포 출력</div>
+<div style="font-size:13px;font-weight:600">dist</div>
 <span class="qbd" style="font-family:{MONO}" title="조건 ID — 만들 때 정해지고 바뀌지 않습니다. 표의 규칙 열과 판정 근거에 보입니다">US-2</span>
 <div style="flex:1"></div>
 <label style="display:flex;align-items:center;gap:8px;color:@fg2@">켜짐{switch(True, '조건 켜짐', tip='끄면 이 조건은 판정하지 않습니다')}</label>
 </div>
-<div class="qfr"><label class="qlab">이름</label>{text_input('배포 출력', '이름')}</div>
+<div class="qfr"><label class="qlab">이름</label>{text_input('비워 두면 패턴이 이름이 됩니다', '이름', '', '', placeholder=True)}</div>
 <div class="qfr"><label class="qlab">맞출 것</label>{seg(['폴더 이름', '파일 이름', '상대 경로', '안에 든 파일'], '폴더 이름', '맞출 것', fill=True)}
 <div class="qhint">폴더 자기 이름이 패턴과 맞으면 그 폴더를 통째로 후보로 냅니다.</div></div>
 <div class="qfr"><label class="qlab">패턴</label>{text_input('dist', '패턴', 'mono foc', caret=True)}
