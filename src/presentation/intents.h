@@ -280,6 +280,17 @@ namespace wsc {
         float offset { 0.0f };
     };
 
+    // 상세 카드 근거 상자를 흘린다(휠·막대·키·UIA Scroll). 창이 작아 근거가 높이 상한을 넘을 때만 흘리는 창이 선다.
+    //  - key는 그 카드를 지을 때의 선택(app_state::selected)이다. 선택이 바뀐 뒤 늦게 온 메시지는 새 카드를 흘리지 않는다.
+    //  - absolute면 value가 자리, 아니면 변화량이다. maximum은 카드를 지을 때 잰 흘릴 수 있는 양이다(도움말 흘림과 같은 꼴).
+    struct evidence_scroll_intent
+    {
+        std::u8string key {};
+        float value { 0.0f };
+        bool absolute { false };
+        float maximum { 0.0f };
+    };
+
     // 트리맵 칸 두 번 누르기·"여기로 확대": 그 폴더로 확대한다. 파일이면 부모로 간다.
     struct zoom_into_intent
     {

@@ -591,7 +591,7 @@ namespace wsc {
         const luil::size_f area { treemap_area_size(state, width, height, 1.0f) };
         const auto model { build_treemap_model(*result, *classes, state.zoom, area.width, area.height) };
         WSC_CHECK(model->by_owner.contains(u8"dir1\\file1"));
-        const auto tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, width, 1.0f, model), { 0.0f, 0.0f, width, height }, 1.0f)) };
+        const auto tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, width, height, 1.0f, model), { 0.0f, 0.0f, width, height }, 1.0f)) };
         // 앱 정책을 끼운다. Backspace(위로)는 화면이 아니라 정책의 명령 표가 받는다.
         cleaner_policy policy {};
         luil::interaction_controller controller { &policy };
@@ -1291,7 +1291,7 @@ namespace wsc {
         constexpr float height { 800.0f };
         const luil::size_f area { treemap_area_size(state, width, height, 1.0f) };
         const auto model { build_treemap_model(*result, *classes, state.zoom, area.width, area.height) };
-        const auto tree_view { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, width, 1.0f, model), { 0.0f, 0.0f, width, height }, 1.0f)) };
+        const auto tree_view { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, width, height, 1.0f, model), { 0.0f, 0.0f, width, height }, 1.0f)) };
         cleaner_policy policy {};
         luil::interaction_controller controller { &policy };
         controller.set_tree(tree_view);

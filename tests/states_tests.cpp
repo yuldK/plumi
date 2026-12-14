@@ -18,6 +18,7 @@
 #include "infrastructure/win32/settings_store.h"
 
 #include "luil/ui/modal_host_element.h"
+#include "luil/ui/scroll_area_element.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/ui_tree.h"
 
@@ -26,6 +27,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -1566,6 +1568,194 @@ namespace wsc {
             WSC_CHECK(driver.state().modal == modal_kind::none);
         }
         driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 960×600에서 어느 후보를 골라도 표가 6행 넘게 보이고, 넘치는 근거는 상자 안에서 흘린다(배율 1·1.5·2, 설정 경고 막대 있고 없고)")
+    {
+        const states_scratch folder { L"wsc-fix-evidence-fit" };
+        const std::filesystem::path root { folder.path() / L"ws-alpha" };
+        make_workspace(root);
+        // CMake 빌드 트리다. 근거가 캐시의 경로 줄들로 길어(패널 폭 420에서 10줄 안팎) 960×600에서 넘친다.
+        const std::filesystem::path build { root / L"build" / L"vs2026" };
+        const auto slashed = [](const std::filesystem::path& path)
+        {
+            std::string text { reinterpret_cast<const char*>(path.generic_u8string().c_str()) };
+            return text;
+        };
+        put_file(build / L"CMakeCache.txt"
+            , "# This is the CMakeCache file.\r\nCMAKE_CACHEFILE_DIR:INTERNAL=" + slashed(build)
+                + "\r\nCMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026\r\nCMAKE_HOME_DIRECTORY:INTERNAL=" + slashed(root) + "\r\n"
+        );
+        put_file(build / L"CMakeFiles" / L"cmake.check_cache", "x");
+        put_file(build / L"Debug" / L"app.exe", std::string(16000, 'e'));
+        put_file(build / L"_deps" / L"skia-build" / L"skia.lib", std::string(14000, 'k'));
+        const std::u8string tree_key { u8"build\\vs2026" };
+
+        const auto inside_card = [](const luil::ui_frame& frame, const float scale) -> std::u8string
+        {
+            // 카드 안 줄들이 차례로 서고 서로 겹치지 않으며, 카드가 표 머리 위에서 끝나는지 본다. 어긋난 곳을 글로 돌려준다.
+            const luil::ui_element* const card { find_owner(frame, u8"detail-card") };
+            const luil::ui_element* const divider { find_owner(frame, u8"side-divider") };
+            const luil::ui_element* const numbers { find_owner(frame, u8"detail-numbers") };
+            const luil::ui_element* const evidence_frame { find_owner(frame, u8"detail-evidence-frame") };
+            const luil::ui_element* const evidence { evidence_frame != nullptr ? evidence_frame : find_owner(frame, u8"detail-evidence") };
+            const luil::ui_element* const actions { find_owner(frame, u8"detail-actions") };
+            if (card == nullptr || divider == nullptr || numbers == nullptr || evidence == nullptr || actions == nullptr)
+                return u8"missing";
+            const float tolerance { 0.5f * scale };
+            const auto bottom = [](const luil::ui_element* const element) { return element->bounds().y + element->bounds().height; };
+            std::u8string problems {};
+            if (bottom(numbers) > evidence->bounds().y + tolerance)
+                problems += u8"numbers/evidence ";
+            if (bottom(evidence) > actions->bounds().y + tolerance)
+                problems += u8"evidence/actions ";
+            if (bottom(actions) > bottom(card) + tolerance)
+                problems += u8"actions/card ";
+            if (bottom(card) > divider->bounds().y + tolerance)
+                problems += u8"card/divider ";
+            if (evidence->bounds().height < 30.0f * scale)
+                problems += u8"evidence-height ";
+            return problems;
+        };
+
+        for (const bool broken : { false, true })
+        {
+            const std::filesystem::path settings { folder.path() / (broken ? L"settings-broken.json" : L"settings.json") };
+            if (broken)
+                put_file(settings, "{ broken");
+            cleaner_options options {};
+            options.settings_path = settings.native();
+            cleaner_driver driver { options };
+            WSC_CHECK(open_and_wait(driver, root));
+            WSC_CHECK(driver.state().rows != nullptr && driver.state().rows->size() >= 4);
+            if (driver.state().rows == nullptr)
+                continue;
+            std::vector<std::u8string> keys {};
+            for (const artifact_row& row : *driver.state().rows)
+                keys.push_back(row.key);
+            WSC_CHECK(std::ranges::find(keys, tree_key) != keys.end());
+            for (const float scale : { 1.0f, 1.5f, 2.0f })
+            {
+                driver.handle(luil::app_message { metrics_intent { 960.0f * scale, 600.0f * scale, scale } });
+                WSC_CHECK(settings_bar_shown(driver) == broken);
+                float fewest { 1000.0f };
+                for (const std::u8string& key : keys)
+                {
+                    driver.handle(luil::app_message { select_node_intent { key } });
+                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                    const luil::ui_element* const table { frame->tree->find({ luil::ui_element_kind::virtual_list, u8"artifacts" }) };
+                    WSC_CHECK(table != nullptr);
+                    if (table == nullptr)
+                        continue;
+                    const float rows { table->bounds().height / (24.0f * scale) };
+                    const std::u8string problems { inside_card(*frame, scale) };
+                    if (rows < 6.0f || problems.empty() == false)
+                        std::printf("    %s bar=%d %.1fx rows=%.2f %s\n", reinterpret_cast<const char*>(key.c_str()), broken ? 1 : 0, static_cast<double>(scale), static_cast<double>(rows), reinterpret_cast<const char*>(problems.c_str()));
+                    WSC_CHECK(rows >= 6.0f);
+                    WSC_CHECK(problems.empty());
+                    fewest = std::min(fewest, rows);
+                }
+                std::printf("    bar=%d %.1fx fewest table rows: %.2f\n", broken ? 1 : 0, static_cast<double>(scale), static_cast<double>(fewest));
+            }
+
+            // 빌드 트리를 고르면 근거가 상자 안에서 흐른다. 막대 없는 실행만 본다(막대가 서면 상자가 한 줄로 더 낮다).
+            if (broken)
+                continue;
+            driver.handle(luil::app_message { metrics_intent { 960.0f, 600.0f, 1.0f } });
+            driver.handle(luil::app_message { select_node_intent { tree_key } });
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const auto* const area { dynamic_cast<const luil::scroll_area_element*>(frame->tree->find({ luil::ui_element_kind::scroll_area, u8"detail-evidence-scroll" })) };
+                WSC_CHECK(area != nullptr && area->metrics().overflowing());
+                const luil::ui_element* const box { find_owner(*frame, u8"detail-evidence") };
+                WSC_CHECK(box != nullptr);
+                if (area == nullptr || box == nullptr)
+                    continue;
+                // 보조 기술: 흘리는 창 "판정 근거"(Scroll 패턴) 안에 근거 전체가 한 글로 있다(잘린 줄 없음).
+                const luil::access_info pane { area->accessibility() };
+                WSC_CHECK(pane.name == u8"판정 근거");
+                WSC_CHECK(pane.scroll.has_value());
+                const std::u8string name { box->accessibility().name };
+                WSC_CHECK(has_text(name, u8"CM-01") && has_text(name, u8"CMAKE_CACHEFILE_DIR") && has_text(name, u8"CMAKE_HOME_DIRECTORY"));
+                WSC_CHECK(has_text(name, u8"줄 더") == false);
+                // UIA SetScrollPercent(100)이 끝까지 흘린다.
+                const std::optional<std::vector<luil::input_action>> actions {
+                    area->access_actions({ .command = luil::access_command::set_scroll_percent, .vertical_percent = 100.0f })
+                };
+                WSC_CHECK(actions.has_value());
+                if (actions.has_value())
+                    forward(driver, *actions);
+                WSC_CHECK(driver.state().evidence_scroll > 0.0f);
+                WSC_CHECK(std::abs(driver.state().evidence_scroll - area->metrics().maximum_scroll) < 0.5f);
+            }
+            {
+                // 흘린 만큼 글이 위로 간다. 카드 높이는 그대로다.
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const auto* const area { dynamic_cast<const luil::scroll_area_element*>(frame->tree->find({ luil::ui_element_kind::scroll_area, u8"detail-evidence-scroll" })) };
+                const luil::ui_element* const box { find_owner(*frame, u8"detail-evidence") };
+                WSC_CHECK(area != nullptr && box != nullptr);
+                if (area != nullptr && box != nullptr)
+                {
+                    WSC_CHECK(area->metrics().scroll_offset > 0.0f);
+                    WSC_CHECK(box->bounds().y < area->viewport().y - 1.0f);
+                }
+                // 휠(변화량)은 끝에서 더 가지 않고, 위로는 돌아온다.
+                driver.handle(luil::app_message { evidence_scroll_intent { tree_key, 400.0f, false, area != nullptr ? area->metrics().maximum_scroll : 0.0f } });
+                WSC_CHECK(area == nullptr || std::abs(driver.state().evidence_scroll - area->metrics().maximum_scroll) < 0.5f);
+                driver.handle(luil::app_message { evidence_scroll_intent { tree_key, -17.0f, false, area != nullptr ? area->metrics().maximum_scroll : 0.0f } });
+                WSC_CHECK(area == nullptr || std::abs(driver.state().evidence_scroll - (area->metrics().maximum_scroll - 17.0f)) < 0.5f);
+            }
+            // 다른 행을 고르면 흘린 자리를 버린다. 앞 카드의 늦은 메시지는 새 카드를 흘리지 않는다.
+            driver.handle(luil::app_message { select_node_intent { u8".vs" } });
+            WSC_CHECK(driver.state().evidence_scroll == 0.0f);
+            driver.handle(luil::app_message { evidence_scroll_intent { tree_key, 30.0f, true, 100.0f } });
+            WSC_CHECK(driver.state().evidence_scroll == 0.0f);
+            driver.handle(luil::app_message { select_node_intent { tree_key } });
+            WSC_CHECK(driver.state().evidence_scroll == 0.0f);
+
+            // Tab: 경로 복사 → 탐색기에서 보기 → 근거 흘림 막대 → 예외로 지정… → 여기로 확대. 막대는 넘칠 때만 자리다.
+            const auto walk = [&driver]()
+            {
+                std::vector<luil::ui_element_id> order {};
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                cleaner_policy policy {};
+                luil::interaction_controller controller { &policy };
+                controller.set_tree(frame->tree);
+                const luil::ui_element* const copy { find_owner(*frame, u8"detail-copy") };
+                if (copy == nullptr)
+                    return order;
+                static_cast<void>(controller.process(luil::access_focus_event { .target = copy->id() }));
+                order.push_back(controller.snapshot().focused);
+                for (int step { 0 }; step < 6; ++step)
+                {
+                    luil::key_pressed_event event {};
+                    event.key = luil::key_code::tab;
+                    static_cast<void>(controller.process(event));
+                    order.push_back(controller.snapshot().focused);
+                }
+                return order;
+            };
+            const std::vector<luil::ui_element_id> order { walk() };
+            for (const luil::ui_element_id& id : order)
+                std::printf("    tab: %d %s\n", static_cast<int>(id.kind), reinterpret_cast<const char*>(id.owner.c_str()));
+            WSC_CHECK(order.size() >= 5);
+            if (order.size() >= 5)
+            {
+                WSC_CHECK(order[0].owner == u8"detail-copy");
+                WSC_CHECK(order[1].owner == u8"detail-reveal");
+                WSC_CHECK(order[2].kind == luil::ui_element_kind::scroll_area_bar);
+                WSC_CHECK(order[3].owner == u8"detail-mark-exclusion");
+            }
+
+            // 1280×800에서는 같은 근거가 흘리지 않고 다 보인다(지금까지의 모습). 막대가 없으니 Tab 자리도 늘지 않는다.
+            driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK(frame->tree->find({ luil::ui_element_kind::scroll_area, u8"detail-evidence-scroll" }) == nullptr);
+                WSC_CHECK(find_owner(*frame, u8"detail-evidence") != nullptr);
+            }
+            driver.stop_workers();
+        }
     }
 
     WSC_TEST("fix: 저장이 막힌 실행의 규칙·예외 관리와 설정 대화상자는 960×600, 배율 1·1.5·2에서 경고 줄과 꼬리 단추가 창 안에 든다")

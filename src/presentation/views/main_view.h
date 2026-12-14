@@ -41,10 +41,12 @@ namespace wsc {
     // 배치 캐시의 키이므로 틀을 지을 때와 같은 식으로 센다 — 정보 막대 높이는 `measure`로 재어 고정 길이로 담는다.
     [[nodiscard]] luil::size_f treemap_area_size(const app_state& state, float width, float height, float scale);
 
-    // width는 작업 영역 틀의 폭(논리 픽셀)이다. treemap은 메인 단계에서 그릴 칸 모델이다.
+    // width·height는 작업 영역 틀의 크기(논리 픽셀, caption 아래)다. treemap은 메인 단계에서 그릴 칸 모델이다.
+    //  - height가 0이면 높이를 모르는 것으로 보고 상세 카드 근거 상자에 높이 상한을 두지 않는다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_workspace_view(
         const app_state& state
         , float width
+        , float height
         , float scale
         , std::shared_ptr<const treemap_model> treemap
     );

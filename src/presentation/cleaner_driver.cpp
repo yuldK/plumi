@@ -459,6 +459,12 @@ namespace wsc {
         // 표 밖에서 고른 것이 바뀌었으면 표의 여러 행 선택을 그 하나로 접는다(크기 지도 칸, 사이드바, 표에서 보기).
         if (state_.selected != selected_before && table_selecting_ == false)
             sync_table_to_selected();
+        // 근거 상자를 흘린 자리는 그 선택의 것이다. 다른 것을 골랐으면 버려, 돌아와도 새 카드처럼 맨 위부터 보인다.
+        if (state_.selected != state_.evidence_scroll_key)
+        {
+            state_.evidence_scroll = 0.0f;
+            state_.evidence_scroll_key.clear();
+        }
         // 대화상자가 뜨면 표 머리의 메뉴는 닫는다. 대화상자 아래에 남으면 누를 수 없는 메뉴가 된다.
         if (state_.modal != modal_kind::none)
         {
@@ -1108,6 +1114,17 @@ namespace wsc {
         {
             const float limit { state_.delete_result.has_value() ? static_cast<float>(state_.delete_result->rows.size()) * result_row_height : 0.0f };
             state_.result_scroll = std::clamp(scroll_to->offset, 0.0f, limit);
+            return;
+        }
+        if (const auto* const scroll { message.get<evidence_scroll_intent>() }; scroll != nullptr)
+        {
+            // 카드를 지은 뒤 선택이 바뀌었으면 낡은 카드의 메시지다. 새 카드를 흘리지 않는다.
+            if (scroll->key != state_.selected)
+                return;
+            const float maximum { std::max(0.0f, scroll->maximum) };
+            const float offset { state_.evidence_scroll_key == scroll->key ? std::min(state_.evidence_scroll, maximum) : 0.0f };
+            state_.evidence_scroll = std::clamp(scroll->absolute ? scroll->value : offset + scroll->value, 0.0f, maximum);
+            state_.evidence_scroll_key = scroll->key;
             return;
         }
         if (const auto* const dismiss { message.get<dismiss_notice_intent>() }; dismiss != nullptr)
@@ -4065,7 +4082,7 @@ namespace wsc {
                 const treemap_measure measure { state_.settings.basis == size_basis::logical ? treemap_measure::logical : treemap_measure::allocated };
                 treemap = treemap_.get(state_.result, state_.classes, state_.zoom, area.width, area.height, measure);
             }
-            body = build_workspace_view(state_, width / scale, scale, std::move(treemap));
+            body = build_workspace_view(state_, width / scale, body_height / scale, scale, std::move(treemap));
         }
         body->arrange({ body_slot, scale });
         root->add(std::move(body));

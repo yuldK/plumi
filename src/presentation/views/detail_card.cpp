@@ -14,6 +14,7 @@
 #include "luil/generated/codicons.h"
 #include "luil/ui/check_element.h"
 #include "luil/ui/panel_element.h"
+#include "luil/ui/scroll_area_element.h"
 
 #include <algorithm>
 #include <array>
@@ -35,8 +36,11 @@ namespace wsc {
         constexpr float numbers_height { 36.0f };
         constexpr float hint_height { 16.0f };
         constexpr float actions_height { 28.0f };
-        // 근거 상자가 카드를 끝없이 키우지 않게 줄 수를 묶는다. 잘린 줄은 상자 툴팁에 전부 있다.
-        constexpr std::size_t maximum_evidence_lines { 8 };
+        // 근거 상자가 한 번에 보이는 줄 수의 상한이다(나눈 줄 기준). 넘는 줄은 상자 안에서 흘린다 — 1280×800에서 흔한 CMake 빌드
+        // 트리 근거(10줄 안팎)는 흘리지 않고 다 보인다. 창이 낮으면 표가 행 6개를 보일 자리를 남기도록 이보다 더 줄인다.
+        constexpr std::size_t maximum_evidence_lines { 12 };
+        // 근거 상자를 흘리는 창의 모서리다. mono_box의 바탕과 같은 값이라 흘리지 않는 상자와 같은 모양이다.
+        constexpr float evidence_corner { 3.0f };
 
         [[nodiscard]] const verdict* covering_verdict(const app_state& state, const node_index node)
         {
@@ -89,12 +93,7 @@ namespace wsc {
                     names += u8" 외";
                 lines.push_back({ .text = u8"통째로 지울 수 없음 — 막는 항목 " + format_count(value->blockers.size()) + u8"개(" + names + u8")" });
             }
-            if (lines.size() > maximum_evidence_lines)
-            {
-                const std::size_t hidden { lines.size() - (maximum_evidence_lines - 1) };
-                lines.resize(maximum_evidence_lines - 1);
-                lines.push_back({ .text = u8"… " + format_count(hidden) + u8"줄 더" });
-            }
+            // 줄을 자르지 않는다. 보이는 줄 수는 make_evidence가 묶고, 넘는 줄은 상자 안에서 흘려 본다.
             return lines;
         }
 
@@ -277,6 +276,76 @@ namespace wsc {
             if (panel_width <= 0.0f)
                 return lines;
             return wrap_mono_lines(lines, panel_width - padding_x * 2.0f);
+        }
+
+        struct evidence_view
+        {
+            std::unique_ptr<luil::ui_element> element {};
+            float height { 0.0f };
+        };
+
+        // 근거 상자다. room은 상자가 쓸 수 있는 높이(논리 픽셀)이고 0이면 상한이 없다(maximum_evidence_lines만 묶는다).
+        //  - 줄이 다 들면 지금까지와 같은 상자 하나다 — Tab 자리도 늘지 않는다.
+        //  - 넘치면 상자를 높이 상한에 묶고 안에서 흘린다(흘림 막대·휠·막대의 키·UIA Scroll). 접고 펴는 토글 대신 흘림을 고른 까닭:
+        //    펴면 표가 다시 6행 아래로 내려가고, 접힌 상태가 선택마다 따로 남아야 한다. 흘림은 카드 높이를 바꾸지 않고 모든 줄을 그 자리에서
+        //    읽게 한다. 이름·경로·수치·단추 줄은 늘 보인다.
+        //  - 보조 기술에는 흘리는 창 "판정 근거" 안의 글 하나로 선다. 글의 이름은 잘린 줄 없이 모든 근거다.
+        [[nodiscard]] evidence_view make_evidence(const app_state& state, const std::vector<mono_line>& raw, const float panel_width, const float room, theme_color lead_color)
+        {
+            std::vector<mono_line> lines { fit_lines(raw, panel_width) };
+            std::size_t visible { maximum_evidence_lines };
+            if (room > 0.0f)
+                visible = std::clamp<std::size_t>(mono_box::lines_for(room), 1, maximum_evidence_lines);
+            evidence_view view {};
+            if (lines.size() <= visible)
+            {
+                view.height = mono_box::height_for(lines.size());
+                view.element = std::make_unique<mono_box>(u8"detail-evidence", std::move(lines), luil::text_elide::end, std::move(lead_color));
+                return view;
+            }
+
+            // 막대가 선 만큼 좁아진 폭으로 다시 나눈다. 그러지 않으면 줄 끝이 막대 밑으로 들어가 줄임표가 붙는다.
+            if (panel_width > 0.0f)
+                lines = wrap_mono_lines(raw, panel_width - padding_x * 2.0f - luil::scroll_area_bar_width);
+            const float content_height { mono_box::height_for(lines.size()) };
+            view.height = mono_box::height_for(visible);
+            const float maximum { std::max(0.0f, content_height - view.height) };
+            const std::u8string key { state.selected };
+            auto box { std::make_unique<mono_box>(u8"detail-evidence", std::move(lines), luil::text_elide::end, std::move(lead_color)) };
+            box->set_background(false);
+
+            luil::scroll_area_config scroll {};
+            scroll.owner = u8"detail-evidence-scroll";
+            scroll.content_height = content_height;
+            scroll.scroll_offset = state.evidence_scroll_key == key ? std::min(state.evidence_scroll, maximum) : 0.0f;
+            scroll.scroll = [key, maximum](const float delta) { return luil::make_app_action(evidence_scroll_intent { key, delta, false, maximum }); };
+            scroll.scroll_to = [key, maximum](const float offset) { return luil::make_app_action(evidence_scroll_intent { key, offset, true, maximum }); };
+            scroll.scroll_to_percent = [key, maximum](const float percent)
+            {
+                return luil::make_app_action(evidence_scroll_intent { key, maximum * std::clamp(percent, 0.0f, 100.0f) / 100.0f, true, maximum });
+            };
+            // 흘린 쪽에 그림자를 드리워 위·아래에 줄이 더 있다는 것을 보인다(도움말 단축키 목록과 같다).
+            scroll.edges = { .shadows = true };
+            auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
+            area->set_content(std::move(box));
+            area->set_access_name(u8"판정 근거");
+
+            luil::panel_config frame {};
+            frame.background = [](const luil::ui_color_palette& palette) { return palette.window_background; };
+            frame.corner_radius = evidence_corner;
+            auto panel { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"detail-evidence-frame" }, std::move(frame)) };
+            panel->set_content(std::move(area));
+            view.element = std::move(panel);
+            return view;
+        }
+
+        // 근거 상자가 쓸 수 있는 높이다. available은 카드 전체의 상한(0이면 없음), used는 근거 상자 밖의 높이다.
+        // 상한이 있는데 남는 것이 없으면 아주 작은 값을 돌려 상자가 한 줄로 선다(0은 "상한 없음"이라 쓰지 않는다).
+        [[nodiscard]] float evidence_room(const float available, const float used) noexcept
+        {
+            if (available <= 0.0f)
+                return 0.0f;
+            return std::max(0.01f, available - used);
         }
 
         // 두 줄까지 감싸는 흐린 안내 글이다(ⓘ 앞).
@@ -597,7 +666,7 @@ namespace wsc {
             return view;
         }
 
-        [[nodiscard]] detail_card_view build_summary(const app_state& state, const float panel_width)
+        [[nodiscard]] detail_card_view build_summary(const app_state& state, const float panel_width, const float available_height)
         {
             const scan_result& result { *state.result };
             const bool folder_root { state.mode == open_mode::folder_of_workspaces && state.classes != nullptr };
@@ -636,10 +705,11 @@ namespace wsc {
 
             if (folder_root)
             {
-                std::vector<mono_line> lines { fit_lines(workspace_lines(state), panel_width) };
-                const float evidence_height { mono_box::height_for(lines.size()) };
-                column->add(std::make_unique<mono_box>(u8"detail-evidence", std::move(lines), luil::text_elide::end), evidence_height);
-                height += line_gap + evidence_height;
+                // 아래 안내 줄까지 뺀 자리가 근거 상자의 높이 상한이다.
+                const float room { evidence_room(available_height, height + line_gap + line_gap + hint_height) };
+                evidence_view evidence { make_evidence(state, workspace_lines(state), panel_width, room, {}) };
+                column->add(std::move(evidence.element), evidence.height);
+                height += line_gap + evidence.height;
             }
 
             // 시안(StatesV2)의 ⓘ 아이콘을 앞에 둔다. 글의 id는 그대로 detail-empty-hint다.
@@ -655,7 +725,7 @@ namespace wsc {
         }
     }
 
-    detail_card_view build_detail_card(const app_state& state, const float panel_width)
+    detail_card_view build_detail_card(const app_state& state, const float panel_width, const float available_height)
     {
         detail_card_view view {};
         if (state.result == nullptr || state.result->nodes.empty())
@@ -671,7 +741,7 @@ namespace wsc {
             // "전체" 요약을 두면 표는 작업 영역 하나인데 카드는 연 폴더 전체를 말해 서로 맞지 않는다.
             if (const workspace_summary* const workspace { find_workspace(state, current_workspace(state)) }; workspace != nullptr)
                 return build_workspace_summary(state, *workspace);
-            return build_summary(state, panel_width);
+            return build_summary(state, panel_width, available_height);
         }
         // 폴더 열기에서 작업 영역 루트를 골랐으면 그 작업 영역의 요약, 작업 영역 밖이면 밖 폴더의 요약이다.
         if (const workspace_summary* const workspace { find_workspace(state, state.selected) }; workspace != nullptr && workspace_groups_active(state))
@@ -741,16 +811,20 @@ namespace wsc {
         column->add(std::move(numbers), numbers_height);
         height += line_gap + numbers_height;
 
-        std::vector<mono_line> lines { fit_lines(evidence_lines(state, node, value), panel_width) };
-        const float evidence_height { mono_box::height_for(lines.size()) };
+        // 근거 상자 아래(안내 줄·단추 줄)를 먼저 센다. 근거 상자는 카드 상한에서 나머지를 뺀 자리 안에서 줄 수를 정한다.
+        std::u8string advice { advice_text(state, item, node, value) };
+        const float below { (advice.empty() ? 0.0f : line_gap + hint_height) + line_gap + actions_height };
+        const float room { evidence_room(available_height, height + line_gap + below) };
         const confidence grade { value != nullptr ? value->grade : confidence::needs_ai };
-        column->add(std::make_unique<mono_box>(u8"detail-evidence", std::move(lines), luil::text_elide::end
+        evidence_view evidence {
+            make_evidence(state, evidence_lines(state, node, value), panel_width, room
                 , [grade](const luil::ui_color_palette& palette, const luil::color_theme theme) { return grade_color(grade, theme, palette); }
-            ), evidence_height
-        );
-        height += line_gap + evidence_height;
+            )
+        };
+        column->add(std::move(evidence.element), evidence.height);
+        height += line_gap + evidence.height;
 
-        if (std::u8string advice { advice_text(state, item, node, value) }; advice.empty() == false)
+        if (advice.empty() == false)
         {
             column->add(make_advice(std::move(advice)), hint_height);
             height += line_gap + hint_height;

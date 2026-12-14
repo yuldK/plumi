@@ -827,6 +827,18 @@ namespace wsc {
         return mono_padding_y * 2.0f + mono_line_height * static_cast<float>(std::max<std::size_t>(line_count, 1));
     }
 
+    std::size_t mono_box::lines_for(const float height) noexcept
+    {
+        const float room { height - mono_padding_y * 2.0f };
+        // 1/100 px 여유는 height_for로 잰 값을 거꾸로 넣었을 때 떠다니는 소수 오차로 한 줄을 잃지 않게 한다.
+        return room <= 0.0f ? 0 : static_cast<std::size_t>((room + 0.01f) / mono_line_height);
+    }
+
+    void mono_box::set_background(const bool shown) noexcept
+    {
+        background_ = shown;
+    }
+
     void mono_box::arrange(const luil::arrange_context& context)
     {
         set_bounds(context.slot);
@@ -837,7 +849,8 @@ namespace wsc {
         const luil::rect_f box { bounds() };
         const float scale { context.scale };
         const float corner { mono_corner * scale };
-        context.canvas.drawRRect(SkRRect::MakeRectXY(to_sk(box), corner, corner), luil::solid_paint(context.palette.window_background));
+        if (background_)
+            context.canvas.drawRRect(SkRRect::MakeRectXY(to_sk(box), corner, corner), luil::solid_paint(context.palette.window_background));
 
         context.canvas.save();
         context.canvas.clipRect(to_sk(box));

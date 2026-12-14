@@ -531,6 +531,11 @@ namespace wsc {
         entry.hidden = entry.hidden == false;
     }
 
+    float artifact_table_minimum_height() noexcept
+    {
+        return luil::table_header_height + row_height * static_cast<float>(minimum_visible_rows);
+    }
+
     float table_scroll_limit(const app_state& state, const float width)
     {
         // 이름 열이 최소 폭에 섰을 때의 내용 폭이 패널을 넘는 몫이다(make_columns와 같은 셈).

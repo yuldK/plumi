@@ -305,6 +305,12 @@ namespace wsc {
 
         // 줄 수에 맞는 높이다(논리 픽셀).
         [[nodiscard]] static float height_for(std::size_t line_count) noexcept;
+        // height_for의 거꾸로다: 그 높이(논리 픽셀)에 온전히 드는 줄 수다. 한 줄도 들지 않으면 0이다.
+        [[nodiscard]] static std::size_t lines_for(float height) noexcept;
+
+        // 바탕(window_background, 모서리 3)을 그리지 않는다. 흘리는 창 안에 담을 때 바탕은 바깥 판이 그린다 —
+        // 안쪽이 그리면 흘린 내용의 둥근 모서리가 창 가운데로 지나가고 막대 칸만 다른 색이 된다.
+        void set_background(bool shown) noexcept;
 
         void arrange(const luil::arrange_context& context) override;
         void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override;
@@ -315,6 +321,7 @@ namespace wsc {
         luil::text_elide elide_ { luil::text_elide::end };
         theme_color lead_color_ {};
         std::u8string joined_ {};
+        bool background_ { true };
     };
 
     // 고정폭 글 한 줄의 어림 폭이다(ASCII 0.6em, 그 밖 1em, 논리 픽셀). measure_context::text_width는 UI 글꼴만 잰다.

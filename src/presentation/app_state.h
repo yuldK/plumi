@@ -717,6 +717,10 @@ namespace wsc {
         // 마지막 정리 결과다. 닫기 전까지 오른쪽 패널에 결과 카드와 정보 막대로 남는다.
         std::optional<delete_result_view> delete_result {};
         float result_scroll { 0.0f };
+        // 상세 카드 근거 상자를 흘린 자리다(논리 픽셀). evidence_scroll_key가 지금 선택과 같을 때만 쓴다 — 다른 칸·행을 고르면
+        // 새 카드는 맨 위부터 보인다. 선택이 바뀌는 길마다 0으로 되돌리지 않아도 된다.
+        float evidence_scroll { 0.0f };
+        std::u8string evidence_scroll_key {};
 
         // 머무름이 찬 트리맵 칸의 owner다. 그 칸만 여러 줄 툴팁을 단다(칸마다 툴팁 tree를 짓지 않는다).
         std::u8string tooltip_tile {};

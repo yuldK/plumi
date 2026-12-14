@@ -548,7 +548,9 @@ namespace wsc {
             return slot;
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_right_panel(const app_state& state, const float panel_width)
+        // content_height는 패널이 받는 높이다(논리 픽셀, 0이면 모른다). 상세 카드는 표가 행 minimum_visible_rows개를 보일 자리를
+        // 남기고 그 안에서 근거 상자를 줄인다 — 960×600에서 후보를 고른 주 화면도 표가 6행 넘게 보인다(design.md 상세 카드).
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_right_panel(const app_state& state, const float panel_width, const float content_height)
         {
             auto column { make_column(u8"side-column", 0.0f) };
             if (state.delete_result.has_value())
@@ -557,7 +559,9 @@ namespace wsc {
             }
             else if (state.stage == app_stage::main && state.result != nullptr)
             {
-                detail_card_view card { build_detail_card(state, panel_width) };
+                // 표 자리를 빼면 남는 것이 없는 아주 낮은 창에서도 상한은 0(없음)이 아니라 1이다 — 카드는 가장 작은 꼴로 선다.
+                const float card_limit { content_height > 0.0f ? std::max(1.0f, content_height - 1.0f - table_head_height - artifact_table_minimum_height()) : 0.0f };
+                detail_card_view card { build_detail_card(state, panel_width, card_limit) };
                 column->add(std::move(card.element), card.height);
                 column->add(make_divider(u8"side-divider"), 1.0f);
                 column->add(build_artifact_head(state, panel_width), table_head_height);
@@ -577,7 +581,7 @@ namespace wsc {
             return panel;
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_content(const app_state& state, const float width, const float panel_width, std::shared_ptr<const treemap_model> treemap)
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_content(const app_state& state, const float width, const float panel_width, const float content_height, std::shared_ptr<const treemap_model> treemap)
         {
             // make_row는 교차축 가운데 정렬이다. 판들이 높이를 꽉 채워 받도록 stretch로 따로 짓는다.
             luil::stack_config config {};
@@ -617,7 +621,7 @@ namespace wsc {
             handle->set_access_name(u8"오른쪽 패널 폭");
             handle->set_tooltip(u8"끌어서 패널 폭 조절 · 두 번 눌러 처음 폭으로");
             content->add(std::move(handle), split_width);
-            content->add(make_right_panel(state, panel_width), panel_width);
+            content->add(make_right_panel(state, panel_width, content_height), panel_width);
             return content;
         }
     }
@@ -901,6 +905,7 @@ namespace wsc {
     std::unique_ptr<luil::ui_element> build_workspace_view(
         const app_state& state
         , const float width
+        , const float height
         , const float scale
         , std::shared_ptr<const treemap_model> treemap
     )
@@ -910,12 +915,16 @@ namespace wsc {
         column->add(make_navigation(state), navigation_height);
         // 트리맵 배치 캐시가 같은 높이를 보도록 잰 높이를 그대로 고정 길이로 담는다(`treemap_area_size`).
         const luil::measure_context measure { .scale = scale };
+        float notices_height { 0.0f };
         for (const workspace_notice& notice : workspace_notices(state))
         {
             const float notice_height { luil::info_bar_element::measure(make_notice_config(notice), measure, width).height };
             column->add(make_notice_bar(notice), notice_height);
+            notices_height += notice_height;
         }
-        column->add_flexible(make_content(state, width, panel_width, std::move(treemap)));
+        // 오른쪽 패널이 받을 높이다. 트리맵 자리(`treemap_area_size`)와 같은 식이다.
+        const float content_height { height > 0.0f ? std::max(0.0f, height - navigation_height - notices_height - summary_bar_height) : 0.0f };
+        column->add_flexible(make_content(state, width, panel_width, content_height, std::move(treemap)));
         column->add(build_summary_bar(state, width, scale), summary_bar_height);
         // 작업 영역을 연 뒤에도 폴더를 끌어 놓으면 그곳을 연다(시작 화면과 같은 판별).
         column->set_drop_target(make_folder_drop_target());

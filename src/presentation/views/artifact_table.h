@@ -19,6 +19,7 @@
 #include "luil/ui/ui_element.h"
 #include "luil/ui/ui_tree.h"
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <span>
@@ -27,6 +28,8 @@
 
 namespace wsc {
     inline constexpr float table_head_height { 32.0f };
+    // 창이 가장 작아도(960×600) 표가 보이는 행 수다. 상세 카드는 이만큼을 남기고 근거 상자를 줄인다(design.md 상세 카드).
+    inline constexpr std::size_t minimum_visible_rows { 6 };
     // 머리 줄 찾기 칸의 owner다. 편집 → Ctrl+F가 이 칸으로 초점을 보낸다.
     inline constexpr std::u8string_view search_input_owner { u8"artifact-search" };
     // 머리 줄의 분류 거르기 단추와 보호 행 숨기기 단추의 owner다(kind_button).
@@ -57,6 +60,8 @@ namespace wsc {
     void reset_table_column_widths(std::vector<saved_table_column>& columns);
     // 표가 가로로 흐를 수 있는 최대 양이다(논리 픽셀). width는 build_artifact_table에 주는 패널 폭이다.
     [[nodiscard]] float table_scroll_limit(const app_state& state, float width);
+    // 표(머리글 + 행 minimum_visible_rows개)가 차지하는 최소 높이다(논리 픽셀). 머리 줄(table_head_height)은 들지 않는다.
+    [[nodiscard]] float artifact_table_minimum_height() noexcept;
 
     // 머리 줄 개수 배지의 글이다. 거르지 않으면 후보 수("12"), 검색·분류 강조로 거르면 "보이는 후보 / 전체 후보"("4 / 12")다.
     [[nodiscard]] std::u8string artifact_count_text(const app_state& state);

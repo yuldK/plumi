@@ -282,7 +282,7 @@ namespace wsc {
             const luil::size_f area { treemap_area_size(state, width, height, scale) };
             const auto model { build_treemap_model(*state.result, *state.classes, state.zoom, area.width, area.height) };
             return std::make_shared<const luil::ui_tree>(
-                luil::make_arranged_tree(build_workspace_view(state, width, scale, model), { 0.0f, 0.0f, width * scale, height * scale }, scale)
+                luil::make_arranged_tree(build_workspace_view(state, width, height, scale, model), { 0.0f, 0.0f, width * scale, height * scale }, scale)
             );
         }
 
@@ -985,7 +985,7 @@ namespace wsc {
         if (other == model->cells.end())
             return;
         WSC_CHECK(other->name.starts_with(u8"+"));
-        const auto tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, 1280.0f, 1.0f, model), { 0.0f, 0.0f, 1280.0f, 800.0f }, 1.0f)) };
+        const auto tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, 1280.0f, 800.0f, 1.0f, model), { 0.0f, 0.0f, 1280.0f, 800.0f }, 1.0f)) };
         cleaner_policy policy {};
         luil::interaction_controller controller { &policy };
         controller.set_tree(tree);
@@ -1003,7 +1003,7 @@ namespace wsc {
         const luil::ui_element* const map { tree->find({ kind_treemap, u8"treemap" }) };
         WSC_CHECK(map != nullptr && map->focus_ring_bounds().has_value() == false);
         state.selected = u8"dir\\f0";
-        const auto selected_tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, 1280.0f, 1.0f, model), { 0.0f, 0.0f, 1280.0f, 800.0f }, 1.0f)) };
+        const auto selected_tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_workspace_view(state, 1280.0f, 800.0f, 1.0f, model), { 0.0f, 0.0f, 1280.0f, 800.0f }, 1.0f)) };
         const luil::ui_element* const selected_map { selected_tree->find({ kind_treemap, u8"treemap" }) };
         const luil::ui_element* const selected_tile { selected_tree->find({ kind_tile, u8"dir\\f0" }) };
         WSC_CHECK(selected_map != nullptr && selected_tile != nullptr);
