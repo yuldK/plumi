@@ -2996,6 +2996,62 @@ namespace wsc {
         }
     }
 
+    WSC_TEST("fix: 이어 간 실행 뒤 설정 파일이 다시 깨지면 .bad.1로 옮기고 표시도 .bad.1을 가리켜, 다음 실행은 그 이름으로 이어 간다")
+    {
+        const states_scratch folder { L"wsc-fix-settings-carry-again" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        const std::filesystem::path bad { folder.path() / L"settings.json.bad" };
+        const std::filesystem::path bad_again { folder.path() / L"settings.json.bad.1" };
+        put_file(path, "{ broken");
+        cleaner_options options {};
+        options.settings_path = path.native();
+
+        // 실행 A: 깨진 파일을 .bad로 옮기고 표시를 곧바로 쓴다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::damaged_moved);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad");
+            driver.stop_workers();
+        }
+        WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { u8"settings.json.bad" });
+
+        // 실행 B: 표시를 읽어 이어 간다. 끝난 뒤 설정 파일이 다시 깨진다(다른 프로그램·손 편집).
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad");
+            driver.stop_workers();
+        }
+        put_file(path, "{ broken again");
+
+        // 실행 C: 앞선 .bad를 덮지 않고 .bad.1로 옮긴다. 막대는 T1이고 표시도 곧바로 새 이름을 가리킨다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::damaged_moved);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad.1");
+            const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+            WSC_CHECK(notice.has_value());
+            if (notice.has_value())
+                WSC_CHECK(notice->message == u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본은 settings.json.bad.1로 옮겼습니다.");
+            WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { u8"settings.json.bad.1" });
+            driver.stop_workers();
+        }
+
+        // 실행 D: 표시가 가리키는 .bad.1이 있으니 .bad가 함께 남아도 이름을 안다(T2).
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad.1");
+            const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+            WSC_CHECK(notice.has_value());
+            if (notice.has_value())
+                WSC_CHECK(notice->message == carry_bar_text(u8"settings.json.bad.1"));
+            driver.stop_workers();
+        }
+        WSC_CHECK(std::filesystem::exists(bad));
+        WSC_CHECK(std::filesystem::exists(bad_again));
+    }
+
     WSC_TEST("fix: 설정 파일 없이 .bad만 남았으면 unreviewed이고, .bad.N이 함께 있으면 이름 모름 글(T2′·T4′)로 폴더를 연다")
     {
         const states_scratch folder { L"wsc-fix-settings-orphan" };

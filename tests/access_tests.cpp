@@ -16,6 +16,7 @@
 
 #include "luil/ui/accessibility.h"
 #include "luil/ui/dialog_elements.h"
+#include "luil/ui/message_box.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/ui_tree.h"
 
@@ -577,6 +578,169 @@ namespace wsc {
         }
         std::printf("  dialog sizes: %s\n", summary.c_str());
         driver.stop_workers();
+    }
+
+    namespace {
+        // 공유 없이 열어 둔 설정 파일이다(백업·동기화·다른 프로그램이 잡고 있음). 시험이 어디서 끝나든 소멸할 때 놓는다.
+        class held_file
+        {
+        public:
+            explicit held_file(const std::filesystem::path& path)
+                : handle_ { CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) }
+            {
+            }
+
+            held_file(const held_file&) = delete;
+            held_file& operator=(const held_file&) = delete;
+
+            ~held_file()
+            {
+                release();
+            }
+
+            [[nodiscard]] bool held() const noexcept
+            {
+                return handle_ != INVALID_HANDLE_VALUE;
+            }
+
+            void release() noexcept
+            {
+                if (handle_ != INVALID_HANDLE_VALUE)
+                    CloseHandle(handle_);
+                handle_ = INVALID_HANDLE_VALUE;
+            }
+
+        private:
+            HANDLE handle_ { INVALID_HANDLE_VALUE };
+        };
+    }
+
+    WSC_TEST("access: 설정 경고의 닫기 확인 창과 [다시 읽기] 물음도 창 최소 크기와 배율 1.5·2.0에서 단추까지 창 안에 든다")
+    {
+        const access_scratch folder { L"wsc-access-settings-confirms" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        // 깨져 옮긴 실행 둘(이름이 짧음·긺)과 읽지 못한 실행 하나다. 서로의 .bad를 보지 않게 설정 폴더를 가른다.
+        const std::u8string long_name { u8"a-very-long-settings-file-name-for-wrap-check.json" };
+        const std::filesystem::path short_path { folder.path() / L"short" / L"settings.json" };
+        const std::filesystem::path long_path { folder.path() / L"long" / std::filesystem::path { long_name } };
+        const std::filesystem::path locked_path { folder.path() / L"locked" / L"settings.json" };
+        put_file(short_path, "{ broken");
+        put_file(long_path, "{ broken");
+        put_file(locked_path, "{}");
+        held_file held { locked_path };
+        WSC_CHECK(held.held());
+
+        const auto options_for = [](const std::filesystem::path& path)
+        {
+            cleaner_options options {};
+            options.settings_path = path.native();
+            return options;
+        };
+        cleaner_driver short_driver { options_for(short_path) };
+        cleaner_driver long_driver { options_for(long_path) };
+        cleaner_driver locked_driver { options_for(locked_path) };
+        WSC_CHECK(short_driver.state().settings_issue == settings_trouble::damaged_moved);
+        WSC_CHECK(long_driver.state().settings_issue == settings_trouble::damaged_moved);
+        WSC_CHECK(long_driver.state().settings_bad_name == long_name + u8".bad");
+        WSC_CHECK(locked_driver.state().settings_issue == settings_trouble::unreadable);
+        for (cleaner_driver* const driver : { &short_driver, &long_driver, &locked_driver })
+        {
+            set_window(*driver, 1280.0f, 800.0f);
+            WSC_CHECK(open_and_wait(*driver, root));
+        }
+
+        // [다시 읽기]가 먼저 묻게 이번 실행의 규칙 하나를 바꾼다(빠른 지정으로 예외 저장). 다시 판정하는 동안에는 [다시 읽기]를
+        // 받지 않으므로 판정이 올 때까지 기다린다. 파일은 잠긴 채라 물음에 [취소]로만 답하면 읽지 않는다.
+        locked_driver.handle(luil::app_message { select_node_intent { u8"b\\__pycache__" } });
+        run(locked_driver, command_ids::mark_exclusion);
+        WSC_CHECK(locked_driver.state().modal == modal_kind::quick_rule);
+        {
+            const std::shared_ptr<const classification> before { locked_driver.state().classes };
+            locked_driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::save } });
+            WSC_CHECK(locked_driver.state().modal == modal_kind::none);
+            WSC_CHECK(settle(locked_driver, [&before](const app_state& state) { return state.classes != before && state.row_items != nullptr; }));
+        }
+
+        struct confirm_case
+        {
+            const char* name;
+            cleaner_driver* driver;
+            modal_kind kind;
+            std::u8string_view owner;
+            std::u8string_view first_key;
+            std::u8string_view second_key;
+        };
+        const std::vector<confirm_case> cases {
+            { "close", &short_driver, modal_kind::settings_warning_close, settings_close_confirm_owner, settings_close_cancel_key, settings_close_accept_key }
+            , { "close-long", &long_driver, modal_kind::settings_warning_close, settings_close_confirm_owner, settings_close_cancel_key, settings_close_accept_key }
+            , { "reload", &locked_driver, modal_kind::settings_reload, u8"settings-reload-confirm", u8"keep", u8"reload" }
+        };
+        struct window_case
+        {
+            float width;
+            float height;
+            float scale;
+        };
+        std::string summary {};
+        for (const window_case window : { window_case { 960.0f, 600.0f, 1.0f }, window_case { 1440.0f, 900.0f, 1.5f }, window_case { 1920.0f, 1200.0f, 2.0f }, window_case { 960.0f * 1.5f, 600.0f * 1.5f, 1.5f }, window_case { 960.0f * 2.0f, 600.0f * 2.0f, 2.0f } })
+        {
+            const float logical_width { window.width / window.scale };
+            const float logical_height { window.height / window.scale };
+            // 내용에 맞춘 높이가 자리(창 높이 − 36 − 2·여백 16)에 잘리면 본문 줄이 깎인다. 잘리지 않았어야 본문이 다 든다.
+            const float room { logical_height - 36.0f - 16.0f * 2.0f };
+            float short_height { 0.0f };
+            for (const confirm_case& item : cases)
+            {
+                cleaner_driver& driver { *item.driver };
+                set_window(driver, window.width, window.height, window.scale);
+                if (item.kind == modal_kind::settings_warning_close)
+                    driver.handle(luil::app_message { request_settings_warning_close_intent {} });
+                else
+                    driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+                WSC_CHECK(driver.state().modal == item.kind);
+                if (driver.state().modal != item.kind)
+                {
+                    std::printf("  confirm did not open: %s\n", item.name);
+                    continue;
+                }
+                const dialog_fit fit { check_dialogs(driver, window.width, window.height, window.scale) };
+                WSC_CHECK(fit.hosts >= 1);
+                WSC_CHECK(fit.inside_window);
+                WSC_CHECK(fit.outside.empty());
+                WSC_CHECK(fit.width <= std::min(360.0f, logical_width - 32.0f) + 0.5f);
+                WSC_CHECK(fit.height < room - 0.5f);
+                {
+                    // 두 단추가 다 서 있다(빠진 단추는 collect_outside가 보지 못한다).
+                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                    WSC_CHECK(frame->tree->find(luil::message_box_button_id(item.owner, item.first_key)) != nullptr);
+                    WSC_CHECK(frame->tree->find(luil::message_box_button_id(item.owner, item.second_key)) != nullptr);
+                }
+                if (fit.outside.empty() == false || fit.inside_window == false)
+                    std::printf("  %s %.0fx%.0f@%.1f outside: %s\n", item.name, window.width, window.height, window.scale, reinterpret_cast<const char*>(fit.outside.c_str()));
+                // 긴 이름은 본문이 더 많은 줄로 바뀌어 짧은 이름보다 낮지 않다.
+                if (item.driver == &short_driver)
+                    short_height = fit.height;
+                else if (item.driver == &long_driver)
+                    WSC_CHECK(fit.height >= short_height - 0.5f);
+                summary += std::string { item.name } + "@" + std::to_string(static_cast<int>(logical_width)) + "x" + std::to_string(static_cast<int>(window.scale * 10.0f))
+                    + "=" + std::to_string(static_cast<int>(fit.width + 0.5f)) + "x" + std::to_string(static_cast<int>(fit.height + 0.5f)) + " "
+                ;
+                if (item.kind == modal_kind::settings_warning_close)
+                    driver.handle(luil::app_message { settings_warning_close_answer_intent { false } });
+                else
+                    driver.handle(luil::app_message { settings_reload_answer_intent { false } });
+                WSC_CHECK(driver.state().modal == modal_kind::none);
+            }
+        }
+        std::printf("  settings confirm sizes: %s\n", summary.c_str());
+        // [취소]로만 답했으니 경고와 읽지 못함은 그대로다.
+        WSC_CHECK(short_driver.state().settings_issue == settings_trouble::damaged_moved);
+        WSC_CHECK(locked_driver.state().settings_issue == settings_trouble::unreadable);
+        short_driver.stop_workers();
+        long_driver.stop_workers();
+        locked_driver.stop_workers();
+        held.release();
     }
 
     WSC_TEST("access: closing a dialog returns focus to where it was opened, or the nearest place when that is gone")
