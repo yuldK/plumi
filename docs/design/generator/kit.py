@@ -51,7 +51,7 @@ KIT_CSS = '''
 .qb.off .ci{color:@fg3@}
 .qb.dfl{box-shadow:0 0 0 1px @surf@,0 0 0 2px @acchi@}
 .qlink{color:@acchi@;white-space:nowrap}
-.qin{height:28px;box-sizing:border-box;border:1px solid @inbd@;border-radius:3px;background:@inbg@;color:@fg@;display:flex;align-items:center;gap:5px;padding:0 8px;white-space:nowrap;overflow:hidden}
+.qin{height:28px;box-sizing:border-box;border:1px solid @inbdx@;border-radius:3px;background:@inbg@;color:@fg@;display:flex;align-items:center;gap:5px;padding:0 8px;white-space:nowrap;overflow:hidden}
 .qin.mono{font-family:''' + MONO + ''';font-size:12px}
 .qin.ph{color:@fg3@}
 .qin.err{border-color:@err@}
@@ -63,7 +63,7 @@ KIT_CSS = '''
 .qwrn{font-size:11px;line-height:16px;color:@warn@;white-space:nowrap}
 .qhint{font-size:11px;line-height:16px;color:@fg2@}
 .qhint code,.qmono{font-family:''' + MONO + '''}
-.qdd{height:28px;box-sizing:border-box;border:1px solid @inbd@;border-radius:3px;background:@inbg@;color:@fg@;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 4px 0 8px;white-space:nowrap}
+.qdd{height:28px;box-sizing:border-box;border:1px solid @inbdx@;border-radius:3px;background:@inbg@;color:@fg@;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 4px 0 8px;white-space:nowrap}
 .qdd .ci{font-size:14px;color:@fg2@}
 .qdd.dis{border-color:@div@;color:@fg3@}
 .qdd.dis .ci{color:@fg3@}

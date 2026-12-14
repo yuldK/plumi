@@ -23,7 +23,7 @@ if os.path.exists(_CODICON) and not os.path.exists(PREVIEW + '/codicon.ttf'):
 DARK = {
     'win': '#1e1e1e', 'surf': '#2d2d30', 'cap': '#252526',
     'fg': '#ffffff', 'fg2': '#ffffffbf', 'fg3': '#ffffff73',
-    'div': '#ffffff1f', 'inbg': '#ffffff14', 'inbd': '#ffffff59', 'ctl': '#ffffff8c',
+    'div': '#ffffff1f', 'inbg': '#ffffff14', 'inbd': '#ffffff59', 'inbdx': '#ffffff59', 'ctl': '#ffffff8c',
     'hov': '#ffffff1a', 'prs': '#ffffff2d',
     'tipbg': '#252526', 'tipbd': '#5a5a5c', 'raised': '#38383c',
     'acc': '#009070', 'accfg': '#000000', 'accsel': '#91ddc22e', 'acctint': '#91ddc240', 'acchi': '#2ca483',
@@ -42,7 +42,7 @@ DARK = {
 LIGHT = {
     'win': '#f8f8f8', 'surf': '#ffffff', 'cap': '#f0f0f0',
     'fg': '#1f1f1f', 'fg2': '#1f1f1fbf', 'fg3': '#1f1f1f73',
-    'div': '#1f1f1f1f', 'inbg': '#1f1f1f14', 'inbd': '#1f1f1f59', 'ctl': '#1f1f1f8c',
+    'div': '#1f1f1f1f', 'inbg': '#1f1f1f14', 'inbd': '#1f1f1f59', 'inbdx': '#1f1f1f80', 'ctl': '#1f1f1f8c',
     'hov': '#00000014', 'prs': '#00000024',
     'tipbg': '#ffffff', 'tipbd': '#c8c8c8', 'raised': '#f0f0f0',
     'acc': '#007258', 'accfg': '#ffffff', 'accsel': '#0054402e', 'acctint': '#00544024', 'acchi': '#007258',
@@ -58,6 +58,8 @@ LIGHT = {
     'dim': '#f8f8f8b8',
 }
 
+# inbdx는 입력 칸(글 입력 칸·드롭다운·찾기 칸)의 테두리다. 라이트는 앱이 알파를 0x80으로 올려 덮는다(src/presentation/app_style.cpp, 흰 표면 위 3.2:1).
+# inbd는 입력 칸이 아닌 테(타일 테, 끌어 놓기 점선, 막대 바탕)가 그대로 쓰는 내장 값이다(quiet_border).
 # warnfg·errfg는 옅은 주의·오류 바탕(warnsoft·errsoft) 위에 쓰는 글자색이다. 라이트의 warn(#9a6700)은 warnsoft 위에서 4.05:1,
 # err는 errsoft 위에서 다크 3.6:1·라이트 3.7:1이라 글자로 쓰지 않는다(읽어야 하는 글은 4.5:1 이상).
 _TOKEN = re.compile(r'@([a-z0-9]+)@')

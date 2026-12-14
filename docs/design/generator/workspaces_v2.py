@@ -318,7 +318,7 @@ def body():
 <div style="display:flex;align-items:center;height:36px;flex:none;padding:0 8px 0 14px;gap:6px">
 <div style="font-weight:600">산출물 후보</div>
 <span class="bd" style="background:@inbg@;color:@fg2@;margin-right:4px" title="후보 31개 · 작업 영역 9곳">31</span>
-<div role="search" style="flex:1;height:26px;box-sizing:border-box;border:1px solid @inbd@;border-radius:3px;background:@inbg@;display:flex;align-items:center;gap:5px;padding:0 8px;color:@fg3@" title="이름이나 경로로 거릅니다 (Ctrl+F)">
+<div role="search" style="flex:1;height:26px;box-sizing:border-box;border:1px solid @inbdx@;border-radius:3px;background:@inbg@;display:flex;align-items:center;gap:5px;padding:0 8px;color:@fg3@" title="이름이나 경로로 거릅니다 (Ctrl+F)">
 {ci('EA6D', 14)}<span aria-label="산출물 찾기" style="flex:1">이름·경로 찾기 (Ctrl+F)</span>
 </div>
 <button class="ib" aria-label="분류 거르기" aria-haspopup="true" title="분류 거르기 — 모든 분류를 보이는 중">{ci('EAF1')}</button>
