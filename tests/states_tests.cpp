@@ -845,8 +845,8 @@ namespace wsc {
             WSC_CHECK(notice.has_value());
             if (notice.has_value())
             {
-                WSC_CHECK(notice->title == u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다");
-                WSC_CHECK(notice->message == u8"처음 체크를 모두 껐습니다. 원본은 my-settings.json.bad로 옮겼습니다.");
+                WSC_CHECK(notice->title.empty());
+                WSC_CHECK(notice->message == u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본은 my-settings.json.bad로 옮겼습니다.");
                 WSC_CHECK(notice->severity == luil::ui_severity::warning);
                 WSC_CHECK(notice->closable == false);
             }
@@ -863,10 +863,24 @@ namespace wsc {
             cleaner_driver driver { options };
             WSC_CHECK(driver.state().toasts.empty());
             const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
-            WSC_CHECK(notice.has_value() && notice->message == u8"처음 체크를 모두 껐습니다. 원본을 두려고 저장하지 않습니다.");
+            WSC_CHECK(notice.has_value() && notice->message == u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본을 두려고 저장하지 않습니다.");
             driver.stop_workers();
             if (held != INVALID_HANDLE_VALUE)
                 CloseHandle(held);
+        }
+
+        // 막대 글 셋은 960 폭에서 한 줄 막대(높이 40)에 든다 — 늘 서 있는 막대라 표 자리를 지킨다.
+        {
+            app_state probe {};
+            probe.settings_bad_name = u8"settings.json.bad";
+            for (const settings_trouble trouble : { settings_trouble::unreadable, settings_trouble::damaged_moved, settings_trouble::damaged_kept })
+            {
+                probe.settings_issue = trouble;
+                const std::optional<workspace_notice> bar { settings_trouble_notice(probe) };
+                WSC_CHECK(bar.has_value());
+                if (bar.has_value())
+                    WSC_CHECK(luil::info_bar_element::measure(make_notice_config(*bar), luil::measure_context {}, 960.0f).height <= luil::info_bar_minimum_height + 0.5f);
+            }
         }
 
         // 이 실행들이 띄우는 알림은 한 줄(폭 420, 글 자리 376)에 든다.
@@ -1411,7 +1425,20 @@ namespace wsc {
                 const luil::ui_element* const action { frame->tree->find({ luil::ui_element_kind::info_bar_action, action_owner }) };
                 WSC_CHECK(action != nullptr && action->enabled() == false);
                 if (action != nullptr)
+                {
                     WSC_CHECK(action->tooltip() == u8"스캔하는 동안에는 다시 읽을 수 없습니다");
+                    // 꺼진 단추도 포인터를 받아 툴팁 대상이 된다.
+                    cleaner_policy policy {};
+                    luil::interaction_controller controller { &policy };
+                    controller.set_tree(frame->tree);
+                    const luil::rect_f box { action->bounds() };
+                    const auto now { std::chrono::steady_clock::now() };
+                    static_cast<void>(controller.process(luil::pointer_moved_event { .x = box.x + box.width / 2.0f, .y = box.y + box.height / 2.0f, .time = now }));
+                    static_cast<void>(controller.process(luil::pointer_moved_event { .x = box.x + box.width / 2.0f + 1.0f, .y = box.y + box.height / 2.0f, .time = now + std::chrono::seconds { 2 } }));
+                    // 글 툴팁은 tree가 hover 대상(툴팁이 있는 것)의 글을 머무름 지연 뒤에 그린다(ui_tree::draw_tooltip). 그 대상이 꺼진 단추다.
+                    WSC_CHECK(controller.snapshot().hovered == action->id() && controller.snapshot().hover_started_at.has_value());
+                    WSC_CHECK(action->has_tooltip());
+                }
             }
             driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
             WSC_CHECK(driver.state().settings_issue == settings_trouble::unreadable && driver.state().modal == modal_kind::none);
@@ -1454,8 +1481,9 @@ namespace wsc {
         }
         WSC_CHECK(has_toast(driver.state(), u8"설정을 다시 읽었습니다"));
         WSC_CHECK(driver.state().settings.user_rules.exclusions.size() == 1);
+        // 이 실행의 빠른 지정 예외도 id가 EX-1이라 패턴으로 가른다.
         if (driver.state().settings.user_rules.exclusions.empty() == false)
-            WSC_CHECK(driver.state().settings.user_rules.exclusions.front().id == u8"EX-1");
+            WSC_CHECK(driver.state().settings.user_rules.exclusions.front().pattern == u8".vs");
         WSC_CHECK(driver.state().checked.contains(u8".vs") == false);
         {
             const artifact_row* const vs { row_of(driver.state(), u8".vs") };
@@ -1479,6 +1507,65 @@ namespace wsc {
         const settings_load_result after { load_settings(path.native()) };
         WSC_CHECK(after.ok && after.settings.user_rules.exclusions.size() == 1);
         WSC_CHECK(after.settings.recents.empty() == false);
+    }
+
+    WSC_TEST("fix: 설정 경고 막대가 선 960×600, 배율 1·1.5·2에서 표가 6행 이상 보이고 확인 창의 경고·확인 체크·단추가 창 안에 든다")
+    {
+        const states_scratch folder { L"wsc-fix-settings-trouble-fit" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        put_file(path, "{ broken");
+        cleaner_options options {};
+        options.settings_path = path.native();
+        cleaner_driver driver { options };
+        WSC_CHECK(driver.state().settings_issue == settings_trouble::damaged_moved);
+        WSC_CHECK(open_and_wait(driver, root));
+        // 의심 행(out\gen)과 다른 행을 손으로 체크한다. 확인 창에 의심 묶음·경고 맨 앞 줄·확인 체크가 모두 선다.
+        driver.handle(luil::app_message { toggle_check_intent { u8".vs" } });
+        if (const artifact_row* const suspect { suspect_row(driver.state()) }; suspect != nullptr)
+            driver.handle(luil::app_message { toggle_check_intent { suspect->key } });
+        const auto inside = [](const luil::ui_element* const element, const float width, const float height)
+        {
+            if (element == nullptr)
+                return false;
+            const luil::rect_f box { element->bounds() };
+            return box.width > 0.0f && box.height > 0.0f
+                && box.x >= -0.5f && box.y >= -0.5f
+                && box.x + box.width <= width + 0.5f && box.y + box.height <= height + 0.5f;
+        };
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            const float width { 960.0f * scale };
+            const float height { 600.0f * scale };
+            driver.handle(luil::app_message { metrics_intent { width, height, scale } });
+            WSC_CHECK(settings_bar_shown(driver));
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element* const table { frame->tree->find({ luil::ui_element_kind::virtual_list, u8"artifacts" }) };
+                WSC_CHECK(table != nullptr);
+                if (table != nullptr)
+                {
+                    const float rows { table->bounds().height / (24.0f * scale) };
+                    std::printf("    table rows at %.1fx: %.1f\n", static_cast<double>(scale), static_cast<double>(rows));
+                    WSC_CHECK(rows >= 6.0f);
+                }
+            }
+            driver.handle(luil::app_message { request_delete_intent {} });
+            WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+            if (driver.state().confirm.has_value())
+                WSC_CHECK(driver.state().confirm->suspects.empty() == false && driver.state().confirm->settings_missing);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK(inside(find_owner(*frame, u8"confirm-acknowledge"), width, height));
+                WSC_CHECK(inside(find_owner(*frame, u8"confirm-warning-0"), width, height));
+                WSC_CHECK(inside(find_owner(*frame, u8"confirm-recycle"), width, height));
+                WSC_CHECK(inside(find_owner(*frame, u8"confirm-cancel"), width, height));
+            }
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+        }
+        driver.stop_workers();
     }
 
     WSC_TEST("fix: 저장이 막힌 실행의 규칙·예외 관리와 설정 대화상자는 960×600, 배율 1·1.5·2에서 경고 줄과 꼬리 단추가 창 안에 든다")

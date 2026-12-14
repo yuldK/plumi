@@ -686,19 +686,19 @@ namespace wsc {
         notice.key = std::u8string { settings_notice_key };
         notice.severity = luil::ui_severity::warning;
         notice.closable = false;
+        // 제목 없이 한 문장이다. 막대가 늘 서 있으므로 960×600에서도 한 줄(높이 40)에 들어 표가 6행 넘게 남는다. 줄일 수 있는 제목
+        // 대신 줄이 바뀌는 본문에 두어, 창이 더 좁거나 옮긴 파일 이름이 길어도 뜻을 잃지 않는다(막대가 높아질 뿐이다).
         if (state.settings_issue == settings_trouble::unreadable)
         {
-            notice.title = u8"설정 파일을 읽지 못해 사용자 규칙·예외 없이 시작했습니다";
-            notice.message = u8"처음 체크를 모두 껐고 이번 실행은 저장하지 않습니다.";
+            notice.message = u8"설정 파일을 읽지 못해 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 이번 실행은 저장하지 않습니다.";
             notice.action_label = u8"다시 읽기";
             notice.action = notice_action::reload_settings;
             notice.action_blocked = state.settings_reload_block;
             return notice;
         }
-        notice.title = u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다";
         notice.message = state.settings_issue == settings_trouble::damaged_moved
-            ? u8"처음 체크를 모두 껐습니다. 원본은 " + state.settings_bad_name + u8"로 옮겼습니다."
-            : std::u8string { u8"처음 체크를 모두 껐습니다. 원본을 두려고 저장하지 않습니다." };
+            ? u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본은 " + state.settings_bad_name + u8"로 옮겼습니다."
+            : std::u8string { u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본을 두려고 저장하지 않습니다." };
         notice.action_label = u8"설정 폴더 열기";
         notice.action = notice_action::open_settings_folder;
         return notice;

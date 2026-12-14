@@ -447,12 +447,19 @@ namespace wsc {
             || exclusion_scope_locked(state, exclusion.workspace);
     }
 
-    bool mark_locked_exclusions(const app_state& state, user_rule_set& rules)
+    bool mark_locked_exclusions(const app_state& state, const user_rule_set& before, user_rule_set& rules)
     {
         bool marked { false };
         for (user_exclusion& exclusion : rules.exclusions)
         {
-            if (exclusion.locked_base.empty() && exclusion_scope_locked(state, exclusion.workspace))
+            const auto old { std::ranges::find_if(before.exclusions, [&exclusion](const user_exclusion& item) { return item.id == exclusion.id; }) };
+            const bool same_target {
+                old != before.exclusions.end()
+                && old->kind == exclusion.kind
+                && old->pattern == exclusion.pattern
+                && old->workspace == exclusion.workspace
+            };
+            if (exclusion.locked_base.empty() && same_target == false && exclusion_scope_locked(state, exclusion.workspace))
             {
                 exclusion.locked_base = exclusion.workspace;
                 marked = true;

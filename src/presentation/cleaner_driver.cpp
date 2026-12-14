@@ -4788,7 +4788,7 @@ namespace wsc {
         next.user_rules = next_rules;
         // 작업 영역 루트·품은 폴더를 가리켜 범위가 묶인 예외에 표시와 기준 폴더를 적는다. 다음에 연 폴더를 작업 영역 하나로 열거나
         // 그 부모를 폴더 열기로 열어도(추론이 닿지 않는 곳) 범위를 풀 수 없게 한다.
-        mark_locked_exclusions(state_, next.user_rules);
+        mark_locked_exclusions(state_, state_.settings.user_rules, next.user_rules);
         // 읽지 못한 원본을 덮지 않는다(settings_write_blocked_). 이번 실행의 메모리에만 둔다 — 시작 알림이 저장하지 않는다고 말했다.
         if (options_.settings_path.empty() == false && settings_write_blocked_ == false)
         {

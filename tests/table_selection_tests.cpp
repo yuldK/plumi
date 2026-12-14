@@ -1583,6 +1583,67 @@ namespace wsc {
         try_unlock(top, open_mode::folder_of_workspaces, u8"many\\alpha\\.vs");
     }
 
+    WSC_TEST("fix: 작업 영역에 묶인 평범한 예외는 그 하위 폴더를 연 실행에서 다른 규칙을 저장해도 묶임 표시가 붙지 않는다")
+    {
+        const selection_scratch folder { L"wsc-fix-plain-exclusion-mark" };
+        const std::filesystem::path many { folder.path() / L"many" };
+        make_folder(many);
+        const std::filesystem::path alpha { many / L"alpha" };
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        // alpha를 작업 영역 하나로 열고 out\gen을 "이 작업 영역" 예외로 둔다(범위 alpha, 묶이지 않음).
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(open_and_wait(driver, alpha));
+            driver.handle(luil::app_message { select_node_intent { u8"out\\gen" } });
+            run(driver, command_ids::mark_exclusion);
+            WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->scope_locked == false);
+            if (driver.state().quick.has_value())
+            {
+                driver.handle(luil::app_message { quick_rule_scope_intent { true } });
+                const std::shared_ptr<const classification> before { driver.state().classes };
+                driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::save } });
+                WSC_CHECK(wait_new_classes(driver, before));
+            }
+            const std::vector<user_exclusion>& saved { driver.state().settings.user_rules.exclusions };
+            WSC_CHECK(saved.size() == 1 && saved.front().locked_base.empty());
+            driver.stop_workers();
+        }
+        // alpha\out을 열면 추론이 범위를 묶는다. 그 실행에서 다른 규칙(기본 규칙 끄기)을 저장해도 그 예외에 표시가 붙지 않는다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(open_and_wait(driver, alpha / L"out"));
+            driver.handle(luil::app_message { open_rules_intent { rules_tab::builtin, {} } });
+            driver.handle(luil::app_message { rules_set_enabled_intent { rules_tab::builtin, u8"VS-03", false } });
+            driver.handle(luil::app_message { rules_close_intent { rules_close::save } });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            driver.stop_workers();
+        }
+        {
+            const settings_load_result loaded { load_settings(options.settings_path) };
+            WSC_CHECK(loaded.ok && loaded.settings.user_rules.exclusions.size() == 1);
+            if (loaded.settings.user_rules.exclusions.size() == 1)
+                WSC_CHECK(loaded.settings.user_rules.exclusions.front().locked_base.empty());
+        }
+        // alpha를 다시 열면 전처럼 범위를 "모든 작업 영역"으로 바꿀 수 있다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(open_and_wait(driver, alpha));
+            driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
+            const std::vector<user_exclusion> kept { driver.state().settings.user_rules.exclusions };
+            WSC_CHECK(driver.state().rules.has_value() && kept.size() == 1);
+            if (driver.state().rules.has_value() && kept.size() == 1)
+            {
+                driver.handle(luil::app_message { rules_select_intent { rules_tab::exclusions, kept.front().id } });
+                driver.handle(luil::app_message { rules_set_scope_intent { false } });
+                const user_exclusion* const draft { find_user_exclusion(driver.state().rules->draft, kept.front().id) };
+                WSC_CHECK(draft != nullptr && draft->workspace.empty());
+                driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+            }
+            driver.stop_workers();
+        }
+    }
+
     WSC_TEST("fix: 다시 스캔 중 늦게 온 손 체크 해제는 스캔 끝에 되살아나지 않는다")
     {
         const selection_scratch folder { L"wsc-fix-carried" };
