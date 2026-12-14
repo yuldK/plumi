@@ -2172,6 +2172,10 @@ namespace wsc {
             kept.sort_column = u8"name";
             kept.sort_descending = false;
             kept.sidebar_width = 300.0f;
+            // 표 열과 창 자리도 파일에만 있다. 이번 실행이 스스로 정규화해 "바꾼 것"으로 보면 파일 값을 덮는다.
+            kept.table_columns.push_back(saved_table_column { .key = u8"cost", .width = 0.0f, .hidden = true });
+            kept.table_columns.push_back(saved_table_column { .key = u8"name", .width = 260.0f, .hidden = false });
+            kept.window = saved_window_placement { .valid = true, .x = 40, .y = 50, .width = 1100, .height = 700, .maximized = false };
             kept.recents.push_back(recent_workspace { .path = kept_recent, .last_opened = 1, .pinned = true });
             kept.user_rules.exclusions.push_back(user_exclusion { .id = u8"EX-1", .kind = user_match_kind::folder_name, .pattern = u8".vs" });
             WSC_CHECK(save_settings(path.native(), kept));
@@ -2194,12 +2198,17 @@ namespace wsc {
         const float changed_panel { driver.state().settings.panel_width };
         WSC_CHECK(changed_panel < started_panel);
 
+        // 화면을 한 번 지어 frame이 설정을 건드리지 않는지도 본다.
+        static_cast<void>(driver.make_frame());
         const std::shared_ptr<const classification> before { driver.state().classes };
         driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
         WSC_CHECK(driver.state().modal == modal_kind::none);
         WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
         WSC_CHECK(wait_classes(driver, before));
         const saved_settings& now { driver.state().settings };
+        WSC_CHECK(now.table_columns.size() == 2 && now.table_columns[0].key == u8"cost" && now.table_columns[0].hidden);
+        WSC_CHECK(now.table_columns.size() == 2 && now.table_columns[1].width == 260.0f);
+        WSC_CHECK(now.window.valid && now.window.x == 40 && now.window.width == 1100);
         // 바꾼 것은 이번 실행 값이다.
         WSC_CHECK(now.theme == theme_choice::light);
         WSC_CHECK(now.panel_width == changed_panel);
