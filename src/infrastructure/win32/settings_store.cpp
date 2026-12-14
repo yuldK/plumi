@@ -31,6 +31,9 @@ namespace wsc {
         // 설정 파일이 이보다 크면 사람이 쓴 설정이 아니다. 통째로 읽어 메모리를 쓰지 않고 깨진 파일로 본다.
         constexpr std::uint64_t settings_size_limit { 16ull * 1024ull * 1024ull };
 
+        // 깨진 설정을 옮길 이름의 끝 번호다(.bad, .bad.1 … .bad.99). 모두 차 있으면 옮기지 않는다.
+        constexpr int bad_backup_limit { 99 };
+
         template <typename value_type>
         struct enum_name
         {
@@ -433,6 +436,10 @@ namespace wsc {
             read_string(object, "note", exclusion.note);
             read_string(object, "locked_base", exclusion.locked_base);
             // 묶인 루트 예외는 범위가 기준 폴더다. 손으로 고친 파일이 범위를 비우거나 바꿔도 보호가 풀리지 않게 기준 폴더로 둔다.
+            //  - 기준 폴더는 절대 경로다. 아니면(손으로 고친 쓰레기 값) 묶임 표시를 버리고 범위를 그대로 둔다 — 덮으면 범위가 어디에도
+            //    맞지 않는 경로가 되어 그 예외가 아무것도 지키지 못한다(s3o 검토 A A4).
+            if (exclusion.locked_base.empty() == false && std::filesystem::path { exclusion.locked_base }.is_absolute() == false)
+                exclusion.locked_base.clear();
             if (exclusion.locked_base.empty() == false)
                 exclusion.workspace = exclusion.locked_base;
             return exclusion;
@@ -685,15 +692,27 @@ namespace wsc {
         }
 
         // 다음 저장이 깨진 파일을 덮어쓰기 전에 옆으로 옮겨 사용자가 손으로 되살릴 수 있게 한다.
-        // 앞서 옮긴 .bad가 있으면 바꿔 쓴다. 가장 최근에 깨진 파일이 가장 쓸모 있다.
+        //  - 앞서 옮긴 .bad를 덮지 않는다. 그것이 사용자 예외가 든 원본일 수 있다 — 깨져 옮긴 실행은 기본값 파일을 새로 쓰고, 그
+        //    파일이 다시 깨지면 기본값뿐인 파일이 원본을 덮었다(s3o 검토 A A5). .bad가 있으면 .bad.1 … .bad.99에서 빈 이름을 쓴다.
+        //  - 바꿔 쓰지 않는 옮기기(MOVEFILE_REPLACE_EXISTING 없음)라 그 사이 생긴 같은 이름도 덮지 않는다.
+        //  - 빈 이름이 없거나 옮기지 못하면 원본을 그 자리에 둔다. 그 실행은 저장하지 않는다(damaged_kept).
         result.ok = false;
         result.damaged = true;
         result.error = std::move(parse_error);
-        const std::wstring backup { path + L".bad" };
-        if (MoveFileExW(path.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE)
-            result.error += with_code(u8" 깨진 파일을 .bad로 옮기지 못했습니다.", GetLastError());
-        else
-            result.moved_to = backup;
+        DWORD move_error { ERROR_FILE_EXISTS };
+        for (int index { 0 }; index <= bad_backup_limit; ++index)
+        {
+            const std::wstring backup { path + L".bad" + (index == 0 ? std::wstring {} : L"." + std::to_wstring(index)) };
+            if (MoveFileExW(path.c_str(), backup.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE)
+            {
+                result.moved_to = backup;
+                return result;
+            }
+            move_error = GetLastError();
+            if (move_error != ERROR_ALREADY_EXISTS && move_error != ERROR_FILE_EXISTS)
+                break;
+        }
+        result.error += with_code(u8" 깨진 파일을 .bad로 옮기지 못했습니다.", move_error);
         return result;
     }
 

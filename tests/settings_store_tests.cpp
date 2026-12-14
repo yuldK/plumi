@@ -478,20 +478,62 @@ namespace wsc {
             WSC_CHECK(!std::filesystem::exists(path));
             WSC_CHECK(read_bytes(backup) == "{ \"theme\": \"dark\", ");
 
-            // 두 번째로 깨지면 앞선 .bad를 바꿔 쓴다. 최상위가 객체가 아닌 것도 통째로 깨진 것이다.
+            // 두 번째로 깨져도 앞선 .bad를 덮지 않는다(s3o 검토 A A5). 앞선 .bad가 사용자 예외가 든 원본일 수 있다 — 깨져서
+            // 옮긴 실행은 기본값 파일을 새로 쓰고, 그 파일이 다시 깨지면 기본값뿐인 파일이 원본을 덮었다. 비어 있는 다음 이름을 쓴다.
+            // 최상위가 객체가 아닌 것도 통째로 깨진 것이다.
             write_bytes(path, "[1, 2]");
             const settings_load_result second { load_settings(path.native()) };
             WSC_CHECK(second.found);
             WSC_CHECK(!second.ok);
             WSC_CHECK(!std::filesystem::exists(path));
-            WSC_CHECK(read_bytes(backup) == "[1, 2]");
+            WSC_CHECK(read_bytes(backup) == "{ \"theme\": \"dark\", ");
+            const std::filesystem::path second_backup { folder.path() / L"settings.json.bad.1" };
+            WSC_CHECK(read_bytes(second_backup) == "[1, 2]");
+            WSC_CHECK(second.moved_to == second_backup.native());
 
             // 비어 있는 파일(쓰다 끊긴 파일)도 같다.
             write_bytes(path, "");
             const settings_load_result third { load_settings(path.native()) };
             WSC_CHECK(!third.ok);
-            WSC_CHECK(std::filesystem::exists(backup));
+            WSC_CHECK(read_bytes(backup) == "{ \"theme\": \"dark\", ");
+            WSC_CHECK(read_bytes(second_backup) == "[1, 2]");
+            WSC_CHECK(std::filesystem::exists(folder.path() / L"settings.json.bad.2"));
             WSC_CHECK(!std::filesystem::exists(path));
+
+            // 비어 있는 이름이 없으면 옮기지 않고 원본을 그 자리에 둔다(그 실행은 저장하지 않는다 — damaged_kept).
+            for (int index { 3 }; index <= 99; ++index)
+                write_bytes(folder.path() / (L"settings.json.bad." + std::to_wstring(index)), "old");
+            write_bytes(path, "{ full");
+            const settings_load_result full { load_settings(path.native()) };
+            WSC_CHECK(!full.ok && full.damaged);
+            WSC_CHECK(full.moved_to.empty());
+            WSC_CHECK(read_bytes(path) == "{ full");
+            WSC_CHECK(read_bytes(folder.path() / L"settings.json.bad.99") == "old");
+        }
+
+        WSC_TEST("fix: 설정의 묶인 루트 예외 locked_base가 절대 경로가 아니면 범위를 덮지 않는다")
+        {
+            const std::string text {
+                "{ \"version\": 1, \"user_rules\": { \"exclusions\": ["
+                "{ \"id\": \"EX-1\", \"kind\": \"folder_name\", \"pattern\": \".vs\", \"workspace\": \"C:\\\\ws\", \"locked_base\": \"relative\\\\path\" },"
+                "{ \"id\": \"EX-2\", \"kind\": \"folder_name\", \"pattern\": \"out\", \"workspace\": \"C:\\\\other\", \"locked_base\": \"C:\\\\ws\" }"
+                "] } }"
+            };
+            const std::optional<saved_settings> parsed { settings_from_json(text) };
+            WSC_CHECK(parsed.has_value());
+            if (parsed.has_value())
+            {
+                WSC_CHECK(parsed->user_rules.exclusions.size() == 2);
+                if (parsed->user_rules.exclusions.size() == 2)
+                {
+                    // 상대 경로는 기준 폴더가 될 수 없다. 범위를 그대로 두고 묶임 표시도 버린다.
+                    WSC_CHECK(parsed->user_rules.exclusions[0].workspace == u8"C:\\ws");
+                    WSC_CHECK(parsed->user_rules.exclusions[0].locked_base.empty());
+                    // 절대 경로면 범위를 기준 폴더로 둔다(손으로 고친 범위가 보호를 풀지 못한다).
+                    WSC_CHECK(parsed->user_rules.exclusions[1].workspace == u8"C:\\ws");
+                    WSC_CHECK(parsed->user_rules.exclusions[1].locked_base == u8"C:\\ws");
+                }
+            }
         }
 
         WSC_TEST("settings: save is atomic and reloads")
