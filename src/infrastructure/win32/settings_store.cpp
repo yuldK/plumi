@@ -286,6 +286,9 @@ namespace wsc {
             output["last_browse_folder"] = plain(settings.last_browse_folder);
             output["recents"] = std::move(recents);
             output["user_rules"] = std::move(user_rules);
+            // 표시가 있을 때만 쓴다. 이름을 모르는 표시(빈 글)도 키를 남겨야 다음 실행이 경고를 이어 간다.
+            if (settings.unreviewed_bad_file.has_value())
+                output["unreviewed_bad_file"] = plain(*settings.unreviewed_bad_file);
             return output;
         }
 
@@ -542,6 +545,11 @@ namespace wsc {
             }
 
             read_user_rules(object, settings.user_rules);
+
+            // 깨진 설정을 옮긴 표시다. 다른 키와 달리 값이 틀려도 기본값(표시 없음)으로 떨어뜨리지 않는다 — 그러면 경고 없이 처음
+            // 체크가 켜진다. 키가 있으면 표시가 있고, 문자열이 아니면 이름만 모른다(빈 글). 이름이 쓸 만한지는 화면 쪽이 본다.
+            if (const json* const mark { member(object, "unreviewed_bad_file") }; mark != nullptr)
+                settings.unreviewed_bad_file = mark->is_string() ? utf8(mark->get_ref<const std::string&>()) : std::u8string {};
             return settings;
         }
 

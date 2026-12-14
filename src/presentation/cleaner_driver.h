@@ -156,9 +156,26 @@ namespace wsc {
         void apply_settings_trouble(const settings_load_result& loaded);
         // 설정 경고 막대의 [다시 읽기]다. confirmed가 거짓이고 이번 실행에서 바꾼 규칙이 있으면 먼저 묻는다.
         void reload_settings(bool confirmed);
-        // [다시 읽기]를 지금 할 수 없는 까닭이다(스캔·판정·삭제 중). 비면 할 수 있다.
+        // [다시 읽기]·경고 닫기를 지금 받을 수 없는 까닭이다. 둘 다 다시 판정하므로 스캔·판정(멈춘 스캔을 기다리는 동안 포함)·삭제
+        // 중에는 받지 않는다.
+        enum class settings_busy : std::uint8_t
+        {
+            none,
+            scanning,
+            judging,
+            deleting,
+        };
+        [[nodiscard]] settings_busy settings_busy_reason() const;
+        // [다시 읽기]를 지금 할 수 없는 까닭 글이다. 비면 할 수 있다.
         [[nodiscard]] std::u8string settings_reload_block() const;
-        // 설정 경고 막대의 [설정 폴더 열기]다. 옮긴 .bad(없으면 그 자리의 원본)를 탐색기에서 고른다.
+        // 설정 경고 막대의 X를 지금 받을 수 없는 까닭 글이다(T6). 비면 받는다.
+        [[nodiscard]] std::u8string settings_close_block() const;
+        // 설정 경고 막대(damaged_moved·unreviewed)의 X다. 막혔으면 까닭을 알리고, 아니면 닫기 확인 창을 연다.
+        void request_settings_warning_close();
+        // 닫기 확인 창의 [경고 닫기]다. 표시를 지운 설정을 먼저 쓰고, 쓰면 까닭을 none으로 두고 처음 체크를 켠 옵션으로 다시 판정한다.
+        // 쓰지 못하면 아무것도 바꾸지 않고 경고(T10)만 띄운다.
+        void close_settings_warning();
+        // 설정 경고 막대의 [설정 폴더 열기]다. 옮긴 .bad(없으면 그 자리의 원본)를 탐색기에서 고른다. 이름 모르는 unreviewed면 폴더를 연다.
         void reveal_settings_trouble();
         // 열지 못한 폴더 대화상자다(주의 막대의 [목록 보기]).
         void open_scan_errors();
@@ -327,7 +344,8 @@ namespace wsc {
         // 설정 파일을 읽지 못했거나(잠김·권한) 깨졌는데 옮기지 못했다. 이번 실행은 그 파일에 쓰지 않는다 — 기본값으로 덮으면
         // 사용자 예외·조건이 디스크에서 사라진다.
         bool settings_write_blocked_ { false };
-        // 깨진 설정 파일을 옮긴 실제 경로다(settings_trouble::damaged_moved). [설정 폴더 열기]가 이 파일을 고른다.
+        // 깨진 설정 파일을 옮긴 실제 경로다(damaged_moved, 또는 unreviewed에서 표시가 가리키는 파일이 설정 폴더에 있을 때).
+        // [설정 폴더 열기]가 이 파일을 고른다. unreviewed인데 비면 이름을 모르는 것이라 폴더를 연다.
         std::wstring settings_bad_path_ {};
         // 시작할 때 읽은(문제가 있으면 기본값인) 설정이다. [다시 읽기]가 이번 실행에서 바꾼 규칙 수를 세고, 바꾼 화면 설정을
         // 가려 남길 때 이것과 견준다.

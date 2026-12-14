@@ -13,6 +13,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace wsc {
@@ -191,6 +192,7 @@ namespace wsc {
                 }
             };
             settings.user_rules.disabled_rules = { u8"OT-09", u8"VS-02" };
+            settings.unreviewed_bad_file = u8"settings.json.bad.3";
             return settings;
         }
 
@@ -268,6 +270,7 @@ namespace wsc {
             }
 
             WSC_CHECK(expected.user_rules.disabled_rules == actual.user_rules.disabled_rules);
+            WSC_CHECK(expected.unreviewed_bad_file == actual.unreviewed_bad_file);
         }
 
         WSC_TEST("settings: path override wins")
@@ -326,6 +329,38 @@ namespace wsc {
             WSC_CHECK(text.find("\"protected\"") != std::string::npos);
             WSC_CHECK(text.find("\"r2_redownload\"") != std::string::npos);
             WSC_CHECK(text.find("\"OT-09\"") != std::string::npos);
+            WSC_CHECK(text.find("\"unreviewed_bad_file\": \"settings.json.bad.3\"") != std::string::npos);
+        }
+
+        WSC_TEST("fix: 깨진 설정을 옮긴 표시(unreviewed_bad_file)는 왕복하고, 타입이 틀려도 있음(이름 모름)이며, 키가 없으면 없음이다")
+        {
+            // 키가 없으면 표시가 없고, 쓸 때도 키를 쓰지 않는다(표시 없는 파일은 예전 판과 같다).
+            {
+                const std::optional<saved_settings> parsed { settings_from_json(R"({"theme": "dark"})") };
+                WSC_CHECK(parsed.has_value() && parsed->unreviewed_bad_file.has_value() == false);
+                WSC_CHECK(settings_to_json(saved_settings {}).find("unreviewed_bad_file") == std::string::npos);
+            }
+            // 이름이 왕복한다.
+            {
+                saved_settings marked {};
+                marked.unreviewed_bad_file = u8"설정.json.bad.1";
+                const std::optional<saved_settings> parsed { settings_from_json(settings_to_json(marked)) };
+                WSC_CHECK(parsed.has_value() && parsed->unreviewed_bad_file == std::optional<std::u8string> { u8"설정.json.bad.1" });
+            }
+            // 타입이 틀리거나 비었으면 "있음, 이름 모름"(빈 글)이다 — 닫힌 쪽으로 실패한다.
+            for (const std::string_view value : { "5", "null", "true", "[\"settings.json.bad\"]", "{}", "\"\"" })
+            {
+                const std::string text { std::string { R"({"theme": "dark", "unreviewed_bad_file": )" } + std::string { value } + "}" };
+                const std::optional<saved_settings> parsed { settings_from_json(text) };
+                WSC_CHECK(parsed.has_value());
+                if (parsed.has_value() == false)
+                    continue;
+                WSC_CHECK(parsed->theme == theme_choice::dark);
+                WSC_CHECK(parsed->unreviewed_bad_file == std::optional<std::u8string> { std::u8string {} });
+                // 이름 모름도 쓸 때 키를 남긴다. 다음 평범한 저장이 표시를 버리면 그다음 실행이 경고 없이 처음 체크를 켠다.
+                const std::optional<saved_settings> again { settings_from_json(settings_to_json(*parsed)) };
+                WSC_CHECK(again.has_value() && again->unreviewed_bad_file == std::optional<std::u8string> { std::u8string {} });
+            }
         }
 
         WSC_TEST("settings: an enum value without a name is left out")

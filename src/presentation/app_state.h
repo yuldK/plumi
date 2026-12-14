@@ -212,7 +212,8 @@ namespace wsc {
     };
 
     // 설정 파일이 있었는데 사용자 규칙·예외를 읽지 못하고 시작한 까닭이다. none이 아니면 그 실행은 처음 체크를 모두 끄고
-    // (classify_options::suppress_default_checks) 주 화면·시작 화면에 닫을 수 없는 경고 막대를 둔다.
+    // (classify_options::suppress_default_checks) 주 화면·시작 화면에 경고 막대를 둔다. 깨져서 옮긴 막대(damaged_moved·unreviewed)만
+    // 사용자가 X → 확인 창으로 닫을 수 있고, 닫기 전까지 다음 실행도 unreviewed로 이어 간다.
     enum class settings_trouble : std::uint8_t
     {
         none,
@@ -222,7 +223,25 @@ namespace wsc {
         damaged_moved,
         // 깨졌는데 옮기지 못했다. 원본을 두려고 저장하지 않는다.
         damaged_kept,
+        // 앞 실행이 깨진 파일을 .bad로 옮겼고 사용자가 아직 경고를 닫지 않았다(saved_settings::unreviewed_bad_file이 있거나,
+        // 설정 파일 없이 .bad만 남았다). 파일은 잘 읽었지만 .bad에만 남은 예외가 있을 수 있다. 저장은 막지 않는다.
+        unreviewed,
     };
+
+    // 경고 막대의 X(damaged_moved·unreviewed)를 닫는 길의 글이다(시안 SettingsCarry·SettingsCarryClose, T3·T5·T6·T10).
+    inline constexpr std::u8string_view settings_warning_close_tooltip_text { u8"경고 닫기 — 처음 체크를 다시 켤지 묻습니다" };
+    inline constexpr std::u8string_view settings_warning_closed_toast_text { u8"경고를 닫고 처음 체크를 되살렸습니다" };
+    inline constexpr std::u8string_view settings_warning_close_failed_text { u8"설정을 저장하지 못해 경고를 닫지 못했습니다" };
+    inline constexpr std::u8string_view settings_close_scanning_text { u8"스캔하는 동안에는 경고를 닫을 수 없습니다" };
+    inline constexpr std::u8string_view settings_close_judging_text { u8"판정하는 동안에는 경고를 닫을 수 없습니다" };
+    inline constexpr std::u8string_view settings_close_deleting_text { u8"휴지통으로 옮기는 동안에는 경고를 닫을 수 없습니다" };
+    // [다시 읽기]가 읽은 파일에 표시가 있었다(T7). 처음 체크는 아직 켜지 않으므로 성공이 아니라 정보다.
+    inline constexpr std::u8string_view settings_reloaded_unreviewed_toast_text { u8"규칙·예외를 다시 읽었습니다 — 처음 체크는 아직 꺼 둡니다" };
+    // unreviewed 실행의 삭제 확인 까닭 줄이다(T8). 파일 이름 없이 쓴다 — 이름을 몰라도 글이 하나다.
+    inline constexpr std::u8string_view settings_unreviewed_delete_text { u8"깨져서 옮긴 설정의 사용자 규칙·예외가 빠져 있을 수 있는 실행입니다 — 예외로 지키던 폴더가 목록에 없는지 확인하세요" };
+    // 옮긴 파일 이름을 모를 때 그 이름 자리에 쓰는 글(T2′·T4′)과 [설정 폴더 열기]의 툴팁이다.
+    inline constexpr std::u8string_view settings_unknown_bad_text { u8"설정 폴더의 .bad 파일" };
+    inline constexpr std::u8string_view settings_folder_tooltip_text { u8"설정 폴더를 엽니다" };
 
     // 저장이 막힌 실행에서 규칙을 저장했거나 규칙·예외 관리·설정 대화상자가 떠 있을 때 말하는 글이다.
     inline constexpr std::u8string_view settings_unsaved_rules_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 규칙은 앱을 닫으면 사라집니다" };
@@ -274,10 +293,18 @@ namespace wsc {
         std::u8string message {};
         std::u8string action_label {};
         notice_action action { notice_action::none };
-        // 거짓이면 닫기 단추가 없다(설정 경고 막대). driver도 닫기를 받지 않는다.
+        // 거짓이면 닫기 단추가 없다(읽지 못했거나 옮기지 못한 설정 경고 막대). driver도 닫기를 받지 않는다.
         bool closable { true };
+        // 참이면 닫기 단추가 막대를 바로 닫지 않고 설정 경고 닫기 확인 창을 연다(request_settings_warning_close_intent).
+        bool close_confirms { false };
+        // 닫기 단추의 툴팁이자 접근 이름이다. 비면 "닫기"다.
+        std::u8string close_tooltip {};
+        // 비어 있지 않으면 닫기 단추를 끄고 이 글을 툴팁으로 단다. 접근 이름은 close_tooltip 그대로다.
+        std::u8string close_blocked {};
         // 비어 있지 않으면 동작 단추를 끄고 이 글을 툴팁으로 단다(스캔·판정·삭제 중의 [다시 읽기]).
         std::u8string action_blocked {};
+        // 동작 단추의 툴팁이다(꺼지지 않았을 때). 비면 달지 않는다.
+        std::u8string action_tooltip {};
     };
 
     // 작업 영역 위에 뜨는 모달이다. 하나만 뜬다. 떠 있는 동안 caption 단추와 작업 영역 조작은 막힌다.
@@ -300,6 +327,8 @@ namespace wsc {
         scan_errors,
         // 설정 경고 막대의 [다시 읽기] 전에 이번 실행에서 바꾼 규칙을 버릴지 묻는다. 수는 `app_state::settings_reload_changes`다.
         settings_reload,
+        // 설정 경고 막대(damaged_moved·unreviewed)의 X다. 경고를 닫고 처음 체크를 켤지 묻는다.
+        settings_warning_close,
     };
 
     // 열지 못한 폴더 한 줄이다. path는 절대 경로다.
@@ -711,10 +740,13 @@ namespace wsc {
         std::u8string settings_save_error {};
         // 사용자 규칙·예외 없이 시작한 까닭이다(경고 막대·처음 체크 끄기·확인 창 경고·저장 막힘 줄).
         settings_trouble settings_issue {};
-        // 깨진 파일을 옮긴 이름이다(`settings.json.bad`, settings_issue가 damaged_moved일 때만).
+        // 깨진 파일을 옮긴 이름이다(`settings.json.bad`). damaged_moved면 늘 있고, unreviewed면 그 파일이 설정 폴더에 있을 때만
+        // 있다 — 비면 이름을 모르는 글(settings_unknown_bad_text)로 말한다.
         std::u8string settings_bad_name {};
         // 비어 있지 않으면 [다시 읽기]를 끄고 까닭을 툴팁으로 단다. driver가 frame마다 맞춘다(스캔·판정·삭제 중).
         std::u8string settings_reload_block {};
+        // 비어 있지 않으면 설정 경고 막대의 X를 끄고 까닭을 툴팁으로 단다. settings_reload_block과 같은 때 같은 자리에서 맞춘다.
+        std::u8string settings_close_block {};
         // 지금 판정이 지금 판정 옵션의 것인가다. current가 아니면 지금 체크는 옛 판정의 것이라 "휴지통으로 이동"을 끈다 — 새
         // 규칙·예외가 지킬 폴더가 옛 판정으로 확인 목록에 들지 않게 한다. running은 판정이 오고 있고(규칙 저장·다시 읽기·기본 체크
         // 바꾸기·스캔 뒤), stale은 도는 판정 없이 낡았다(판정이 오류로 끝났다). driver가 메시지와 frame마다 맞춘다.

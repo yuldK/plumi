@@ -874,7 +874,7 @@ namespace wsc {
         put_file(path, "{ broken");
         cleaner_options options {};
         options.settings_path = path.native();
-        // 시작 토스트 대신 닫을 수 없는 경고 막대가 까닭을 말한다(fix_e 1-b).
+        // 시작 토스트 대신 경고 막대가 까닭을 말한다(fix_e 1-b).
         {
             cleaner_driver driver { options };
             WSC_CHECK(driver.state().toasts.empty());
@@ -885,7 +885,9 @@ namespace wsc {
                 WSC_CHECK(notice->title.empty());
                 WSC_CHECK(notice->message == u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본은 my-settings.json.bad로 옮겼습니다.");
                 WSC_CHECK(notice->severity == luil::ui_severity::warning);
-                WSC_CHECK(notice->closable == false);
+                // 옮긴 막대는 X로 닫는다(확인 창을 거친다). 읽지 못했거나 못 옮긴 막대는 닫을 수 없는 그대로다.
+                WSC_CHECK(notice->closable && notice->close_confirms);
+                WSC_CHECK(notice->close_tooltip == u8"경고 닫기 — 처음 체크를 다시 켤지 묻습니다");
             }
             WSC_CHECK(std::filesystem::exists(folder.path() / L"my-settings.json.bad"));
             driver.stop_workers();
@@ -901,26 +903,50 @@ namespace wsc {
             WSC_CHECK(driver.state().toasts.empty());
             const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
             WSC_CHECK(notice.has_value() && notice->message == u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본을 두려고 저장하지 않습니다.");
+            WSC_CHECK(notice.has_value() && notice->closable == false);
             driver.stop_workers();
             if (held != INVALID_HANDLE_VALUE)
                 CloseHandle(held);
         }
 
-        // 막대 글 셋은 960 폭에서 한 줄 막대(높이 40)에 든다 — 늘 서 있는 막대라 표 자리를 지킨다.
+        // 막대 글은 960 폭에서 한 줄 막대(높이 40)에 든다 — 늘 서 있는 막대라 표 자리를 지킨다. 옮긴 막대와 unreviewed 막대는
+        // X(24 + 8)까지 달고 잰다(글 자리 771). unreviewed는 긴 이름(.bad.99)과 이름 모름(T2′)도 잰다.
         {
-            app_state probe {};
-            probe.settings_bad_name = u8"settings.json.bad";
-            for (const settings_trouble trouble : { settings_trouble::unreadable, settings_trouble::damaged_moved, settings_trouble::damaged_kept })
+            struct bar_case
             {
-                probe.settings_issue = trouble;
+                settings_trouble trouble { settings_trouble::none };
+                std::u8string_view name {};
+                bool closable { false };
+            };
+            const bar_case cases[] {
+                { settings_trouble::unreadable, u8"settings.json.bad", false }
+                , { settings_trouble::damaged_moved, u8"settings.json.bad", true }
+                , { settings_trouble::damaged_moved, u8"settings.json.bad.99", true }
+                , { settings_trouble::damaged_kept, u8"settings.json.bad", false }
+                , { settings_trouble::unreviewed, u8"settings.json.bad", true }
+                , { settings_trouble::unreviewed, u8"settings.json.bad.99", true }
+                , { settings_trouble::unreviewed, u8"", true }
+            };
+            for (const bar_case& item : cases)
+            {
+                app_state probe {};
+                probe.settings_issue = item.trouble;
+                probe.settings_bad_name = std::u8string { item.name };
                 const std::optional<workspace_notice> bar { settings_trouble_notice(probe) };
                 WSC_CHECK(bar.has_value());
                 // 한글을 넉넉히 세는 측정기로도 한 줄이다(시험의 기본 측정기는 한글을 좁게 잰다 — hangul_safe_width).
                 const luil::text_measurer safe { [](const std::u8string_view text, const float size) { return hangul_safe_width(luil::measure_context {}, text, size, luil::font_style {}); } };
                 if (bar.has_value())
                 {
-                    WSC_CHECK(luil::info_bar_element::measure(make_notice_config(*bar), luil::measure_context {}, 960.0f).height <= luil::info_bar_minimum_height + 0.5f);
-                    WSC_CHECK(luil::info_bar_element::measure(make_notice_config(*bar), luil::measure_context { .measurer = &safe }, 960.0f).height <= luil::info_bar_minimum_height + 0.5f);
+                    const luil::info_bar_config config { make_notice_config(*bar) };
+                    WSC_CHECK((config.close != nullptr) == item.closable);
+                    const float height { luil::info_bar_element::measure(config, luil::measure_context {}, 960.0f).height };
+                    const float safe_height { luil::info_bar_element::measure(config, luil::measure_context { .measurer = &safe }, 960.0f).height };
+                    std::printf("    bar %d '%s' %.1f / %.1f: %s\n", static_cast<int>(item.trouble), reinterpret_cast<const char*>(std::u8string { item.name }.c_str())
+                        , static_cast<double>(height), static_cast<double>(safe_height), reinterpret_cast<const char*>(bar->message.c_str())
+                    );
+                    WSC_CHECK(height <= luil::info_bar_minimum_height + 0.5f);
+                    WSC_CHECK(safe_height <= luil::info_bar_minimum_height + 0.5f);
                 }
             }
         }
@@ -940,6 +966,13 @@ namespace wsc {
             , judging_delete_text
             , stale_judgment_delete_text
             , stale_confirm_text
+            // 깨진 설정을 옮긴 뒤 경고를 닫는 길의 알림이다(T5 · T6 셋 · T7 · T10).
+            , settings_warning_closed_toast_text
+            , settings_close_scanning_text
+            , settings_close_judging_text
+            , settings_close_deleting_text
+            , settings_reloaded_unreviewed_toast_text
+            , settings_warning_close_failed_text
         };
         const luil::font_style body { .weight = luil::default_ui_style().metrics.font_weights.body_text };
         for (const std::u8string_view text : texts)
@@ -1276,7 +1309,7 @@ namespace wsc {
             return found == state.rows->end() ? nullptr : &*found;
         }
 
-        // 그 frame에 설정 경고 막대가 섰는가. 닫기 단추는 없어야 한다.
+        // 그 frame에 설정 경고 막대가 섰는가. 닫기 단추(X)는 깨져서 옮긴 막대(damaged_moved·unreviewed)에만 있어야 한다.
         [[nodiscard]] bool settings_bar_shown(cleaner_driver& driver)
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
@@ -1284,7 +1317,9 @@ namespace wsc {
             const bool bar { frame->tree->find({ luil::ui_element_kind::info_bar, owner }) != nullptr };
             const bool action { frame->tree->find({ luil::ui_element_kind::info_bar_action, owner }) != nullptr };
             const bool close { frame->tree->find({ luil::ui_element_kind::info_bar_close, owner }) != nullptr };
-            return bar && action && close == false;
+            const settings_trouble issue { driver.state().settings_issue };
+            const bool closable { issue == settings_trouble::damaged_moved || issue == settings_trouble::unreviewed };
+            return bar && action && close == closable;
         }
 
         // 스캔이 눈에 띄게 걸리도록 작은 파일을 많이 둔다(스캔 중 상태를 보려고).
@@ -1319,7 +1354,7 @@ namespace wsc {
         }
     }
 
-    WSC_TEST("fix: 설정 파일을 읽지 못하거나 깨진 실행은 처음 체크를 모두 끄고 닫을 수 없는 경고 막대·확인 창 경고·저장 막힘 알림을 둔다")
+    WSC_TEST("fix: 설정 파일을 읽지 못하거나 깨진 실행은 처음 체크를 모두 끄고 경고 막대(옮긴 막대만 X)·확인 창 경고·저장 막힘 알림을 둔다")
     {
         for (const trouble_case kind : { trouble_case::locked, trouble_case::damaged_moved, trouble_case::damaged_kept })
         {
@@ -1359,7 +1394,8 @@ namespace wsc {
             WSC_CHECK(driver.state().settings_issue == expected);
             const bool blocked { kind != trouble_case::damaged_moved };
 
-            // (가) 시작 화면에도 막대가 서고 닫을 수 없다. 시작 토스트는 없다.
+            // (가) 시작 화면에도 막대가 선다. 막대를 바로 닫는 길(dismiss_notice)은 받지 않는다 — 옮긴 막대의 X는 확인 창을 거친다.
+            // 시작 토스트는 없다.
             WSC_CHECK(driver.state().toasts.empty());
             WSC_CHECK(settings_bar_shown(driver));
             driver.handle(luil::app_message { dismiss_notice_intent { std::u8string { settings_notice_key } } });
@@ -1600,7 +1636,13 @@ namespace wsc {
             WSC_CHECK(host != nullptr);
             if (host != nullptr)
                 WSC_CHECK(host->focus_entry() == luil::message_box_button_id(u8"settings-reload-confirm", u8"keep"));
-            WSC_CHECK(frame->tree->find(luil::message_box_button_id(u8"settings-reload-confirm", u8"reload")) != nullptr);
+            // 넣는 차례는 [취소] → [다시 읽기]다(luil "거절, 긍정 순", 시안 SettingsTrouble). 본문은 T11이다.
+            const luil::ui_element* const keep { frame->tree->find(luil::message_box_button_id(u8"settings-reload-confirm", u8"keep")) };
+            const luil::ui_element* const reload { frame->tree->find(luil::message_box_button_id(u8"settings-reload-confirm", u8"reload")) };
+            WSC_CHECK(keep != nullptr && reload != nullptr);
+            if (keep != nullptr && reload != nullptr)
+                WSC_CHECK(keep->bounds().x < reload->bounds().x);
+            WSC_CHECK(settings_reload_body(2) == u8"이번 실행에서 바꾼 규칙 2개는 버려집니다. 파일의 사용자 규칙·예외로 다시 판정하고 저장을 되살립니다.");
         }
         driver.handle(luil::app_message { settings_reload_answer_intent { false } });
         WSC_CHECK(driver.state().modal == modal_kind::none && driver.state().settings_issue == settings_trouble::unreadable);
@@ -2701,5 +2743,626 @@ namespace wsc {
                 WSC_CHECK(has_text(label->accessibility().name, u8"이번 실행은 저장하지 않습니다") == locked);
             driver.stop_workers();
         }
+    }
+
+    namespace {
+        // 시안 SettingsCarry·SettingsCarryClose의 글이다. 코드의 상수와 따로 적어 글이 바뀌면 시험이 안다.
+        constexpr std::u8string_view carry_close_tooltip { u8"경고 닫기 — 처음 체크를 다시 켤지 묻습니다" };
+        constexpr std::u8string_view carry_closed_toast { u8"경고를 닫고 처음 체크를 되살렸습니다" };
+        constexpr std::u8string_view carry_reloaded_toast { u8"규칙·예외를 다시 읽었습니다 — 처음 체크는 아직 꺼 둡니다" };
+        constexpr std::u8string_view carry_close_failed_toast { u8"설정을 저장하지 못해 경고를 닫지 못했습니다" };
+        constexpr std::u8string_view carry_delete_reason { u8"깨져서 옮긴 설정의 사용자 규칙·예외가 빠져 있을 수 있는 실행입니다 — 예외로 지키던 폴더가 목록에 없는지 확인하세요" };
+
+        // T2(이름을 앎)·T2′(이름 모름)다.
+        [[nodiscard]] std::u8string carry_bar_text(const std::u8string_view name)
+        {
+            const std::u8string shown { name.empty() ? std::u8string { u8"설정 폴더의 .bad 파일" } : std::u8string { name } };
+            return u8"깨져서 옮긴 설정의 사용자 규칙·예외가 빠져 있을 수 있습니다(원본은 " + shown + u8"). 경고를 닫을 때까지 처음 체크를 꺼 둡니다.";
+        }
+
+        // T4(이름을 앎)·T4′(이름 모름)다.
+        [[nodiscard]] std::u8string carry_close_body(const std::u8string_view name)
+        {
+            const std::u8string shown { name.empty() ? std::u8string { u8"설정 폴더의 .bad 파일" } : std::u8string { name } };
+            return u8"닫으면 처음 체크가 바로 켜지고 다음 실행부터 이 경고가 나오지 않습니다. " + shown
+                + u8"에만 남은 예외로 지키던 폴더도 체크될 수 있으니, 필요한 예외는 닫기 전에 규칙·예외 관리에 다시 넣으세요.";
+        }
+
+        [[nodiscard]] luil::ui_element_id settings_close_id()
+        {
+            return { luil::ui_element_kind::info_bar_close, u8"notice-" + std::u8string { settings_notice_key } };
+        }
+
+        [[nodiscard]] std::optional<std::u8string> disk_mark(const std::filesystem::path& path)
+        {
+            const settings_load_result loaded { load_settings(path.native()) };
+            return loaded.found && loaded.ok ? loaded.settings.unreviewed_bad_file : std::nullopt;
+        }
+
+        // 막대의 X를 누르고 확인 창에 답한다. 확인 창이 떴으면 참이다.
+        [[nodiscard]] bool answer_warning_close(cleaner_driver& driver, const bool accept)
+        {
+            driver.handle(luil::app_message { request_settings_warning_close_intent {} });
+            if (driver.state().modal != modal_kind::settings_warning_close)
+                return false;
+            driver.handle(luil::app_message { settings_warning_close_answer_intent { accept } });
+            return true;
+        }
+
+        [[nodiscard]] const app_toast* last_toast(const app_state& state)
+        {
+            return state.toasts.empty() ? nullptr : &state.toasts.back();
+        }
+    }
+
+    WSC_TEST("fix: 깨진 설정을 옮긴 뒤에는 경고를 닫기 전까지 어느 다음 실행도 처음 체크를 켜지 않는다(실행 1~4)")
+    {
+        const states_scratch folder { L"wsc-fix-settings-carry" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        const std::filesystem::path bad { folder.path() / L"settings.json.bad" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        put_file(path, "{ broken");
+        // 깨끗한 설정이면 처음 체크되는 후보다.
+        const std::u8string key { u8"a\\__pycache__" };
+        cleaner_options options {};
+        options.settings_path = path.native();
+        std::vector<std::u8string> revealed {};
+        options.shell.reveal = [&revealed](const std::u8string& target) { revealed.push_back(target); return true; };
+        options.shell.open_folder = [&revealed](const std::u8string& target) { revealed.push_back(target); return true; };
+
+        // 실행 1: 깨진 파일을 옮기고 아무것도 하지 않고 끝난다. 표시는 그 자리에서 이미 디스크에 있다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::damaged_moved);
+            WSC_CHECK(driver.state().toasts.empty());
+            driver.stop_workers();
+        }
+        WSC_CHECK(std::filesystem::exists(bad));
+        WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { u8"settings.json.bad" });
+
+        // 실행 2: unreviewed다. 막대 T2 + X(T3), 처음 체크 꺼짐, 삭제 확인 T8 + "목록을 확인했습니다". 평범한 저장·규칙 저장이 표시를 지키고 끝난다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad");
+            WSC_CHECK(driver.state().toasts.empty());
+            const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+            WSC_CHECK(notice.has_value());
+            if (notice.has_value())
+            {
+                WSC_CHECK(notice->message == carry_bar_text(u8"settings.json.bad"));
+                WSC_CHECK(notice->closable && notice->close_confirms);
+                WSC_CHECK(notice->close_tooltip == carry_close_tooltip);
+                WSC_CHECK(notice->action == notice_action::open_settings_folder);
+            }
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element* const close { frame->tree->find(settings_close_id()) };
+                WSC_CHECK(close != nullptr);
+                if (close != nullptr)
+                {
+                    WSC_CHECK(close->enabled());
+                    WSC_CHECK(close->tooltip() == carry_close_tooltip);
+                    WSC_CHECK(close->access_name() == carry_close_tooltip);
+                }
+            }
+            WSC_CHECK(open_and_wait(driver, root));
+            WSC_CHECK(driver.state().checked.empty());
+            {
+                const artifact_row* const row { row_of(driver.state(), key) };
+                WSC_CHECK(row != nullptr && row->checkable);
+            }
+            WSC_CHECK(settings_bar_shown(driver));
+
+            run(driver, command_ids::check_all);
+            driver.handle(luil::app_message { request_delete_intent {} });
+            WSC_CHECK(driver.state().modal == modal_kind::confirm_delete && driver.state().confirm.has_value());
+            if (driver.state().confirm.has_value())
+            {
+                const delete_confirm_view& confirm { *driver.state().confirm };
+                WSC_CHECK(confirm.warnings.empty() == false && confirm.warnings.front() == carry_delete_reason);
+                WSC_CHECK(confirm.settings_missing && confirm.can_confirm() == false);
+            }
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            run(driver, command_ids::uncheck_all);
+
+            // [설정 폴더 열기]는 옮긴 .bad를 고른다.
+            driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(revealed.empty() == false && revealed.back() == to_utf8(bad.native()));
+
+            // 평범한 저장(테마)과 규칙 저장(빠른 지정 예외)이 표시를 버리지 않는다.
+            run(driver, command_ids::theme_dark);
+            WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { u8"settings.json.bad" });
+            save_quick_exclusion(driver, u8"b\\__pycache__");
+            WSC_CHECK(load_settings(path.native()).settings.user_rules.exclusions.size() == 1);
+            WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { u8"settings.json.bad" });
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            driver.stop_workers();
+        }
+
+        // 실행 3: 여전히 unreviewed다. X → 확인 창 → 취소(단추·Esc)는 아무것도 바꾸지 않고, [경고 닫기]가 처음 체크를 켠다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings.theme == theme_choice::dark);
+            WSC_CHECK(open_and_wait(driver, root));
+            WSC_CHECK(driver.state().checked.empty());
+
+            driver.handle(luil::app_message { request_settings_warning_close_intent {} });
+            WSC_CHECK(driver.state().modal == modal_kind::settings_warning_close);
+            {
+                // 넣는 차례는 [취소] → [경고 닫기]이고 첫 초점은 [취소]다.
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element* const host { frame->tree->find({ luil::ui_element_kind::modal_host, std::u8string { settings_close_confirm_owner } }) };
+                WSC_CHECK(host != nullptr);
+                const luil::ui_element_id cancel_id { luil::message_box_button_id(settings_close_confirm_owner, settings_close_cancel_key) };
+                const luil::ui_element_id accept_id { luil::message_box_button_id(settings_close_confirm_owner, settings_close_accept_key) };
+                if (host != nullptr)
+                    WSC_CHECK(host->focus_entry() == cancel_id);
+                const luil::ui_element* const cancel { frame->tree->find(cancel_id) };
+                const luil::ui_element* const accept { frame->tree->find(accept_id) };
+                WSC_CHECK(cancel != nullptr && accept != nullptr);
+                if (cancel != nullptr && accept != nullptr)
+                {
+                    WSC_CHECK(cancel->bounds().x < accept->bounds().x);
+                    WSC_CHECK(has_text(cancel->accessibility().name, u8"취소"));
+                    WSC_CHECK(has_text(accept->accessibility().name, u8"경고 닫기"));
+                }
+            }
+            WSC_CHECK(settings_warning_close_body(u8"settings.json.bad") == carry_close_body(u8"settings.json.bad"));
+            {
+                const std::uint64_t focus_before { driver.state().focus_revision };
+                driver.handle(luil::app_message { settings_warning_close_answer_intent { false } });
+                WSC_CHECK(driver.state().modal == modal_kind::none);
+                WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+                WSC_CHECK(settings_bar_shown(driver));
+                // 취소하면 초점은 막대의 X로 돌아간다.
+                WSC_CHECK(driver.state().focus_revision > focus_before);
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK(frame->focus.has_value() && frame->focus->target == settings_close_id());
+            }
+            driver.handle(luil::app_message { request_settings_warning_close_intent {} });
+            WSC_CHECK(driver.state().modal == modal_kind::settings_warning_close);
+            press_escape(driver);
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(disk_mark(path).has_value());
+
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            const std::uint64_t focus_before { driver.state().focus_revision };
+            WSC_CHECK(answer_warning_close(driver, true));
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
+            {
+                const app_toast* const toast { last_toast(driver.state()) };
+                WSC_CHECK(toast != nullptr && toast->text == carry_closed_toast && toast->severity == luil::ui_severity::success);
+                WSC_CHECK(toast != nullptr && toast->action == toast_action::none);
+            }
+            WSC_CHECK(settings_trouble_notice(driver.state()).has_value() == false);
+            WSC_CHECK(disk_mark(path).has_value() == false);
+            WSC_CHECK(load_settings(path.native()).settings.theme == theme_choice::dark);
+            // .bad는 지우지 않는다.
+            WSC_CHECK(std::filesystem::exists(bad));
+            // 막대가 걷히면 초점은 표로 간다.
+            WSC_CHECK(driver.state().focus_revision > focus_before);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK(frame->tree->find({ luil::ui_element_kind::info_bar, u8"notice-" + std::u8string { settings_notice_key } }) == nullptr);
+                WSC_CHECK((frame->focus.has_value() && frame->focus->target == luil::ui_element_id { luil::ui_element_kind::virtual_list, u8"artifacts" }));
+            }
+            WSC_CHECK(wait_classes(driver, before));
+            WSC_CHECK(driver.state().checked.contains(key));
+            driver.stop_workers();
+        }
+
+        // 실행 4: 경고 없이 처음 체크가 켜진 채 시작한다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
+            WSC_CHECK(settings_trouble_notice(driver.state()).has_value() == false);
+            WSC_CHECK(open_and_wait(driver, root));
+            WSC_CHECK(driver.state().checked.contains(key));
+            driver.stop_workers();
+        }
+    }
+
+    WSC_TEST("fix: 깨진 설정을 옮긴 실행에서 바로 경고를 닫으면 다음 실행은 경고 없이 시작하고, 시작 화면의 초점은 [작업 영역 열기…]로 간다")
+    {
+        const states_scratch folder { L"wsc-fix-settings-carry-now" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        put_file(path, "{ broken");
+        cleaner_options options {};
+        options.settings_path = path.native();
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::damaged_moved);
+            WSC_CHECK(settings_bar_shown(driver));
+            WSC_CHECK(answer_warning_close(driver, true));
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
+            WSC_CHECK(has_toast(driver.state(), carry_closed_toast));
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(frame->tree->find(settings_close_id()) == nullptr);
+            WSC_CHECK((frame->focus.has_value() && frame->focus->target == luil::ui_element_id { kind_button, u8"welcome-open" }));
+            driver.stop_workers();
+        }
+        WSC_CHECK(disk_mark(path).has_value() == false);
+        WSC_CHECK(std::filesystem::exists(folder.path() / L"settings.json.bad"));
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
+            WSC_CHECK(driver.state().toasts.empty());
+            driver.stop_workers();
+        }
+    }
+
+    WSC_TEST("fix: 설정 파일 없이 .bad만 남았으면 unreviewed이고, .bad.N이 함께 있으면 이름 모름 글(T2′·T4′)로 폴더를 연다")
+    {
+        const states_scratch folder { L"wsc-fix-settings-orphan" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        const std::filesystem::path bad { folder.path() / L"settings.json.bad" };
+        put_file(bad, "{ old user rules");
+        cleaner_options options {};
+        options.settings_path = path.native();
+        std::vector<std::u8string> revealed {};
+        std::vector<std::u8string> opened {};
+        options.shell.reveal = [&revealed](const std::u8string& target) { revealed.push_back(target); return true; };
+        options.shell.open_folder = [&opened](const std::u8string& target) { opened.push_back(target); return true; };
+
+        // (가) .bad 하나만: 이름을 안다. 평범한 저장이 표시를 함께 쓴다.
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad");
+            const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+            WSC_CHECK(notice.has_value() && notice->message == carry_bar_text(u8"settings.json.bad"));
+            driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(revealed.size() == 1 && revealed.back() == to_utf8(bad.native()));
+            run(driver, command_ids::theme_dark);
+            driver.stop_workers();
+        }
+        WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { u8"settings.json.bad" });
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad");
+            driver.stop_workers();
+        }
+
+        // (나) .bad와 .bad.1이 함께 있고 설정 파일이 없다: 이름 모름이다. [설정 폴더 열기]는 폴더를 연다.
+        std::filesystem::remove(path);
+        put_file(folder.path() / L"settings.json.bad.1", "{ older");
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name.empty());
+            const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+            WSC_CHECK(notice.has_value());
+            if (notice.has_value())
+            {
+                WSC_CHECK(notice->message == carry_bar_text({}));
+                WSC_CHECK(notice->action_tooltip == u8"설정 폴더를 엽니다");
+                WSC_CHECK(notice->closable && notice->close_tooltip == carry_close_tooltip);
+            }
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element* const action { frame->tree->find({ luil::ui_element_kind::info_bar_action, u8"notice-" + std::u8string { settings_notice_key } }) };
+                WSC_CHECK(action != nullptr && action->enabled() && action->tooltip() == u8"설정 폴더를 엽니다");
+            }
+            WSC_CHECK(settings_warning_close_body({}) == carry_close_body({}));
+            const std::size_t revealed_before { revealed.size() };
+            driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(revealed.size() == revealed_before);
+            WSC_CHECK(opened.size() == 1 && opened.back() == to_utf8(folder.path().native()));
+            // 이름 모름 표시도 평범한 저장이 지킨다(빈 이름으로 남는다).
+            run(driver, command_ids::theme_dark);
+            WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { std::u8string {} });
+            driver.stop_workers();
+        }
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name.empty());
+            driver.stop_workers();
+        }
+
+        // (다) .bad 없이 .bad.N만 남아도 닫힌 쪽으로 unreviewed(이름 모름)다.
+        std::filesystem::remove(path);
+        std::filesystem::remove(bad);
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name.empty());
+            driver.stop_workers();
+        }
+
+        // (라) 처음 실행(설정 파일도 .bad도 없음)은 그대로 경고 없이 시작한다.
+        std::filesystem::remove(path);
+        std::filesystem::remove(folder.path() / L"settings.json.bad.1");
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
+            driver.stop_workers();
+        }
+    }
+
+    WSC_TEST("fix: 표시가 가리키는 .bad가 없거나 이름이 이상하거나 값의 타입이 틀려도 unreviewed(이름 모름)이고, 평범한 저장 뒤에도 남는다")
+    {
+        struct mark_case
+        {
+            std::string_view json {};
+            // 이름을 아는 경우의 이름이다. 비면 이름 모름이다.
+            std::u8string_view name {};
+        };
+        const mark_case cases[] {
+            { R"({"unreviewed_bad_file": "settings.json.bad.3"})", u8"settings.json.bad.3" }
+            , { R"({"unreviewed_bad_file": "settings.json.bad"})", {} }
+            , { R"({"unreviewed_bad_file": 5})", {} }
+            , { R"({"unreviewed_bad_file": ""})", {} }
+            , { R"({"unreviewed_bad_file": "..\\settings.json.bad.3"})", {} }
+            , { R"({"unreviewed_bad_file": "sub/settings.json.bad.3"})", {} }
+            , { R"({"unreviewed_bad_file": "C:settings.json.bad.3"})", {} }
+            , { R"({"unreviewed_bad_file": ".."})", {} }
+        };
+        for (const mark_case& item : cases)
+        {
+            const states_scratch folder { L"wsc-fix-settings-mark" };
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            put_file(path, item.json);
+            // .bad.3만 있다. 표시가 "settings.json.bad"를 가리키면 그 파일은 없다.
+            put_file(folder.path() / L"settings.json.bad.3", "{ old");
+            cleaner_options options {};
+            options.settings_path = path.native();
+            {
+                cleaner_driver driver { options };
+                WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+                WSC_CHECK(driver.state().settings_bad_name == item.name);
+                const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+                WSC_CHECK(notice.has_value() && notice->message == carry_bar_text(item.name));
+                run(driver, command_ids::theme_dark);
+                driver.stop_workers();
+            }
+            WSC_CHECK(disk_mark(path).has_value());
+            {
+                cleaner_driver driver { options };
+                WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+                driver.stop_workers();
+            }
+        }
+    }
+
+    WSC_TEST("fix: [다시 읽기]가 표시 있는 파일을 읽으면 unreviewed와 T7이 되고, 다시 읽는 사이 깨졌으면 damaged_moved와 표시를 곧바로 쓴다")
+    {
+        // (가) 표시가 있는 정상 파일이다. 처음 체크는 아직 꺼 둔다.
+        {
+            const states_scratch folder { L"wsc-fix-reload-marked" };
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            const std::filesystem::path root { folder.path() / L"ws" };
+            make_workspace(root);
+            {
+                saved_settings marked {};
+                marked.unreviewed_bad_file = u8"settings.json.bad";
+                WSC_CHECK(save_settings(path.native(), marked));
+            }
+            put_file(folder.path() / L"settings.json.bad", "{ old");
+            const HANDLE held { CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+            WSC_CHECK(held != INVALID_HANDLE_VALUE);
+            cleaner_options options {};
+            options.settings_path = path.native();
+            cleaner_driver driver { options };
+            if (held != INVALID_HANDLE_VALUE)
+                CloseHandle(held);
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreadable);
+            WSC_CHECK(open_and_wait(driver, root));
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad");
+            WSC_CHECK(has_toast(driver.state(), carry_reloaded_toast));
+            WSC_CHECK(has_toast(driver.state(), settings_reloaded_toast_text) == false);
+            {
+                const app_toast* const toast { last_toast(driver.state()) };
+                WSC_CHECK(toast != nullptr && toast->severity == luil::ui_severity::info);
+            }
+            WSC_CHECK(settings_bar_shown(driver));
+            WSC_CHECK(wait_classes(driver, before));
+            WSC_CHECK(driver.state().checked.empty());
+            driver.stop_workers();
+            WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { u8"settings.json.bad" });
+        }
+
+        // (나) 읽지 못하고 시작한 뒤 그 파일이 깨졌다. 옮기면서 표시를 곧바로 쓴다.
+        {
+            const states_scratch folder { L"wsc-fix-reload-broke" };
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            WSC_CHECK(save_settings(path.native(), saved_settings {}));
+            const HANDLE held { CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+            WSC_CHECK(held != INVALID_HANDLE_VALUE);
+            cleaner_options options {};
+            options.settings_path = path.native();
+            cleaner_driver driver { options };
+            if (held != INVALID_HANDLE_VALUE)
+                CloseHandle(held);
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreadable);
+            put_file(path, "{ broken");
+            driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::damaged_moved);
+            WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad");
+            WSC_CHECK(settings_bar_shown(driver));
+            WSC_CHECK(disk_mark(path) == std::optional<std::u8string> { u8"settings.json.bad" });
+            driver.stop_workers();
+        }
+    }
+
+    WSC_TEST("fix: 스캔·판정·멈춘 스캔 대기 중에는 설정 경고 막대의 X가 꺼지고 툴팁이 까닭이며, 낡은 닫기는 알림만 띄운다([다시 읽기]도 멈춘 스캔 대기 중 꺼진다)")
+    {
+        const states_scratch folder { L"wsc-fix-settings-close-block" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        put_file(path, "{ broken");
+        held_jobs jobs {};
+        cleaner_options options {};
+        options.settings_path = path.native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.scan = jobs.scan();
+        options.judge_gate = jobs.gate();
+        const std::u8string owner { u8"notice-" + std::u8string { settings_notice_key } };
+
+        // X가 꺼졌는지, 툴팁·접근 이름을 본다. [설정 폴더 열기]는 막혀도 켜 둔다.
+        const auto check_close = [&owner](cleaner_driver& driver, const std::u8string_view blocked)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const close { frame->tree->find(settings_close_id()) };
+            WSC_CHECK(close != nullptr);
+            if (close == nullptr)
+                return;
+            WSC_CHECK(close->enabled() == blocked.empty());
+            WSC_CHECK(close->tooltip() == (blocked.empty() ? carry_close_tooltip : blocked));
+            WSC_CHECK(close->access_name() == carry_close_tooltip);
+            const luil::ui_element* const action { frame->tree->find({ luil::ui_element_kind::info_bar_action, owner }) };
+            WSC_CHECK(action != nullptr && action->enabled());
+        };
+        // 낡은 frame·UIA Invoke로 온 닫기다. 확인 창을 열지 않고 까닭만 알린다.
+        const auto stale_close = [](cleaner_driver& driver, const std::u8string_view blocked)
+        {
+            driver.handle(luil::app_message { request_settings_warning_close_intent {} });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            const app_toast* const toast { last_toast(driver.state()) };
+            WSC_CHECK(toast != nullptr && toast->text == blocked && toast->severity == luil::ui_severity::info);
+        };
+
+        cleaner_driver driver { options };
+        WSC_CHECK(driver.state().settings_issue == settings_trouble::damaged_moved);
+        WSC_CHECK(open_and_wait(driver, root));
+        check_close(driver, {});
+
+        // (가) 스캔하는 동안
+        {
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            jobs.hold_scan.store(true);
+            run(driver, command_ids::rescan);
+            WSC_CHECK(driver.state().stage == app_stage::scanning);
+            check_close(driver, u8"스캔하는 동안에는 경고를 닫을 수 없습니다");
+            stale_close(driver, u8"스캔하는 동안에는 경고를 닫을 수 없습니다");
+            jobs.hold_scan.store(false);
+            WSC_CHECK(wait_classes(driver, before));
+            check_close(driver, {});
+        }
+
+        // (나) 다시 판정하는 동안(기본 규칙 끄기)
+        {
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            jobs.hold_judge.store(true);
+            run(driver, std::u8string { command_ids::builtin_prefix } + u8"vs-cache");
+            WSC_CHECK(driver.state().judging == judgment_state::running);
+            check_close(driver, u8"판정하는 동안에는 경고를 닫을 수 없습니다");
+            stale_close(driver, u8"판정하는 동안에는 경고를 닫을 수 없습니다");
+            jobs.hold_judge.store(false);
+            WSC_CHECK(wait_classes(driver, before));
+            check_close(driver, {});
+        }
+
+        // (다) 멈춘 스캔이 끝나기를 기다리는 동안. 여기서 닫으면 다시 판정이 묶인 스캔 스레드를 join해 화면이 멈춘다.
+        {
+            jobs.scan_returned.store(false);
+            jobs.stubborn_scan.store(true);
+            run(driver, command_ids::rescan);
+            WSC_CHECK(driver.state().stage == app_stage::scanning);
+            run(driver, command_ids::stop_scan);
+            WSC_CHECK(driver.state().stage == app_stage::main);
+            check_close(driver, u8"판정하는 동안에는 경고를 닫을 수 없습니다");
+            stale_close(driver, u8"판정하는 동안에는 경고를 닫을 수 없습니다");
+            WSC_CHECK(jobs.scan_returned.load() == false);
+            jobs.stubborn_scan.store(false);
+            // 멈춘 스캔의 끝 결과가 오면 풀린다(driver가 메시지마다 까닭을 다시 맞춘다).
+            WSC_CHECK(settle(driver, [&jobs](const app_state& state) { return jobs.scan_returned.load() && state.settings_close_block.empty(); }));
+            check_close(driver, {});
+        }
+        driver.stop_workers();
+
+        // (라) [다시 읽기]도 멈춘 스캔 대기 중에는 꺼지고, 낡은 누름은 까닭을 알린다.
+        {
+            const std::filesystem::path locked_path { folder.path() / L"locked.json" };
+            WSC_CHECK(save_settings(locked_path.native(), saved_settings {}));
+            const HANDLE held { CreateFileW(locked_path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+            WSC_CHECK(held != INVALID_HANDLE_VALUE);
+            held_jobs reload_jobs {};
+            cleaner_options reload_options {};
+            reload_options.settings_path = locked_path.native();
+            reload_options.fixed_drive = [](const std::wstring&) { return true; };
+            reload_options.scan = reload_jobs.scan();
+            reload_options.judge_gate = reload_jobs.gate();
+            cleaner_driver reloading { reload_options };
+            if (held != INVALID_HANDLE_VALUE)
+                CloseHandle(held);
+            WSC_CHECK(reloading.state().settings_issue == settings_trouble::unreadable);
+            WSC_CHECK(open_and_wait(reloading, root));
+            reload_jobs.scan_returned.store(false);
+            reload_jobs.stubborn_scan.store(true);
+            run(reloading, command_ids::rescan);
+            run(reloading, command_ids::stop_scan);
+            WSC_CHECK(reloading.state().stage == app_stage::main);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { reloading.make_frame() };
+                const luil::ui_element* const action { frame->tree->find({ luil::ui_element_kind::info_bar_action, owner }) };
+                WSC_CHECK(action != nullptr && action->enabled() == false);
+                if (action != nullptr)
+                    WSC_CHECK(action->tooltip() == u8"판정하는 동안에는 다시 읽을 수 없습니다");
+            }
+            reloading.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(reloading.state().settings_issue == settings_trouble::unreadable && reloading.state().modal == modal_kind::none);
+            WSC_CHECK(has_toast(reloading.state(), u8"판정하는 동안에는 다시 읽을 수 없습니다"));
+            reload_jobs.stubborn_scan.store(false);
+            reloading.stop_workers();
+        }
+    }
+
+    WSC_TEST("fix: 경고를 닫으며 표시를 지운 저장이 실패하면 경고(T10)만 띄우고 unreviewed·막대·표시를 그대로 둔다")
+    {
+        const states_scratch folder { L"wsc-fix-settings-close-fail" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        put_file(folder.path() / L"settings.json.bad", "{ old");
+        {
+            saved_settings marked {};
+            marked.unreviewed_bad_file = u8"settings.json.bad";
+            WSC_CHECK(save_settings(path.native(), marked));
+        }
+        cleaner_options options {};
+        options.settings_path = path.native();
+        cleaner_driver driver { options };
+        WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+
+        // 다른 프로그램이 공유 없이 열고 있어 바꿔 쓸 수 없다. 이 꾸밈이 실제로 저장을 막는지 먼저 본다.
+        const HANDLE held { CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+        WSC_CHECK(held != INVALID_HANDLE_VALUE);
+        {
+            saved_settings probe {};
+            probe.unreviewed_bad_file = u8"settings.json.bad";
+            WSC_CHECK(save_settings(path.native(), probe) == false);
+        }
+        WSC_CHECK(answer_warning_close(driver, true));
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+        WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
+        WSC_CHECK(driver.state().settings.unreviewed_bad_file.has_value());
+        WSC_CHECK(settings_bar_shown(driver));
+        {
+            const app_toast* const toast { last_toast(driver.state()) };
+            WSC_CHECK(toast != nullptr && toast->text == carry_close_failed_toast && toast->severity == luil::ui_severity::warning);
+        }
+        // 일반 저장 실패 알림([재시도])과 겹치지 않는다.
+        WSC_CHECK(toast_with(driver.state(), toast_action::retry_save) == nullptr);
+        WSC_CHECK(has_toast(driver.state(), carry_closed_toast) == false);
+        if (held != INVALID_HANDLE_VALUE)
+            CloseHandle(held);
+        WSC_CHECK(disk_mark(path).has_value());
+
+        // 풀리면 닫힌다.
+        WSC_CHECK(answer_warning_close(driver, true));
+        WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
+        WSC_CHECK(has_toast(driver.state(), carry_closed_toast));
+        WSC_CHECK(disk_mark(path).has_value() == false);
+        driver.stop_workers();
     }
 }

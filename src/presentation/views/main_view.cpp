@@ -634,29 +634,44 @@ namespace wsc {
         config.title = notice.title;
         config.message = notice.message;
         config.max_lines = 2;
-        if (notice.closable)
+        // 설정 경고 막대의 X는 바로 닫지 않고 확인 창을 연다(dismiss_notice는 설정 막대를 받지 않는다).
+        if (notice.closable && notice.close_confirms)
+            config.close = luil::make_message_action(request_settings_warning_close_intent {});
+        else if (notice.closable)
             config.close = luil::make_message_action(dismiss_notice_intent { notice.key });
         if (notice.action != notice_action::none && notice.action_label.empty() == false)
         {
             config.action_label = notice.action_label;
             config.action = luil::make_message_action(notice_action_intent { notice.key });
         }
-        config.close_tooltip = u8"닫기";
+        config.close_tooltip = notice.close_tooltip.empty() ? std::u8string { u8"닫기" } : notice.close_tooltip;
         return config;
     }
 
     std::unique_ptr<luil::ui_element> make_notice_bar(const workspace_notice& notice)
     {
         auto bar { std::make_unique<luil::info_bar_element>(make_notice_config(notice)) };
-        if (notice.action_blocked.empty())
+        if (notice.action_blocked.empty() && notice.action_tooltip.empty() && notice.close_blocked.empty())
             return bar;
-        // luil 정보 막대에는 동작 단추를 끄는 칸이 없다. 지은 막대의 단추 자식을 찾아 끄고 까닭을 단다(꺼져도 툴팁은 선다).
+        // luil 정보 막대에는 단추를 끄거나 동작 툴팁을 다는 칸이 없다. 지은 막대의 단추 자식을 찾아 끄고 까닭을 단다(꺼져도 툴팁은
+        // 선다). 닫기 단추는 툴팁만 바꾼다 — 접근 이름은 info_bar가 close_tooltip으로 따로 단 그대로 남는다.
         for (const std::unique_ptr<luil::ui_element>& child : bar->children())
         {
-            if (child->id().kind != luil::ui_element_kind::info_bar_action)
-                continue;
-            child->set_enabled(false);
-            child->set_tooltip(notice.action_blocked);
+            if (child->id().kind == luil::ui_element_kind::info_bar_action)
+            {
+                if (notice.action_blocked.empty() == false)
+                {
+                    child->set_enabled(false);
+                    child->set_tooltip(notice.action_blocked);
+                }
+                else if (notice.action_tooltip.empty() == false)
+                    child->set_tooltip(notice.action_tooltip);
+            }
+            else if (child->id().kind == luil::ui_element_kind::info_bar_close && notice.close_blocked.empty() == false)
+            {
+                child->set_enabled(false);
+                child->set_tooltip(notice.close_blocked);
+            }
         }
         return bar;
     }
@@ -669,18 +684,57 @@ namespace wsc {
         config.owner = u8"settings-reload-confirm";
         config.severity = luil::ui_severity::warning;
         config.title = u8"설정 파일을 다시 읽을까요?";
-        config.body = u8"이번 실행에서 바꾼 규칙 " + format_count(state.settings_reload_changes)
-            + u8"개는 버려집니다. 파일의 사용자 규칙·예외로 다시 판정하고 처음 체크와 저장을 되살립니다.";
+        config.body = settings_reload_body(state.settings_reload_changes);
         // 이번 실행의 규칙을 버리는 쪽이다. 첫 초점과 Enter가 [취소]에 가게 destructive로 둔다(삭제 확인 창의 기본 단추와 같다).
-        config.buttons.push_back({ .key = u8"reload", .text = u8"다시 읽기", .role = luil::message_box_role::destructive });
+        // 넣는 차례는 거절, 긍정 순이다(luil message_box, 시안 SettingsTrouble).
         config.buttons.push_back({ .key = u8"keep", .text = u8"취소", .role = luil::message_box_role::reject });
+        config.buttons.push_back({ .key = u8"reload", .text = u8"다시 읽기", .role = luil::message_box_role::destructive });
         config.result = [](const std::u8string_view key)
         {
             return luil::make_app_action(settings_reload_answer_intent { key == u8"reload" });
         };
+        // 이번 실행의 규칙을 버릴지 묻는 창이라 답을 단추로만 받는다(바깥 누름은 흡수만 한다).
         config.outside_dismisses = false;
         config.focus_return = { luil::ui_element_kind::info_bar_action, u8"notice-" + std::u8string { settings_notice_key } };
         return luil::make_message_box(std::move(config));
+    }
+
+    std::u8string settings_reload_body(const std::size_t changes)
+    {
+        // 처음 체크가 어떻게 되었는지는 결과 알림(성공 또는 "처음 체크는 아직 꺼 둡니다")이 말한다 — 다시 읽은 파일에 깨진 설정을
+        // 옮긴 표시가 있으면 처음 체크는 그대로 꺼져 있다.
+        return u8"이번 실행에서 바꾼 규칙 " + format_count(changes)
+            + u8"개는 버려집니다. 파일의 사용자 규칙·예외로 다시 판정하고 저장을 되살립니다.";
+    }
+
+    std::unique_ptr<luil::ui_element> build_settings_warning_close_confirm(const app_state& state)
+    {
+        if (state.modal != modal_kind::settings_warning_close)
+            return nullptr;
+        luil::message_box_config config {};
+        config.owner = std::u8string { settings_close_confirm_owner };
+        config.severity = luil::ui_severity::warning;
+        config.title = u8"경고를 닫고 처음 체크를 켤까요?";
+        config.body = settings_warning_close_body(state.settings_bad_name);
+        // 닫으면 .bad에만 남은 예외가 지키던 폴더가 처음 체크될 수 있다. 첫 초점·Enter·Esc·바깥 누름이 모두 [취소]에 가게
+        // [경고 닫기]는 destructive로 두고, 거절, 긍정 순으로 넣는다.
+        config.buttons.push_back({ .key = std::u8string { settings_close_cancel_key }, .text = u8"취소", .role = luil::message_box_role::reject });
+        config.buttons.push_back({ .key = std::u8string { settings_close_accept_key }, .text = u8"경고 닫기", .role = luil::message_box_role::destructive });
+        config.result = [](const std::u8string_view key)
+        {
+            return luil::make_app_action(settings_warning_close_answer_intent { key == settings_close_accept_key });
+        };
+        // 바깥 누름은 [취소]다. 아무것도 바꾸지 않는 쪽이라 안전하다.
+        config.outside_dismisses = true;
+        config.focus_return = { luil::ui_element_kind::info_bar_close, u8"notice-" + std::u8string { settings_notice_key } };
+        return luil::make_message_box(std::move(config));
+    }
+
+    std::u8string settings_warning_close_body(const std::u8string_view bad_name)
+    {
+        const std::u8string name { bad_name.empty() ? std::u8string { settings_unknown_bad_text } : std::u8string { bad_name } };
+        return u8"닫으면 처음 체크가 바로 켜지고 다음 실행부터 이 경고가 나오지 않습니다. " + name
+            + u8"에만 남은 예외로 지키던 폴더도 체크될 수 있으니, 필요한 예외는 닫기 전에 규칙·예외 관리에 다시 넣으세요.";
     }
 
     std::optional<workspace_notice> settings_trouble_notice(const app_state& state)
@@ -701,11 +755,30 @@ namespace wsc {
             notice.action_blocked = state.settings_reload_block;
             return notice;
         }
-        notice.message = state.settings_issue == settings_trouble::damaged_moved
-            ? u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본은 " + state.settings_bad_name + u8"로 옮겼습니다."
-            : std::u8string { u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본을 두려고 저장하지 않습니다." };
         notice.action_label = u8"설정 폴더 열기";
         notice.action = notice_action::open_settings_folder;
+        if (state.settings_issue == settings_trouble::damaged_kept)
+        {
+            notice.message = u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본을 두려고 저장하지 않습니다.";
+            return notice;
+        }
+        // 깨져서 옮겼다(그 실행 또는 앞 실행). 사용자가 X → [경고 닫기]로 닫기 전까지 다음 실행도 이 막대를 이어 간다.
+        //  - X는 확인 창을 연다. 스캔·판정·휴지통 이동 중에는 꺼지고 툴팁이 까닭을 말한다(접근 이름은 그대로).
+        notice.closable = true;
+        notice.close_confirms = true;
+        notice.close_tooltip = std::u8string { settings_warning_close_tooltip_text };
+        notice.close_blocked = state.settings_close_block;
+        if (state.settings_issue == settings_trouble::damaged_moved)
+        {
+            notice.message = u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본은 " + state.settings_bad_name + u8"로 옮겼습니다.";
+            return notice;
+        }
+        // unreviewed다. 단정하지 않는다 — 이 실행들은 저장을 막지 않아 다시 넣은 예외가 설정 파일에도 있을 수 있다.
+        const std::u8string name { state.settings_bad_name.empty() ? std::u8string { settings_unknown_bad_text } : state.settings_bad_name };
+        notice.message = u8"깨져서 옮긴 설정의 사용자 규칙·예외가 빠져 있을 수 있습니다(원본은 " + name + u8"). 경고를 닫을 때까지 처음 체크를 꺼 둡니다.";
+        // 이름을 모르면 [설정 폴더 열기]는 파일을 고르지 못하고 폴더만 연다. 그렇게 말해 둔다.
+        if (state.settings_bad_name.empty())
+            notice.action_tooltip = std::u8string { settings_folder_tooltip_text };
         return notice;
     }
 

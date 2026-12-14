@@ -28,7 +28,8 @@ namespace wsc {
     // 트리맵 자리가 이보다 좁아지지 않게 패널 폭을 묶는다.
     inline constexpr float minimum_treemap_width { 300.0f };
 
-    // 설정 경고 막대의 key다(사용자 규칙·예외 없이 시작한 실행, app_state::settings_issue). 닫을 수 없다.
+    // 설정 경고 막대의 key다(사용자 규칙·예외 없이 시작한 실행, app_state::settings_issue). 깨져서 옮긴 막대(damaged_moved·unreviewed)만
+    // X가 있고, 그 X는 바로 닫지 않고 확인 창을 연다. 나머지는 닫을 수 없다.
     inline constexpr std::u8string_view settings_notice_key { u8"settings-trouble" };
 
     // 설정 경고 막대다. 사용자 규칙·예외를 읽은 실행이면 없다. 주 화면과 시작 화면이 같은 막대를 맨 위에 둔다.
@@ -55,8 +56,20 @@ namespace wsc {
     [[nodiscard]] luil::info_bar_config make_notice_config(const workspace_notice& notice);
     // 설정 [다시 읽기] 전에 이번 실행에서 바꾼 규칙을 버릴지 묻는 상자다(modal_kind::settings_reload). 아니면 nullptr다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_settings_reload_confirm(const app_state& state);
+    // 그 상자의 본문이다(T11). changes는 버릴 규칙 수다.
+    [[nodiscard]] std::u8string settings_reload_body(std::size_t changes);
 
-    // 막대 요소다. action_blocked가 있으면 동작 단추를 끄고 그 까닭을 툴팁으로 단다(info_bar_config에 그 칸이 없다).
+    // 설정 경고 막대의 X가 여는 닫기 확인 상자다(modal_kind::settings_warning_close). 아니면 nullptr다.
+    [[nodiscard]] std::unique_ptr<luil::ui_element> build_settings_warning_close_confirm(const app_state& state);
+    // 그 상자의 본문이다(T4). bad_name이 비면 이름을 모르는 글(T4′)이다.
+    [[nodiscard]] std::u8string settings_warning_close_body(std::u8string_view bad_name);
+    // 닫기 확인 상자의 owner와 단추 key다. 첫 초점·Enter·Esc·바깥 누름은 [취소]다.
+    inline constexpr std::u8string_view settings_close_confirm_owner { u8"settings-close-confirm" };
+    inline constexpr std::u8string_view settings_close_cancel_key { u8"cancel" };
+    inline constexpr std::u8string_view settings_close_accept_key { u8"close" };
+
+    // 막대 요소다. action_blocked·close_blocked가 있으면 그 단추를 끄고 까닭을 툴팁으로 달고, action_tooltip이 있으면 동작 단추에
+    // 단다(info_bar_config에 그 칸들이 없다).
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_notice_bar(const workspace_notice& notice);
 
     // 패널 폭을 범위와 창 폭에 맞춰 다듬는다. driver가 끌기를 받을 때와 그릴 때 같은 규칙을 쓴다.

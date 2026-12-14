@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,11 @@ namespace wsc {
         // 최근 연 작업 영역이다. 고정 항목이 앞, 나머지는 최근 순이다.
         std::vector<recent_workspace> recents {};
         user_rule_set user_rules {};
+        // 깨진 설정 파일을 .bad로 옮긴 뒤 사용자가 아직 경고를 닫지 않았다는 표시다(JSON 키 "unreviewed_bad_file").
+        //  - 값이 있으면 표시가 있다. 그 실행부터 경고를 닫기 전까지 사용자 규칙·예외가 빠져 있을 수 있어 처음 체크를 끈다.
+        //  - 값은 옮긴 파일의 이름(경로 없음)이다. 빈 글이면 이름을 모른다(값의 타입이 틀렸거나 비었다) — 닫힌 쪽으로 실패한다.
+        //  - 값이 없으면 키를 쓰지 않는다. 표시를 지우는 길은 경고 막대의 [경고 닫기] 하나다.
+        std::optional<std::u8string> unreviewed_bad_file {};
     };
 
     // 고정하지 않은 최근 항목을 몇 개까지 남기는지다.

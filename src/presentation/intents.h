@@ -550,6 +550,17 @@ namespace wsc {
         bool accept { false };
     };
 
+    // 설정 경고 막대(damaged_moved·unreviewed)의 X다. 바로 닫지 않고 확인 창(modal_kind::settings_warning_close)을 연다.
+    struct request_settings_warning_close_intent
+    {
+    };
+
+    // 설정 경고 닫기 확인 창에 답했다. accept면 표시를 지워 저장하고 처음 체크를 켠다.
+    struct settings_warning_close_answer_intent
+    {
+        bool accept { false };
+    };
+
     // F6·Shift+F6: 다음·앞 영역으로 초점을 옮긴다. target은 정책이 고른 영역 이름이다(`pane_*`).
     struct focus_pane_intent
     {
