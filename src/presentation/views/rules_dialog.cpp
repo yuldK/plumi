@@ -629,7 +629,8 @@ namespace wsc {
             config.name = u8"적용 범위";
             auto element { std::make_unique<luil::choice_group_element>(std::move(config)) };
             // 연 작업 영역이 없고 이미 묶인 범위도 없으면 "이 작업 영역"이 가리킬 곳이 없다.
-            element->set_enabled(available || this_workspace);
+            if (available == false && this_workspace == false)
+                disable_choice_group(*element);
             return element;
         }
 

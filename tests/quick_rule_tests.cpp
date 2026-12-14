@@ -149,6 +149,36 @@ namespace wsc {
             driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
             return settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; });
         }
+
+        // 선택 묶음 group의 value 칸이다. 칸 id는 값만 들어 다른 묶음의 같은 값과 겹치므로 묶음의 자식에서 찾는다.
+        [[nodiscard]] const luil::ui_element* choice_cell(const luil::ui_frame& frame, const std::u8string_view group, const std::u8string_view value)
+        {
+            const luil::ui_element* const owner { frame.tree->find(luil::ui_element_id { luil::ui_element_kind::choice_group, std::u8string { group } }) };
+            if (owner == nullptr)
+                return nullptr;
+            for (const std::unique_ptr<luil::ui_element>& cell : owner->children())
+            {
+                if (cell->id().kind == luil::ui_element_kind::choice && cell->id().owner == value)
+                    return cell.get();
+            }
+            return nullptr;
+        }
+
+        // 선택 묶음 칸 위의 포인터다. 칸 가운데의 hit가 그 칸인지 먼저 보고, 켜진 칸은 손 모양·꺼진 칸은 화살표인지 본다.
+        //  - luil은 칸을 지을 때 손 모양을 걸고, 묶음의 set_enabled는 묶음 자신만 끈다. 앱이 칸까지 끄지 않으면 꺼진 묶음의 칸이 손 모양이다.
+        void check_cell_pointer(const luil::ui_frame& frame, const std::u8string_view group, const std::u8string_view value, const bool enabled)
+        {
+            const luil::ui_element* const cell { choice_cell(frame, group, value) };
+            WSC_CHECK(cell != nullptr);
+            if (cell == nullptr)
+                return;
+            const luil::rect_f box { cell->bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + box.height / 2.0f };
+            WSC_CHECK(frame.tree->hit_test(x, y) == cell);
+            WSC_CHECK(frame.tree->cursor_at(x, y, {}) == (enabled ? luil::ui_cursor::hand : luil::ui_cursor::arrow));
+            WSC_CHECK(cell->enabled() == enabled);
+        }
     }
 
     WSC_TEST("quick rule: the dialog fills the pattern and scope from the selected folder and counts both options")
@@ -1168,6 +1198,11 @@ namespace wsc {
                     WSC_CHECK(frame->tree->hit_test(x, y) == this_option);
                     WSC_CHECK(frame->tree->cursor_at(x, y, {}) == luil::ui_cursor::arrow);
                 }
+                // 꺼진 적용 범위 묶음은 칸도 꺼져 고른 칸과 다른 칸 모두 화살표다.
+                const luil::ui_element* const scope { frame->tree->find(luil::ui_element_id { luil::ui_element_kind::choice_group, u8"quick-scope" }) };
+                WSC_CHECK(scope != nullptr && scope->enabled() == false);
+                check_cell_pointer(*frame, u8"quick-scope", u8"all", false);
+                check_cell_pointer(*frame, u8"quick-scope", u8"this", false);
             }
             driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
         }
@@ -1191,6 +1226,16 @@ namespace wsc {
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::mark_artifact } } });
         WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->outside_workspaces == false);
         WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->choice == quick_rule_choice::this_folder && driver.state().quick->this_workspace);
+        // 켜진 적용 범위 묶음의 칸은 그대로 손 모양이다.
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(frame != nullptr && frame->tree != nullptr);
+            if (frame != nullptr && frame->tree != nullptr)
+            {
+                check_cell_pointer(*frame, u8"quick-scope", u8"all", true);
+                check_cell_pointer(*frame, u8"quick-scope", u8"this", true);
+            }
+        }
         driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
         driver.stop_workers();
     }
@@ -1230,6 +1275,12 @@ namespace wsc {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             const luil::ui_element* const scope { frame != nullptr && frame->tree != nullptr ? frame->tree->find(luil::ui_element_id { luil::ui_element_kind::choice_group, u8"rules-scope" }) : nullptr };
             WSC_CHECK(scope != nullptr && scope->enabled() == false);
+            // 꺼진 묶음의 칸도 꺼져 화살표다(UIA에서도 비활성으로 선다).
+            if (scope != nullptr)
+            {
+                check_cell_pointer(*frame, u8"rules-scope", u8"all", false);
+                check_cell_pointer(*frame, u8"rules-scope", u8"this", false);
+            }
         }
         // 꺼진 "이 작업 영역"이 와도 묶지 않는다.
         driver.handle(luil::app_message { rules_set_scope_intent { true } });
@@ -1250,6 +1301,17 @@ namespace wsc {
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->draft.exclusions.size() == 2);
         if (driver.state().rules.has_value() && driver.state().rules->draft.exclusions.size() == 2)
             WSC_CHECK(driver.state().rules->draft.exclusions.back().workspace == to_utf8((root / L"a").native()));
+        // 묶을 곳이 있으면 적용 범위 묶음과 칸이 켜져 손 모양이다.
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const scope { frame != nullptr && frame->tree != nullptr ? frame->tree->find(luil::ui_element_id { luil::ui_element_kind::choice_group, u8"rules-scope" }) : nullptr };
+            WSC_CHECK(scope != nullptr && scope->enabled());
+            if (scope != nullptr)
+            {
+                check_cell_pointer(*frame, u8"rules-scope", u8"all", true);
+                check_cell_pointer(*frame, u8"rules-scope", u8"this", true);
+            }
+        }
         driver.stop_workers();
     }
 

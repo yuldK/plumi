@@ -239,6 +239,20 @@ namespace wsc {
         return enabled ? luil::ui_cursor::hand : luil::ui_cursor::arrow;
     }
 
+    void disable_choice_group(luil::ui_element& group)
+    {
+        if (group.id().kind != luil::ui_element_kind::choice_group)
+            return;
+        group.set_enabled(false);
+        for (const std::unique_ptr<luil::ui_element>& cell : group.children())
+        {
+            if (cell->id().kind != luil::ui_element_kind::choice)
+                continue;
+            cell->set_enabled(false);
+            cell->set_cursor(button_cursor(false));
+        }
+    }
+
     std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, const char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, const bool enabled)
     {
         luil::button_config config {};

@@ -3513,7 +3513,7 @@ namespace wsc {
         driver.stop_workers();
     }
 
-    WSC_TEST("fix: 꺼진 도우미 단추(휴지통으로 이동·규칙 저장) 위에서는 손 모양 대신 화살표가 뜨고, 켜지면 손 모양이다")
+    WSC_TEST("fix: 꺼진 도우미 단추(휴지통으로 이동·뒤로·규칙 저장·예외 삭제) 위에서는 손 모양 대신 화살표가 뜨고, 켜지면 손 모양이다")
     {
         const states_scratch folder { L"wsc-fix-disabled-cursor" };
         const std::filesystem::path root { folder.path() / L"ws" };
@@ -3548,13 +3548,25 @@ namespace wsc {
         WSC_CHECK(driver.state().checked.empty() == false);
         check_pointer(trash, true);
 
+        // 뒤로(tool_button)는 연 직후 갈 자리가 없어 꺼지고, 한 번 들어가면 켜진다.
+        const luil::ui_element_id back { kind_button, u8"navigate-back" };
+        WSC_CHECK(driver.state().zoom_back.empty());
+        check_pointer(back, false);
+        driver.handle(luil::app_message { navigate_intent { u8"out" } });
+        WSC_CHECK(driver.state().zoom_back.empty() == false);
+        check_pointer(back, true);
+
         // 규칙·예외 관리의 저장은 바꾼 것이 없으면 꺼지고, 항목을 더하면 켜진다.
+        // 예외 삭제(make_icon_button)는 고른 예외가 없으면 꺼지고, 더한 예외를 고르면 켜진다.
         const luil::ui_element_id save { kind_button, u8"rules-save" };
+        const luil::ui_element_id remove { kind_button, u8"rules-delete" };
         driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
         WSC_CHECK(driver.state().modal == modal_kind::rules);
         check_pointer(save, false);
+        check_pointer(remove, false);
         driver.handle(luil::app_message { rules_add_intent { rules_tab::exclusions } });
         check_pointer(save, true);
+        check_pointer(remove, true);
         driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
         driver.stop_workers();
     }

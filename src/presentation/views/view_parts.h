@@ -45,6 +45,12 @@ namespace wsc {
     //  - luil은 지을 때 건 커서를 끌 때 바꾸지 않는데, 툴팁·커서·액션이 있으면 꺼져도 포인터를 받는다. 손 모양이 남으면 누를 수 있는 것처럼 보인다.
     [[nodiscard]] luil::ui_cursor button_cursor(bool enabled) noexcept;
 
+    // 선택 묶음(choice_group)을 통째로 끈다. 묶음과 그 칸을 모두 끄고 칸의 커서를 화살표로 둔다.
+    //  - luil 묶음의 set_enabled는 묶음 자신만 끈다. 칸은 지을 때 손 모양을 받아 켜진 채로 남고, 기본 hit_test가 그 칸을 집는다.
+    //    그러면 포인터가 손 모양이고 hover 바탕과 글자색도 켜진 모양이다. 칸을 끄면 luil이 흐린 글자·hover 없음으로 그린다.
+    //  - 선택 묶음이 아닌 요소는 건드리지 않고, 칸(choice)이 아닌 자식도 건드리지 않는다.
+    void disable_choice_group(luil::ui_element& group);
+
     // 아이콘만 있는 단추다. 이름은 동작("경로 복사")이고 툴팁은 이름 + 단축키, 꺼졌으면 까닭이다(design.md 보조 기술 이름).
     //  - 이름을 따로 주지 않으면 luil이 툴팁을 이름으로 읽어 단축키와 꺼진 까닭이 이름이 된다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_icon_button(std::u8string owner, char32_t glyph, std::u8string name, std::u8string tooltip, luil::ui_action action, bool enabled = true);
