@@ -2047,22 +2047,33 @@ namespace wsc {
     }
 
     namespace {
-        // 붙잡을 수 있는 스캔·다시 판정이다. 원자 플래그가 켜져 있는 동안 작업 스레드가 기다린다. 멈춤을 청하면 곧 돌아온다 —
-        // 스캔 중지·새 작업이 앞 작업 스레드를 join하므로 붙잡힌 채 남으면 시험이 멈춘다.
+        // 붙잡을 수 있는 스캔·다시 판정이다. 원자 플래그가 켜져 있는 동안 작업 스레드가 기다린다. hold_scan·hold_judge는 멈춤을
+        // 청하면 곧 돌아온다 — 스캔 중지·새 작업이 앞 작업 스레드를 join하므로 붙잡힌 채 남으면 시험이 멈춘다.
         struct held_jobs
         {
             std::atomic<bool> hold_scan { false };
             std::atomic<bool> hold_judge { false };
             // 켜 두면 다시 판정이 작업 스레드에서 예외를 던진다(판정이 오류로 끝나는 길).
             std::atomic<bool> fail_judge { false };
+            // 느린 디스크·네트워크 IO에 묶인 스캔이다. 멈춤 신호를 보지 않고 풀어 줄 때까지 기다린다. 논리 스레드가 이 스레드를
+            // join하면 그동안 멈추므로, 시험이 영영 멈추지 않게 상한(stubborn_limit)이 지나면 스스로 돌아온다.
+            std::atomic<bool> stubborn_scan { false };
+            // 스캔 갈고리가 돌아왔다. 붙잡은 스캔이 언제 끝났는지(누가 기다렸는지) 시험이 본다.
+            std::atomic<bool> scan_returned { false };
+            static constexpr std::chrono::seconds stubborn_limit { 3 };
 
             [[nodiscard]] scan_controller::scan_function scan()
             {
                 return [this](const scan_options& options, scan_progress& progress, const std::stop_token stop)
                 {
+                    const auto limit { std::chrono::steady_clock::now() + stubborn_limit };
+                    while (stubborn_scan.load() && std::chrono::steady_clock::now() < limit)
+                        std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
                     while (hold_scan.load() && stop.stop_requested() == false)
                         std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
-                    return scan_workspace(options, progress, stop);
+                    scan_result result { scan_workspace(options, progress, stop) };
+                    scan_returned.store(true);
+                    return result;
                 };
             }
 
@@ -2270,6 +2281,73 @@ namespace wsc {
         WSC_CHECK(driver.state().stage == app_stage::scanning);
         WSC_CHECK(wait_classes(driver, before));
         WSC_CHECK(notice_of(driver.state(), u8"scan-failed") == nullptr);
+        WSC_CHECK(driver.state().checked.contains(key) == false);
+        WSC_CHECK(driver.state().checked.contains(other));
+        {
+            const delete_probe probe { probe_delete(driver, key) };
+            WSC_CHECK(probe.opened);
+            WSC_CHECK(probe.listed == false);
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 다시 스캔 중에 예외로 지정하고 스캔을 멈추면 멈춘 스캔을 기다리지 않고 돌아오고, 그 스캔이 끝나는 대로 다시 판정한다")
+    {
+        const states_scratch folder { L"wsc-fix-cancel-no-wait" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        const std::u8string key { u8"a\\__pycache__" };
+        const std::u8string other { u8"b\\__pycache__" };
+        held_jobs jobs {};
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.scan = jobs.scan();
+        options.judge_gate = jobs.gate();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root));
+        WSC_CHECK(driver.state().checked.contains(key));
+        WSC_CHECK(driver.state().checked.contains(other));
+        const std::shared_ptr<const classification> before { driver.state().classes };
+
+        // F5가 느린 IO에 묶여 멈춤 신호에도 돌아오지 않는다. 그 사이 그 폴더를 예외로 저장한다 — 다시 판정은 스캔 끝으로 미뤄진다.
+        jobs.scan_returned.store(false);
+        jobs.stubborn_scan.store(true);
+        run(driver, command_ids::rescan);
+        WSC_CHECK(driver.state().stage == app_stage::scanning);
+        WSC_CHECK(save_rules_exclusion(driver, key));
+        WSC_CHECK(driver.state().stage == app_stage::scanning);
+
+        // (가) 스캔을 멈추면 묶인 스캔 스레드를 기다리지 않고 바로 앞 결과로 돌아온다. 중지는 느린 스캔에서 빠져나오는 길이다.
+        // 다시 판정도 붙잡아 둔다 — 멈춘 스캔을 기다린 뒤 시작한 다시 판정이 (나)보다 먼저 와 실패 까닭을 흐리지 않게 한다.
+        jobs.hold_judge.store(true);
+        run(driver, command_ids::stop_scan);
+        const bool returned_during_stop { jobs.scan_returned.load() };
+        std::printf("    stop returned: scan_returned=%d\n", returned_during_stop ? 1 : 0);
+        WSC_CHECK(returned_during_stop == false);
+        WSC_CHECK(driver.state().stage == app_stage::main);
+        WSC_CHECK(driver.state().classes == before);
+        // (나) 멈춘 스캔이 끝나 다시 판정이 오기 전에는 받지 않는다. 기다리면 풀리므로 F5가 아니라 "판정하는 동안"을 말한다.
+        {
+            const command_status status { evaluate_command(driver.state(), command_ids::recycle) };
+            WSC_CHECK(status.enabled == false && status.reason == judging_delete_text);
+        }
+        {
+            const delete_probe probe { probe_delete(driver, key) };
+            std::printf("    before late judgment: confirm=%d listed=%d\n", probe.opened ? 1 : 0, probe.listed ? 1 : 0);
+            WSC_CHECK(probe.opened == false);
+            WSC_CHECK(probe.listed == false);
+        }
+        run(driver, command_ids::recycle);
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+        if (driver.state().modal == modal_kind::confirm_delete)
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+
+        // (다) 스캔을 풀어 주면 그 끝 결과를 받는 대로 다시 판정한다. 그 폴더는 지켜져 체크에서 빠지고, 다른 체크된 행으로는
+        // 확인 창이 다시 선다(영영 막히지 않는다).
+        jobs.stubborn_scan.store(false);
+        jobs.hold_judge.store(false);
+        WSC_CHECK(wait_classes(driver, before));
         WSC_CHECK(driver.state().checked.contains(key) == false);
         WSC_CHECK(driver.state().checked.contains(other));
         {

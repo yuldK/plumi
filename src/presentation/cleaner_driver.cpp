@@ -2203,6 +2203,7 @@ namespace wsc {
     {
         scanner_.cancel();
         scan_generation_ = 0;
+        cancelled_generation_ = 0;
         ++drive_generation_;
         // 닫은 곳의 체크를 든 되돌리기가 다음에 여는 곳의 행에 체크를 되살리지 않게 한다. 설정 되돌리기는 남는다.
         detach_check_undos();
@@ -2262,6 +2263,8 @@ namespace wsc {
         state_.menu.reset();
         state_.tooltip_tile.clear();
         pending_options_ = current_classify_options();
+        // 앞서 멈춘 스캔의 늦은 끝 결과는 이 스캔과 상관없다. 늦게 와서 다시 판정을 시작하지 않게 한다.
+        cancelled_generation_ = 0;
         scan_generation_ = scanner_.start(to_wide(state_.workspace_path), pending_options_);
         state_.progress.threads = scanner_.thread_count();
     }
@@ -2271,8 +2274,9 @@ namespace wsc {
         if (state_.stage != app_stage::scanning)
             return;
         // 부분 결과는 보이지 않는다(spec 3.2). 이전 결과가 있으면 그리로, 없으면 시작 화면으로 돌아간다.
+        // 멈춤만 청하고 기다리지 않는다. 스캔 스레드가 느린 IO에 묶여 있어도 화면이 바로 돌아온다.
         scanner_.cancel();
-        scan_generation_ = 0;
+        const std::uint64_t cancelled { std::exchange(scan_generation_, 0) };
         carry_ = check_carry::defaults;
         focus_after_scan_.clear();
         // 찾는 중 행은 끝나지 않은 스캔의 것이다. 앞 결과로 돌아가면 그 결과의 사이드바가 앞 자리 그대로 선다.
@@ -2280,14 +2284,15 @@ namespace wsc {
         if (state_.result != nullptr)
         {
             state_.stage = app_stage::main;
-            // 스캔하는 동안 규칙·예외·기본 체크가 바뀌었으면 그 다시 판정은 스캔 끝(finish_scan)에 맡겨져 있었다. 취소한 스캔은
-            // 거기 닿지 않으므로 여기서 잇는다. 판정이 오기 전까지는 judgment()가 휴지통으로 이동을 막고, 오면 verdict_policy가
-            // 새 판정으로 체크를 맞춘다(방금 예외로 지킨 폴더의 체크가 빠진다).
-            if (judgment() == judgment_state::stale)
-                reclassify();
+            // 스캔하는 동안 규칙·예외·기본 체크가 바뀌었으면 그 다시 판정은 스캔 끝(finish_scan)에 맡겨져 있었다. 여기서 바로
+            // 다시 판정하면 scan_controller가 멈춘 스캔 스레드를 join한다. 그래서 그 스레드의 끝 결과가 올 때 finish_scan이 잇게
+            // 번호만 적어 둔다. 그동안은 judgment()가 휴지통으로 이동을 막고, 판정이 오면 verdict_policy가 새 판정으로 체크를
+            // 맞춘다(방금 예외로 지킨 폴더의 체크가 빠진다).
+            cancelled_generation_ = cancelled;
         }
         else
         {
+            cancelled_generation_ = 0;
             state_.stage = app_stage::welcome;
             state_.workspace_path.clear();
             state_.workspace_name.clear();
@@ -2303,11 +2308,22 @@ namespace wsc {
             return;
         carry_ = check_carry::verdict_policy;
         pending_options_ = current_classify_options();
+        // 이 판정이 지금 옵션을 따라잡는다. 멈춘 스캔의 늦은 끝 결과가 또 다시 판정을 시작하지 않게 한다.
+        cancelled_generation_ = 0;
         scan_generation_ = scanner_.reclassify(state_.result, pending_options_);
     }
 
     void cleaner_driver::finish_scan(const scan_finished_intent& finished)
     {
+        // 앞 결과로 돌아가며 멈춘 스캔의 끝 결과다. 그 스레드는 이것을 보낸 뒤 곧 끝나므로 이제 다시 판정해도 join이 기다리지 않는다. 결과·판정·
+        // 알림은 받지 않는다 — 멈춘 스캔의 부분 결과는 보이지 않고(spec 3.2), 멈추기 직전에 마친 성공 결과도 사용자가 버린 것이다.
+        if (cancelled_generation_ != 0 && finished.generation == cancelled_generation_)
+        {
+            cancelled_generation_ = 0;
+            if (judgment() == judgment_state::stale)
+                reclassify();
+            return;
+        }
         if (finished.generation == 0 || finished.generation != scan_generation_)
             return;
         scan_generation_ = 0;
@@ -2573,9 +2589,13 @@ namespace wsc {
         // 판정이 없으면 체크도 확인 목록도 없다. 막을 것이 없다.
         if (state_.classes == nullptr)
             return judgment_state::current;
-        // 도는 작업 없이 판정이 지금 옵션과 다르다. 스캔을 멈췄으면 cancel_scan이 다시 판정을 이으므로 여기 머무는 것은 판정이
-        // 오류로 끝난 때다 — 같은 오류를 되풀이하지 않게 저절로 다시 부르지 않고, 다시 스캔(F5)을 가리킨다.
-        return judged_options_ == current_classify_options() ? judgment_state::current : judgment_state::stale;
+        if (judged_options_ == current_classify_options())
+            return judgment_state::current;
+        // 도는 작업 없이 판정이 지금 옵션과 다르다. 멈춘 스캔이 끝나기를 기다리는 중이면 그 끝 결과가 오는 대로 finish_scan이
+        // 다시 판정하므로 "판정하는 동안"이다. 표시는 이 이름표만 바꾸고 막는 것은 그대로다(current로 가는 길은 위의 값 비교뿐).
+        // 그 밖에 여기 머무는 것은 판정이 오류로 끝난 때다 — 같은 오류를 되풀이하지 않게 저절로 다시 부르지 않고, 다시 스캔(F5)을
+        // 가리킨다.
+        return cancelled_generation_ != 0 ? judgment_state::running : judgment_state::stale;
     }
 
     bool cleaner_driver::workspace_locked() const noexcept

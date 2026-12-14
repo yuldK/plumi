@@ -317,6 +317,11 @@ namespace wsc {
         metrics_intent metrics_ {};
         // 지금 스캔의 번호다. 0이면 기다리는 스캔이 없다 — 늦게 온 결과는 버린다.
         std::uint64_t scan_generation_ { 0 };
+        // 앞 결과로 돌아가며 멈춘 스캔의 번호다. 0이면 없다. 멈춘 스캔 스레드는 느린 IO에 묶여 있을 수 있어 중지가 그것을 기다리지
+        // 않는다 — 그 스레드가 끝 결과를 보내면(취소·오류·성공 어느 때나 보낸다) finish_scan이 이 번호로 알아보고, 판정이 낡았으면
+        // 그때 다시 판정한다. 그 결과의 내용은 받지 않는다. 판정이 낡은 동안 휴지통으로 이동의 까닭을 "판정하는 동안"으로 둘 뿐이고
+        // judgment()를 current로 만들지 않는다. begin_scan·reclassify·close_workspace가 지운다.
+        std::uint64_t cancelled_generation_ { 0 };
         std::chrono::steady_clock::time_point scan_started_ {};
         check_carry carry_ { check_carry::defaults };
         // 설정 파일을 읽지 못했거나(잠김·권한) 깨졌는데 옮기지 못했다. 이번 실행은 그 파일에 쓰지 않는다 — 기본값으로 덮으면

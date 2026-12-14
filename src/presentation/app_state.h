@@ -234,7 +234,7 @@ namespace wsc {
     enum class judgment_state : std::uint8_t
     {
         current,
-        // 스캔·다시 판정이 돌고 있다. 끝나면 판정이 맞춰진다.
+        // 스캔·다시 판정이 돌고 있거나, 멈춘 스캔이 끝나는 대로 다시 판정할 참이다. 끝나면 판정이 맞춰진다.
         running,
         // 도는 작업이 없는데 판정이 낡았다(다시 판정이 오류로 끝났다). 다시 스캔해야 풀린다.
         stale,
