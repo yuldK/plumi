@@ -1890,9 +1890,10 @@ namespace wsc {
         else
             push_toast(std::u8string { settings_reloaded_toast_text }, luil::ui_severity::success);
         // 막대가 걷히면서 그 [다시 읽기]에 있던 초점이 사라진다(luil은 사라진 요소의 초점을 거두기만 한다). 묻는 상자를 거친 길과
-        // 같은 차례로 초점을 청한다: 크기 지도 → 표 → 설정 단추(시작 화면). 묻는 상자를 거쳤으면 닫을 때 settle_dialog_focus가 한다.
+        // 같은 차례로 초점을 청한다(dialog_defaults): 막대 단추 → 크기 지도 → 표 → 설정 단추(시작 화면). 막대가 걷혔으면 맨 앞이
+        // 없어 크기 지도부터 본다. 묻는 상자를 거쳤으면 닫을 때 settle_dialog_focus가 한다.
         // 읽은 파일에 표시가 있으면(unreviewed) 막대는 걷히지 않고 같은 자리의 info_bar_action이 [설정 폴더 열기]로 바뀐다.
-        // 그 차례의 맨 앞(dialog_defaults)이 그 단추라 초점은 그 단추에 선다.
+        // 그 차례의 맨 앞이 그 단추라 초점은 그 단추에 선다.
         if (confirmed == false)
         {
             state_.dialog_return = make_dialog_return({}, {}, modal_kind::settings_reload);

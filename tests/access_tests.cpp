@@ -17,6 +17,7 @@
 #include "luil/ui/accessibility.h"
 #include "luil/ui/dialog_elements.h"
 #include "luil/ui/message_box.h"
+#include "luil/ui/text_block.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/ui_tree.h"
 
@@ -25,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -300,6 +302,8 @@ namespace wsc {
             float width { 0.0f };
             float height { 0.0f };
             bool inside_window { true };
+            // 창 밖으로 나간 판의 자리다(물리 픽셀). 실패 줄이 숫자를 함께 적는다.
+            luil::rect_f escaped {};
             std::u8string outside {};
             // 머리 닫기 단추의 접근 이름이다(툴팁이 곧 이름이다). 단축키를 넣지 않는다.
             std::vector<std::u8string> close_names {};
@@ -314,6 +318,9 @@ namespace wsc {
         }
 
         // 떠 있는 모달마다 판이 창의 대화상자 자리(caption 아래) 안에 있고, 그 안의 컨트롤이 판 밖으로 나가지 않는지 본다.
+        //  - width·height는 set_window가 넘긴 창 크기라 물리 픽셀이고, 요소 bounds도 물리 픽셀이다. 오른쪽·아래는 그대로 견준다.
+        //    배율을 곱하면 배율 1.5·2.0에서 창보다 0.5·1배 넓은 자리까지 받아 검사가 빈다.
+        //  - caption 높이 36만 논리 픽셀이라 배율을 곱한다.
         [[nodiscard]] dialog_fit check_dialogs(cleaner_driver& driver, const float width, const float height, const float scale)
         {
             dialog_fit fit {};
@@ -330,11 +337,85 @@ namespace wsc {
                 const luil::rect_f surface { host->children().back()->bounds() };
                 fit.width = std::max(fit.width, surface.width / scale);
                 fit.height = std::max(fit.height, surface.height / scale);
-                if (surface.x < -0.5f || surface.y < 36.0f * scale - 0.5f || surface.x + surface.width > width * scale + 0.5f || surface.y + surface.height > height * scale + 0.5f)
+                if (surface.x < -0.5f || surface.y < 36.0f * scale - 0.5f || surface.x + surface.width > width + 0.5f || surface.y + surface.height > height + 0.5f)
+                {
                     fit.inside_window = false;
+                    fit.escaped = surface;
+                }
                 collect_outside(*host->children().back(), surface, fit.outside);
                 collect_close_names(*host->children().back(), fit.close_names);
             }
+            return fit;
+        }
+
+        struct body_fit
+        {
+            bool found { false };
+            // 위에서 잰 본문 아래 끝 + 여백이 실제 첫 단추의 위와 맞는다. 본문이 잘렸거나(줄을 줄이면 단추가 올라간다) 아래 치수를
+            // 옮겨 적은 값이 luil과 어긋나면 거짓이다.
+            bool matches_buttons { false };
+            bool inside { false };
+            luil::rect_f body {};
+            luil::rect_f surface {};
+            std::size_t lines { 0 };
+            float line_height { 0.0f };
+        };
+
+        // 확인 창(make_message_box) 본문 글의 자리다(물리 픽셀). 본문은 따로 선 요소가 없고 상자 요소(kind message_box, 접근 이름이
+        // 본문)가 직접 그리므로, luil message_box_element.cpp의 배치(plan_box)를 공개 측정(measure_text_block)으로 다시 짓는다.
+        //  - 치수는 그 파일의 값이다: 안쪽 여백 20, 글리프 칸 24 + 간격 12, 제목-본문 8, 제목 글자 +2. 글리프는 severity가 있을 때
+        //    서는데, 이 시험의 두 확인 창은 경고다.
+        //  - 드라이버는 배치에 배율만 넘기므로(측정기·치수 없음) 같은 문맥은 measure_context { .scale }이다.
+        //  - 위에서 잰 값과 실제 첫 단추의 자리를 맞춰 보아, 옮겨 적은 치수가 낡으면 matches_buttons가 거짓이 된다.
+        [[nodiscard]] body_fit measure_message_body(cleaner_driver& driver, const std::u8string_view owner, const std::u8string_view first_key, const std::u8string_view title, const float scale)
+        {
+            constexpr float padding { 20.0f };
+            constexpr float text_left { padding + 24.0f + 12.0f };
+            constexpr float title_body_gap { 8.0f };
+            constexpr float title_extra_size { 2.0f };
+            body_fit fit {};
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            if (frame == nullptr || frame->tree == nullptr)
+                return fit;
+            const luil::ui_element* const host { frame->tree->find({ luil::ui_element_kind::modal_host, std::u8string { owner } }) };
+            const luil::ui_element* const box { frame->tree->find({ luil::ui_element_kind::message_box, std::u8string { owner } }) };
+            const luil::ui_element* const button { frame->tree->find(luil::message_box_button_id(owner, first_key)) };
+            if (host == nullptr || host->children().empty() || box == nullptr || button == nullptr)
+                return fit;
+            const std::u8string body_text { box->accessibility().name };
+            if (body_text.empty())
+                return fit;
+            fit.found = true;
+            fit.surface = host->children().back()->bounds();
+
+            const luil::measure_context measure { .scale = scale };
+            const luil::ui_metrics& metrics { measure.style_metrics() };
+            const luil::rect_f slot { box->bounds() };
+            const float text_width { slot.width / scale - text_left - padding };
+            const luil::text_block_style title_style {
+                .font = { .size = metrics.body_font_size + title_extra_size, .weight = metrics.font_weights.title }
+                , .vertical = luil::text_vertical_align::top
+                , .wrap = true
+            };
+            const luil::text_block_style body_style {
+                .font = { .size = metrics.body_font_size, .weight = metrics.font_weights.body_text }
+                , .vertical = luil::text_vertical_align::top
+                , .wrap = true
+            };
+            const luil::text_block_layout title_layout { luil::measure_text_block(measure, title, title_style, text_width) };
+            const luil::text_block_layout body_layout { luil::measure_text_block(measure, body_text, body_style, text_width) };
+            const float body_top { padding + title_layout.height + title_body_gap };
+            fit.body = { slot.x + text_left * scale, slot.y + body_top * scale, text_width * scale, body_layout.height * scale };
+            fit.lines = body_layout.lines.size();
+            fit.line_height = luil::text_block_line_height(body_style);
+            fit.matches_buttons = std::abs(fit.body.y + fit.body.height + padding * scale - button->bounds().y) <= 0.5f * scale;
+            fit.inside = fit.body.width > 0.0f
+                && fit.body.height > 0.0f
+                && fit.body.x >= fit.surface.x - 0.5f
+                && fit.body.y >= fit.surface.y - 0.5f
+                && fit.body.x + fit.body.width <= fit.surface.x + fit.surface.width + 0.5f
+                && fit.body.y + fit.body.height <= fit.surface.y + fit.surface.height + 0.5f
+            ;
             return fit;
         }
     }
@@ -530,7 +611,11 @@ namespace wsc {
                     WSC_CHECK(fit.width <= logical_width - 32.0f + 0.5f);
                     WSC_CHECK(fit.height <= logical_height - 36.0f - margin * 2.0f + 0.5f);
                     if (fit.outside.empty() == false || fit.inside_window == false)
-                        std::printf("  %s %.0fx%.0f@%.1f outside: %s\n", name, window.width, window.height, window.scale, reinterpret_cast<const char*>(fit.outside.c_str()));
+                    {
+                        std::printf("  %s %.0fx%.0f@%.1f outside: %s surface: %.1f %.1f %.1f %.1f\n", name, window.width, window.height, window.scale, reinterpret_cast<const char*>(fit.outside.c_str())
+                            , static_cast<double>(fit.escaped.x), static_cast<double>(fit.escaped.y), static_cast<double>(fit.escaped.width), static_cast<double>(fit.escaped.height)
+                        );
+                    }
                     summary += std::string { name } + "@" + std::to_string(static_cast<int>(logical_width)) + "x" + std::to_string(static_cast<int>(window.scale * 10.0f))
                         + "=" + std::to_string(static_cast<int>(fit.width + 0.5f)) + "x" + std::to_string(static_cast<int>(fit.height + 0.5f)) + " "
                     ;
@@ -670,11 +755,13 @@ namespace wsc {
             std::u8string_view owner;
             std::u8string_view first_key;
             std::u8string_view second_key;
+            // 본문 자리를 다시 지을 때 제목 높이가 필요하다(main_view.cpp의 확인 창 제목).
+            std::u8string_view title;
         };
         const std::vector<confirm_case> cases {
-            { "close", &short_driver, modal_kind::settings_warning_close, settings_close_confirm_owner, settings_close_cancel_key, settings_close_accept_key }
-            , { "close-long", &long_driver, modal_kind::settings_warning_close, settings_close_confirm_owner, settings_close_cancel_key, settings_close_accept_key }
-            , { "reload", &locked_driver, modal_kind::settings_reload, u8"settings-reload-confirm", u8"keep", u8"reload" }
+            { "close", &short_driver, modal_kind::settings_warning_close, settings_close_confirm_owner, settings_close_cancel_key, settings_close_accept_key, u8"경고를 닫고 처음 체크를 켤까요?" }
+            , { "close-long", &long_driver, modal_kind::settings_warning_close, settings_close_confirm_owner, settings_close_cancel_key, settings_close_accept_key, u8"경고를 닫고 처음 체크를 켤까요?" }
+            , { "reload", &locked_driver, modal_kind::settings_reload, u8"settings-reload-confirm", u8"keep", u8"reload", u8"설정 파일을 다시 읽을까요?" }
         };
         struct window_case
         {
@@ -716,8 +803,26 @@ namespace wsc {
                     WSC_CHECK(frame->tree->find(luil::message_box_button_id(item.owner, item.first_key)) != nullptr);
                     WSC_CHECK(frame->tree->find(luil::message_box_button_id(item.owner, item.second_key)) != nullptr);
                 }
+                {
+                    // 본문 글도 판 안에 든다(collect_outside는 컨트롤만 본다). 본문은 상자 요소가 직접 그려 자리를 다시 짓는다.
+                    const body_fit body { measure_message_body(driver, item.owner, item.first_key, item.title, window.scale) };
+                    WSC_CHECK(body.found);
+                    WSC_CHECK(body.matches_buttons);
+                    WSC_CHECK(body.inside);
+                    WSC_CHECK(body.lines >= 1);
+                    std::printf("  %s %.0fx%.0f@%.1f body %.1f %.1f %.1f %.1f in surface %.1f %.1f %.1f %.1f: height %.1f / line %.1f = %zu lines%s\n", item.name, window.width, window.height, window.scale
+                        , static_cast<double>(body.body.x), static_cast<double>(body.body.y), static_cast<double>(body.body.width), static_cast<double>(body.body.height)
+                        , static_cast<double>(body.surface.x), static_cast<double>(body.surface.y), static_cast<double>(body.surface.width), static_cast<double>(body.surface.height)
+                        , static_cast<double>(body.body.height / window.scale), static_cast<double>(body.line_height), body.lines
+                        , body.matches_buttons ? "" : " (button mismatch)"
+                    );
+                }
                 if (fit.outside.empty() == false || fit.inside_window == false)
-                    std::printf("  %s %.0fx%.0f@%.1f outside: %s\n", item.name, window.width, window.height, window.scale, reinterpret_cast<const char*>(fit.outside.c_str()));
+                {
+                    std::printf("  %s %.0fx%.0f@%.1f outside: %s surface: %.1f %.1f %.1f %.1f\n", item.name, window.width, window.height, window.scale, reinterpret_cast<const char*>(fit.outside.c_str())
+                        , static_cast<double>(fit.escaped.x), static_cast<double>(fit.escaped.y), static_cast<double>(fit.escaped.width), static_cast<double>(fit.escaped.height)
+                    );
+                }
                 // 긴 이름은 본문이 더 많은 줄로 바뀌어 짧은 이름보다 낮지 않다.
                 if (item.driver == &short_driver)
                     short_height = fit.height;

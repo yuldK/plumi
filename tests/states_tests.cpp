@@ -3277,10 +3277,19 @@ namespace wsc {
             WSC_CHECK(driver.state().settings_issue == settings_trouble::unreadable);
             WSC_CHECK(open_and_wait(driver, root));
             const std::shared_ptr<const classification> before { driver.state().classes };
+            const std::uint64_t focus_before { driver.state().focus_revision };
             driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
             WSC_CHECK(driver.state().modal == modal_kind::none);
             WSC_CHECK(driver.state().settings_issue == settings_trouble::unreviewed);
             WSC_CHECK(driver.state().settings_bad_name == u8"settings.json.bad");
+            // 물음 없이 읽었다(바꾼 규칙 없음). 막대가 이어 감 막대로 남으니 초점은 크기 지도가 아니라 그 막대의 [설정 폴더 열기]에 선다.
+            WSC_CHECK(driver.state().focus_revision > focus_before);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element_id expected { luil::ui_element_kind::info_bar_action, u8"notice-" + std::u8string { settings_notice_key } };
+                WSC_CHECK(frame->focus.has_value() && frame->focus->target == expected);
+                WSC_CHECK(frame->tree->find(expected) != nullptr);
+            }
             WSC_CHECK(has_toast(driver.state(), carry_reloaded_toast));
             WSC_CHECK(has_toast(driver.state(), settings_reloaded_toast_text) == false);
             {
