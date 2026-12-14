@@ -665,7 +665,7 @@ namespace wsc {
                     driver.handle(luil::app_message { window_close_request_intent {} });
                     WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->confirm_close);
                     measure("quick-confirm", 16.0f);
-                    // 창 닫기 요청은 끝내기 표시(exit_after_close_)를 켠다. [저장 안 함](discard)으로 닫으면 앱 끝내기가 나가므로
+                    // 창 닫기 요청은 끝내기 표시(exit_after_close_)를 켠다. [버리기](discard)로 닫으면 앱 끝내기가 나가므로
                     // [취소](keep)로 대화상자에 돌아간다 — settle_window_close가 표시를 끈다. 대화상자는 아래 Esc가 닫는다.
                     //  - 시험의 relay는 host에 묶이지 않아 끝내기 명령을 받지 못한다(post_ui_command가 거짓). 그래서 묻는 상자가
                     //    걷히고 앱이 끝나지 않았는지를 본다.
