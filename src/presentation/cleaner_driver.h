@@ -72,6 +72,8 @@ namespace wsc {
         delete_controller::mover_function mover {};
         // 폴더를 훑는 함수다. 비면 실제 스캐너다. 테스트가 스캔 도중(찾는 중 사이드바)을 붙잡아 두려고 바꿔 끼운다.
         scan_controller::scan_function scan {};
+        // 다시 판정을 붙잡는 갈고리다(scan_controller::judge_gate). 비면 붙잡지 않는다. 테스트만 쓴다.
+        scan_controller::judge_gate judge_gate {};
     };
 
     class cleaner_driver final : public luil::logic_driver
@@ -168,6 +170,8 @@ namespace wsc {
         void dismiss_notice(std::u8string_view key);
         void request_delete();
         void confirm_delete(const confirm_delete_intent& confirm);
+        // 판정이 바뀌어 낡은 확인 창을 실행하지 않고 닫는다. 사용자는 새 판정의 체크로 다시 연다.
+        void close_stale_confirm();
         void finish_delete(const delete_finished_intent& finished);
         void close_result(bool force_rescan);
         void set_zoom(const std::u8string& key);
@@ -316,8 +320,9 @@ namespace wsc {
         bool settings_write_blocked_ { false };
         // 깨진 설정 파일을 옮긴 실제 경로다(settings_trouble::damaged_moved). [설정 폴더 열기]가 이 파일을 고른다.
         std::wstring settings_bad_path_ {};
-        // 시작할 때 읽은(문제가 있으면 기본값인) 사용자 규칙이다. [다시 읽기]가 이번 실행에서 바꾼 규칙 수를 이것과 견준다.
-        user_rule_set startup_rules_ {};
+        // 시작할 때 읽은(문제가 있으면 기본값인) 설정이다. [다시 읽기]가 이번 실행에서 바꾼 규칙 수를 세고, 바꾼 화면 설정을
+        // 가려 남길 때 이것과 견준다.
+        saved_settings startup_settings_ {};
         // 다시 스캔하기 전의 체크다. 결과가 오면 남아 있는 키만 되살린다.
         std::set<std::u8string> carried_checked_ {};
         std::set<std::u8string> carried_manual_ {};

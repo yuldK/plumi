@@ -560,7 +560,7 @@ namespace wsc {
             else if (state.stage == app_stage::main && state.result != nullptr)
             {
                 // 표 자리를 빼면 남는 것이 없는 아주 낮은 창에서도 상한은 0(없음)이 아니라 1이다 — 카드는 가장 작은 꼴로 선다.
-                const float card_limit { content_height > 0.0f ? std::max(1.0f, content_height - 1.0f - table_head_height - artifact_table_minimum_height()) : 0.0f };
+                const float card_limit { content_height > 0.0f ? std::max(1.0f, content_height - 1.0f - table_head_height - artifact_table_minimum_height(state, panel_width)) : 0.0f };
                 detail_card_view card { build_detail_card(state, panel_width, card_limit) };
                 column->add(std::move(card.element), card.height);
                 column->add(make_divider(u8"side-divider"), 1.0f);
@@ -671,7 +671,8 @@ namespace wsc {
         config.title = u8"설정 파일을 다시 읽을까요?";
         config.body = u8"이번 실행에서 바꾼 규칙 " + format_count(state.settings_reload_changes)
             + u8"개는 버려집니다. 파일의 사용자 규칙·예외로 다시 판정하고 처음 체크와 저장을 되살립니다.";
-        config.buttons.push_back({ .key = u8"reload", .text = u8"다시 읽기", .role = luil::message_box_role::accept });
+        // 이번 실행의 규칙을 버리는 쪽이다. 첫 초점과 Enter가 [취소]에 가게 destructive로 둔다(삭제 확인 창의 기본 단추와 같다).
+        config.buttons.push_back({ .key = u8"reload", .text = u8"다시 읽기", .role = luil::message_box_role::destructive });
         config.buttons.push_back({ .key = u8"keep", .text = u8"취소", .role = luil::message_box_role::reject });
         config.result = [](const std::u8string_view key)
         {

@@ -531,9 +531,12 @@ namespace wsc {
         entry.hidden = entry.hidden == false;
     }
 
-    float artifact_table_minimum_height() noexcept
+    float artifact_table_minimum_height(const app_state& state, const float width)
     {
-        return luil::table_header_height + row_height * static_cast<float>(minimum_visible_rows);
+        // 가로 막대의 높이는 luil 표의 막대 판정(table_element.cpp의 horizontal_full)과 같은 값이다. 열 폭의 합이 패널 폭에서
+        // 세로 막대 자리를 뺀 폭을 넘으면 선다 — 앱의 열은 그 자리(scrollbar_reserve)를 비워 두므로 table_scroll_limit와 같은 판정이다.
+        const float horizontal_bar { table_scroll_limit(state, width) > 0.0f ? luil::scroll_area_bar_width : 0.0f };
+        return luil::table_header_height + row_height * static_cast<float>(minimum_visible_rows) + horizontal_bar;
     }
 
     float table_scroll_limit(const app_state& state, const float width)

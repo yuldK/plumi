@@ -468,7 +468,15 @@ namespace wsc {
             auto suspects { make_suspect_group(confirm, inner_width, suspects_height) };
             head.push_back({ std::move(suspects), suspects_height });
         }
-        // 의심 행이 있거나 사용자 규칙·예외를 읽지 못한 실행이면(경고 절 맨 앞 줄) 켜야 실행된다. 같은 틀 하나다.
+        // 사용자 규칙·예외를 읽지 못한 실행의 까닭 줄(경고 절 맨 앞, driver의 request_delete)은 확인 체크 바로 위에 둔다. 체크의
+        // 이름은 "목록을 확인했습니다"뿐이라, 읽는 차례에서 무엇을 확인하는지가 체크보다 먼저 와야 한다(s3o 검토 B B4).
+        const bool reason_first { confirm.settings_missing && confirm.warnings.empty() == false };
+        if (reason_first)
+        {
+            const float text_width { inner_width - 22.0f };
+            head.push_back({ make_warning(confirm.warnings.front(), 0), wrapped_height(confirm.warnings.front(), 12.0f, text_width, 3, 18.0f) });
+        }
+        // 의심 행이 있거나 사용자 규칙·예외를 읽지 못한 실행이면 켜야 실행된다. 같은 틀 하나다.
         if (confirm.needs_acknowledge())
         {
             luil::check_config acknowledge {};
@@ -487,7 +495,7 @@ namespace wsc {
         auto warnings { make_column(u8"confirm-warnings", 4.0f) };
         float warnings_height { 0.0f };
         const float text_width { inner_width - 22.0f };
-        for (std::size_t index = 0; index < confirm.warnings.size(); ++index)
+        for (std::size_t index = reason_first ? 1 : 0; index < confirm.warnings.size(); ++index)
         {
             const float line_height { wrapped_height(confirm.warnings[index], 12.0f, text_width, 3, 18.0f) };
             if (warnings_height > 0.0f)
@@ -495,7 +503,8 @@ namespace wsc {
             warnings_height += line_height;
             warnings->add(make_warning(confirm.warnings[index], index), line_height);
         }
-        tail.push_back({ std::move(warnings), warnings_height });
+        if (warnings_height > 0.0f)
+            tail.push_back({ std::move(warnings), warnings_height });
 
         luil::check_config check {};
         check.owner = u8"confirm-rescan";

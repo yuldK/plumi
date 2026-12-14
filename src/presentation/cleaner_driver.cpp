@@ -376,6 +376,40 @@ namespace wsc {
             return path.empty() == false && std::filesystem::is_directory(path, error);
         }
 
+        // [다시 읽기]가 받아들일 설정이다(s3o 검토 B B2).
+        //  - 바탕은 파일이다: 사용자 규칙·예외, 최근 목록, 이번 실행이 건드리지 않은 값. 이번 실행의 설정은 기본값에서 시작한 사본이라
+        //    통째로 남기면 파일의 테마·최근 목록·창 자리를 기본값으로 덮는다.
+        //  - 이번 실행에서 사용자가 바꾼 설정(시작할 때의 사본 started와 다른 값)만 이번 실행 값으로 덮는다. 말없이 버리지 않는다.
+        //  - 규칙·예외는 늘 파일 값이다. 이번 실행에서 바꾼 규칙이 있으면 [다시 읽기] 전에 묻는다(reload_settings).
+        [[nodiscard]] saved_settings merge_reloaded_settings(saved_settings file, const saved_settings& started, const saved_settings& now)
+        {
+            const auto keep = [](auto& target, const auto& before, const auto& after)
+            {
+                if (after != before)
+                    target = after;
+            };
+            keep(file.theme, started.theme, now.theme);
+            keep(file.basis, started.basis, now.basis);
+            keep(file.check_medium_by_default, started.check_medium_by_default, now.check_medium_by_default);
+            keep(file.check_redownload_by_default, started.check_redownload_by_default, now.check_redownload_by_default);
+            keep(file.hide_protected_rows, started.hide_protected_rows, now.hide_protected_rows);
+            keep(file.rescan_after_delete, started.rescan_after_delete, now.rescan_after_delete);
+            keep(file.panel_width, started.panel_width, now.panel_width);
+            keep(file.panel_visible, started.panel_visible, now.panel_visible);
+            keep(file.sidebar_visible, started.sidebar_visible, now.sidebar_visible);
+            keep(file.sidebar_width, started.sidebar_width, now.sidebar_width);
+            // 정렬은 열과 방향이 한 짝이다.
+            if (now.sort_column != started.sort_column || now.sort_descending != started.sort_descending)
+            {
+                file.sort_column = now.sort_column;
+                file.sort_descending = now.sort_descending;
+            }
+            keep(file.table_columns, started.table_columns, now.table_columns);
+            keep(file.window, started.window, now.window);
+            keep(file.last_browse_folder, started.last_browse_folder, now.last_browse_folder);
+            return file;
+        }
+
         [[nodiscard]] std::u8string group_label(const builtin_rule_group& group)
         {
             return std::u8string { group.label } + u8"(" + std::u8string { group.rule_text } + u8")";
@@ -384,7 +418,7 @@ namespace wsc {
 
     cleaner_driver::cleaner_driver(cleaner_options options)
         : options_ { std::move(options) }
-        , scanner_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.scan }
+        , scanner_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.scan, options_.judge_gate }
         , deleter_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.mover }
         , previewer_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.preview_reader }
         , drive_reader_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.drive_reader }
@@ -413,9 +447,9 @@ namespace wsc {
             // (current_classify_options), 주 화면·시작 화면에 닫을 수 없는 경고 막대를 둔다(settings_trouble_notice).
             // 옮긴 파일 이름은 settings_store가 실제로 옮긴 것을 쓴다(--settings로 이름이 다를 수 있다).
             apply_settings_trouble(loaded);
-            startup_rules_ = state_.settings.user_rules;
         }
         state_.settings.panel_width = std::clamp(state_.settings.panel_width, minimum_panel_width, maximum_panel_width);
+        startup_settings_ = state_.settings;
         state_.settings_path = to_utf8(options_.settings_path);
         enter_welcome();
     }
@@ -478,6 +512,7 @@ namespace wsc {
         if (state_.zoom != zoom_before || state_.stage != app_stage::main)
             state_.path_menu.reset();
         refresh_zoom_info();
+        state_.judging = scan_generation_ != 0;
     }
 
     const app_state& cleaner_driver::state() const noexcept
@@ -487,6 +522,8 @@ namespace wsc {
 
     void cleaner_driver::dispatch(luil::app_message message)
     {
+        // 메시지마다 판정 중 표시를 맞춘다. 앞서 꺼낸 작업 결과가 판정을 끝냈으면 이 메시지(휴지통으로 이동 명령)가 바로 안다.
+        state_.judging = scan_generation_ != 0;
         if (message.get<close_intent>() != nullptr)
         {
             // 스캔·삭제는 여기서 멈춤만 청한다. join은 종료 순서의 stop_workers가 한다.
@@ -1557,7 +1594,7 @@ namespace wsc {
         // 이번 실행에서 바꾼 규칙(기본값에서 시작한 사본)은 파일의 규칙으로 덮인다. 말없이 버리지 않고 먼저 묻는다.
         if (confirmed == false)
         {
-            if (const std::size_t changes { count_rule_changes(startup_rules_, state_.settings.user_rules) }; changes > 0)
+            if (const std::size_t changes { count_rule_changes(startup_settings_.user_rules, state_.settings.user_rules) }; changes > 0)
             {
                 state_.menu.reset();
                 state_.menu_bar = {};
@@ -1583,22 +1620,23 @@ namespace wsc {
             apply_settings_trouble(loaded);
             std::u8string text { u8"설정 파일을 아직 읽지 못했습니다 — 막대를 그대로 둡니다" };
             if (state_.settings_issue == settings_trouble::damaged_moved)
-                text = u8"설정 파일이 깨져 있습니다 — 원본은 " + state_.settings_bad_name + u8"로 옮겼습니다";
+                text = u8"설정 파일이 깨져 원본을 " + state_.settings_bad_name + u8"로 옮겼습니다";
             else if (state_.settings_issue == settings_trouble::damaged_kept)
-                text = u8"설정 파일이 깨져 있습니다 — 원본을 두려고 저장하지 않습니다";
+                text = u8"설정 파일이 깨졌습니다 — 원본을 두려고 저장하지 않습니다";
             push_toast(std::move(text), luil::ui_severity::warning, {}, toast_action::none, toast_long);
             return;
         }
 
-        // 읽었다. 파일 전체를 받아들인다 — 이번 실행의 규칙·설정은 기본값에서 시작한 임시 사본이었다. 앞선 되돌리기는 그 사본의
+        // 읽었다. 파일을 바탕으로 받아들인다 — 이번 실행의 규칙·설정은 기본값에서 시작한 임시 사본이었다. 이번 실행에서 바꾼
+        // 화면 설정(테마·패널 폭·표 열 등)만 이번 실행 값으로 남긴다(merge_reloaded_settings). 앞선 되돌리기는 그 사본의
         // 규칙·체크를 들어 누르면 파일의 규칙을 덮으므로 거둔다.
         retire_check_undos();
         restore_checks_.reset();
         judgment_pending_.reset();
-        state_.settings = std::move(loaded.settings);
+        state_.settings = merge_reloaded_settings(std::move(loaded.settings), startup_settings_, state_.settings);
         state_.settings.panel_width = std::clamp(state_.settings.panel_width, minimum_panel_width, maximum_panel_width);
         apply_settings_trouble(loaded);
-        startup_rules_ = state_.settings.user_rules;
+        startup_settings_ = state_.settings;
         // 이번 실행에 연 곳은 저장하지 않았다. 최근 목록에 다시 적고 이제 저장한다.
         record_recent();
         if (state_.stage == app_stage::welcome)
@@ -1606,7 +1644,15 @@ namespace wsc {
         // 사용자 규칙과 처음 체크를 켠 옵션으로 다시 판정한다(verdict_policy). 손으로 고른 체크는 판정이 그대로인 행만 남고,
         // 새 예외가 지키는 곳은 후보에서 빠지거나 체크할 수 없어 체크가 빠진다. 나머지는 판정의 처음 체크를 따른다.
         reclassify();
-        push_toast(u8"설정을 다시 읽었습니다 — 사용자 규칙·예외와 처음 체크를 되살렸습니다", luil::ui_severity::success);
+        push_toast(std::u8string { settings_reloaded_toast_text }, luil::ui_severity::success);
+        // 막대가 걷히면서 그 [다시 읽기]에 있던 초점이 사라진다(luil은 사라진 요소의 초점을 거두기만 한다). 묻는 상자를 거친 길과
+        // 같은 차례로 초점을 청한다: 크기 지도 → 표 → 설정 단추(시작 화면). 묻는 상자를 거쳤으면 닫을 때 settle_dialog_focus가 한다.
+        if (confirmed == false)
+        {
+            state_.dialog_return = make_dialog_return({}, {}, modal_kind::settings_reload);
+            state_.focus_target = u8"dialog-return";
+            ++state_.focus_revision;
+        }
     }
 
     void cleaner_driver::reveal_settings_trouble()
@@ -2167,6 +2213,10 @@ namespace wsc {
             , .settings = std::move(state_.settings)
             , .settings_path = std::move(state_.settings_path)
             , .settings_save_error = std::move(state_.settings_save_error)
+            // 사용자 규칙 없이 시작한 실행은 그 실행 내내 간다. 닫았다고 풀면 다시 연 곳의 처음 체크·확인 게이트·경고 막대가
+            // 사라지는데 사용자 예외는 여전히 없다(s3o 검토 A A1).
+            , .settings_issue = state_.settings_issue
+            , .settings_bad_name = std::move(state_.settings_bad_name)
             , .theme_override = state_.theme_override
             , .toasts = std::move(state_.toasts)
             , .toast_serial = state_.toast_serial
@@ -2366,6 +2416,9 @@ namespace wsc {
         state_.result = finished.result;
         state_.classes = finished.classes;
         state_.rows = rows;
+        // 확인 창이 떠 있는 사이 판정이 왔다. 그 계획은 옛 판정으로 지은 것이다(지금 길로는 열 수 없지만 늦은 메시지에 대비한다).
+        if (state_.modal == modal_kind::confirm_delete && state_.confirm.has_value() && state_.confirm->judged != state_.classes)
+            close_stale_confirm();
         if (same_result == false)
         {
             state_.fixed_drive = options_.fixed_drive(to_wide(state_.workspace_path));
@@ -2851,6 +2904,13 @@ namespace wsc {
             return;
         if (state_.result == nullptr || state_.classes == nullptr || state_.rows == nullptr)
             return;
+        // 다시 판정을 기다리는 중이다(규칙·예외 저장, [다시 읽기], 기본 체크 바꾸기 뒤). 지금 체크는 옛 판정의 것이라, 새 예외가
+        // 지킬 폴더가 그대로 확인 목록에 든다. 판정이 와서 체크가 맞춰진 뒤에 받는다. 단추·명령은 꺼져 있어도 키·UIA로 올 수 있다.
+        if (scan_generation_ != 0)
+        {
+            push_toast(std::u8string { judging_delete_text }, luil::ui_severity::info);
+            return;
+        }
         // 요약 막대가 센 것과 같은 길(checked_delete_plan)로 짓는다. 확인 목록과 합계는 체크한 행과 정확히 같다.
         auto plan { std::make_shared<const delete_plan>(checked_delete_plan(*state_.result, *state_.classes, *state_.rows, state_.checked)) };
         if (plan->items.empty())
@@ -2859,6 +2919,7 @@ namespace wsc {
         state_.menu_bar = {};
         state_.palette_open = false;
         state_.confirm = make_confirm_view(*state_.result, *state_.classes, std::move(plan));
+        state_.confirm->judged = state_.classes;
         state_.confirm->rescan_after = state_.settings.rescan_after_delete;
         // 사이드바에서 작업 영역 하나를 보고 있어도 확인 목록은 체크한 행 전부다(design.md). 표에 보이지 않는 작업 영역의 행이
         // 들었으면 경고 절 맨 앞에 말한다 — 목록에 낯선 경로가 섞여 놀라지 않게 한다.
@@ -2902,6 +2963,12 @@ namespace wsc {
         // 수동 파일 의심 묶음이 있으면 "목록을 확인했습니다"가 켜져야 한다. 단추가 꺼져 있어도 UIA Invoke·키로 intent가 바로 올 수 있다.
         if (state_.confirm->can_confirm() == false)
             return;
+        // 계획을 지은 뒤 판정이 바뀌었거나 다시 판정을 기다린다. 그 계획은 새 규칙·예외를 모른다 — 실행하지 않고 닫는다.
+        if (scan_generation_ != 0 || state_.confirm->judged != state_.classes)
+        {
+            close_stale_confirm();
+            return;
+        }
         // 대화상자를 열 때 지은 계획을 그대로 실행한다. 사용자가 본 목록이 곧 지우는 목록이다.
         std::shared_ptr<const delete_plan> plan { state_.confirm->plan };
         rescan_after_delete_ = state_.confirm->rescan_after;
@@ -2920,6 +2987,13 @@ namespace wsc {
         };
         state_.modal = modal_kind::deleting;
         delete_generation_ = deleter_.start(std::move(plan), to_wide(state_.workspace_path), delete_log_directory(options_.settings_path), state_.mode);
+    }
+
+    void cleaner_driver::close_stale_confirm()
+    {
+        state_.confirm.reset();
+        state_.modal = modal_kind::none;
+        push_toast(std::u8string { stale_confirm_text }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
     }
 
     void cleaner_driver::finish_delete(const delete_finished_intent& finished)
@@ -4054,6 +4128,7 @@ namespace wsc {
         refresh_zoom_info();
         // 설정 경고 막대의 [다시 읽기]를 끌 까닭이다(스캔·판정·삭제 중). driver의 세대 번호로 정해 화면이 읽는다.
         state_.settings_reload_block = settings_reload_block();
+        state_.judging = scan_generation_ != 0;
 
         auto root { std::make_unique<luil::root_element>() };
         root->arrange({ { 0.0f, 0.0f, width, height }, scale });
@@ -4845,7 +4920,7 @@ namespace wsc {
         const std::uint64_t toast { undo.toast };
         // 저장이 막힌 실행이다(settings_write_blocked_). 바꾼 규칙이 이 실행의 메모리에만 있다고 말한다.
         if (settings_write_blocked_)
-            push_toast(std::u8string { settings_unsaved_rules_text }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
+            push_toast(std::u8string { settings_unsaved_toast_text }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
         state_.rule_undos.push_back(std::move(undo));
         if (state_.stage == app_stage::main && state_.result != nullptr && state_.rows != nullptr)
         {
@@ -5814,6 +5889,7 @@ namespace wsc {
         if (state_.rules.has_value() && state_.rules->deleted.has_value() && state_.rules->deleted->until <= now)
             state_.rules->deleted.reset();
         expire_toasts(now);
+        state_.judging = scan_generation_ != 0;
     }
 
     result_relay& cleaner_driver::relay() noexcept

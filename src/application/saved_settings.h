@@ -57,6 +57,8 @@ namespace wsc {
         std::int32_t width { 0 };
         std::int32_t height { 0 };
         bool maximized { false };
+
+        [[nodiscard]] bool operator==(const saved_window_placement&) const noexcept = default;
     };
 
     // 산출물 표 열 하나의 폭과 보이는지다. 열 키("size", "grade", "cost", "rule")는 화면이 정한다. 모르는 키는 화면이 버린다.
@@ -66,6 +68,8 @@ namespace wsc {
         std::u8string key {};
         float width { 0.0f };
         bool hidden { false };
+
+        [[nodiscard]] bool operator==(const saved_table_column&) const noexcept = default;
     };
 
     struct saved_settings

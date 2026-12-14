@@ -30,9 +30,10 @@ namespace wsc {
         }
     }
 
-    scan_controller::scan_controller(post_function post, scan_function scan)
+    scan_controller::scan_controller(post_function post, scan_function scan, judge_gate gate)
         : post_ { std::move(post) }
         , scan_ { std::move(scan) }
+        , gate_ { std::move(gate) }
         , progress_ { std::make_shared<scan_progress>() }
     {
         if (scan_ == nullptr)
@@ -103,12 +104,14 @@ namespace wsc {
         stop();
         ++generation_;
         const std::uint64_t generation { generation_ };
-        worker_ = std::jthread { [post = post_, generation, options, result = std::move(result)](const std::stop_token stop)
+        worker_ = std::jthread { [post = post_, gate = gate_, generation, options, result = std::move(result)](const std::stop_token stop)
             {
                 scan_finished_intent finished {};
                 finished.generation = generation;
                 try
                 {
+                    if (gate != nullptr)
+                        gate(stop);
                     if (result == nullptr)
                     {
                         finished.error = u8"다시 분류할 결과가 없습니다.";

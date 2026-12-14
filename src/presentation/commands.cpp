@@ -803,6 +803,8 @@ namespace wsc {
                 return off(std::u8string { no_result_reason });
             if (state.fixed_drive == false)
                 return off(u8"고정 드라이브가 아니라 휴지통으로 옮길 수 없습니다");
+            if (state.judging)
+                return off(std::u8string { judging_delete_text });
             return when(state.totals.selected_count > 0, u8"표에서 지울 항목을 체크하면 켜집니다");
         }
         if (id == ids::reveal_root || id == ids::close_workspace)

@@ -29,8 +29,11 @@ namespace wsc {
         using post_function = std::function<void(luil::app_message)>;
         // 폴더를 훑는 함수다(작업 스레드에서 돈다). 비면 `scan_workspace`다. 테스트가 스캔 도중을 붙잡아 두려고 바꿔 끼운다.
         using scan_function = std::function<scan_result(const scan_options& options, scan_progress& progress, std::stop_token stop)>;
+        // 다시 판정(reclassify)의 작업 스레드가 판정하기 전에 부른다. 비면 부르지 않는다. 테스트가 다시 판정을 붙잡아 두려고
+        // 바꿔 끼운다(판정이 오기 전의 화면·명령을 본다). stop이 청해지면 곧 돌아와야 한다.
+        using judge_gate = std::function<void(std::stop_token stop)>;
 
-        explicit scan_controller(post_function post, scan_function scan = {});
+        explicit scan_controller(post_function post, scan_function scan = {}, judge_gate gate = {});
         scan_controller(const scan_controller&) = delete;
         scan_controller(scan_controller&&) = delete;
         scan_controller& operator=(const scan_controller&) = delete;
@@ -58,6 +61,7 @@ namespace wsc {
     private:
         post_function post_ {};
         scan_function scan_ {};
+        judge_gate gate_ {};
         std::uint64_t generation_ { 0 };
         unsigned thread_count_ { 0 };
         // 작업 스레드와 나눠 든다. 스캔마다 새로 만들어 앞선 스레드가 늦게 쓰더라도 새 스캔의 수치를 흐리지 않는다.

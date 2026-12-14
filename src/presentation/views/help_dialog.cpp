@@ -803,7 +803,9 @@ namespace wsc {
             auto copy { make_text_button(u8"help-about-settings-copy", u8"경로 복사", luil::text_button_visual::normal, luil::codicons::icon_copy, luil::make_message_action(settings_copy_path_intent {}), has_file) };
             copy->set_tooltip(has_file ? u8"설정 파일 경로를 클립보드에 복사합니다 — " + state.settings_path : std::u8string { u8"설정 파일이 없습니다" });
             file_buttons.push_back(std::move(copy));
-            column->add(make_file_row(u8"help-about-file", u8"설정 파일"
+            // 저장이 막힌 실행(설정 파일을 읽지 못함·깨졌는데 옮기지 못함)이면 규칙 창·설정 창 머리 줄처럼 그 사실을 줄 이름에 붙인다.
+            const std::u8string file_label { settings_save_blocked(state.settings_issue) ? u8"설정 파일 — 이번 실행은 저장하지 않습니다" : u8"설정 파일" };
+            column->add(make_file_row(u8"help-about-file", file_label
                     , has_file ? local_display_path(state.settings_path) : std::u8string { u8"설정 파일 없이 실행 중입니다 — 바꾼 값은 저장하지 않습니다" }
                     , has_file, std::move(file_buttons)
                 ), file_row_height

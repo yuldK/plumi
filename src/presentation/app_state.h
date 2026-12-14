@@ -227,6 +227,14 @@ namespace wsc {
     // 저장이 막힌 실행에서 규칙을 저장했거나 규칙·예외 관리·설정 대화상자가 떠 있을 때 말하는 글이다.
     inline constexpr std::u8string_view settings_unsaved_rules_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 규칙은 앱을 닫으면 사라집니다" };
     inline constexpr std::u8string_view settings_unsaved_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 설정은 앱을 닫으면 사라집니다" };
+    // 저장이 막힌 실행에서 규칙을 저장한 뒤의 알림 글이다. 알림은 한 줄(글 자리 376)이라 대화상자 줄보다 짧다.
+    inline constexpr std::u8string_view settings_unsaved_toast_text { u8"이번 실행은 저장하지 않습니다 — 앱을 닫으면 사라집니다" };
+    // 다시 판정을 기다리는 동안 "휴지통으로 이동"이 꺼진 까닭이다(app_state::judging).
+    inline constexpr std::u8string_view judging_delete_text { u8"판정하는 동안에는 휴지통으로 옮길 수 없습니다" };
+    // 확인 창이 떠 있는 사이 판정이 바뀌어 그 창을 닫은 알림 글이다.
+    inline constexpr std::u8string_view stale_confirm_text { u8"판정이 바뀌어 확인 창을 닫았습니다 — 다시 확인하세요" };
+    // [다시 읽기]에 성공한 알림 글이다.
+    inline constexpr std::u8string_view settings_reloaded_toast_text { u8"설정을 다시 읽어 규칙·예외와 처음 체크를 되살렸습니다" };
 
     // 그 까닭이면 이번 실행은 설정 파일을 쓰지 않는다(원본이 그 자리에 있다).
     [[nodiscard]] constexpr bool settings_save_blocked(const settings_trouble trouble) noexcept
@@ -460,6 +468,9 @@ namespace wsc {
     struct delete_confirm_view
     {
         std::shared_ptr<const delete_plan> plan {};
+        // 계획을 지은 판정이다. 대화상자가 떠 있는 사이 다른 판정이 오면(규칙·예외가 바뀐 다시 판정) 이 계획은 낡았다 —
+        // driver가 실행하지 않고 대화상자를 닫는다.
+        std::shared_ptr<const classification> judged {};
         std::vector<confirm_row> rows {};
         // 경고 절이다(R2, 다른 저장소 소속, 휴지통 용량, Visual Studio 잠금).
         std::vector<std::u8string> warnings {};
@@ -683,6 +694,9 @@ namespace wsc {
         std::u8string settings_bad_name {};
         // 비어 있지 않으면 [다시 읽기]를 끄고 까닭을 툴팁으로 단다. driver가 frame마다 맞춘다(스캔·판정·삭제 중).
         std::u8string settings_reload_block {};
+        // 다시 판정을 기다리는 중이다(규칙 저장·다시 읽기·기본 체크 바꾸기 뒤). 지금 체크는 옛 판정의 것이라 "휴지통으로 이동"을
+        // 끈다 — 새 규칙·예외가 지킬 폴더가 옛 판정으로 확인 목록에 들지 않게 한다. driver가 메시지와 frame마다 맞춘다.
+        bool judging { false };
         // [다시 읽기]가 버릴 이번 실행의 규칙 변경 수다(modal_kind::settings_reload).
         std::size_t settings_reload_changes { 0 };
         // 규칙·예외 관리가 떠 있는 동안의 상태(사본·고른 항목·미리 보기)다. 닫으면 비운다.

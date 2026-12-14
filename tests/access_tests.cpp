@@ -1210,7 +1210,9 @@ namespace wsc {
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             const luil::ui_element* const tile { frame->tree->find({ kind_tile, u8".vs" }) };
-            WSC_CHECK(tile == nullptr || tile->bounds().contains(driver.state().menu->x, driver.state().menu->y));
+            WSC_CHECK(tile != nullptr);
+            if (tile != nullptr)
+                WSC_CHECK(tile->bounds().contains(driver.state().menu->x, driver.state().menu->y));
         }
         driver.handle(luil::app_message { close_node_menu_intent {} });
 

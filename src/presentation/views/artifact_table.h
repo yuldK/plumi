@@ -61,7 +61,9 @@ namespace wsc {
     // 표가 가로로 흐를 수 있는 최대 양이다(논리 픽셀). width는 build_artifact_table에 주는 패널 폭이다.
     [[nodiscard]] float table_scroll_limit(const app_state& state, float width);
     // 표(머리글 + 행 minimum_visible_rows개)가 차지하는 최소 높이다(논리 픽셀). 머리 줄(table_head_height)은 들지 않는다.
-    [[nodiscard]] float artifact_table_minimum_height() noexcept;
+    //  - 열이 패널보다 넓어 표가 가로로 흐르면(table_scroll_limit > 0) luil 표가 본문 아래에 가로 막대를 세워 본문이 그만큼
+    //    낮아진다. 그 몫을 더한다. width는 build_artifact_table에 주는 패널 폭이다.
+    [[nodiscard]] float artifact_table_minimum_height(const app_state& state, float width);
 
     // 머리 줄 개수 배지의 글이다. 거르지 않으면 후보 수("12"), 검색·분류 강조로 거르면 "보이는 후보 / 전체 후보"("4 / 12")다.
     [[nodiscard]] std::u8string artifact_count_text(const app_state& state);
