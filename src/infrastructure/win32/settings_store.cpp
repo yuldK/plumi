@@ -222,6 +222,9 @@ namespace wsc {
             output["pattern"] = plain(exclusion.pattern);
             output["workspace"] = plain(exclusion.workspace);
             output["note"] = plain(exclusion.note);
+            // 묶인 루트 예외만 적는다. 없는 키는 옛 판과 같은 뜻(묶이지 않음)이다.
+            if (exclusion.locked_base.empty() == false)
+                output["locked_base"] = plain(exclusion.locked_base);
             return output;
         }
 
@@ -428,6 +431,10 @@ namespace wsc {
             read_string(object, "pattern", exclusion.pattern);
             read_string(object, "workspace", exclusion.workspace);
             read_string(object, "note", exclusion.note);
+            read_string(object, "locked_base", exclusion.locked_base);
+            // 묶인 루트 예외는 범위가 기준 폴더다. 손으로 고친 파일이 범위를 비우거나 바꿔도 보호가 풀리지 않게 기준 폴더로 둔다.
+            if (exclusion.locked_base.empty() == false)
+                exclusion.workspace = exclusion.locked_base;
             return exclusion;
         }
 

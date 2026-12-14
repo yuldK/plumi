@@ -1495,6 +1495,94 @@ namespace wsc {
         }
     }
 
+    WSC_TEST("fix: 루트 예외는 연 폴더를 작업 영역 하나로 열거나 그 부모를 폴더 열기로 열어도 범위를 풀 수 없다")
+    {
+        const selection_scratch folder { L"wsc-fix-root-lock-mark" };
+        const std::filesystem::path top { folder.path() / L"top" };
+        const std::filesystem::path many { top / L"many" };
+        make_wide_folder(many);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        // 폴더 열기(many)에서 작업 영역 루트 alpha를 예외로 둔다(빠른 지정 "이 폴더만").
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(open_and_wait(driver, many, open_mode::folder_of_workspaces));
+            driver.handle(luil::app_message { select_node_intent { u8"alpha" } });
+            run(driver, command_ids::mark_exclusion);
+            WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->scope_locked);
+            if (driver.state().quick.has_value())
+            {
+                const std::shared_ptr<const classification> before { driver.state().classes };
+                driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::save } });
+                WSC_CHECK(wait_new_classes(driver, before));
+            }
+            WSC_CHECK(driver.state().settings.user_rules.exclusions.size() == 1);
+            driver.stop_workers();
+        }
+        // 만든 예외에는 묶임 표시와 기준 폴더(many)가 저장되고 다시 읽어도 남는다.
+        {
+            const settings_load_result loaded { load_settings(options.settings_path) };
+            WSC_CHECK(loaded.ok && loaded.settings.user_rules.exclusions.size() == 1);
+            if (loaded.settings.user_rules.exclusions.size() == 1)
+            {
+                const user_exclusion& item { loaded.settings.user_rules.exclusions.front() };
+                WSC_CHECK(same_path(to_wide(item.locked_base), many.native()));
+                WSC_CHECK(same_path(to_wide(item.workspace), many.native()));
+                // 손으로 범위를 비운 파일이어도 표시가 있으면 범위는 기준 폴더로 읽힌다.
+                saved_settings edited { loaded.settings };
+                edited.user_rules.exclusions.front().workspace.clear();
+                const std::filesystem::path hand { folder.path() / L"hand.json" };
+                WSC_CHECK(save_settings(hand.native(), edited));
+                const settings_load_result reread { load_settings(hand.native()) };
+                WSC_CHECK(reread.ok && reread.settings.user_rules.exclusions.size() == 1);
+                if (reread.settings.user_rules.exclusions.size() == 1)
+                    WSC_CHECK(same_path(to_wide(reread.settings.user_rules.exclusions.front().workspace), many.native()));
+            }
+        }
+        // 두 꼴을 따로 보려고 만든 직후의 설정을 떠 둔다.
+        const std::filesystem::path made { folder.path() / L"made.json" };
+        std::filesystem::copy_file(options.settings_path, made, std::filesystem::copy_options::overwrite_existing);
+
+        // 열어 보고 범위를 "모든 작업 영역"으로 바꾸려 한 뒤 저장한다. 범위는 many에 남고, 그 뒤 alpha를 따로 열어도 지킨다.
+        //  - (가) many를 작업 영역 하나로 연다. (나) many의 부모 top을 폴더 열기로 연다.
+        const auto try_unlock = [&options, &many, &made](const std::filesystem::path& opened, const open_mode mode, const std::u8string& vs_key)
+        {
+            std::filesystem::copy_file(made, options.settings_path, std::filesystem::copy_options::overwrite_existing);
+            cleaner_driver driver { options };
+            WSC_CHECK(open_and_wait(driver, opened, mode));
+            // 예외가 alpha를 통째로 지킨다.
+            WSC_CHECK(is_checked(driver, vs_key) == false);
+            const artifact_row* const row { find_row(driver.state(), vs_key) };
+            WSC_CHECK(row == nullptr || row->checkable == false);
+            driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
+            const std::vector<user_exclusion> kept { driver.state().settings.user_rules.exclusions };
+            WSC_CHECK(driver.state().rules.has_value() && kept.size() == 1);
+            if (driver.state().rules.has_value() && kept.size() == 1)
+            {
+                driver.handle(luil::app_message { rules_select_intent { rules_tab::exclusions, kept.front().id } });
+                {
+                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                    WSC_CHECK(frame->tree->find({ kind_button, u8"rules-scope-all" }) == nullptr);
+                }
+                driver.handle(luil::app_message { rules_set_scope_intent { false } });
+                const user_exclusion* const draft { find_user_exclusion(driver.state().rules->draft, kept.front().id) };
+                WSC_CHECK(draft != nullptr && same_path(to_wide(draft->workspace), many.native()));
+                driver.handle(luil::app_message { rules_close_intent { rules_close::save } });
+            }
+            driver.stop_workers();
+            const settings_load_result loaded { load_settings(options.settings_path) };
+            WSC_CHECK(loaded.ok && loaded.settings.user_rules.exclusions.size() == 1);
+            if (loaded.settings.user_rules.exclusions.size() == 1)
+                WSC_CHECK(same_path(to_wide(loaded.settings.user_rules.exclusions.front().workspace), many.native()));
+            cleaner_driver alone { options };
+            WSC_CHECK(open_and_wait(alone, many / L"alpha"));
+            WSC_CHECK(is_checked(alone, u8".vs") == false);
+            alone.stop_workers();
+        };
+        try_unlock(many, open_mode::workspace, u8"alpha\\.vs");
+        try_unlock(top, open_mode::folder_of_workspaces, u8"many\\alpha\\.vs");
+    }
+
     WSC_TEST("fix: 다시 스캔 중 늦게 온 손 체크 해제는 스캔 끝에 되살아나지 않는다")
     {
         const selection_scratch folder { L"wsc-fix-carried" };

@@ -69,6 +69,10 @@ namespace wsc {
         std::u8string workspace {};
         // 사람이 남기는 메모다("손으로 받은 SDK" 같은 것).
         std::u8string note {};
+        // 작업 영역 루트나 작업 영역을 품은 폴더를 가리켜 만든 예외의 기준 폴더(절대 경로)다. 비어 있지 않으면 범위(workspace)를
+        // 이 폴더에 묶고 어떤 열기 방식으로 열어도 풀 수 없다 — 패턴이 이 폴더 기준이라 "모든 작업 영역"이 되면 그 작업 영역을
+        // 따로 열 때 보호가 풀린다. 비었으면(옛 예외) 화면이 연 곳으로 추론한다(exclusion_scope_locked).
+        std::u8string locked_base {};
 
         // 메모도 비교에 든다. 판정 근거에 보이기 때문이다.
         [[nodiscard]] bool operator==(const user_exclusion&) const = default;

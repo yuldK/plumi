@@ -4522,7 +4522,7 @@ namespace wsc {
         {
             // 범위가 연 폴더 자신인 예외(작업 영역 루트·품은 폴더)는 풀지 않는다. 패턴이 연 폴더 기준이라 "모든 작업 영역"이 되면
             // 그 작업 영역을 따로 열 때 보호가 풀린다(exclusion_scope_locked). 화면은 바꾸기 링크를 숨긴다.
-            if (exclusion_scope_locked(state_, exclusion->workspace))
+            if (exclusion_scope_locked(state_, *exclusion))
                 return;
             const std::u8string next { next_of(exclusion->workspace) };
             if (exclusion->workspace != next)
@@ -4642,6 +4642,9 @@ namespace wsc {
     {
         saved_settings next { state_.settings };
         next.user_rules = next_rules;
+        // 작업 영역 루트·품은 폴더를 가리켜 범위가 묶인 예외에 표시와 기준 폴더를 적는다. 다음에 연 폴더를 작업 영역 하나로 열거나
+        // 그 부모를 폴더 열기로 열어도(추론이 닿지 않는 곳) 범위를 풀 수 없게 한다.
+        mark_locked_exclusions(state_, next.user_rules);
         // 읽지 못한 원본을 덮지 않는다(settings_write_blocked_). 이번 실행의 메모리에만 둔다 — 시작 알림이 저장하지 않는다고 말했다.
         if (options_.settings_path.empty() == false && settings_write_blocked_ == false)
         {
@@ -4972,6 +4975,10 @@ namespace wsc {
         exclusion->kind = user_match_kind::relative_path;
         exclusion->pattern = pick.pattern;
         exclusion->workspace = pick.workspace;
+        // 기준 폴더가 다른 곳을 골랐으면 앞 대상의 묶임은 버리고 저장할 때 새 대상으로 다시 정한다(mark_locked_exclusions).
+        // 같은 기준 폴더 안에서 다시 고른 것이면 묶임을 둔다 — 연 폴더를 작업 영역 하나로 연 곳에서는 추론이 묶지 못한다.
+        if (exclusion->locked_base.empty() == false && same_path(to_wide(exclusion->locked_base), to_wide(pick.workspace)) == false)
+            exclusion->locked_base.clear();
         editor.folder_error.clear();
         editor.folder_error_id.clear();
         refill_rules_fields();

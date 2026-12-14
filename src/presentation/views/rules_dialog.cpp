@@ -1295,7 +1295,7 @@ namespace wsc {
 
             form->add_gap(form_gap);
             add_field(*form, scope_row(exclusion.workspace, scope, item_preview(editor, exclusion.id), state.workspace_path.empty() == false
-                , exclusion_scope_locked(state, exclusion.workspace)
+                , exclusion_scope_locked(state, exclusion)
             ));
 
             form->add_gap(form_gap);

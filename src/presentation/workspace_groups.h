@@ -104,6 +104,11 @@ namespace wsc {
     // 그 작업 영역을 따로 열 때 보호가 풀린다(판정은 루트 자신을 맞추지 않는다). 빠른 지정·규칙 창·driver가 이 예외의 범위를
     // 바꾸지 못하게 막는다.
     [[nodiscard]] bool exclusion_scope_locked(const app_state& state, std::u8string_view workspace);
+    // 그 예외의 범위가 묶였는가. 저장한 표시(locked_base)가 있으면 어떤 열기 방식으로 열었든 묶이고, 없으면(옛 예외) 위 추론이다.
+    [[nodiscard]] bool exclusion_scope_locked(const app_state& state, const user_exclusion& exclusion);
+    // 저장할 규칙의 예외에 묶임 표시를 붙인다. 지금 연 곳에서 범위가 묶인 예외(위 추론)는 기준 폴더를 적어 다음에 다른 방식으로
+    // 열어도 묶인 채로 둔다. 이미 붙은 표시는 지우지 않는다. 붙였으면 참이다.
+    bool mark_locked_exclusions(const app_state& state, user_rule_set& rules);
     // 밖 폴더를 예외로 두려 할 때의 거절 글이다.
     inline constexpr std::u8string_view exclusion_outside_text { u8"작업 영역 안의 폴더만 예외로 둘 수 있습니다" };
     // 폴더 열기에서 스캔이 작업 영역을 찾기 전이라 안·밖을 아직 모를 때의 글이다.

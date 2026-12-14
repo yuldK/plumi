@@ -441,6 +441,29 @@ namespace wsc {
         return is_path_under(opened, bound);
     }
 
+    bool exclusion_scope_locked(const app_state& state, const user_exclusion& exclusion)
+    {
+        return exclusion.locked_base.empty() == false
+            || exclusion_scope_locked(state, exclusion.workspace);
+    }
+
+    bool mark_locked_exclusions(const app_state& state, user_rule_set& rules)
+    {
+        bool marked { false };
+        for (user_exclusion& exclusion : rules.exclusions)
+        {
+            if (exclusion.locked_base.empty() && exclusion_scope_locked(state, exclusion.workspace))
+            {
+                exclusion.locked_base = exclusion.workspace;
+                marked = true;
+            }
+            // 표시가 있으면 범위는 늘 기준 폴더다(낡은 frame·UIA로 범위가 바뀌어 와도).
+            if (exclusion.locked_base.empty() == false)
+                exclusion.workspace = exclusion.locked_base;
+        }
+        return marked;
+    }
+
     bool is_outside_workspaces(const app_state& state, const std::u8string_view node_key)
     {
         if (workspace_groups_active(state) == false || state.overview == nullptr || node_key.empty())
