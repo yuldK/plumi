@@ -8,6 +8,7 @@
 #include "presentation/path_text.h"
 #include "presentation/workspace_groups.h"
 #include "presentation/workspace_view_model.h"
+#include "presentation/views/main_view.h"
 #include "presentation/views/menu_bar_row.h"
 #include "presentation/views/scan_errors_dialog.h"
 #include "presentation/views/scanning_view.h"
@@ -836,13 +837,18 @@ namespace wsc {
         put_file(path, "{ broken");
         cleaner_options options {};
         options.settings_path = path.native();
+        // 시작 토스트 대신 닫을 수 없는 경고 막대가 까닭을 말한다(fix_e 1-b).
         {
             cleaner_driver driver { options };
-            WSC_CHECK(driver.state().toasts.size() == 1);
-            if (driver.state().toasts.empty() == false)
+            WSC_CHECK(driver.state().toasts.empty());
+            const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+            WSC_CHECK(notice.has_value());
+            if (notice.has_value())
             {
-                WSC_CHECK(driver.state().toasts.front().text == u8"설정이 깨져 기본값으로 시작했습니다. 원본: my-settings.json.bad");
-                WSC_CHECK(driver.state().toasts.front().severity == luil::ui_severity::warning);
+                WSC_CHECK(notice->title == u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다");
+                WSC_CHECK(notice->message == u8"처음 체크를 모두 껐습니다. 원본은 my-settings.json.bad로 옮겼습니다.");
+                WSC_CHECK(notice->severity == luil::ui_severity::warning);
+                WSC_CHECK(notice->closable == false);
             }
             WSC_CHECK(std::filesystem::exists(folder.path() / L"my-settings.json.bad"));
             driver.stop_workers();
@@ -855,20 +861,23 @@ namespace wsc {
             const HANDLE held { CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
             WSC_CHECK(held != INVALID_HANDLE_VALUE);
             cleaner_driver driver { options };
-            WSC_CHECK(driver.state().toasts.size() == 1);
-            if (driver.state().toasts.empty() == false)
-                WSC_CHECK(driver.state().toasts.front().text == u8"설정이 깨져 기본값으로 시작했습니다. 원본을 두려고 저장하지 않습니다");
+            WSC_CHECK(driver.state().toasts.empty());
+            const std::optional<workspace_notice> notice { settings_trouble_notice(driver.state()) };
+            WSC_CHECK(notice.has_value() && notice->message == u8"처음 체크를 모두 껐습니다. 원본을 두려고 저장하지 않습니다.");
             driver.stop_workers();
             if (held != INVALID_HANDLE_VALUE)
                 CloseHandle(held);
         }
 
-        // 알림은 한 줄(폭 420, 글 자리 376)에 든다.
+        // 이 실행들이 띄우는 알림은 한 줄(폭 420, 글 자리 376)에 든다.
         const luil::measure_context measure {};
         const std::vector<std::u8string_view> texts {
-            u8"설정이 깨져 기본값으로 시작했습니다. 원본: settings.json.bad"
-            , u8"설정이 깨져 기본값으로 시작했습니다. 원본을 두려고 저장하지 않습니다"
-            , u8"설정 파일을 읽지 못해 기본값으로 시작했습니다. 저장하지 않습니다"
+            settings_unsaved_rules_text
+            , u8"설정 파일을 아직 읽지 못했습니다 — 막대를 그대로 둡니다"
+            , u8"설정 파일이 깨져 있습니다 — 원본은 settings.json.bad로 옮겼습니다"
+            , u8"설정 파일이 깨져 있습니다 — 원본을 두려고 저장하지 않습니다"
+            , u8"설정을 다시 읽었습니다 — 사용자 규칙·예외와 처음 체크를 되살렸습니다"
+            , u8"스캔하는 동안에는 다시 읽을 수 없습니다"
         };
         for (const std::u8string_view text : texts)
         {
@@ -1140,7 +1149,8 @@ namespace wsc {
             cleaner_driver driver { options };
             if (held != INVALID_HANDLE_VALUE)
                 CloseHandle(held);
-            WSC_CHECK(has_toast(driver.state(), u8"설정 파일을 읽지 못해 기본값으로 시작했습니다. 저장하지 않습니다"));
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreadable);
+            WSC_CHECK(settings_trouble_notice(driver.state()).has_value());
             WSC_CHECK(driver.state().settings.user_rules.exclusions.empty());
             WSC_CHECK(open_and_wait(driver, root));
             driver.stop_workers();
@@ -1178,5 +1188,350 @@ namespace wsc {
         }
         WSC_CHECK(load_settings(path.native()).ok);
         WSC_CHECK(load_settings(path.native()).settings.recents.empty() == false);
+    }
+
+    namespace {
+        // 사용자 규칙·예외 없이 시작한 실행 셋이다(설정 파일이 잠김, 깨져서 옮김, 깨졌는데 못 옮김).
+        enum class trouble_case
+        {
+            locked,
+            damaged_moved,
+            damaged_kept,
+        };
+
+        [[nodiscard]] const artifact_row* row_of(const app_state& state, const std::u8string_view key)
+        {
+            if (state.rows == nullptr)
+                return nullptr;
+            const auto found { std::ranges::find_if(*state.rows, [key](const artifact_row& row) { return row.key == key; }) };
+            return found == state.rows->end() ? nullptr : &*found;
+        }
+
+        // 그 frame에 설정 경고 막대가 섰는가. 닫기 단추는 없어야 한다.
+        [[nodiscard]] bool settings_bar_shown(cleaner_driver& driver)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const std::u8string owner { u8"notice-" + std::u8string { settings_notice_key } };
+            const bool bar { frame->tree->find({ luil::ui_element_kind::info_bar, owner }) != nullptr };
+            const bool action { frame->tree->find({ luil::ui_element_kind::info_bar_action, owner }) != nullptr };
+            const bool close { frame->tree->find({ luil::ui_element_kind::info_bar_close, owner }) != nullptr };
+            return bar && action && close == false;
+        }
+
+        // 스캔이 눈에 띄게 걸리도록 작은 파일을 많이 둔다(스캔 중 상태를 보려고).
+        void add_bulk(const std::filesystem::path& folder, const int count)
+        {
+            std::error_code error {};
+            std::filesystem::create_directories(folder, error);
+            for (int index { 0 }; index < count; ++index)
+            {
+                std::ofstream stream { folder / (L"f" + std::to_wstring(index) + L".txt"), std::ios::binary };
+                stream << "x";
+            }
+        }
+
+        [[nodiscard]] bool wait_classes(cleaner_driver& driver, const std::shared_ptr<const classification>& before)
+        {
+            return settle(driver, [&before](const app_state& state) { return state.classes != before && state.stage == app_stage::main && state.row_items != nullptr; });
+        }
+
+        // 빠른 지정으로 그 행을 예외로 저장한다(commit_rules를 탄다).
+        void save_quick_exclusion(cleaner_driver& driver, const std::u8string_view key)
+        {
+            driver.handle(luil::app_message { select_node_intent { std::u8string { key } } });
+            run(driver, command_ids::mark_exclusion);
+            WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+            if (driver.state().modal != modal_kind::quick_rule)
+                return;
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::save } });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            WSC_CHECK(wait_classes(driver, before));
+        }
+    }
+
+    WSC_TEST("fix: 설정 파일을 읽지 못하거나 깨진 실행은 처음 체크를 모두 끄고 닫을 수 없는 경고 막대·확인 창 경고·저장 막힘 알림을 둔다")
+    {
+        for (const trouble_case kind : { trouble_case::locked, trouble_case::damaged_moved, trouble_case::damaged_kept })
+        {
+            const states_scratch folder { L"wsc-fix-settings-trouble" };
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            const std::filesystem::path root { folder.path() / L"ws" };
+            make_workspace(root);
+            if (kind == trouble_case::locked)
+            {
+                // 원본에는 .vs를 지키는 예외가 있다. 이 실행은 그것을 읽지 못한다.
+                saved_settings kept {};
+                kept.user_rules.exclusions.push_back(user_exclusion { .id = u8"EX-1", .kind = user_match_kind::folder_name, .pattern = u8".vs" });
+                WSC_CHECK(save_settings(path.native(), kept));
+            }
+            else
+            {
+                put_file(path, "{ broken");
+            }
+            // 잠김은 공유 없이, 못 옮김은 지우기 공유 없이 연다.
+            HANDLE held { INVALID_HANDLE_VALUE };
+            if (kind == trouble_case::locked)
+                held = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            else if (kind == trouble_case::damaged_kept)
+                held = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            WSC_CHECK(kind == trouble_case::damaged_moved || held != INVALID_HANDLE_VALUE);
+
+            cleaner_options options {};
+            options.settings_path = path.native();
+            std::vector<std::u8string> revealed {};
+            options.shell.reveal = [&revealed](const std::u8string& target) { revealed.push_back(target); return true; };
+            options.shell.open_folder = [&revealed](const std::u8string& target) { revealed.push_back(target); return true; };
+            cleaner_driver driver { options };
+            const settings_trouble expected {
+                kind == trouble_case::locked ? settings_trouble::unreadable
+                    : (kind == trouble_case::damaged_moved ? settings_trouble::damaged_moved : settings_trouble::damaged_kept)
+            };
+            WSC_CHECK(driver.state().settings_issue == expected);
+            const bool blocked { kind != trouble_case::damaged_moved };
+
+            // (가) 시작 화면에도 막대가 서고 닫을 수 없다. 시작 토스트는 없다.
+            WSC_CHECK(driver.state().toasts.empty());
+            WSC_CHECK(settings_bar_shown(driver));
+            driver.handle(luil::app_message { dismiss_notice_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(settings_bar_shown(driver));
+
+            // (나) 첫 스캔·F5·처음 체크로는 아무것도 체크하지 않는다. 후보와 등급은 그대로 보인다.
+            WSC_CHECK(open_and_wait(driver, root));
+            WSC_CHECK(driver.state().checked.empty());
+            const artifact_row* const vs { row_of(driver.state(), u8".vs") };
+            WSC_CHECK(vs != nullptr && vs->checkable);
+            WSC_CHECK(settings_bar_shown(driver));
+            {
+                const std::shared_ptr<const classification> before { driver.state().classes };
+                run(driver, command_ids::rescan);
+                WSC_CHECK(wait_classes(driver, before));
+            }
+            WSC_CHECK(driver.state().checked.empty());
+            run(driver, command_ids::reset_checks);
+            WSC_CHECK(driver.state().checked.empty());
+
+            // (다) 일괄 체크는 된다(의심 행은 그대로 빠진다).
+            run(driver, command_ids::check_all);
+            WSC_CHECK(driver.state().checked.contains(u8".vs"));
+            if (const artifact_row* const suspect { suspect_row(driver.state()) }; suspect != nullptr)
+                WSC_CHECK(driver.state().checked.contains(suspect->key) == false);
+
+            // (라) 확인 창: 경고 절 맨 앞 줄과 "목록을 확인했습니다"를 켜야 실행된다. 실행은 하지 않고 취소한다.
+            driver.handle(luil::app_message { request_delete_intent {} });
+            WSC_CHECK(driver.state().modal == modal_kind::confirm_delete && driver.state().confirm.has_value());
+            if (driver.state().confirm.has_value())
+            {
+                const delete_confirm_view& confirm { *driver.state().confirm };
+                WSC_CHECK(confirm.warnings.empty() == false
+                    && confirm.warnings.front() == u8"사용자 규칙·예외를 읽지 못한 실행입니다 — 예외로 지키던 폴더가 목록에 없는지 확인하세요");
+                WSC_CHECK(confirm.settings_missing && confirm.can_confirm() == false);
+                {
+                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                    WSC_CHECK(find_owner(*frame, u8"confirm-acknowledge") != nullptr);
+                }
+                // 꺼진 단추라도 intent가 바로 오면 driver가 막는다.
+                driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+                WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+                driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
+                WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->can_confirm());
+                driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+                WSC_CHECK(driver.state().modal == modal_kind::none);
+            }
+
+            // (마) 규칙 저장: 저장이 막힌 실행은 알리고, 규칙·예외 관리와 설정 대화상자의 머리 아래에 한 줄을 둔다.
+            run(driver, command_ids::uncheck_all);
+            save_quick_exclusion(driver, u8"a\\__pycache__");
+            WSC_CHECK(driver.state().settings.user_rules.exclusions.size() == 1);
+            WSC_CHECK(has_toast(driver.state(), settings_unsaved_rules_text) == blocked);
+            // 다시 판정해도 처음 체크는 꺼진 채다.
+            WSC_CHECK(driver.state().checked.empty());
+            driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK((find_owner(*frame, u8"rules-unsaved") != nullptr) == blocked);
+            }
+            driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+            run(driver, command_ids::settings);
+            WSC_CHECK(driver.state().modal == modal_kind::settings);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK((find_owner(*frame, u8"settings-unsaved") != nullptr) == blocked);
+            }
+            driver.handle(luil::app_message { close_settings_intent {} });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+
+            // (바) 깨진 실행의 [설정 폴더 열기]는 옮긴 .bad(못 옮겼으면 그 자리의 원본)를 고른다.
+            if (kind != trouble_case::locked)
+            {
+                driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+                const std::filesystem::path chosen { kind == trouble_case::damaged_moved ? folder.path() / L"settings.json.bad" : path };
+                WSC_CHECK(revealed.size() == 1 && revealed.back() == to_utf8(chosen.native()));
+                WSC_CHECK(driver.state().settings_issue == expected);
+            }
+            driver.stop_workers();
+            if (held != INVALID_HANDLE_VALUE)
+                CloseHandle(held);
+        }
+    }
+
+    WSC_TEST("fix: 설정 [다시 읽기]는 스캔 중에 꺼지고, 실패하면 막대를 두며, 성공하면 사용자 예외로 지키고 처음 체크와 저장을 되살린다")
+    {
+        const states_scratch folder { L"wsc-fix-settings-reload" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        add_bulk(root / L"src" / L"bulk", 3000);
+        {
+            saved_settings kept {};
+            kept.user_rules.exclusions.push_back(user_exclusion { .id = u8"EX-1", .kind = user_match_kind::folder_name, .pattern = u8".vs" });
+            WSC_CHECK(save_settings(path.native(), kept));
+        }
+        HANDLE held { CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+        WSC_CHECK(held != INVALID_HANDLE_VALUE);
+        cleaner_options options {};
+        options.settings_path = path.native();
+        cleaner_driver driver { options };
+        WSC_CHECK(driver.state().settings_issue == settings_trouble::unreadable);
+        WSC_CHECK(open_and_wait(driver, root));
+        WSC_CHECK(driver.state().checked.empty());
+        // 예외가 지킬 .vs를 손으로 체크해 둔다. 다시 읽으면 빠져야 한다.
+        driver.handle(luil::app_message { toggle_check_intent { u8".vs" } });
+        driver.handle(luil::app_message { toggle_check_intent { u8"a\\__pycache__" } });
+        WSC_CHECK(driver.state().checked.contains(u8".vs") && driver.state().checked.contains(u8"a\\__pycache__"));
+        const std::u8string action_owner { u8"notice-" + std::u8string { settings_notice_key } };
+
+        // (가) 스캔하는 동안 단추가 꺼지고 툴팁이 까닭을 말한다. 와도 받지 않는다.
+        {
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            run(driver, command_ids::rescan);
+            WSC_CHECK(driver.state().stage == app_stage::scanning);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element* const action { frame->tree->find({ luil::ui_element_kind::info_bar_action, action_owner }) };
+                WSC_CHECK(action != nullptr && action->enabled() == false);
+                if (action != nullptr)
+                    WSC_CHECK(action->tooltip() == u8"스캔하는 동안에는 다시 읽을 수 없습니다");
+            }
+            driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::unreadable && driver.state().modal == modal_kind::none);
+            WSC_CHECK(wait_classes(driver, before));
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const action { frame->tree->find({ luil::ui_element_kind::info_bar_action, action_owner }) };
+            WSC_CHECK(action != nullptr && action->enabled());
+        }
+
+        // (나) 아직 잠겨 있으면 실패한다. 막대와 체크는 그대로이고 알림이 까닭을 말한다.
+        driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+        WSC_CHECK(driver.state().settings_issue == settings_trouble::unreadable);
+        WSC_CHECK(has_toast(driver.state(), u8"설정 파일을 아직 읽지 못했습니다"));
+        WSC_CHECK(settings_bar_shown(driver));
+        WSC_CHECK(driver.state().checked.contains(u8".vs"));
+
+        // (다) 이번 실행에서 바꾼 규칙이 있으면 먼저 묻는다. 취소하면 그대로다.
+        save_quick_exclusion(driver, u8"b\\__pycache__");
+        WSC_CHECK(driver.state().settings.user_rules.exclusions.size() == 1);
+        if (held != INVALID_HANDLE_VALUE)
+            CloseHandle(held);
+        driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+        WSC_CHECK(driver.state().modal == modal_kind::settings_reload && driver.state().settings_reload_changes == 1);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(find_owner(*frame, u8"settings-reload-confirm") != nullptr);
+        }
+        driver.handle(luil::app_message { settings_reload_answer_intent { false } });
+        WSC_CHECK(driver.state().modal == modal_kind::none && driver.state().settings_issue == settings_trouble::unreadable);
+
+        // (라) 다시 읽기: 파일의 예외가 .vs를 지켜 체크가 빠지고, 처음 체크가 돌아오며, 막대가 걷히고 저장이 되살아난다.
+        {
+            driver.handle(luil::app_message { notice_action_intent { std::u8string { settings_notice_key } } });
+            WSC_CHECK(driver.state().modal == modal_kind::settings_reload);
+            const std::shared_ptr<const classification> before { driver.state().classes };
+            driver.handle(luil::app_message { settings_reload_answer_intent { true } });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
+            WSC_CHECK(wait_classes(driver, before));
+        }
+        WSC_CHECK(has_toast(driver.state(), u8"설정을 다시 읽었습니다"));
+        WSC_CHECK(driver.state().settings.user_rules.exclusions.size() == 1);
+        if (driver.state().settings.user_rules.exclusions.empty() == false)
+            WSC_CHECK(driver.state().settings.user_rules.exclusions.front().id == u8"EX-1");
+        WSC_CHECK(driver.state().checked.contains(u8".vs") == false);
+        {
+            const artifact_row* const vs { row_of(driver.state(), u8".vs") };
+            WSC_CHECK(vs == nullptr || vs->checkable == false);
+        }
+        // 손으로 고른 행은 판정이 그대로라 남고, 이 실행의 예외를 버린 b\__pycache__는 처음 체크로 돌아온다.
+        WSC_CHECK(driver.state().checked.contains(u8"a\\__pycache__"));
+        WSC_CHECK(driver.state().checked.contains(u8"b\\__pycache__"));
+        WSC_CHECK(settings_trouble_notice(driver.state()).has_value() == false);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(frame->tree->find({ luil::ui_element_kind::info_bar, action_owner }) == nullptr);
+        }
+        // 확인 창도 이제 경고와 확인 체크를 요구하지 않는다(의심 행이 없을 때).
+        driver.handle(luil::app_message { request_delete_intent {} });
+        if (driver.state().confirm.has_value())
+            WSC_CHECK(driver.state().confirm->settings_missing == false);
+        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+        // 저장이 되살아났다: 이 실행에 연 곳이 최근 목록에 적히고 파일의 예외는 그대로 남는다.
+        driver.stop_workers();
+        const settings_load_result after { load_settings(path.native()) };
+        WSC_CHECK(after.ok && after.settings.user_rules.exclusions.size() == 1);
+        WSC_CHECK(after.settings.recents.empty() == false);
+    }
+
+    WSC_TEST("fix: 저장이 막힌 실행의 규칙·예외 관리와 설정 대화상자는 960×600, 배율 1·1.5·2에서 경고 줄과 꼬리 단추가 창 안에 든다")
+    {
+        const states_scratch folder { L"wsc-fix-settings-unsaved-fit" };
+        const std::filesystem::path path { folder.path() / L"settings.json" };
+        put_file(path, "{ broken");
+        const HANDLE held { CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+        WSC_CHECK(held != INVALID_HANDLE_VALUE);
+        cleaner_options options {};
+        options.settings_path = path.native();
+        cleaner_driver driver { options };
+        WSC_CHECK(settings_save_blocked(driver.state().settings_issue));
+        const auto inside = [](const luil::ui_frame& frame, const luil::ui_element_id& id, const float width, const float height)
+        {
+            const luil::ui_element* const element { frame.tree->find(id) };
+            if (element == nullptr)
+                return false;
+            const luil::rect_f box { element->bounds() };
+            return box.width > 0.0f && box.height > 0.0f
+                && box.x >= -0.5f && box.y >= -0.5f
+                && box.x + box.width <= width + 0.5f && box.y + box.height <= height + 0.5f;
+        };
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            const float width { 960.0f * scale };
+            const float height { 600.0f * scale };
+            driver.handle(luil::app_message { metrics_intent { width, height, scale } });
+            driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
+            driver.handle(luil::app_message { rules_add_intent { rules_tab::exclusions } });
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK(inside(*frame, { kind_label, u8"rules-unsaved" }, width, height));
+                WSC_CHECK(inside(*frame, { kind_button, u8"rules-save" }, width, height));
+                WSC_CHECK(inside(*frame, { kind_button, u8"rules-cancel" }, width, height));
+                // 경고 줄은 탭 줄과 겹치지 않는다.
+                const luil::ui_element* const line { frame->tree->find({ kind_label, u8"rules-unsaved" }) };
+                const luil::ui_element* const form { frame->tree->find({ kind_layout, u8"rules-form" }) };
+                if (line != nullptr && form != nullptr)
+                    WSC_CHECK(line->bounds().y + line->bounds().height <= form->bounds().y + 0.5f);
+            }
+            driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+            WSC_CHECK(driver.state().modal == modal_kind::none);
+            run(driver, command_ids::settings);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK(inside(*frame, { kind_label, u8"settings-unsaved" }, width, height));
+                WSC_CHECK(inside(*frame, { kind_button, u8"settings-close" }, width, height));
+            }
+            driver.handle(luil::app_message { close_settings_intent {} });
+        }
+        driver.stop_workers();
+        if (held != INVALID_HANDLE_VALUE)
+            CloseHandle(held);
     }
 }

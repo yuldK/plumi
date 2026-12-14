@@ -28,7 +28,13 @@ namespace wsc {
     // 트리맵 자리가 이보다 좁아지지 않게 패널 폭을 묶는다.
     inline constexpr float minimum_treemap_width { 300.0f };
 
-    // 작업 영역 틀에 뜨는 정보 막대들이다. 정리 결과(S5)가 있으면 그 막대가 맨 위다.
+    // 설정 경고 막대의 key다(사용자 규칙·예외 없이 시작한 실행, app_state::settings_issue). 닫을 수 없다.
+    inline constexpr std::u8string_view settings_notice_key { u8"settings-trouble" };
+
+    // 설정 경고 막대다. 사용자 규칙·예외를 읽은 실행이면 없다. 주 화면과 시작 화면이 같은 막대를 맨 위에 둔다.
+    [[nodiscard]] std::optional<workspace_notice> settings_trouble_notice(const app_state& state);
+
+    // 작업 영역 틀에 뜨는 정보 막대들이다. 설정 경고 막대가 맨 위이고, 그다음이 정리 결과(S5) 막대다.
     [[nodiscard]] std::vector<workspace_notice> workspace_notices(const app_state& state);
 
     // 트리맵이 받을 자리의 크기다(논리 픽셀). width·height는 작업 영역 틀이 받는 크기(caption 아래)다.
@@ -45,6 +51,10 @@ namespace wsc {
 
     // 알림 하나의 정보 막대다. 시작 화면도 스캔 실패를 같은 막대로 알린다.
     [[nodiscard]] luil::info_bar_config make_notice_config(const workspace_notice& notice);
+    // 설정 [다시 읽기] 전에 이번 실행에서 바꾼 규칙을 버릴지 묻는 상자다(modal_kind::settings_reload). 아니면 nullptr다.
+    [[nodiscard]] std::unique_ptr<luil::ui_element> build_settings_reload_confirm(const app_state& state);
+
+    // 막대 요소다. action_blocked가 있으면 동작 단추를 끄고 그 까닭을 툴팁으로 단다(info_bar_config에 그 칸이 없다).
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_notice_bar(const workspace_notice& notice);
 
     // 패널 폭을 범위와 창 폭에 맞춰 다듬는다. driver가 끌기를 받을 때와 그릴 때 같은 규칙을 쓴다.

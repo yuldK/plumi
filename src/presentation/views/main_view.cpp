@@ -19,6 +19,7 @@
 #include "luil/ui/button_element.h"
 #include "luil/ui/draw_primitives.h"
 #include "luil/ui/info_bar_element.h"
+#include "luil/ui/message_box.h"
 #include "luil/ui/panel_element.h"
 #include "luil/ui/split_handle_element.h"
 #include "luil/ui/text_block.h"
@@ -629,7 +630,8 @@ namespace wsc {
         config.title = notice.title;
         config.message = notice.message;
         config.max_lines = 2;
-        config.close = luil::make_message_action(dismiss_notice_intent { notice.key });
+        if (notice.closable)
+            config.close = luil::make_message_action(dismiss_notice_intent { notice.key });
         if (notice.action != notice_action::none && notice.action_label.empty() == false)
         {
             config.action_label = notice.action_label;
@@ -641,12 +643,72 @@ namespace wsc {
 
     std::unique_ptr<luil::ui_element> make_notice_bar(const workspace_notice& notice)
     {
-        return std::make_unique<luil::info_bar_element>(make_notice_config(notice));
+        auto bar { std::make_unique<luil::info_bar_element>(make_notice_config(notice)) };
+        if (notice.action_blocked.empty())
+            return bar;
+        // luil 정보 막대에는 동작 단추를 끄는 칸이 없다. 지은 막대의 단추 자식을 찾아 끄고 까닭을 단다(꺼져도 툴팁은 선다).
+        for (const std::unique_ptr<luil::ui_element>& child : bar->children())
+        {
+            if (child->id().kind != luil::ui_element_kind::info_bar_action)
+                continue;
+            child->set_enabled(false);
+            child->set_tooltip(notice.action_blocked);
+        }
+        return bar;
+    }
+
+    std::unique_ptr<luil::ui_element> build_settings_reload_confirm(const app_state& state)
+    {
+        if (state.modal != modal_kind::settings_reload)
+            return nullptr;
+        luil::message_box_config config {};
+        config.owner = u8"settings-reload-confirm";
+        config.severity = luil::ui_severity::warning;
+        config.title = u8"설정 파일을 다시 읽을까요?";
+        config.body = u8"이번 실행에서 바꾼 규칙 " + format_count(state.settings_reload_changes)
+            + u8"개는 버려집니다. 파일의 사용자 규칙·예외로 다시 판정하고 처음 체크와 저장을 되살립니다.";
+        config.buttons.push_back({ .key = u8"reload", .text = u8"다시 읽기", .role = luil::message_box_role::accept });
+        config.buttons.push_back({ .key = u8"keep", .text = u8"취소", .role = luil::message_box_role::reject });
+        config.result = [](const std::u8string_view key)
+        {
+            return luil::make_app_action(settings_reload_answer_intent { key == u8"reload" });
+        };
+        config.outside_dismisses = false;
+        config.focus_return = { luil::ui_element_kind::info_bar_action, u8"notice-" + std::u8string { settings_notice_key } };
+        return luil::make_message_box(std::move(config));
+    }
+
+    std::optional<workspace_notice> settings_trouble_notice(const app_state& state)
+    {
+        if (state.settings_issue == settings_trouble::none)
+            return std::nullopt;
+        workspace_notice notice {};
+        notice.key = std::u8string { settings_notice_key };
+        notice.severity = luil::ui_severity::warning;
+        notice.closable = false;
+        if (state.settings_issue == settings_trouble::unreadable)
+        {
+            notice.title = u8"설정 파일을 읽지 못해 사용자 규칙·예외 없이 시작했습니다";
+            notice.message = u8"처음 체크를 모두 껐고 이번 실행은 저장하지 않습니다.";
+            notice.action_label = u8"다시 읽기";
+            notice.action = notice_action::reload_settings;
+            notice.action_blocked = state.settings_reload_block;
+            return notice;
+        }
+        notice.title = u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다";
+        notice.message = state.settings_issue == settings_trouble::damaged_moved
+            ? u8"처음 체크를 모두 껐습니다. 원본은 " + state.settings_bad_name + u8"로 옮겼습니다."
+            : std::u8string { u8"처음 체크를 모두 껐습니다. 원본을 두려고 저장하지 않습니다." };
+        notice.action_label = u8"설정 폴더 열기";
+        notice.action = notice_action::open_settings_folder;
+        return notice;
     }
 
     std::vector<workspace_notice> workspace_notices(const app_state& state)
     {
         std::vector<workspace_notice> notices {};
+        if (std::optional<workspace_notice> settings { settings_trouble_notice(state) }; settings.has_value())
+            notices.push_back(std::move(*settings));
         if (state.delete_result.has_value())
             notices.push_back(make_result_notice(*state.delete_result));
         notices.insert(notices.end(), state.notices.begin(), state.notices.end());
@@ -850,9 +912,8 @@ namespace wsc {
         const luil::measure_context measure { .scale = scale };
         for (const workspace_notice& notice : workspace_notices(state))
         {
-            luil::info_bar_config config { make_notice_config(notice) };
-            const float notice_height { luil::info_bar_element::measure(config, measure, width).height };
-            column->add(std::make_unique<luil::info_bar_element>(std::move(config)), notice_height);
+            const float notice_height { luil::info_bar_element::measure(make_notice_config(notice), measure, width).height };
+            column->add(make_notice_bar(notice), notice_height);
         }
         column->add_flexible(make_content(state, width, panel_width, std::move(treemap)));
         column->add(build_summary_bar(state, width, scale), summary_bar_height);

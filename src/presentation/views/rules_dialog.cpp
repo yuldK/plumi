@@ -1986,6 +1986,9 @@ namespace wsc {
         caption.close_tooltip = u8"닫기";
         const float caption_height { luil::dialog_caption_element::height_for(caption) };
         outer->add(std::make_unique<luil::dialog_caption_element>(std::move(caption)), caption_height);
+        // 저장이 막힌 실행이다(설정 파일을 읽지 못했거나 깨졌는데 옮기지 못함). 저장해도 이 실행에만 남는다고 머리 아래에 둔다.
+        if (settings_save_blocked(state.settings_issue))
+            outer->add(make_warning_line(u8"rules-unsaved", std::u8string { settings_unsaved_rules_text }, { 16.0f, 4.0f, 16.0f, 4.0f }), warning_line_height);
         outer->add(make_tabs(editor, config.content_width), tabs_height + 1.0f);
 
         const std::u8string scope { scope_hint_path(state) };

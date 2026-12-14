@@ -2433,7 +2433,14 @@ namespace wsc {
 
     classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file, std::stop_token cancel)
     {
-        return classifier_run { result, options, read_file, std::move(cancel) }.run();
+        classification classes { classifier_run { result, options, read_file, std::move(cancel) }.run() };
+        // 처음 체크를 끄는 실행이다. 판정이 쓰는 모든 길(첫 체크·이어 받기·처음 체크로·규칙 미리 보기)이 이 값을 읽으므로 한곳에서 끈다.
+        if (options.suppress_default_checks)
+        {
+            for (verdict& value : classes.verdicts)
+                value.default_checked = false;
+        }
+        return classes;
     }
 
     bool is_workspace_root(const scan_result& result, const node_index index)

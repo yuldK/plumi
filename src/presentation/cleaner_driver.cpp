@@ -67,17 +67,14 @@ namespace wsc {
             return key.empty() || find_node_by_relative_path(result, key) != no_node;
         }
 
-        // 설정 파일을 쓰지 못하고 기본값으로 시작한 까닭의 알림 글이다. 알림은 한 줄(폭 420)이라 짧게 쓴다.
-        //  - 깨져서 옮겼으면 실제로 옮긴 파일 이름을 댄다(--settings로 이름이 다를 수 있다).
-        //  - 깨졌는데 옮기지 못했거나, 읽지 못했으면(잠김·권한) 옮겼다고 말하지 않는다.
-        //  - 원본이 그 자리에 남는 두 경우는 이번 실행에서 저장하지 않는다(settings_write_blocked_). 그것도 말한다.
-        [[nodiscard]] std::u8string settings_failure_text(const settings_load_result& loaded)
+        // 설정 파일을 읽은 결과가 사용자 규칙·예외 없이 시작하는 까닭인가. 파일이 없으면(처음 실행) 까닭이 아니다.
+        [[nodiscard]] settings_trouble trouble_of(const settings_load_result& loaded) noexcept
         {
+            if (loaded.found == false || loaded.ok)
+                return settings_trouble::none;
             if (loaded.moved_to.empty() == false)
-                return u8"설정이 깨져 기본값으로 시작했습니다. 원본: " + to_utf8(std::filesystem::path { loaded.moved_to }.filename().wstring());
-            if (loaded.damaged)
-                return u8"설정이 깨져 기본값으로 시작했습니다. 원본을 두려고 저장하지 않습니다";
-            return u8"설정 파일을 읽지 못해 기본값으로 시작했습니다. 저장하지 않습니다";
+                return settings_trouble::damaged_moved;
+            return loaded.damaged ? settings_trouble::damaged_kept : settings_trouble::unreadable;
         }
 
         [[nodiscard]] std::u8string parent_key(const std::u8string& key)
@@ -293,6 +290,9 @@ namespace wsc {
             case modal_kind::scan_errors:
                 ids.push_back({ luil::ui_element_kind::info_bar_action, u8"notice-access-denied" });
                 break;
+            case modal_kind::settings_reload:
+                ids.push_back({ luil::ui_element_kind::info_bar_action, u8"notice-" + std::u8string { settings_notice_key } });
+                break;
             case modal_kind::none:
             case modal_kind::quick_rule:
             case modal_kind::help:
@@ -407,13 +407,11 @@ namespace wsc {
         {
             settings_load_result loaded { load_settings(options_.settings_path) };
             state_.settings = std::move(loaded.settings);
-            // 한 번만 알린다 — 다음 저장이 새 파일을 쓴다. 옮긴 파일 이름은 settings_store가 실제로 옮긴 것을 쓴다
-            // (--settings로 이름이 다를 수 있다). 읽기 실패나 옮기기 실패는 옮겼다고 말하지 않는다.
-            if (loaded.ok == false)
-                push_toast(settings_failure_text(loaded), luil::ui_severity::warning, {}, toast_action::none, toast_long);
-            // 읽지 못했거나 깨진 파일을 옮기지 못했으면 원본이 그 자리에 있다. 첫 저장(작업 영역 열기의 최근 목록 등)이 기본값으로
-            // 덮으면 사용자 예외 폴더·산출물 조건이 디스크에서 사라진다 — 다음 실행에서 예외가 지키던 곳이 처음 체크된다.
-            settings_write_blocked_ = loaded.found && loaded.ok == false && loaded.moved_to.empty();
+            // 사용자 규칙·예외 없이 시작한다. 예외로 지키던 폴더가 후보로 보일 수 있으니 이 실행의 판정은 처음 체크를 모두 끄고
+            // (current_classify_options), 주 화면·시작 화면에 닫을 수 없는 경고 막대를 둔다(settings_trouble_notice).
+            // 옮긴 파일 이름은 settings_store가 실제로 옮긴 것을 쓴다(--settings로 이름이 다를 수 있다).
+            apply_settings_trouble(loaded);
+            startup_rules_ = state_.settings.user_rules;
         }
         state_.settings.panel_width = std::clamp(state_.settings.panel_width, minimum_panel_width, maximum_panel_width);
         state_.settings_path = to_utf8(options_.settings_path);
@@ -965,6 +963,16 @@ namespace wsc {
             run_notice_action(action->key);
             return;
         }
+        if (const auto* const answer { message.get<settings_reload_answer_intent>() }; answer != nullptr)
+        {
+            if (state_.modal != modal_kind::settings_reload)
+                return;
+            state_.modal = modal_kind::none;
+            state_.settings_reload_changes = 0;
+            if (answer->accept)
+                reload_settings(true);
+            return;
+        }
         if (const auto* const pane { message.get<focus_pane_intent>() }; pane != nullptr)
         {
             if (state_.modal != modal_kind::none || pane->target.empty())
@@ -1128,7 +1136,7 @@ namespace wsc {
         }
         if (message.get<toggle_confirm_acknowledged_intent>() != nullptr)
         {
-            if (state_.confirm.has_value() && state_.confirm->suspects.empty() == false)
+            if (state_.confirm.has_value() && state_.confirm->needs_acknowledge())
                 state_.confirm->acknowledged = state_.confirm->acknowledged == false;
             return;
         }
@@ -1493,6 +1501,114 @@ namespace wsc {
         if (state_.stage == app_stage::welcome)
             enter_welcome();
         push_toast(u8"최근 목록 " + format_count(restored) + u8"곳을 되살렸습니다", luil::ui_severity::info);
+    }
+
+    void cleaner_driver::apply_settings_trouble(const settings_load_result& loaded)
+    {
+        state_.settings_issue = trouble_of(loaded);
+        settings_bad_path_ = state_.settings_issue == settings_trouble::damaged_moved ? loaded.moved_to : std::wstring {};
+        state_.settings_bad_name = settings_bad_path_.empty() ? std::u8string {} : to_utf8(std::filesystem::path { settings_bad_path_ }.filename().wstring());
+        // 읽지 못했거나 깨진 파일을 옮기지 못했으면 원본이 그 자리에 있다. 첫 저장(작업 영역 열기의 최근 목록 등)이 기본값으로
+        // 덮으면 사용자 예외 폴더·산출물 조건이 디스크에서 사라진다 — 다음 실행에서 예외가 지키던 곳이 처음 체크된다.
+        settings_write_blocked_ = settings_save_blocked(state_.settings_issue);
+    }
+
+    std::u8string cleaner_driver::settings_reload_block() const
+    {
+        // 다시 읽으면 규칙이 바뀌어 다시 판정한다. 진행 중인 스캔·판정·삭제의 결과와 섞이지 않게 끝난 뒤에만 받는다.
+        if (state_.stage == app_stage::scanning)
+            return u8"스캔하는 동안에는 다시 읽을 수 없습니다";
+        if (scan_generation_ != 0)
+            return u8"판정하는 동안에는 다시 읽을 수 없습니다";
+        if (state_.modal == modal_kind::deleting || delete_generation_ != 0)
+            return u8"휴지통으로 옮기는 동안에는 다시 읽을 수 없습니다";
+        return {};
+    }
+
+    void cleaner_driver::reload_settings(const bool confirmed)
+    {
+        if (state_.settings_issue != settings_trouble::unreadable || options_.settings_path.empty() || state_.modal != modal_kind::none)
+            return;
+        // 단추는 꺼져 있어도 낡은 frame·UIA Invoke로 올 수 있다. 까닭을 말하고 받지 않는다.
+        if (const std::u8string blocked { settings_reload_block() }; blocked.empty() == false)
+        {
+            push_toast(blocked, luil::ui_severity::info);
+            return;
+        }
+        // 이번 실행에서 바꾼 규칙(기본값에서 시작한 사본)은 파일의 규칙으로 덮인다. 말없이 버리지 않고 먼저 묻는다.
+        if (confirmed == false)
+        {
+            if (const std::size_t changes { count_rule_changes(startup_rules_, state_.settings.user_rules) }; changes > 0)
+            {
+                state_.menu.reset();
+                state_.menu_bar = {};
+                state_.menu_bar_submenu.clear();
+                state_.palette_open = false;
+                state_.settings_reload_changes = changes;
+                state_.modal = modal_kind::settings_reload;
+                return;
+            }
+        }
+
+        // 논리 스레드에서 바로 읽는다(시작할 때와 같은 길). 잠긴 파일은 기다리지 않고 바로 실패하므로 늦게 오는 결과가 없다.
+        // 다시 판정은 scan_generation_이 늦게 온 판정을 버린다.
+        settings_load_result loaded { load_settings(options_.settings_path) };
+        if (loaded.found == false)
+        {
+            push_toast(u8"설정 파일이 없어 다시 읽지 못했습니다", luil::ui_severity::warning, {}, toast_action::none, toast_long);
+            return;
+        }
+        if (loaded.ok == false)
+        {
+            // 아직 잠겨 있으면 그대로다. 그 사이 깨졌으면 까닭만 바뀐다(옮겼으면 [설정 폴더 열기], 못 옮겼으면 저장하지 않음).
+            apply_settings_trouble(loaded);
+            std::u8string text { u8"설정 파일을 아직 읽지 못했습니다 — 막대를 그대로 둡니다" };
+            if (state_.settings_issue == settings_trouble::damaged_moved)
+                text = u8"설정 파일이 깨져 있습니다 — 원본은 " + state_.settings_bad_name + u8"로 옮겼습니다";
+            else if (state_.settings_issue == settings_trouble::damaged_kept)
+                text = u8"설정 파일이 깨져 있습니다 — 원본을 두려고 저장하지 않습니다";
+            push_toast(std::move(text), luil::ui_severity::warning, {}, toast_action::none, toast_long);
+            return;
+        }
+
+        // 읽었다. 파일 전체를 받아들인다 — 이번 실행의 규칙·설정은 기본값에서 시작한 임시 사본이었다. 앞선 되돌리기는 그 사본의
+        // 규칙·체크를 들어 누르면 파일의 규칙을 덮으므로 거둔다.
+        retire_check_undos();
+        restore_checks_.reset();
+        judgment_pending_.reset();
+        state_.settings = std::move(loaded.settings);
+        state_.settings.panel_width = std::clamp(state_.settings.panel_width, minimum_panel_width, maximum_panel_width);
+        apply_settings_trouble(loaded);
+        startup_rules_ = state_.settings.user_rules;
+        // 이번 실행에 연 곳은 저장하지 않았다. 최근 목록에 다시 적고 이제 저장한다.
+        record_recent();
+        if (state_.stage == app_stage::welcome)
+            enter_welcome();
+        // 사용자 규칙과 처음 체크를 켠 옵션으로 다시 판정한다(verdict_policy). 손으로 고른 체크는 판정이 그대로인 행만 남고,
+        // 새 예외가 지키는 곳은 후보에서 빠지거나 체크할 수 없어 체크가 빠진다. 나머지는 판정의 처음 체크를 따른다.
+        reclassify();
+        push_toast(u8"설정을 다시 읽었습니다 — 사용자 규칙·예외와 처음 체크를 되살렸습니다", luil::ui_severity::success);
+    }
+
+    void cleaner_driver::reveal_settings_trouble()
+    {
+        // 옮긴 .bad가 있으면 그 파일을, 없으면(옮기지 못했다) 그 자리의 원본을 탐색기에서 고른다. 둘 다 없으면 폴더를 연다.
+        std::error_code error {};
+        const std::filesystem::path bad { settings_bad_path_ };
+        const std::filesystem::path file { settings_bad_path_.empty() == false && std::filesystem::is_regular_file(bad, error) ? bad : std::filesystem::path { options_.settings_path } };
+        if (std::filesystem::is_regular_file(file, error))
+        {
+            if (options_.shell.reveal(to_utf8(file.native())) == false)
+                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+            return;
+        }
+        if (folder_exists(file.parent_path().native()))
+        {
+            if (options_.shell.open_folder(to_utf8(file.parent_path().native())) == false)
+                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+            return;
+        }
+        push_toast(u8"설정 폴더를 찾지 못했습니다", luil::ui_severity::warning);
     }
 
     void cleaner_driver::open_settings_location()
@@ -2366,6 +2482,7 @@ namespace wsc {
             , .check_redownload_by_default = state_.settings.check_redownload_by_default
             , .user_rules = state_.settings.user_rules
             , .mode = state_.mode
+            , .suppress_default_checks = state_.settings_issue != settings_trouble::none
         };
     }
 
@@ -2736,6 +2853,15 @@ namespace wsc {
                     , u8"지금 보이지 않는 다른 작업 영역 " + format_count(others.size()) + u8"곳의 항목도 들어 있습니다"
                 );
             }
+        }
+        // 사용자 규칙·예외 없이 시작한 실행이다. 예외로 지키던 폴더가 손·묶음 체크로 목록에 들었을 수 있다. 경고 절 맨 앞에 두고
+        // 의심 행과 같은 "목록을 확인했습니다"를 켜야 실행된다(delete_confirm_view::can_confirm).
+        if (state_.settings_issue != settings_trouble::none)
+        {
+            state_.confirm->settings_missing = true;
+            state_.confirm->warnings.insert(state_.confirm->warnings.begin()
+                , u8"사용자 규칙·예외를 읽지 못한 실행입니다 — 예외로 지키던 폴더가 목록에 없는지 확인하세요"
+            );
         }
         state_.modal = modal_kind::confirm_delete;
     }
@@ -3719,6 +3845,17 @@ namespace wsc {
 
     void cleaner_driver::run_notice_action(const std::u8string_view key)
     {
+        // 설정 경고 막대는 state_.notices에 없다(스캔이 다시 정하는 막대가 아니다). 까닭이 정한다.
+        if (key == settings_notice_key)
+        {
+            if (state_.modal != modal_kind::none)
+                return;
+            if (state_.settings_issue == settings_trouble::unreadable)
+                reload_settings(false);
+            else if (state_.settings_issue != settings_trouble::none)
+                reveal_settings_trouble();
+            return;
+        }
         const auto found { std::ranges::find_if(state_.notices, [key](const workspace_notice& notice) { return notice.key == key; }) };
         if (found == state_.notices.end() || state_.modal != modal_kind::none)
             return;
@@ -3873,6 +4010,9 @@ namespace wsc {
 
     void cleaner_driver::dismiss_notice(const std::u8string_view key)
     {
+        // 설정 경고 막대는 닫을 수 없다(닫기 단추가 없다). 낡은 frame·UIA로 와도 받지 않는다.
+        if (key == settings_notice_key)
+            return;
         std::erase_if(state_.notices, [key](const workspace_notice& notice) { return notice.key == key; });
         state_.dismissed_notices.insert(std::u8string { key });
     }
@@ -3888,6 +4028,8 @@ namespace wsc {
             state_.checked_view = std::make_shared<const std::set<std::u8string>>(state_.checked);
         // 확대 요약·꺾쇠가 읽는 확대 자리 수치다. 확대·판·크기 기준이 같으면 다시 세지 않는다.
         refresh_zoom_info();
+        // 설정 경고 막대의 [다시 읽기]를 끌 까닭이다(스캔·판정·삭제 중). driver의 세대 번호로 정해 화면이 읽는다.
+        state_.settings_reload_block = settings_reload_block();
 
         auto root { std::make_unique<luil::root_element>() };
         root->arrange({ { 0.0f, 0.0f, width, height }, scale });
@@ -3947,6 +4089,8 @@ namespace wsc {
             modal = build_help_dialog(state_, width / scale, modal_height / scale);
         else if (state_.modal == modal_kind::scan_errors && state_.scan_errors.has_value())
             modal = build_scan_errors_dialog(state_, width / scale, modal_height / scale);
+        else if (state_.modal == modal_kind::settings_reload)
+            modal = build_settings_reload_confirm(state_);
         // 떠 있는 대화상자다. 알림이 그 안의 컨트롤을 가리지 않게 자리를 고를 때 쓴다(root가 소유한다).
         std::vector<const luil::ui_element*> dialogs {};
         if (modal != nullptr)
@@ -4673,6 +4817,9 @@ namespace wsc {
         std::erase_if(state_.toasts, [](const app_toast& toast) { return toast.action == toast_action::retry_save; });
         undo.toast = push_toast(toast_text, luil::ui_severity::success, u8"되돌리기", toast_action::undo_rules_save, toast_with_action);
         const std::uint64_t toast { undo.toast };
+        // 저장이 막힌 실행이다(settings_write_blocked_). 바꾼 규칙이 이 실행의 메모리에만 있다고 말한다.
+        if (settings_write_blocked_)
+            push_toast(std::u8string { settings_unsaved_rules_text }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
         state_.rule_undos.push_back(std::move(undo));
         if (state_.stage == app_stage::main && state_.result != nullptr && state_.rows != nullptr)
         {

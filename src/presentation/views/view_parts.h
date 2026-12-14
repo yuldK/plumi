@@ -145,6 +145,10 @@ namespace wsc {
         std::u8string description_ {};
     };
 
+    // 경고 글리프와 한 줄 글이다(넘치면 끝을 줄인다). 대화상자 머리 아래의 "이번 실행은 저장하지 않습니다" 줄이 쓴다.
+    inline constexpr float warning_line_height { 24.0f };
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_warning_line(const std::u8string& owner, std::u8string text, luil::edge_insets padding = {});
+
     // 아이콘 도구 단추다(26×26, 글리프 14). 메뉴 막대 줄 오른쪽과 표 머리 막대(거르기·보호 행 숨기기)가 쓴다.
     //
     // luil `button_element`를 쓰지 않는 까닭: 켜고 끄는 단추("오른쪽 패널")는 켜졌는지를 보조 기술에 알려야 한다

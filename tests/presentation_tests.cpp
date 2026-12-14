@@ -1199,13 +1199,12 @@ namespace wsc {
             relaunched.stop_workers();
         }
 
-        // 깨진 파일은 한 번 알리고 기본값으로 시작한다.
+        // 깨진 파일은 경고 막대(닫을 수 없음)로 알리고 기본값으로 시작한다. 시작 토스트는 없다.
         write_file(settings_path, "{ broken");
         {
             cleaner_driver broken { options };
-            WSC_CHECK_EQ(std::size_t { 1 }, broken.state().toasts.size());
-            if (broken.state().toasts.empty() == false)
-                WSC_CHECK(broken.state().toasts.front().severity == luil::ui_severity::warning);
+            WSC_CHECK(broken.state().toasts.empty());
+            WSC_CHECK(broken.state().settings_issue == settings_trouble::damaged_moved);
             WSC_CHECK(broken.state().settings.hide_protected_rows == false);
             broken.stop_workers();
         }

@@ -38,6 +38,8 @@
 #include <vector>
 
 namespace wsc {
+    struct settings_load_result;
+
     // 셸에 닿는 동작이다. 비어 있으면 luil의 플랫폼 함수를 쓴다. 테스트는 기록만 하는 함수를 넣어 탐색기를 띄우지 않는다.
     struct shell_effects
     {
@@ -148,6 +150,14 @@ namespace wsc {
         void finish_add_exclusion(std::u8string_view chosen);
         [[nodiscard]] float table_panel_width() const;
         void run_notice_action(std::u8string_view key);
+        // 설정 파일을 읽은 결과로 사용자 규칙·예외 없이 시작한 까닭(경고 막대·처음 체크 끄기·저장 막힘)을 정한다.
+        void apply_settings_trouble(const settings_load_result& loaded);
+        // 설정 경고 막대의 [다시 읽기]다. confirmed가 거짓이고 이번 실행에서 바꾼 규칙이 있으면 먼저 묻는다.
+        void reload_settings(bool confirmed);
+        // [다시 읽기]를 지금 할 수 없는 까닭이다(스캔·판정·삭제 중). 비면 할 수 있다.
+        [[nodiscard]] std::u8string settings_reload_block() const;
+        // 설정 경고 막대의 [설정 폴더 열기]다. 옮긴 .bad(없으면 그 자리의 원본)를 탐색기에서 고른다.
+        void reveal_settings_trouble();
         // 열지 못한 폴더 대화상자다(주의 막대의 [목록 보기]).
         void open_scan_errors();
         void close_scan_errors();
@@ -304,6 +314,10 @@ namespace wsc {
         // 설정 파일을 읽지 못했거나(잠김·권한) 깨졌는데 옮기지 못했다. 이번 실행은 그 파일에 쓰지 않는다 — 기본값으로 덮으면
         // 사용자 예외·조건이 디스크에서 사라진다.
         bool settings_write_blocked_ { false };
+        // 깨진 설정 파일을 옮긴 실제 경로다(settings_trouble::damaged_moved). [설정 폴더 열기]가 이 파일을 고른다.
+        std::wstring settings_bad_path_ {};
+        // 시작할 때 읽은(문제가 있으면 기본값인) 사용자 규칙이다. [다시 읽기]가 이번 실행에서 바꾼 규칙 수를 이것과 견준다.
+        user_rule_set startup_rules_ {};
         // 다시 스캔하기 전의 체크다. 결과가 오면 남아 있는 키만 되살린다.
         std::set<std::u8string> carried_checked_ {};
         std::set<std::u8string> carried_manual_ {};

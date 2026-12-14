@@ -467,6 +467,10 @@ namespace wsc {
             float suspects_height { 0.0f };
             auto suspects { make_suspect_group(confirm, inner_width, suspects_height) };
             head.push_back({ std::move(suspects), suspects_height });
+        }
+        // 의심 행이 있거나 사용자 규칙·예외를 읽지 못한 실행이면(경고 절 맨 앞 줄) 켜야 실행된다. 같은 틀 하나다.
+        if (confirm.needs_acknowledge())
+        {
             luil::check_config acknowledge {};
             acknowledge.owner = u8"confirm-acknowledge";
             acknowledge.label = u8"목록을 확인했습니다";

@@ -457,6 +457,21 @@ namespace wsc {
         };
     }
 
+    std::unique_ptr<luil::ui_element> make_warning_line(const std::u8string& owner, std::u8string text, const luil::edge_insets padding)
+    {
+        auto row { make_row(owner + u8"-row", 6.0f, padding) };
+        row->add(std::make_unique<glyph_mark>(owner + u8"-glyph", luil::codicons::icon_warning, 13.0f
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
+            ), { .length = 16.0f, .cross_length = 16.0f }
+        );
+        luil::label_config config {};
+        config.text = std::move(text);
+        config.font_size = 12.0f;
+        config.color = luil::label_color_role::primary;
+        row->add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, owner }, std::move(config)), { .weight = 1.0f, .minimum = 0.0f });
+        return row;
+    }
+
     glyph_mark::glyph_mark(std::u8string owner, const char32_t glyph, const float size, theme_color color, std::u8string description)
         : ui_element({ kind_mark, std::move(owner) })
         , glyph_ { glyph }

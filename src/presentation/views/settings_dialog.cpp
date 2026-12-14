@@ -771,7 +771,15 @@ namespace wsc {
 
         // 항목 열이다. 절 머리 자리(tops)는 범주를 누를 때와 손으로 흘릴 때 함께 쓴다.
         const bool has_error { state.settings_save_error.empty() == false };
-        const float body_height { config.content_height - caption_height - footer_height - body_padding_top - body_padding_bottom - (has_error ? error_bar_height + error_bar_gap : 0.0f) };
+        // 저장이 막힌 실행이다. 바꾸면 바로 저장하는 대화상자라 바꾼 값이 이 실행에만 남는다고 머리 아래에 둔다.
+        const bool unsaved { settings_save_blocked(state.settings_issue) };
+        if (unsaved)
+            outer->add(make_warning_line(u8"settings-unsaved", std::u8string { settings_unsaved_text }, { body_padding_x, 4.0f, body_padding_x, 4.0f }), warning_line_height);
+        const float body_height {
+            config.content_height - caption_height - footer_height - body_padding_top - body_padding_bottom
+            - (has_error ? error_bar_height + error_bar_gap : 0.0f)
+            - (unsaved ? warning_line_height : 0.0f)
+        };
         const float items_width { config.content_width - body_padding_x * 2.0f - nav_width - column_gap - luil::scroll_area_bar_width };
         const section_context context { .state = &state, .items_width = items_width };
         std::array<built_section, settings_category_count> sections {

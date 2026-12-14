@@ -205,7 +205,36 @@ namespace wsc {
         show_unreadable,
         // 다시 스캔이 실패했다. 같은 폴더를 다시 스캔한다.
         retry_scan,
+        // 읽지 못한 설정 파일을 다시 읽는다(settings_trouble::unreadable).
+        reload_settings,
+        // 깨진 설정 파일(옮긴 .bad 또는 그 자리의 원본)을 탐색기에서 고른다.
+        open_settings_folder,
     };
+
+    // 설정 파일이 있었는데 사용자 규칙·예외를 읽지 못하고 시작한 까닭이다. none이 아니면 그 실행은 처음 체크를 모두 끄고
+    // (classify_options::suppress_default_checks) 주 화면·시작 화면에 닫을 수 없는 경고 막대를 둔다.
+    enum class settings_trouble : std::uint8_t
+    {
+        none,
+        // 읽지 못했다(잠김·권한·IO 오류). 원본이 그 자리에 있어 저장하지 않는다. [다시 읽기]가 있다.
+        unreadable,
+        // 깨져서 <파일>.bad로 옮겼다. 새 저장은 새 파일을 쓴다.
+        damaged_moved,
+        // 깨졌는데 옮기지 못했다. 원본을 두려고 저장하지 않는다.
+        damaged_kept,
+    };
+
+    // 저장이 막힌 실행에서 규칙을 저장했거나 규칙·예외 관리·설정 대화상자가 떠 있을 때 말하는 글이다.
+    inline constexpr std::u8string_view settings_unsaved_rules_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 규칙은 앱을 닫으면 사라집니다" };
+    inline constexpr std::u8string_view settings_unsaved_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 설정은 앱을 닫으면 사라집니다" };
+
+    // 그 까닭이면 이번 실행은 설정 파일을 쓰지 않는다(원본이 그 자리에 있다).
+    [[nodiscard]] constexpr bool settings_save_blocked(const settings_trouble trouble) noexcept
+    {
+        return trouble == settings_trouble::unreadable
+            || trouble == settings_trouble::damaged_kept
+            ;
+    }
 
     // 탐색 막대 아래의 정보 막대다. key로 닫는다.
     struct workspace_notice
@@ -216,6 +245,10 @@ namespace wsc {
         std::u8string message {};
         std::u8string action_label {};
         notice_action action { notice_action::none };
+        // 거짓이면 닫기 단추가 없다(설정 경고 막대). driver도 닫기를 받지 않는다.
+        bool closable { true };
+        // 비어 있지 않으면 동작 단추를 끄고 이 글을 툴팁으로 단다(스캔·판정·삭제 중의 [다시 읽기]).
+        std::u8string action_blocked {};
     };
 
     // 작업 영역 위에 뜨는 모달이다. 하나만 뜬다. 떠 있는 동안 caption 단추와 작업 영역 조작은 막힌다.
@@ -236,6 +269,8 @@ namespace wsc {
         help,
         // 열지 못한 폴더 목록(주의 막대 "일부 폴더를 열지 못했습니다"의 [목록 보기]). 읽는 화면이다. 상태는 `app_state::scan_errors`다.
         scan_errors,
+        // 설정 경고 막대의 [다시 읽기] 전에 이번 실행에서 바꾼 규칙을 버릴지 묻는다. 수는 `app_state::settings_reload_changes`다.
+        settings_reload,
     };
 
     // 열지 못한 폴더 한 줄이다. path는 절대 경로다.
@@ -433,12 +468,21 @@ namespace wsc {
         // 계획에 든 수동 파일 의심 판정이다. 비어 있지 않으면 대화상자 맨 위에 경고 묶음을 세우고 "목록을 확인했습니다"를 켜야
         // "휴지통으로 이동"이 켜진다.
         std::vector<confirm_suspect> suspects {};
+        // 사용자 규칙·예외를 읽지 못한 실행이다(app_state::settings_issue). 경고 절 맨 앞에 말하고 "목록을 확인했습니다"를 켜야 실행된다.
+        bool settings_missing { false };
         bool acknowledged { false };
+
+        // "목록을 확인했습니다"를 세우는가.
+        [[nodiscard]] bool needs_acknowledge() const noexcept
+        {
+            return suspects.empty() == false
+                || settings_missing;
+        }
 
         // 실행해도 되는가. 단추의 켜짐과 driver의 confirm_delete가 함께 본다(UIA Invoke·키로 intent가 바로 와도 막는다).
         [[nodiscard]] bool can_confirm() const noexcept
         {
-            return suspects.empty()
+            return needs_acknowledge() == false
                 || acknowledged;
         }
     };
@@ -633,6 +677,14 @@ namespace wsc {
         std::u8string settings_path {};
         // 마지막으로 설정을 저장하지 못한 이유다. 저장에 성공하면 비운다. 설정 대화상자가 본문 위 오류 막대로 보인다.
         std::u8string settings_save_error {};
+        // 사용자 규칙·예외 없이 시작한 까닭이다(경고 막대·처음 체크 끄기·확인 창 경고·저장 막힘 줄).
+        settings_trouble settings_issue {};
+        // 깨진 파일을 옮긴 이름이다(`settings.json.bad`, settings_issue가 damaged_moved일 때만).
+        std::u8string settings_bad_name {};
+        // 비어 있지 않으면 [다시 읽기]를 끄고 까닭을 툴팁으로 단다. driver가 frame마다 맞춘다(스캔·판정·삭제 중).
+        std::u8string settings_reload_block {};
+        // [다시 읽기]가 버릴 이번 실행의 규칙 변경 수다(modal_kind::settings_reload).
+        std::size_t settings_reload_changes { 0 };
         // 규칙·예외 관리가 떠 있는 동안의 상태(사본·고른 항목·미리 보기)다. 닫으면 비운다.
         std::optional<rules_editor_state> rules {};
         // 빠른 지정이 떠 있는 동안의 상태다. 닫으면 비운다.

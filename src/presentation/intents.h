@@ -529,6 +529,12 @@ namespace wsc {
         std::u8string key {};
     };
 
+    // 설정 [다시 읽기] 전의 물음(이번 실행에서 바꾼 규칙을 버린다)에 답했다. accept면 다시 읽는다.
+    struct settings_reload_answer_intent
+    {
+        bool accept { false };
+    };
+
     // F6·Shift+F6: 다음·앞 영역으로 초점을 옮긴다. target은 정책이 고른 영역 이름이다(`pane_*`).
     struct focus_pane_intent
     {

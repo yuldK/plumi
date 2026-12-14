@@ -810,11 +810,15 @@ namespace wsc {
         auto page { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"welcome" }, config) };
         page->add(std::move(column), { .length = content_width });
         page->set_drop_target(make_folder_drop_target());
-        if (state.notices.empty())
+        const std::optional<workspace_notice> settings { settings_trouble_notice(state) };
+        if (state.notices.empty() && settings.has_value() == false)
             return page;
 
-        // 스캔이 실패해 돌아온 시작 화면이다. 왜 돌아왔는지를 맨 위 정보 막대로 남긴다.
+        // 사용자 규칙·예외 없이 시작한 실행이면 작업 영역을 열기 전에도 같은 경고 막대를 맨 위에 둔다. 스캔이 실패해 돌아온
+        // 시작 화면이면 왜 돌아왔는지를 그 아래 정보 막대로 남긴다.
         auto frame { make_column(u8"welcome-frame", 0.0f) };
+        if (settings.has_value())
+            frame->add_fit(make_notice_bar(*settings));
         for (const workspace_notice& notice : state.notices)
             frame->add_fit(make_notice_bar(notice));
         frame->add_flexible(std::move(page));

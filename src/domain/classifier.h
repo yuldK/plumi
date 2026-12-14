@@ -40,6 +40,9 @@ namespace wsc {
         user_rule_set user_rules {};
         // 열기 방식이다. folder_of_workspaces면 루트 아래 작업 영역을 찾아 각자를 루트로 판정한다.
         open_mode mode { open_mode::workspace };
+        // 어떤 판정도 처음부터 체크하지 않는다(default_checked가 모두 거짓). 후보·등급·근거는 그대로다. 설정 파일을 읽지 못하거나
+        // 깨져 사용자 규칙·예외 없이 시작한 실행에서 켠다 — 예외로 지키던 폴더가 후보로 보여도 저절로 체크되지 않는다.
+        bool suppress_default_checks { false };
 
         // 같은 스캔에 같은 값이면 같은 판정이 나온다. 다시 판정할지를 이 비교로 정한다.
         [[nodiscard]] bool operator==(const classify_options&) const = default;
