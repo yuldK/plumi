@@ -1709,6 +1709,9 @@ namespace wsc {
             const std::set<std::u8string> before { state_.checked };
             const std::set<std::u8string> before_manual { state_.manual_checks };
             state_.checked = default_checked_keys(*state_.rows, *state_.classes);
+            // 이 판에서 휴지통으로 옮긴 행은 처음 체크로도 되살리지 않는다(moved_keys_).
+            for (const std::u8string& key : moved_keys_)
+                state_.checked.erase(key);
             state_.manual_checks.clear();
             refresh_totals();
             notify_bulk_check(before, before_manual);
@@ -2044,6 +2047,7 @@ namespace wsc {
         carry_ = check_carry::defaults;
         restore_checks_.reset();
         judgment_pending_.reset();
+        moved_keys_.clear();
         enter_welcome();
     }
 
@@ -2209,6 +2213,16 @@ namespace wsc {
         carry_ = check_carry::defaults;
         carried_checked_.clear();
         carried_manual_.clear();
+        // 옮긴 행은 같은 판의 다시 판정에서 처음 체크·되돌리기로 되살지 않는다. 새 판이면 그 행은 디스크를 다시 본 것이다.
+        if (same_result)
+        {
+            for (const std::u8string& key : moved_keys_)
+                state_.checked.erase(key);
+        }
+        else
+        {
+            moved_keys_.clear();
+        }
 
         state_.result = finished.result;
         state_.classes = finished.classes;
@@ -2596,6 +2610,10 @@ namespace wsc {
         for (const std::u8string& key : touched)
             state_.manual_checks.insert(key);
         state_.checked = std::move(checked);
+        // 결과 화면이 떠 있는 동안(다시 스캔 전) 판은 옮기기 전 그대로다. 옮긴 행은 손·묶음 체크로도 체크되지 않는다 — 디스크에
+        // 없는 행이 확인 목록에 들면 안 된다.
+        for (const std::u8string& key : moved_keys_)
+            state_.checked.erase(key);
         // 같은 곳 다시 스캔이 도는 동안이면 스캔 끝에 carried_ 사본으로 체크를 되살린다(finish_scan keep_keys). 스캔이 시작된 뒤
         // 늦게 온 손 체크(F5 직전에 누른 체크 상자의 낡은 frame·UIA)가 사본에 없으면, 지키려고 푼 행이 스캔 끝에 다시 체크된다.
         // 바꾼 행만 사본에 옮긴다.
@@ -2782,6 +2800,7 @@ namespace wsc {
             {
                 state_.checked.erase(key);
                 keep_hand_check_in_undos(key, false);
+                moved_keys_.insert(key);
             }
             if (moved.empty() == false)
                 refresh_totals();
@@ -5539,6 +5558,9 @@ namespace wsc {
         carried_checks restored { restore_checks(*state_.rows, undo.checked, undo.manual_checks, undo.suspects) };
         state_.checked = std::move(restored.checked);
         state_.manual_checks = std::move(restored.manual);
+        // 이 판에서 휴지통으로 옮긴 행은 되살리지 않는다(moved_keys_).
+        for (const std::u8string& key : moved_keys_)
+            state_.checked.erase(key);
         refresh_totals();
     }
 

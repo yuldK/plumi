@@ -993,6 +993,191 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("fix: 휴지통으로 옮긴 행은 이동 전에 받은 [되돌리기]와 결과 화면 동안의 다시 판정으로 다시 체크되지 않는다")
+    {
+        const access_scratch folder { L"wsc-fix-stale-undo" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        // 검토(M) 후보다(다른 곳에서 옮겨 온 빌드 트리, CM-03). 기본 체크(M)를 켜면 체크가 늘어 [되돌리기]가 선다.
+        put_file(root / L"stage1" / L"CMakeCache.txt", "CMAKE_HOME_DIRECTORY:INTERNAL=elsewhere\n");
+        put_file(root / L"stage1" / L"obj" / L"a.obj", std::string(7000, 'o'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        // 파일을 건드리지 않는 가짜 옮기기다. 옮긴 행이 다시 판정해도 표에 그대로 남아 다시 체크되는지 드러난다.
+        options.mover = [](const std::vector<delete_item>& items, const std::wstring&, delete_progress&, std::stop_token) -> std::vector<delete_report_item>
+        {
+            std::vector<delete_report_item> report {};
+            for (const delete_item& item : items)
+                report.push_back({ .item = item, .outcome = delete_outcome::recycled });
+            return report;
+        };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        // 결과 화면이 떠 있는 동안(다시 스캔하지 않음)을 본다.
+        run(driver, command_ids::settings);
+        driver.handle(luil::app_message { settings_switch_intent { settings_switch::rescan_after_delete, false } });
+        press_at(driver, std::nullopt, luil::key_code::escape);
+        WSC_CHECK(driver.state().modal == modal_kind::none);
+
+        std::vector<std::u8string> keys {};
+        if (driver.state().rows != nullptr)
+        {
+            for (const artifact_row& row : *driver.state().rows)
+            {
+                if (row.checkable && row.handwritten_suspect == false)
+                    keys.push_back(row.key);
+            }
+        }
+        WSC_CHECK(keys.size() >= 2);
+        if (keys.size() < 2)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const std::u8string moved { keys[0] };
+        const std::u8string kept { keys[1] };
+        const auto toast_of = [&driver](const toast_action action) -> std::uint64_t
+        {
+            for (const app_toast& toast : driver.state().toasts)
+            {
+                if (toast.action == action)
+                    return toast.id;
+            }
+            return 0;
+        };
+        // 다시 판정이 끝날 때까지 돈다(판정 판이 바뀐다).
+        const auto rejudged = [&driver](const classification* before)
+        {
+            return settle(driver, [before](const app_state& state) { return state.classes != nullptr && state.classes.get() != before; });
+        };
+        // 손으로 체크를 moved 하나로 맞춘다(되돌리기는 거두지 않는다).
+        const auto keep_only_moved = [&driver, &moved]
+        {
+            const std::set<std::u8string> now { driver.state().checked };
+            for (const std::u8string& key : now)
+            {
+                if (key != moved)
+                    driver.handle(luil::app_message { toggle_check_intent { key } });
+            }
+            if (driver.state().checked.contains(moved) == false)
+                driver.handle(luil::app_message { toggle_check_intent { moved } });
+            WSC_CHECK(driver.state().checked == std::set<std::u8string> { moved });
+        };
+        // 휴지통으로 옮기고 결과가 올 때까지 기다린다. 옮긴 행은 체크에서 빠진다.
+        const auto recycle = [&driver, &moved]
+        {
+            WSC_CHECK(click(driver, { kind_button, u8"summary-trash" }));
+            WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+            WSC_CHECK(settle(driver, [](const app_state& state) { return state.modal == modal_kind::none && state.delete_result.has_value(); }));
+            WSC_CHECK(driver.state().checked.contains(moved) == false);
+        };
+        // 결과 카드를 닫는다(다시 스캔한다). 가짜 옮기기라 행은 그대로 돌아온다.
+        const auto close_and_rescan = [&driver]
+        {
+            driver.handle(luil::app_message { close_result_intent {} });
+            WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr && state.delete_result.has_value() == false; }));
+        };
+
+        // (가) 묶음 체크 [되돌리기]. 모두 체크 → 모두 해제(되돌리기는 모두 체크된 상태를 든다) → moved만 손으로 체크 → 옮김 → 되돌리기.
+        run(driver, command_ids::check_all);
+        run(driver, command_ids::uncheck_all);
+        const std::uint64_t check_toast { toast_of(toast_action::undo_checks) };
+        WSC_CHECK(check_toast != 0);
+        keep_only_moved();
+        recycle();
+        driver.handle(luil::app_message { toast_action_intent { check_toast } });
+        WSC_CHECK(driver.state().checked.contains(moved) == false);
+        // 되돌리기는 실제로 돌았다(다른 행은 되살았다).
+        WSC_CHECK(driver.state().checked.contains(kept));
+        close_and_rescan();
+
+        // (나) 기본 규칙 켜고 끄기 [되돌리기]. moved·kept를 체크한 채 묶음을 끄고, moved만 남겨 옮긴 뒤 되돌린다.
+        run(driver, command_ids::check_all);
+        {
+            const classification* const before { driver.state().classes.get() };
+            run(driver, std::u8string { command_ids::builtin_prefix } + u8"python");
+            WSC_CHECK(rejudged(before));
+        }
+        const std::uint64_t rules_toast { toast_of(toast_action::undo_builtin_rules) };
+        WSC_CHECK(rules_toast != 0);
+        keep_only_moved();
+        recycle();
+        {
+            const classification* const before { driver.state().classes.get() };
+            driver.handle(luil::app_message { toast_action_intent { rules_toast } });
+            WSC_CHECK(rejudged(before));
+        }
+        WSC_CHECK(driver.state().checked.contains(moved) == false);
+        close_and_rescan();
+
+        // (다) 설정 기본 체크(M) [되돌리기]. 처음 체크에서 시작한다(손 체크가 없어야 기본 체크를 바꿀 때 체크가 늘어 알림이 선다).
+        run(driver, command_ids::uncheck_all);
+        run(driver, command_ids::reset_checks);
+        {
+            const classification* const before { driver.state().classes.get() };
+            run(driver, command_ids::settings);
+            driver.handle(luil::app_message { settings_switch_intent { settings_switch::check_medium_by_default, driver.state().settings.check_medium_by_default == false } });
+            press_at(driver, std::nullopt, luil::key_code::escape);
+            WSC_CHECK(rejudged(before));
+        }
+        const std::uint64_t judgment_toast { toast_of(toast_action::undo_judgment) };
+        WSC_CHECK(judgment_toast != 0);
+        keep_only_moved();
+        recycle();
+        {
+            const classification* const before { driver.state().classes.get() };
+            driver.handle(luil::app_message { toast_action_intent { judgment_toast } });
+            WSC_CHECK(rejudged(before));
+        }
+        WSC_CHECK(driver.state().checked.contains(moved) == false);
+        close_and_rescan();
+
+        // (라) 결과 화면이 떠 있는 동안 다시 판정한다(기본 규칙 끄기·기본 체크 바꾸기). 옮긴 행이 처음 체크로 되살면 안 된다 —
+        // 그 행은 디스크에 없는데 확인 목록에 다시 든다.
+        run(driver, command_ids::uncheck_all);
+        run(driver, command_ids::reset_checks);
+        WSC_CHECK(driver.state().checked.empty() == false);
+        const std::set<std::u8string> defaults { driver.state().checked };
+        recycle();
+        for (const std::u8string& key : defaults)
+            WSC_CHECK(driver.state().checked.contains(key) == false);
+        {
+            const classification* const before { driver.state().classes.get() };
+            run(driver, std::u8string { command_ids::builtin_prefix } + u8"python");
+            WSC_CHECK(rejudged(before));
+        }
+        for (const std::u8string& key : defaults)
+            WSC_CHECK(driver.state().checked.contains(key) == false);
+        {
+            const classification* const before { driver.state().classes.get() };
+            run(driver, command_ids::settings);
+            driver.handle(luil::app_message { settings_switch_intent { settings_switch::check_medium_by_default, driver.state().settings.check_medium_by_default == false } });
+            press_at(driver, std::nullopt, luil::key_code::escape);
+            WSC_CHECK(rejudged(before));
+        }
+        for (const std::u8string& key : defaults)
+            WSC_CHECK(driver.state().checked.contains(key) == false);
+        // 결과 화면 동안에도 모두 체크·처음 체크로·크기 지도 칸 체크 명령은 온다. 옮긴 행은 체크되지 않는다.
+        const auto none_checked = [&driver, &defaults]
+        {
+            return std::ranges::none_of(defaults, [&driver](const std::u8string& key) { return driver.state().checked.contains(key); });
+        };
+        run(driver, command_ids::check_all);
+        WSC_CHECK(none_checked());
+        run(driver, command_ids::uncheck_all);
+        run(driver, command_ids::reset_checks);
+        WSC_CHECK(none_checked());
+        for (const std::u8string& key : defaults)
+            driver.handle(luil::app_message { tile_check_intent { key } });
+        WSC_CHECK(none_checked());
+        // 닫아 다시 스캔하면 새 판이다. 그때부터는 판정을 따른다(가짜 옮기기라 행이 남아 있다).
+        close_and_rescan();
+        driver.stop_workers();
+    }
+
     WSC_TEST("fix: 크기 지도에서 Shift+F10은 고른 칸의 우클릭 메뉴를 열고, 안쪽 칸은 품은 후보의 체크를 말한다")
     {
         const access_scratch folder { L"wsc-fix-map-menu" };
