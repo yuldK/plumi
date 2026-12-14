@@ -23,7 +23,7 @@ luil(Skia·Win32 C++20 UI 라이브러리)로 메뉴 막대, 표, 목록, 트리
 - 새 칸의 기본값은 모두 지금 동작과 같게 잡았다. 기존 test와 raster가 그대로 통과해야 한다는 것이 모든 요청의 공통 기준이다.
 - 제안 API의 이름·기본값은 luil의 기존 규약(`*_config` 구조체, 색은 `std::function<ui_color(const ui_color_palette&)>` 선택자, 0·빈 값이 기존 동작)을 따라 쓴 초안이다. luil의 설계가 다르면 그쪽을 따른다.
 - "중요도"는 높음·보통·낮음이다. 높음은 앱이 라이브러리 밖에서 메꾸기 어려운 것이다.
-- 요청은 서로 독립이라 하나씩 떼어 보내도 된다. 어떤 요청에 속하는 작은 빈자리는 그 요청의 소항목(2.5, 2.6, 4.6~4.9, 6.4, 6.5, 12.5, 12.6, 16.4 등)으로 묶었다.
+- 요청은 서로 독립이라 하나씩 떼어 보내도 된다. 어떤 요청에 속하는 작은 빈자리는 그 요청의 소항목(2.5, 2.6, 4.6~4.10, 6.4~6.6, 9.1, 12.5, 12.6, 16.4, 23.1, 26.1 등)으로 묶었다.
 
 ## 목차
 
@@ -32,12 +32,12 @@ luil(Skia·Win32 C++20 UI 라이브러리)로 메뉴 막대, 표, 목록, 트리
 | 1 | 보조 기술·키보드 공백: 아이콘 토글 단추의 켜짐 상태, 컨텍스트 메뉴 열기 | 높음 |
 | 2 | 입력의 의미를 가르는 정보: 실행 키 구분, 행 가운데 누름, 뒤로·앞으로 단추, 요소 안 영역별 hover, 명령을 시킨 자리, 컨텍스트 메뉴 키의 겨냥 자리 | 높음 |
 | 3 | menu: 항목 표현력 — 아이콘과 표식 병용, 일부 상태, 설명 줄, 묶음 제목, 오른쪽 글의 뜻 | 높음 |
-| 4 | table·목록: 머리글 구분선, 열 접근 이름, 열별 여백과 가운데 정렬, 머리글 칸 내용, 행별 접근 역할, 남는 폭 열, 정렬 글리프, 직접 지은 칸의 자리, 체크 상자 열 | 높음 |
+| 4 | table·목록: 머리글 구분선, 열 접근 이름, 열별 여백과 가운데 정렬, 머리글 칸 내용, 행별 접근 역할, 남는 폭 열, 정렬 글리프, 직접 지은 칸의 자리, 체크 상자 열, 배치 전에 표가 세울 막대 묻기 | 높음 |
 | 5 | choice_group: 칸별 비활성, 비활성 라디오 그리기, 라디오의 폭 답 | 높음 |
-| 6 | 결함 후보: 메뉴 구분선 번짐, 목록 hover 바탕 모양, 불투명 자식의 끌어 놓기 가림, 선택 묶음 칸 id 겹침, UIA 쓰기 호출 지연(원인 미확정) | 보통 |
+| 6 | 결함 후보: 메뉴 구분선 번짐, 목록 hover 바탕 모양, 불투명 자식의 끌어 놓기 가림, 선택 묶음 칸 id 겹침, UIA 쓰기 호출 지연(원인 미확정), 입력 칸 1px 테의 번짐 | 보통 |
 | 7 | 메뉴 막대·하위 메뉴: 접근 키 밑줄 정책, 항목 강조 모양, 하위 메뉴 popup 놓기 도우미 | 보통 |
 | 8 | breadcrumb·stack: 앞 조각 고정, 맞춤 배치에서 접힘·줄어듦, 조각 글리프, 지금 자리 칩 | 보통 |
-| 9 | info bar: 제목과 본문을 한 줄에 잇는 배치와 낮은 높이 | 보통 |
+| 9 | info bar: 제목과 본문을 한 줄에 잇는 배치와 낮은 높이, 동작 단추를 꺼진 상태로 세우기 | 보통 |
 | 10 | 글자 그리기 품질 정책: 앱이 회색조를 고를 수 있게 | 보통 |
 | 11 | app host: UI thread 전용 요청(앱 정의 UI 명령, 화면 남기기)을 logic thread에서 직접 보내기 | 보통 |
 | 12 | 작은 컨트롤의 치수와 구성: 글자 단추, 체크 상자, 토글 칩 색 견본, 배지 범주 색, 글자 단추의 줄임 자리, 라이트 입력 칸 테두리 대비 | 낮음 |
@@ -51,10 +51,10 @@ luil(Skia·Win32 C++20 UI 라이브러리)로 메뉴 막대, 표, 목록, 트리
 | 20 | 대화상자 머리 글리프, 코드 글꼴, 선택 묶음 안쪽 여백, 탭의 내용 맞춤 폭 | 보통 |
 | 21 | 큰 선택의 frame 비용 | 보통 |
 | 22 | 화면 배율 재정의 | 낮음 |
-| 23 | 창 없이 한 화면 그리기: 창과 같은 글꼴·팔레트로 비트맵에 | 보통 |
+| 23 | 창 없이 한 화면 그리기: 창과 같은 글꼴·팔레트로 비트맵에, 창 없는 프로세스의 글 폭 | 보통 |
 | 24 | 글꼴 대체 목록: 기본 글꼴에 없는 글자를 그릴 글꼴을 앱이 순서로 정함 | 낮음 |
 | 25 | 요소가 받는 키의 목록 질의 | 낮음 |
-| 26 | 대화상자를 닫은 뒤 초점 되돌리기의 대체 자리 | 보통 |
+| 26 | 대화상자를 닫은 뒤 초점 되돌리기의 대체 자리, 초점을 쥔 요소가 사라질 때 가까운 자리로 | 보통 |
 
 ---
 
@@ -204,8 +204,8 @@ struct ui_action_context
 
 **지금 luil에서 안 되는 점.**
 - Shift+F10은 초점이 선 요소와 그 조상 가운데 `right_click` 액션이 있는 첫 요소를 실행한다(`src/ui/ui_interaction.cpp:3631-3642`). 찾는 길은 root에서 초점 요소까지의 경로뿐이고(`ui_tree::ancestry_of`, `src/ui/ui_tree.cpp:336-344`) 좌표는 그 요소 상자의 가운데다(`ui_interaction.cpp:3641-3642`). 초점 요소의 **자손**은 보지 않는다.
-- luil의 가상 목록은 행 요소에만 `right_click`을 단다(`src/ui/virtual_list_element.cpp:941-943`). 키보드 초점은 행이 아니라 목록 자신에 서고(행은 Tab 자리가 아니고 목록이 자리다, `:108`, `:521`) 목록 자신에는 `right_click`이 없다(목록이 거는 `left_click`은 Space·Enter용이다, `:529`). 그래서 읽은 결론으로는 `virtual_list_config::context_menu`(`include/luil/ui/virtual_list_element.h:192`)와 그 위에 선 표 본문의 컨텍스트 메뉴는 마우스로만 열리고 Shift+F10으로는 열리지 않는다(실행으로 확인하지 못했다).
-- 칸마다 자식 요소를 만드는 시각화나 칸을 요소 속에서 그리는 컨트롤도 같다. 요소 전체에 `right_click`을 달면 키가 닿지만 좌표가 상자 가운데로 고정돼 어느 칸인지 알 수 없고, 입력의 출처가 없어(요청 2.1) 마우스 오른쪽 클릭과 키를 가를 수 없다.
+- luil의 가상 목록은 행 요소에만 `right_click`을 단다(`src/ui/virtual_list_element.cpp:941-943`). 키보드 초점은 행이 아니라 목록 자신에 서고(행은 Tab 자리가 아니고 목록이 자리다, `:108`, `:521`) 목록 자신에는 `right_click`이 없다(목록이 거는 `left_click`은 Space·Enter용이다, `:529`). 그래서 읽은 결론으로는 `virtual_list_config::context_menu`(`include/luil/ui/virtual_list_element.h:192`)와 그 위에 선 표 본문의 컨텍스트 메뉴는 마우스로만 열리고 Shift+F10으로는 열리지 않는다. 호출하는 쪽의 자동 시험으로 재현했다. 초점이 표 본문의 목록에 선 채 Shift+F10을 보내는 시험에서 동작이 하나도 나오지 않았고, 커서 행이 보일 때·창 밖으로 흘러 가려졌을 때·커서가 없을 때 모두 같았다(luil 예제로 재지는 못했다).
+- 칸마다 자식 요소를 만드는 시각화나 칸을 요소 속에서 그리는 컨트롤도 같다. 요소 전체에 `right_click`을 달면 키가 닿지만 좌표가 상자 가운데로 고정돼 어느 칸인지 알 수 없고, 입력의 출처가 없어(요청 2.1) 마우스 오른쪽 클릭과 키를 가를 수 없다. 목록이 쥔 커서 행이 어느 행인지, 그 행이 창 밖으로 흘러 가려져 있으면 보이게 흘린 뒤 열어야 하는 일을 호출하는 쪽이 따로 해야 한다.
 
 **제안 API(선택).**
 
@@ -425,6 +425,38 @@ struct table_config
 
 **기준.** `none`인 행에는 상자·접근 항목이 없고 Space·클릭이 아무 일도 하지 않는다. `ignore`에서 Space가 `key_handler`·앱 단축키로 흐르고 상자 클릭은 지금처럼 `toggle_check`를 낸다. 기본값에서 기존 test가 그대로다.
 
+### 4.10 배치 전에 표가 세울 스크롤 막대를 묻기
+
+**중요도: 낮음.**
+
+**필요한 것.** 표를 담는 쪽이 배치 전에, 주어진 크기에서 표가 가로·세로 막대를 세울지 순수 함수로 묻는다.
+
+**흔한 쓰임.** 표 아래에 요약 줄·상태 줄을 붙이는 화면에서 창이 낮을 때도 표가 머리글과 행 몇 개를 지키도록 다른 덩어리의 높이를 정하는 일. 가로 막대가 서면 본문이 막대 높이만큼 낮아지므로 막대가 서는지를 먼저 알아야 한다.
+
+**지금 luil에서 안 되는 점.**
+- 표는 두 막대를 배치 안에서, 서로의 자리를 줄이는 규칙으로 함께 정한다. 세로 막대는 본문 영역이 막대를 세우는 식(`scroll_area_element::bar_takes_space`, `src/ui/scroll_area_element.cpp:63-68`)과 같고, 가로 막대는 열 폭의 합이 (폭 − 세로 막대 폭)을 넘을 때 서며, 가로 막대가 서면 세로 막대 여부를 한 번 더 따진다(`src/ui/table_element.cpp:1018-1035`). 본문은 높이가 있는 첫 배치에서 행을 지으므로 한 번 배치해 보고 다시 배치할 수도 없다(같은 자리의 주석).
+- 공개된 것은 조각뿐이다. 열 폭의 합 `table_content_width`(`include/luil/ui/table_element.h:186`)와 막대 폭 상수 `scroll_area_bar_width`(`include/luil/ui/scroll_area_element.h:103`)다. 두 막대가 서로 영향을 주는 규칙은 .cpp 안에만 있어 호출하는 쪽이 같은 식을 되풀이해야 한다. 한쪽 막대를 빠뜨리면 아래 줄이 표를 밀어 행이 덜 보이는 식으로 어긋나는데 luil의 test는 이를 잡지 못한다. 같은 식이 두 곳에 살면 언젠가 어긋난다는 것은 luil 자신이 적어 둔 이유이기도 하다(`src/ui/scroll_area_element.cpp:72-76`).
+
+**제안 API(선택).** 이름·인자는 초안이다.
+
+```cpp
+struct table_scrollbars
+{
+    bool vertical { false };
+    bool horizontal { false };
+};
+
+// 배치와 같은 식으로 정한 막대다. `width`·`height`는 표 전체(머리글 포함)의 크기이고
+// `body_content_height`는 본문 행 전체의 높이다 (논리 픽셀).
+[[nodiscard]] table_scrollbars table_scrollbars_for(const table_config& config, float body_content_height, float width, float height, float scale) noexcept;
+```
+
+`table_element::arrange`가 이 함수를 그대로 불러 막대를 정하면 두 식이 어긋날 수 없다.
+
+**받아들일 기준.**
+- 같은 입력에서 `arrange`가 세운 막대와 함수의 답이 같다. 둘 다 없음·세로만·가로만·가로 막대가 서서 세로 막대가 따라 서는 경계·둘 다 서는 경우를 배율 1·1.5·2로 잠근다.
+- 기본값에서 기존 test와 raster가 그대로 통과한다.
+
 ---
 
 ## 요청 5. choice_group: 칸별 비활성, 비활성 라디오 그리기, 라디오의 폭 답
@@ -494,13 +526,21 @@ struct choice_item
 
 ### 6.5 UIA 쓰기 호출 한 번이 약 2초 걸린다 (원인 미확정)
 
-**지금 보이는 것.** 호출하는 쪽의 측정이다(Windows 11, PowerShell의 UI Automation 클라이언트, 별도 데스크톱에서 띄운 창). 읽기는 빠르다 — 빈 왕복 38 ms, 요소 찾기 42 ms, 속성 읽기 22 ms(세 패턴을 한꺼번에 읽어도 4 ms). 그런데 `TogglePattern.Toggle()` 한 번이 2017·2011·2008 ms로 같았고 클라이언트 쪽 래퍼까지 합치면 2.17~2.19초였다. 요소와 화면의 작업량에 상관없는 고정 값처럼 보인다. 이것은 코드를 읽고 의심한 것이 아니라 실제로 잰 값이지만, luil 예제 창으로는 재지 못했다.
+**지금 보이는 것.** 호출하는 쪽의 측정이다(Windows 11, PowerShell의 UI Automation 클라이언트, 별도 데스크톱에서 띄운 창). 읽기는 빠르다 — 빈 왕복 38 ms, 요소 찾기 42 ms, 속성 읽기 22 ms(세 패턴을 한꺼번에 읽어도 4 ms). 그런데 `TogglePattern.Toggle()` 한 번이 2017·2011·2008 ms로 같았고 클라이언트 쪽 래퍼까지 합치면 2.17~2.19초였다. 요소와 화면의 작업량에 상관없는 고정 값처럼 보인다. 이것은 코드를 읽고 의심한 것이 아니라 실제로 잰 값이지만, luil 예제 창으로는 재지 못했다. 이후 다른 화면의 확인에서도 대화상자의 닫기 단추를 Invoke한 뒤 약 2초가 지나서야 변화(키보드 초점)가 읽혔다. 쓰기 지연과 구분하지 못해서 새 측정이라기보다 같은 증상을 한 번 더 본 것이다.
 
 **luil에서 읽은 것.** provider의 쓰기는 요청을 창에 게시하고 바로 돌아오는 것으로 읽힌다(`src/win32/uia_provider.cpp:1028-1066`, `src/win32/window_surface.cpp:242-251`의 `accessibility_dispatch`는 `PostMessageW`). 그래서 provider 안에서 기다리는 곳은 찾지 못했다. 가능한 원인은 (a) 호출이 UI thread의 메시지 처리를 거치는 길, (b) Invoked 이벤트 발행(`uia_provider.cpp:728`의 `announce_invoked`)이나 구독자 확인, (c) 클라이언트 쪽 대기다. 확정하지 못했다.
 
-**왜 중요한가.** UIA로 화면을 조작하는 자동 시험이 호출 수 × 2초가 되고, 몇 초 뒤 사라지는 알림(toast)을 누르는 시험처럼 시간 안에 끝나야 하는 시험은 UIA로 할 수 없다.
+**왜 중요한가.** UIA로 화면을 조작하는 자동 시험이 호출 수 × 2초가 되고, 몇 초 뒤 사라지는 알림(toast)을 누르는 시험처럼 시간 안에 끝나야 하는 시험은 UIA로 할 수 없다. 쓰기 직후 몇백 ms 안의 상태(예: 대화상자를 닫은 직후 키보드 초점이 어디에 서는지)는 읽기를 80 ms 간격으로 되풀이해도 쓰기 지연과 구분되지 않아 재지 못했다.
 
 **기준.** luil 예제 창에서 Invoke·Toggle 한 번의 시간을 읽기와 같은 자릿수(수십 ms)로 재 보고, 그렇다면 이 항목은 닫는다(클라이언트 쪽 원인). 느리다면 원인(위 a·b)을 고치고 호출 시간을 상한으로 잠그는 test(`uia_provider` 수준)를 둔다.
+
+### 6.6 입력 칸의 1px 테가 상자 가장자리 위에 그어져 두 픽셀로 번진다
+
+**지금 보이는 것.** 입력 계열 다섯 요소는 테를 요소 상자와 같은 사각형에 stroke로 긋는다(두께 `1 * scale`). 한 줄 입력(`src/ui/dialog_elements.cpp:688-691`), 드롭다운(`src/ui/dropdown_element.cpp:69-72`), 여러 줄 입력(`src/ui/text_area_element.cpp:893-896`), 날짜(`src/ui/calendar_element.cpp:513-516`), 색 고르기(`src/ui/color_picker_element.cpp:755-758`)다. stroke는 선의 가운데가 사각형 가장자리에 놓이므로 선의 반은 상자 밖, 반은 안이다. 가장자리가 물리 픽셀 경계에 놓이는 배율 1에서는 한 줄이 두 픽셀 줄에 반씩 걸려 옅게 번지고, 바깥 반은 이웃 쪽으로 나간다. 같은 luil 안의 정보 막대(`src/ui/info_bar_element.cpp:222-225`, 주석 "테가 막대 안쪽에 온전히 들어오도록 반 픽셀 오므린다")와 panel(`src/ui/panel_element.cpp:64-68`, 주석 "획 전체가 상자 안에 든다")은 반 픽셀 안쪽으로 오므려 한 줄에 긋는다. 같은 모양의 테인 toast(`src/ui/toast_element.cpp:83`)·group(`src/ui/group_element.cpp:121`)·tooltip(`src/ui/ui_tree.cpp:800`)은 오므리지 않는다.
+
+**잰 값.** 호출하는 쪽의 시험이 배율 1·1.5·2로 그린 화면(라이트 테마, 흰 표면 위의 입력 칸)에서 테 픽셀의 밝기를 읽어 대비를 셌다(실제 화면 캡처가 아니라 시험 래스터다). 테 색을 계산 대비 3:1이 넘게(3.23:1) 맞춘 시험 조건에서도 그려진 픽셀의 대비는 배율 1에서 1.69:1, 1.5에서 2.30:1, 2에서 3.23:1이었다. 배율 1·1.5에서는 테가 두 픽셀로 그려졌고 바깥 픽셀의 대비가 그 값이다(안쪽 픽셀과 칸 채움 사이의 값도 1.68·2.23으로 같은 경향이다). 12.6의 대비는 색 값에서 계산한 것이고 이 값은 그려진 결과라서, 색만 올려서는 배율 1·1.5에서 3:1에 닿지 않는다.
+
+**기준.** 다섯 요소(가능하면 같은 모양의 toast·group·tooltip까지)의 테가 반 픽셀 안쪽으로 오므려 그려져, 배율 1·1.25·1.5·2에서 정확히 한 줄(또는 `round(scale)` 줄)의 같은 불투명도 픽셀이다(raster test). 한 도우미(예: `draw_inset_border(canvas, rect, radius, scale, paint)`)를 여러 곳이 공유하면 어긋나지 않는다. 테의 위치가 반 픽셀 바뀌므로 기존 raster 기준 그림은 갱신된다.
 
 ---
 
@@ -631,6 +671,25 @@ struct info_bar_config
 
 참고: 심각도별 색 바탕은 요청하지 않는다. luil의 정보 막대 설계가 중립 바탕을 의도로 정했다(`docs/info-bar-design.md`).
 
+### 9.1 동작 단추를 꺼진 상태로 세우기
+
+**중요도: 낮음.**
+
+**필요한 것.** 정보 막대의 동작 단추를 "꺼진 상태"로 세운다. 까닭은 15.3의 `action_tooltip`으로 말한다.
+
+**흔한 쓰임.** "다시 시도"·"새로 고침" 단추가 달린 경고 막대에서, 작업이 도는 동안에는 단추를 꺼 두고 마우스를 올리면 "작업하는 동안에는 쓸 수 없습니다"라고 말하는 일. 단추를 없애면 막대의 글 폭과 배치가 달라지고 사용자는 단추가 왜 사라졌는지 알 수 없다.
+
+**지금 luil에서 안 되는 점.**
+- 막대 설정에는 동작 단추의 활성 칸이 없다(`include/luil/ui/info_bar_element.h:19-42`). 글과 액션이 모두 있어야 단추를 만들고(`src/ui/info_bar_element.cpp:43`) 단추는 글만 담은 `text_button_config`로 지어진다(`:146`). 단추를 없애려면 글을 비워야 하는데, 그러면 단추가 글 옆에 서는지 아래에 서는지 같은 막대의 배치가 달라진다.
+- 요소 수준에서는 꺼진 요소도 툴팁이 있으면 포인터를 받아 툴팁이 서고(`ui_element::interactive`, `src/ui/ui_element.cpp:265-267`) 그 글이 접근 도움말로 읽힌다(`src/ui/accessibility.cpp:122-124`). 같은 모양을 설정 칸으로 얻을 길만 없다.
+
+**제안 API(선택).** `info_bar_config::action_enabled`(`bool`, 기본 `true`).
+
+**받아들일 기준.**
+- 기본값에서 기존 test와 raster가 그대로 통과한다.
+- `false`이면 단추가 꺼진 모양으로 서고, 누르기·Enter·Space가 액션을 내지 않으며, Tab 자리에서 빠지고, 접근 정보가 비활성이다. 막대의 높이와 배치는 켜졌을 때와 같다.
+- `action_tooltip`(15.3)이 있으면 꺼진 단추 위에서 툴팁이 서고 접근 도움말이 된다.
+
 ---
 
 ## 요청 10. 글자 그리기 품질 정책: 앱이 회색조를 고를 수 있게
@@ -746,7 +805,7 @@ struct text_button_config
 
 ### 12.6 라이트 팔레트의 입력 칸 테두리 대비
 
-**지금 보이는 것.** 입력 칸(텍스트 칸·드롭다운·여러 줄 칸)의 테두리 색 `input_border`(`include/luil/theme/ui_theme.h:146-147`)의 내장 값이 라이트에서 `#1f1f1f59`다(`assets/style.json:47-48`). 흰 표면 위에 합성하면 `#b1b1b1` 안팎이라 표면과의 대비가 약 2.1:1이고(입력 칸 채움 `#1f1f1f14` 위에서는 약 2.1~2.5:1), 비텍스트 구성요소의 경계에 요구되는 3:1(WCAG 1.4.11)에 못 미친다. 다크의 같은 값(`#ffffff59`)은 표면 `#2d2d30` 위에서 약 3.0:1이다. 값은 JSON의 숫자에서 계산한 것이고 그려진 픽셀을 잰 것이 아니다. 옅은 테두리는 화면에서도 칸의 경계가 잘 안 보였다.
+**지금 보이는 것.** 입력 칸(텍스트 칸·드롭다운·여러 줄 칸)의 테두리 색 `input_border`(`include/luil/theme/ui_theme.h:146-147`)의 내장 값이 라이트에서 `#1f1f1f59`다(`assets/style.json:47-48`). 흰 표면 위에 합성하면 `#b1b1b1` 안팎이라 표면과의 대비가 약 2.1:1이고(입력 칸 채움 `#1f1f1f14` 위에서는 약 2.1~2.5:1), 비텍스트 구성요소의 경계에 요구되는 3:1(WCAG 1.4.11)에 못 미친다. 다크의 같은 값(`#ffffff59`)은 표면 `#2d2d30` 위에서 약 3.0:1이다. 값은 JSON의 숫자에서 계산한 색 대비다. 그려진 픽셀은 이보다 더 낮다 — 테 색을 계산 대비 3:1이 넘게(3.23:1) 맞춘 시험 조건에서도 시험이 그린 화면의 픽셀 대비는 배율 1에서 1.69:1, 1.5에서 2.30:1이었다(6.6). 옅은 테두리는 화면에서도 칸의 경계가 잘 안 보였다.
 
 **덮는 길은 있다.** 앱은 `ui_frame::style`(`include/luil/app/app_host.h:497`)에 `ui_style::light.input_border`(`include/luil/theme/ui_style.h:191-192`)를 넣어 바꿀 수 있다. 요청은 기본값이다 — 앱마다 같은 값을 덮어야 한다면 기본이 목표를 만족하는 편이 낫다.
 
@@ -1142,6 +1201,32 @@ struct render_options
 - 모달 막이 선 frame은 막과 대화상자 층이 함께, 팝업이 있는 frame은 팝업이 앵커에 맞춰 합성된다. 배율 1·1.5·2가 모두 된다.
 - `luil/tests` 밖에서 링크할 수 있다(창도 GPU도 필요 없다).
 
+### 23.1 창 없는 프로세스의 글 폭이 창보다 좁게 재진다 — 대체 글꼴 해석기
+
+**중요도: 보통.**
+
+**지금 보이는 것.** UI 글꼴에 없는 글자(한글 등)를 대신 그릴 해석기(`set_font_fallback`, `include/luil/ui/draw_primitives.h:70-72`)는 Win32 창이 만들어질 때 등록되고 파괴될 때 거두어진다(`src/win32/win32_window.cpp:408,438`). 해석기 구현(`registry_font_resolver`)은 그 창 파일 안의 비공개 형식이다(`win32_window.cpp:3911,3929`). 헤더 주석도 "등록하지 않으면 대체 없이 기본 typeface로만 그린다 — test가 이 경로다"라고 적는다.
+
+**그래서 생기는 일.** 창 없는 프로세스(화면 시험·이미지 생성)에서는 글꼴에 없는 글자가 대체 없이 그려지고, 글 폭도 같은 경로로 잰다(`measure_line`은 "그리기와 같은 설정으로" 잰다, `src/ui/draw_primitives.cpp:103-124`, 대체가 없을 때의 분기 `:190-200`). 대체 글꼴을 고르는 등록부의 함수(`fallback_typeface`, `src/host/font_registry.cpp:573-612`)는 창과 무관하게 동작하는데 그것을 끼우는 자리만 창 안에 있다. 글자 모양을 `make_font_text_layout`으로 잡는 구성(`LUIL_UI_TEXT_LAYOUT`)도 대체를 같은 해석기에서 얻는다(`text_layout_fallback`, `src/ui/draw_primitives.cpp:256-260`). 호출하는 쪽의 시험 프로세스에서 잰 한글 폭이 창에 그려지는 폭보다 좁게 나오는 것을 관찰했다. 원인은 위 경로라고 추정한다 — 코드를 읽은 추정이고, 해석기를 끼운 프로세스와 끼우지 않은 프로세스를 나란히 재 보지는 않았다. 그래서 한글 글줄이 한 줄에 드는지·잘리는지를 창과 같게 확인하지 못한다.
+
+**제안 API(선택).** 등록부를 쓰는 해석기를 창 없이 끼우고 거두는 공개 함수. 위 23의 `render_frame`이 있다면 그 안에서 같은 해석기를 쓰면 되고, 없더라도 이 함수만으로 폭 측정은 창과 같아진다.
+
+```cpp
+// 글꼴 등록부로 대체 글꼴을 고르는 해석기를 이 객체가 사는 동안 끼운다. 사라지면 이전 해석기를 되돌린다.
+class scoped_registry_font_fallback
+{
+public:
+    scoped_registry_font_fallback();
+    ~scoped_registry_font_fallback();
+    scoped_registry_font_fallback(const scoped_registry_font_fallback&) = delete;
+    scoped_registry_font_fallback& operator=(const scoped_registry_font_fallback&) = delete;
+};
+```
+
+**받아들일 기준.**
+- 이 객체가 사는 창 없는 프로세스에서 `measure_text`·`measure_context::text_width`의 한글 폭이 같은 설정의 창이 그리는 폭과 같다(배율 1·1.5·2, 굵은 글 포함).
+- 객체가 없으면 지금과 같고, 사라지면 이전 해석기로 돌아간다.
+
 ---
 
 ## 요청 24. 글꼴 대체 목록
@@ -1217,6 +1302,24 @@ public:
 - `focus_return`이 비활성인 상태에서 대화상자를 닫으면 목록의 처음으로 초점을 받을 수 있는 요소에 초점이 서고, 돌아온 자리의 규약대로 키보드 초점 표시가 켜진다.
 - 목록이 모두 쓸 수 없으면 지금처럼 초점 없음이다. 바깥에 다른 가둠이 있으면 지금처럼 값이 쓰이지 않는다(`modal_host_element.h:60-63`의 규약). 비우면 기존 동작·test가 그대로다.
 
+### 26.1 초점을 쥔 요소가 사라지거나 꺼질 때 가까운 자리로
+
+**중요도: 보통.**
+
+**필요한 것.** 키보드 초점이 선 요소가 tree에서 빠지거나 숨거나 꺼졌을 때, 초점을 없애지 않고 그 자리에서 가장 가까운 초점 가능 요소로 옮기는 선택. 대화상자 밖의 일이다(대화상자는 26 본문의 `focus_return`).
+
+**흔한 쓰임.** 경고 막대의 [다시 시도]를 눌렀더니 성공해서 막대가 걷히는 일, 목록에서 고른 항목을 지웠더니 그 행이 사라지는 일, 누른 단추가 작업 중 꺼지는 일. 키보드·화면 읽기 사용자는 초점이 사라지면 지금 자리를 잃고 다음 Tab이 처음부터 시작한다.
+
+**지금 luil에서 안 되는 점.**
+- `update_focus`는 초점을 쥔 요소가 새 tree에 없거나 꺼졌거나 보이지 않거나 가둠 밖이면 초점을 거두기만 한다(`src/ui/ui_interaction.cpp:4640-4646`, `set_tree`의 호출과 주석 `:174-176`). 자리를 되돌려 주는 길은 가둠(대화상자)의 `focus_return` 하나뿐이다(`:4705-4712`).
+- controller는 물러나는 tree 한 벌을 쥐고 있어서(`prior_tree_`, `:171`) 사라진 요소가 어느 조상 아래 어느 형제 곁에 있었는지 알 수 있지만 쓰지 않는다. 그래서 요소를 걷는 호출하는 쪽이 걷는 frame마다 초점 요청 메시지를 따로 내야 하고, 걷는 일이 메시지 밖(타이머·작업 결과)에서 일어나면 놓치기 쉽다.
+
+**제안 API(선택).** `ui_frame`(또는 `interaction_policy`)의 선택 `focus_on_removal`(`clear`(기본, 지금과 같다) / `nearest`). `nearest`면 사라진 요소의 옛 자리에서 가장 가까운 초점 가능 요소(앞 형제 → 뒤 형제 → 조상 순, 새 tree에 있고 가둠 안인 것)에 키보드 초점을 세우고 초점 표시는 직전 상태를 따른다. 요소마다 `set_focus_successor(id)`로 후계를 미리 정하는 방식도 좋다.
+
+**받아들일 기준.**
+- `nearest`에서 초점이 선 단추가 든 막대를 걷으면 초점이 이웃 초점 가능 요소로 옮겨지고, 표시 규약(`focus_visible`)이 유지된다.
+- `clear`에서 기존 동작·test가 그대로다. 가둠 밖이 된 요소는 지금처럼 거두며(scrim 뒤로 초점이 새지 않게 하는 규약, `:4628-4631`) `nearest`도 가둠 밖으로 옮기지 않는다.
+
 <!-- LUIL-REQUEST-END -->
 
 ---
@@ -1234,6 +1337,7 @@ public:
 - 앱 파일:줄은 이 판을 쓴 시점(앱 HEAD `ad665db`)의 것이다. 줄 번호 옆에 심볼 이름을 함께 적었다.
 - 1부의 제안 API 이름·기본값은 초안이다.
 - **세 번째 대조(luil 요청 모음 2).** 앞 판 1부(요청 1~22)는 이미 luil 쪽 담당 세션에 세 부분으로 보냈다(`luil_sent_log.md`). 그래서 이 판은 요청 1~22의 번호와 본문을 바꾸지 않고, 목차 줄 몇 개와 "읽는 법"의 소항목 목록만 고쳤다. 새 내용은 소항목 2.6·6.5·12.5·12.6·16.4와 요청 23~26이다. 근거는 `s3n_check`의 review_1·review_2·verify·fix_a·fix_b·feat_scan 보고다. 이번에도 `third_party/luil`은 읽기만 했고 `git rev-parse HEAD`가 `e79c48053f53ae540db373e914c6bfadaa4f68a4`, `git status --short`가 빈 채였다.
+- **네 번째 대조(luil 요청 모음 3).** 소항목 2.6·6.5·12.5·12.6·16.4와 요청 23~26은 아직 보내지 않았다. 그 사이 이번 단계(고침 3·4, 검토 둘, 마지막 확인 2)의 보고가 나와, 2.6의 전제를 앱 쪽 시험으로 확인했고(전제가 맞았다: 고침 3 보고 첫 줄 "표 Shift+F10 고치기 전: 실패") 보고들의 "luil 한계"를 소스에 대조해 소항목 4.10·6.6·9.1·23.1·26.1을 더했다. 요청 1~22의 본문은 이번에도 바꾸지 않았고 바뀐 것은 목차 5줄과 "읽는 법"의 소항목 목록 한 줄이다. 기준 luil 커밋은 그대로 `e79c48053f53ae540db373e914c6bfadaa4f68a4`(`git -C third_party/luil log -1`)이고 `git status --short`는 비어 있었다. 이번에 더한 행(2.4의 "(이번 판 2)" 표시)의 앱 HEAD는 `93e5de6`이다.
 - 앞 판의 앱 파일:줄은 앱 HEAD `ad665db` 기준이고 이번에 더한 행(2.4의 "(이번 판)" 표시)은 앱 HEAD `7228724` 기준이다. 앞 행을 이번에 다시 확인한 것은 아니다. 그사이 `src`가 바뀌어 어긋난 줄이 있을 수 있다.
 
 ## 2.2 후보 검증 결과
@@ -1297,11 +1401,11 @@ public:
 | capture_request 연결 문서 | 이미 있음 | `docs/win32-surface-design.md:64`, `docs/concepts/input-pump.md:26`, 예제 `examples/widgets/controls_section.cpp`. 형식은 무손실 WebP뿐(PNG는 `docs/image-encode-design.md:19`의 다시 인코딩 안내) | 없음 |
 | (후보 밖) app inbox 용량 고정 | 의도된 한계 — 1부에서 뺌 | `src/host/app_host.cpp:80` 1024·reject_newest. `app_host.h:788-789`가 "의도된 한계"라 적고 `docs/concepts/input-pump.md:22`가 포화 시 거절과 `app_inbox_statistics()`로 확인하는 것을 정책으로 적는다. 게시 함수가 거절을 반환하는 길도 있다(`app_host.h:724-728`, 이 문서에서는 이유를 끝까지 읽지 못함). 정책을 바꿀 설정이 없다는 사실만 확인했고 요청할 만한 근거는 못 찾았다 | 없음 |
 
-이번(세 번째) 대조에서 더한 후보 10개와 판정이 바뀐 1개는 아래 후보표의 C57~C66과 C33에 있다.
+이번(세 번째) 대조에서 더한 후보 10개와 판정이 바뀐 1개는 아래 후보표의 C57~C66과 C33에 있다. 네 번째 대조에서 더한 후보 7개(가 5, 다 2)는 C67~C73이고, 이어 적은 행은 C29·C33·C57·C62다.
 
-### 이번 대조에서 모은 후보 66개 (가·나·다)
+### 이번 대조에서 모은 후보 73개 (가·나·다)
 
-판정은 **가**(luil에 정말 없다 → 1부 요청), **나**(luil에 이미 있다 → 앱이 쓰면 됨, 1부에서 뺌), **다**(보고가 틀렸거나 재현되지 않거나 의도다 → 1부에서 뺌)다. 한 후보의 일부만 맞으면 맞는 부분으로 가르고 비고에 적었다. 집계: **가 52, 나 9, 다 5 (합 66)**. 앞 대조의 56개(가 42·나 8·다 6)에 이번 대조의 새 후보 10개(가 9·나 1)를 더하고, 판정이 바뀐 C33(다→가)을 옮긴 값이다. 이 집계는 66개 전부이며, 기존 요청과 겹치는 12개("요청(기존)", `가`에 든다; 앞 11개에 C61)를 포함한다. 앞 대조의 새 요청은 겹치는 11개를 뺀 `가` 31개와 기존 요청의 확장분에서 나왔다. 앱이 쓸 수 있는 "나"의 사용법은 scratchpad의 `luil_app_can_use.md`에 따로 있다.
+판정은 **가**(luil에 정말 없다 → 1부 요청), **나**(luil에 이미 있다 → 앱이 쓰면 됨, 1부에서 뺌), **다**(보고가 틀렸거나 재현되지 않거나 의도다 → 1부에서 뺌)다. 한 후보의 일부만 맞으면 맞는 부분으로 가르고 비고에 적었다. 집계: **가 57, 나 9, 다 7 (합 73)**. 앞 대조의 56개(가 42·나 8·다 6)에 이번 대조의 새 후보 10개(가 9·나 1)를 더하고, 판정이 바뀐 C33(다→가)을 옮기고, 네 번째 대조의 새 후보 7개(가 5·다 2)를 더한 값이다. 이 집계는 73개 전부이며, 기존 요청과 겹치는 12개("요청(기존)", `가`에 든다; 앞 11개에 C61)를 포함한다. 앞 대조의 새 요청은 겹치는 11개를 뺀 `가` 31개와 기존 요청의 확장분에서 나왔다. 앱이 쓸 수 있는 "나"의 사용법은 scratchpad의 `luil_app_can_use.md`에 따로 있다.
 
 | ID | 후보 | 출처 보고 | 판정 | 근거(luil 기준) | 1부 |
 | --- | --- | --- | --- | --- | --- |
@@ -1333,11 +1437,11 @@ public:
 | C26 | 메뉴 키(VK_APPS) 없음 | 3차 나 h, 3차 가 b | **가** (요청(기존)) | `key_code`에 없음(`ui_events.h:267-`), `src/win32`에 처리 없음 | 1 |
 | C27 | 지우기 단추·흘림 막대가 Tab 자리가 아님 | 3차 나 h | **다** (의도) | 지우기·닫기 단추는 "칸 안의 보조 버튼"이라 Tab 자리가 아니다(`dialog_elements.cpp:333-337`의 주석, 탭의 닫기와 같은 판단). 요청하지 않는다 | 없음 |
 | C28 | stack에 접근 역할·이름을 못 줌(`add_child` protected) | 3차 나 h | **가** (요청) | `ui_element`에 역할 setter 없음(`ui_element.h` `set_access_name` `:1273`, `set_access_handler` `:1311`뿐) | 16.2 |
-| C29 | 정보 막대 동작 단추에 툴팁 없음 | 3차 나 d1 | **가** (요청) | `info_bar_config`(`info_bar_element.h:32-37`), `info_bar_element.cpp:157-158`은 닫기만 | 15.3 |
+| C29 | 정보 막대 동작 단추에 툴팁 없음 | 3차 나 d1 | **가** (요청) | `info_bar_config`(`info_bar_element.h:32-37`), `info_bar_element.cpp:157-158`은 닫기만. (네 번째 대조) 막대 단추를 끈 상태로 세우는 칸은 따로 C67(9.1) | 15.3 |
 | C30 | 진행 막대 채움이 `accent` 고정(임계값 경고색) | 3차 나 d1 | **가** (요청(기존)) | `progress_element.h:6-15,23` | 13.3 |
 | C31 | toast_corner에 가운데 없음 | 3차 나 d1 | **가** (요청(기존)) | `toast_element.h:37-42` | 13.1 |
 | C32 | 메뉴 높이 상한·흘리기 없음 | 3차 나 d2a | **가** (요청) | `menu_config`·`menu_popup_config`에 없음(`menu_element.h:41-55`, `menu_popup.h:9-21`), `field_popup.cpp:66-70`는 둘 다 모자라면 아래에 두고 host가 민다. 같은 근거로 "화면만큼 긴 메뉴가 단추를 덮은" 사건이 설명된다 | 19 |
-| C33 | UIA 쓰기가 약 2초 걸림 | 3차 나 d2a, 마지막 확인 verify §7 | **가** (요청(결함 후보, 원인 미확정)) | **앞 판은 다(근거 부족)였으나 이번에 바꿨다.** 마지막 확인이 다중 장면에서 쟀다: 읽기 4~42 ms, `Toggle()` 한 번 2017·2011·2008 ms(고정). provider는 비동기로 게시하고 바로 돌아오는 것으로 읽혀(`uia_provider.cpp:1028-1066`, `window_surface.cpp:242-251`) 원인은 못 찾았다 — luil 예제로는 재지 못했고 클라이언트 쪽일 수 있다. 그래서 "조사 요청"으로만 올렸고 기준에 "예제에서 재 보고 수십 ms면 닫는다"를 넣었다 | 6.5 |
+| C33 | UIA 쓰기가 약 2초 걸림 | 3차 나 d2a, 마지막 확인 verify §7 | **가** (요청(결함 후보, 원인 미확정)) | **앞 판은 다(근거 부족)였으나 이번에 바꿨다.** 마지막 확인이 다중 장면에서 쟀다: 읽기 4~42 ms, `Toggle()` 한 번 2017·2011·2008 ms(고정). provider는 비동기로 게시하고 바로 돌아오는 것으로 읽혀(`uia_provider.cpp:1028-1066`, `window_surface.cpp:242-251`) 원인은 못 찾았다 — luil 예제로는 재지 못했고 클라이언트 쪽일 수 있다. 그래서 "조사 요청"으로만 올렸고 기준에 "예제에서 재 보고 수십 ms면 닫는다"를 넣었다. (네 번째 대조) 마지막 확인 2(`s3o_check\verify_2.md`)에서도 닫기 Invoke 뒤 약 2초에야 초점이 읽혔다(쓰기 지연과 구분하지 못함, 새 측정이 아니라 같은 증상) | 6.5 |
 | C34 | 메뉴 막대·명령 찾기로 연 대화상자의 연 자리를 모름 | 3차 나 d2b | **가** (요청(원인 정정)) | 보고는 "luil이 초점을 막대로 옮긴다"고 적었으나 틀렸다 — 막대는 키보드 초점을 옮기지 않는다(`docs/menu-bar-design.md:114`). 진짜 빠진 것은 액션 문맥에 초점이 없는 것이다(`ui_element.h:103-117`, `menu_message_factory` `menu_element.h:39`) | 2.5 |
 | C35 | `check_element`가 보이는 글을 이름보다 먼저 읽음 | 3차 나 d2b | **가** (요청) | `check_element.cpp:286` | 16.1 |
 | C36 | 대화상자 머리 닫기의 접근 이름이 툴팁 | 3차 나 d2b | **가** (요청) | `dialog_elements.cpp:118`, `dialog_elements.h:43` | 16.1 |
@@ -1361,22 +1465,29 @@ public:
 | C54 | 분할 손잡이 키 한 칸이 8 px 상수 | 3차 가 review | **가** (요청(낮음)) | `split_handle_element.h:38-39` | 17.3 |
 | C55 | 우클릭 메뉴를 UIA로 못 엶 | 3차 가 b, s2 verify | **가** (요청(기존)) | `access_command`에 없음(`accessibility.h:187-208`), `ShowContextMenu` 없음 | 1 |
 | C56 | 좁은 열의 여백·가운데 정렬 부재(열을 일부러 넓혀야 함) | 기존 문서 2.4 | **가** (요청(기존)) | `table_cell_padding` 상수(`table_element.h:85`), `column_align`에 start·end뿐(`:28-32`) | 4.3 |
-| C57 | Shift+F10이 초점 조상에서만 right_click을 찾음(한 요소 안 칸이 여럿이면 닿지 않음) | 3차 가 fix_b, 3차 나 review_1 F6 | **가** (요청(근거 확장)) | review_1은 "luil을 고칠 일은 아니다"라고 적었으나 부분만 맞다. 앱이 컨테이너에 `right_click`을 거는 길은 있다(앱은 그렇게 했다). 그러나 길은 `ui_tree::ancestry_of`의 root~대상 경로뿐이고(`src/ui/ui_tree.cpp:336-344`) Shift+F10이 거기서만 찾는다(`ui_interaction.cpp:3631-3642`). 더 중요한 것: luil 자신의 가상 목록이 `right_click`을 **행에만** 달고(`virtual_list_element.cpp:941-943`) 키보드 초점은 목록에 있어(`:108`, `:521`) `virtual_list_config::context_menu`가 Shift+F10으로 닿지 않는 것으로 읽힌다(실행 미확인). 이 앱 표 본문도 같은 길이라 확인이 필요하다(2.4·2.5) | 2.6 |
+| C57 | Shift+F10이 초점 조상에서만 right_click을 찾음(한 요소 안 칸이 여럿이면 닿지 않음) | 3차 가 fix_b, 3차 나 review_1 F6 | **가** (요청(근거 확장)) | review_1은 "luil을 고칠 일은 아니다"라고 적었으나 부분만 맞다. 앱이 컨테이너에 `right_click`을 거는 길은 있다(앱은 그렇게 했다). 그러나 길은 `ui_tree::ancestry_of`의 root~대상 경로뿐이고(`src/ui/ui_tree.cpp:336-344`) Shift+F10이 거기서만 찾는다(`ui_interaction.cpp:3631-3642`). 더 중요한 것: luil 자신의 가상 목록이 `right_click`을 **행에만** 달고(`virtual_list_element.cpp:941-943`) 키보드 초점은 목록에 있어(`:108`, `:521`) `virtual_list_config::context_menu`가 Shift+F10으로 닿지 않는 것으로 읽힌다(실행 미확인). 이 앱 표 본문도 같은 길이었고 앱 쪽 시험이 재현했다(네 번째 대조: 고침 3의 시험, 고치기 전 실패 4건, 커밋 76d4056; 2.4) | 2.6 |
 | C58 | 이름 있는 요소의 자식을 접근 tree에서 숨길 길이 없음 | 3차 가 fix_b | **가** (요청) | 보고의 줄 번호(약 150)는 틀렸고 실제는 `src/ui/accessibility.cpp:18-31`(역할 `none` 구조만 접음), 좌표 질의 `:37-52`. UIA의 컨트롤·콘텐츠 뷰 속성도 늘 참이다(`uia_provider.cpp:1331-1334`). `access_info`에 칸 없음(`accessibility.h:130-186`) | 16.4 |
 | C59 | 화면 밖 래스터가 공개 API에 없음 | 마지막 확인 verify E·fix_b | **가** (요청, 보고의 범위를 좁힘) | 보고의 "비공개 헤더 `src/app/frame_state.h:142`"는 경로가 틀렸다 — 실제는 `src/host/frame_state.h:142`. 또 tree 그리기 자체는 공개 길이 있다: `draw_context`(`ui_element.h:857`)+`tree.draw`, 시험 도우미 `tests/raster_probe.cpp`가 공개 헤더만 쓴다. 없는 것은 창과 같은 글꼴 해석(`src/host/font_registry.h:68-69,78` 비공개)·팝업/막 층을 포함한 frame 한 장 그리기·리소스 없는 아이콘 글꼴(`fonts.h:19-20`)이다 | 23 |
 | C60 | 한글 등 대체 글꼴을 앱이 정할 수 없음 | 마지막 확인 verify D | **가** (요청(낮음)) | `set_ui_typeface_families`는 처음 찾은 가족 하나(`font_registry.cpp:283-312`, `fonts.h:25-28`), 대체는 시스템이 고름(`font_registry.cpp:573-612`). 공개 `set_font_fallback`(`draw_primitives.h:70-72`)은 플랫폼 소유라 창이 덮고 거둔다(`win32_window.cpp:408,438`) | 24 |
 | C61 | 입력 칸의 글꼴이 `text_face::ui`로 고정 | 마지막 확인 verify D | **가** (요청(기존), 보고 부분 정정) | 보고의 `text_area_element.h:115`는 설정 가능한 `text_area_config::face`다(`:90`의 `enum class text_face { ui, code }`) — 여러 줄 칸은 고를 수 있다. 한 줄 입력(`text_input_config`)과 라벨(`label_config`)에는 칸이 없다. 앞 판의 20.2와 같다 | 20.2 |
-| C62 | 라이트 입력 칸 테두리 대비가 약함 | 마지막 확인 verify F8, fix_b | **가** (요청(낮음, 기본값)) | 팔레트는 앱이 덮을 수 있다(`ui_frame::style`, `app_host.h:497`; `ui_style::light`, `ui_style.h:191-192`)는 점에서 보고의 "luil 팔레트 문제"는 반만 맞다. 그래도 내장 값 `#1f1f1f59`(`assets/style.json:47-48`)는 흰 표면 위 약 2.1:1(채움 `#1f1f1f14` 위 약 2.1~2.5:1)로 3:1에 못 미친다(계산, 픽셀 측정 아님). 다크 `#ffffff59`는 `#2d2d30` 위 약 3.0:1이다 | 12.6 |
+| C62 | 라이트 입력 칸 테두리 대비가 약함 | 마지막 확인 verify F8, fix_b | **가** (요청(낮음, 기본값)) | 팔레트는 앱이 덮을 수 있다(`ui_frame::style`, `app_host.h:497`; `ui_style::light`, `ui_style.h:191-192`)는 점에서 보고의 "luil 팔레트 문제"는 반만 맞다. 그래도 내장 값 `#1f1f1f59`(`assets/style.json:47-48`)는 흰 표면 위 약 2.1:1(채움 `#1f1f1f14` 위 약 2.1~2.5:1)로 3:1에 못 미친다(계산, 픽셀 측정 아님). 다크 `#ffffff59`는 `#2d2d30` 위 약 3.0:1이다. (네 번째 대조) 앱은 알파만 0x59→0x80으로 덮었고(f4f9b71) 그려진 대비는 배율 1·1.5에서 1.69·2.30이라 그리기 쪽 원인이 따로 있다(C71, 6.6) | 12.6 |
 | C63 | 글자 단추의 줄임이 끝뿐 | 3차 가 fix_b | **가** (요청(낮음)) | `text_button_config`에 줄임 칸 없음(`dialog_elements.h:103-151`), 그리기는 `draw_text_within`(`dialog_elements.cpp:284`)이 끝 줄임으로 고정. `text_elide`는 라벨·표·`text_block_style`에만 있다(`label_element.h:39`, `table_element.h:50`, `text_block.h:74`). 가운데·앞 줄임 함수는 공개(`draw_primitives.h:148,152`). 앞 판 C17("나", 단추는 끝을 `…`로 줄여 그림)의 "남은 부분"을 구체로 올린 것이다 | 12.5 |
 | C64 | 컨트롤이 받는 키를 되물을 길이 없음(단축키 안내를 손으로 적음) | 3차 나 review_1 F13 | **가** (요청(낮음)) | `include/luil`에 키 안내 질의가 없다(검색 결과 없음). 명령 단축키만 `effective_shortcuts`로 열거(`docs/keyboard-shortcut-design.md:40`). 가상 목록의 키는 `virtual_list_element.cpp:538-600`에만 있다. review_1은 "luil을 고칠 일은 아니다"가 아니라 "손으로 적어야 한다"고만 적었다 | 25 |
 | C65 | 대화상자를 닫은 뒤 초점이 돌아갈 자리가 하나뿐 | 3차 나 review_2 C(의심), 마지막 확인 verify F2 | **가** (요청) | `modal_host_config::focus_return`은 id 하나(`modal_host_element.h:64`), 받을 수 없으면 초점 없음(`ui_interaction.cpp:4705-4712`). 시트·안내 팁·메시지 상자도 같다(`sheet_host_element.cpp:278`, `teaching_tip_element.cpp:578`, `message_box.h:73-74`). 보고들은 앱 쪽 고침(닫는 길 둘의 전환 검사)을 말했으나 luil 쪽 빈자리도 있다 | 26 |
 | C66 | 우클릭 메뉴 같은 팝업은 자기 창이라 화면 캡처가 따로 | 마지막 확인 verify 8절 | **나** (이미 있음) | 팝업을 UIA로 열 수 없다는 부분은 C55(요청 1)와 같다. 캡처는 `capture_request::surface`가 "보조 창·popup은 자기 id를 준다"(`ui_events.h:783-790`)로 팝업을 직접 찍고 창이 가려졌거나 다른 desktop에 있어도 같은 그림이다. 앱은 이 길을 쓰지 않았다 | 없음 |
+| C67 | 정보 막대 동작 단추를 꺼진 상태로 세울 칸이 없음 | 고침 3 fix_e, 고침 4 fix_g, 검토 b, 마지막 확인 2 | **가** (요청(낮음)) | `info_bar_config`(`info_bar_element.h:19-42`)에 활성 칸이 없고 단추는 글 하나로 지어진다(`info_bar_element.cpp:43,146`). 꺼진 요소의 툴팁은 요소 수준에서 선다(`ui_element.cpp:265-267`, `accessibility.cpp:122-124`). 툴팁 칸은 C29(15.3)와 짝이다. toast는 C48대로 "글을 비워 없앤다"를 그대로 두고 막대만 올린다(단추를 없애면 막대의 배치가 바뀌고 까닭을 말할 수 없다는 쓰임이 막대에서만 나왔다) | 9.1 |
+| C68 | 표가 세울 막대를 배치 전에 물을 길이 없음 | 고침 4 fix_g B1, 검토 b | **가** (요청(낮음)) | 막대 결정이 `arrange` 안이다(`table_element.cpp:1018-1035`). 공개된 것은 조각뿐이다: `table_content_width`(`table_element.h:186`), `scroll_area_bar_width`(`scroll_area_element.h:103`). 앞 판 C12(나)는 막대 폭 상수만 다뤘고 이번은 두 막대의 상호작용을 한곳에서 물을 길이다 | 4.10 |
+| C69 | 초점을 쥔 요소가 사라지면 초점만 거둠 | 고침 4 fix_g, 검토 b B3 | **가** (요청(선택 기능)) | `update_focus`가 사라진·꺼진·가려진 요소의 초점을 거둔다(`ui_interaction.cpp:4640-4646`, `set_tree` 주석 `:174-176`). 되돌리는 길은 가둠의 `focus_return`뿐이다(`:4705-4712`). 검토 b는 "설계상 그렇고 결함으로 보지 않는다"고 적었고 맞다. 그래서 결함이 아니라 `clear`를 기본으로 두는 선택 기능으로 올렸다 | 26.1 |
+| C70 | 창 없는 프로세스의 한글 글 폭이 창보다 좁음 | 고침 4 fix_g | **가** (요청) | 해석기 등록이 창 안(`win32_window.cpp:408,438`)이고 해석기 형식도 창 파일 안 비공개다(`:3911,3929`). 헤더가 "test가 이 경로다"라고 적는다(`draw_primitives.h:70-72`). 보고의 경로 `src/text/font_registry.cpp`·`src/render/draw_primitives.cpp`는 틀렸고 실제는 `src/host/font_registry.cpp:573-612`, `src/ui/draw_primitives.cpp:103-124`다. **보고의 원인과 다르게 읽었다.** 보고는 "글꼴 관리자가 대체를 주지 않는다"고 적었으나 대체를 고르는 등록부 함수는 창과 무관하게 있고, 빠진 것은 그것을 그리기·측정에 끼우는 해석기의 등록이다(두 길 모두 `installed_fallback`을 읽는다: `draw_primitives.cpp:196`, `:256-260`). 앱 시험 가운데 `snapshot_tests.cpp:202`는 비공개 헤더로 해석기를 끼우고 `states_tests.cpp`는 끼우지 않는다. 한글이 좁게 재진다는 것은 관찰이고 두 구성을 나란히 재지는 않았다 | 23.1 |
+| C71 | 입력 칸 1px 테가 가장자리 위에 그어져 번짐 | 고침 4 fix_f·fix_g, 마지막 확인 2 발견 2 | **가** (요청(결함 후보, 그려진 픽셀 측정)) | 입력 계열 다섯 요소가 상자와 같은 사각형에 stroke를 긋는다(`dialog_elements.cpp:688-691` 외 넷). 정보 막대·panel은 반 픽셀 오므린다(`info_bar_element.cpp:222-225`, `panel_element.cpp:64-68`). 보고가 든 `dialog_elements.cpp:688-690`은 맞고 같은 문제가 다섯 곳이며 toast·group·tooltip도 같다는 점을 더했다. 그려진 픽셀 측정은 호출하는 쪽 시험의 래스터(`fix_f.md` 2절의 표)이고 실제 화면 캡처나 luil raster로 재현하지 않았다 | 6.6 |
+| C72 | 흘리는 창에 자체 상태가 없어 앱이 흘림 자리를 든다 | 고침 4 fix_f | **다** (의도) | `scroll_area_config::scroll_offset`은 앱 상태다(`scroll_area_element.h:51-60`). 불변 tree의 설계이고 흘림 변화는 메시지 하나로 받는다. 카드 안 작은 흘림마다 상태 칸이 드는 불편은 있으나 빈자리나 결함이 아니다 | 없음 |
+| C73 | 입력 칸 테두리만 따로 덮는 칸이 없음 | 고침 4 fix_f | **다** (보고가 반만 맞음) | `input_border`를 읽는 luil 요소는 입력 칸 다섯뿐이다(`calendar_element.cpp:513`, `color_picker_element.cpp:755`, `dialog_elements.cpp:688`, `dropdown_element.cpp:69`, `text_area_element.cpp:893`; `src`·`include` 검색). 앱이 직접 그리는 입력 칸 아닌 테가 같은 슬롯을 읽어 옛 색으로 되돌려야 했던 것은 앱 쪽 선택이다(`quiet_border`). 내장 기본값 요청은 12.6 | 12.6 |
 
 `가` 가운데 앞 판의 요청과 이어지는 것(C01·C07·C11·C18·C19·C26·C30·C31·C40·C55·C56, 이번 C61)은 새 요청이 아니라 기존 요청의 근거를 더하거나 소항목을 넓힌 것이다. 새 요청 번호(15~22)와 새 소항목(2.5·4.4 예시·4.5 구분 줄·4.6~4.9·6.4·8.2 확장·13.1 줄 수·17·20)이 나머지 `가`를 받는다.
 
 **뺀 것 정리.**
 - 나(9): C04 휠 자리, C12 막대 폭, C17 글자 단추 줄임(부분), C25 status, C45 Enter, C47 목록 줄 내용, C48 알림 단추, C50 panel 바탕, 이번 C66 팝업 캡처.
-- 다(5): C27 Tab 자리, C37 모달 뒤 IsEnabled, C38 Selection 패턴, C43 자리표시 글, C53 Enter 순서. (C33 UIA 쓰기 2초는 이번에 가로 올렸다.)
+- 다(7): C27 Tab 자리, C37 모달 뒤 IsEnabled, C38 Selection 패턴, C43 자리표시 글, C53 Enter 순서, 네 번째 대조의 C72 흘림 자리, C73 입력 칸 테두리만 덮는 칸. (C33 UIA 쓰기 2초는 세 번째 대조에서 가로 올렸다.)
 - 이번 대조에서 앞 후보와 **겹쳐 새 행으로 세지 않은 것**: 3차 나 review_2의 "메뉴 높이 상한"(=C32), "메뉴 막대로 연 대화상자의 연 자리"(=C34), 마지막 확인의 "우클릭 메뉴를 UIA로 못 엶"(=C55)과 3차 나 feat_scan의 "행 툴팁을 달 수 없음"(=C09·C10; 쓰임으로 "행이 아직 계산 중이라는 안내"를 15.2에 더할 수 있으나 1부는 고정이라 더하지 않았다). review_2가 C34의 근거로 든 `ui_interaction.cpp:297-311`은 열기 전후 초점을 세는 주석일 뿐 연 자리를 알려 주는 코드가 아니라 근거로 쓰지 않았다.
 - 보고 내용이 틀린 점(요청은 남기고 표현만 고친 것): C03(수식 키는 문맥으로 전달된다), C05(Space는 `rows.activate`가 비었을 때만), C24(owner 근거 없음), C34(막대가 초점을 옮긴다는 원인이 틀림), 이번 C57(고칠 일이 아니라는 말은 부분만 맞음), C58(줄 번호), C59(경로와 "공개 API가 아예 없다"는 범위), C61(입력 칸 `face`는 설정 가능).
 
@@ -1414,6 +1525,7 @@ public:
 - **(이번) 입력 칸·직접 그리는 글의 글꼴.** 여러 줄 칸은 `text_area_config::face`(`text_area_element.h:90,115`), 직접 그리는 글은 `text_font::typeface`(`text_block.h:42-53`)와 `make_text_font`(`text_block.h:65`). 한 줄 입력·라벨은 20.2.
 - **(이번) 리소스 없는 아이콘 글꼴.** `load_typeface_file`(`fonts.h:17`)로 `assets/codicons/codicon.ttf`를 읽는다. `load_codicon_typeface`는 실행 파일 리소스가 필요하다(23).
 - **(이번) 요소 트리 그리기.** `draw_context`(`ui_element.h:857`)를 채워 `tree.draw`를 부르는 길이 공개돼 있다(23의 첫 걸음).
+- **(네 번째) 꺼진 요소의 툴팁.** 툴팁이 있으면 꺼진 요소도 포인터를 받아 툴팁이 서고(`ui_element::interactive`, `ui_element.cpp:265-267`) 그 글이 접근 도움말이 된다(`accessibility.cpp:122-124`). 막대 안에서 지어지는 단추에 닿을 설정 칸이 없는 것이 9.1이다.
 
 - **(이번 대조에서 더함)** 위 "나" 8건은 `luil_app_can_use.md`에 쓰는 법과 걷어낼 앱 우회를 따로 적었다: 휠 포인터 자리(`on_wheel`), 표 막대 폭(`scroll_area_bar_width`), 글자 단추의 말줄임(좁은 슬롯), 상태 글(`label_element`+`set_live_region`), 한 줄 칸의 Enter(`key_handler`·기본 단추), 목록 줄 안(`build_row`), 알림 단추 끄기(라벨 비우기), panel 바탕(`background` 선택자).
 
@@ -1437,12 +1549,15 @@ public:
 | 4.6 열 폭 | 설명 열 폭을 창·대화상자 폭에서 직접 계산해 준다 | `views/artifact_table.cpp:146`(`fixed` 합), `views/rules_dialog.cpp:1682`(설명 열 폭 계산 주석) |
 | 4.8 직접 지은 칸 | 묶음 칸이 스스로 `table_cell_padding`만큼 들인다 | `views/artifact_table.cpp:298-347`(`make_group_cell`) |
 | 4.9 체크 열 | 체크 칸을 `build_cell`로 직접 짓는다(상자 없는 행이 있고 Space가 앱 명령이라서) | `views/artifact_table.cpp:273`(`make_check_cell`), `:832` |
+| 4.10 배치 전 막대 묻기 (이번 판 2) | 표 아래 자리를 세려고 luil의 식(열 합 + 세로 막대 자리 > 폭)을 `table_scroll_limit`로 되풀이하고 넘치면 `scroll_area_bar_width`를 더한다. 고침 4의 "표가 행 6개를 지킨다" 결정이 가로 막대를 빠뜨려 어긋났고(검토 B1) 막대 폭을 더해 고쳤다 | `views/artifact_table.cpp:537-542`(`table_scroll_limit`와 `horizontal_bar`), `cleaner_driver.cpp:886-915` |
 | 5 라디오 | 비활성 라디오는 칸마다 묶음 하나로 쪼개 `set_enabled(false)`를 걸고 `dimmed(...)` 감싸개로 흐리게 한다. 폭은 고정으로 준다 | `views/settings_dialog.cpp:167`(`dimmed`), `:296`, `:565` |
 | 6.3 끌어 놓기 | 크기 지도가 `hit_opaque`라 아래의 drop 대상을 가린다. 그래서 크기 지도 자신도 폴더 끌어 놓기를 직접 받는다 | `ui/treemap_element.cpp:426-428`(`set_hit_opaque`, `set_drop_target`) |
+| 6.6 입력 칸 테 번짐 (이번 판 2) | 앱 쪽 우회 없음. 라이트 입력 칸 테두리의 색만 짙게 덮었고(12.6 행) 그려진 픽셀 대비는 배율 1·1.5에서 1.69·2.30으로 3:1 아래라 접근성 발견으로 남았다(마지막 확인 2 발견 2, 고침 4의 남은 문제) | `app_style.cpp:6-18`, 시험 `tests/presentation_tests.cpp`("라이트 테마 입력 칸 테두리만 흰 표면·창 바탕 위 3:1을 넘고 …") |
 | 7.3 하위 메뉴 | 데모와 같은 손계산으로 부모 항목의 위 끝을 센다 | `views/menu_bar_row.cpp:160-192`(`submenu_y`) |
 | 8.1·8.2 경로 막대 | 루트 조각을 따로 세우고(`root_crumb_element`), 나머지 조각만 luil 막대에 담는다. 줄(`path_bar_element`)이 남은 폭을 직접 나눠 막대가 접히게 한다(맞춤으로 담으면 넘친다). 꼬리 글 자리는 막대 자식들의 bounds로 센다 | `views/main_view.cpp:124`(`root_crumb_element`), `:226`(`path_bar_element`), `:352`(`make_path_bar`), `:367-379`(`open_collapsed`) |
 | 8.2 글자 단추 줄임 | 칩 이름을 글자 수로 어림해 잘라 넣는다(`elide_middle` + `estimated_text_width`). 그래서 접근 이름이 잘린 글이다 | `views/artifact_table.cpp:556-600`(`chip_limit`, `make_text_button(u8"artifact-head-workspace", ...)`) |
 | 9 info bar | 제목과 본문을 위아래로 쓴다(`max_lines = 2`). 한 줄 배치는 쓰지 않았다 | `views/main_view.cpp:609`(`make_notice_config`), `:616` |
+| 9.1 동작 단추 끄기 (이번 판 2) | 스캔·판정·삭제 중에는 막대의 [다시 읽기]를 꺼야 해서, 지은 막대의 `info_bar_action` 자식을 찾아 `set_enabled(false)`와 `set_tooltip`을 건다(꺼져도 툴팁은 선다). 설정 칸이 생기면 이 찾기를 걷는다 | `views/main_view.cpp:648-661`(`make_notice_bar`) |
 | 13.1 toast | 폭 slot을 가운데에 잡고 여백 0으로 한 모서리에 붙여 가운데 쌓음을 흉내 낸다. 대화상자가 떠 있으면 그 빈 띠를 찾아 옮긴다(`place_toasts`) | `views/toasts.cpp:109`(`place_toasts`), `:262-270`, `cleaner_driver.cpp:3766-3770` |
 | 13.3 진행 막대 | 90% 경고색을 위해 드라이브 게이지를 직접 그린다 | `views/summary_bar.cpp:127`(`drive_gauge`) |
 | 14 caption | 아이콘·제목("앱 이름 — 작업 영역 이름", 한 색)·창 단추뿐이고 앱 단추가 없다. 아이콘은 caption 글자색이다 | `views/app_caption.cpp:6-19` |
@@ -1460,15 +1575,17 @@ public:
 | 21 큰 선택 | 앱은 선택을 줄이지 못한다(체크와 선택이 다르다). 측정은 3차 가 b 보고(Debug 3 frame, 1만 행 133 ms / 5만 행 377 ms, 선택 없으면 22 ms) | `views/artifact_table.cpp`의 `rows`, 보고 `s3_reports/b_table.md` |
 | 22 배율 | 시스템 배율을 바꾸지 않고 `interaction_controller`·접근성 테스트에서 배율 1.5·2.0을 넣어 본다 | `tests/access_tests.cpp:462-503` 외 |
 | (1부에서 뺀 app inbox) | 작업 스레드 결과를 앱이 둔 큐(`result_relay`)에 쌓고 깨우기 메시지만 inbox에 넣는다. luil의 의도된 한계를 앱이 감싼 것이라 요청으로 올리지 않았다 | `result_relay.h`, `.cpp`, `cleaner_driver.cpp:5374`(`relay()`) |
-| 2.6 컨텍스트 메뉴 키 (이번 판, HEAD `7228724`) | 크기 지도 요소가 고른 칸 가운데에 `right_click` 액션을 다시 건다(칸 자리는 배치에서야 알므로 `arrange`에서). 표 본문은 `body.context_menu`만 주었고 Shift+F10을 따로 처리하지 않는다. luil이 행에만 `right_click`을 달아 표 본문의 Shift+F10은 읽은 결론으로 닿지 않는다. **앱 쪽 확인이 필요하다**(실행으로 보지 않았다) | `ui/treemap_element.cpp:528-540`, `views/artifact_table.cpp:779`(`body.context_menu`), `help_content.cpp:267`(Shift+F10을 조건 없이 안내) |
-| 6.5 UIA 쓰기 (이번 판) | 앱 쪽 우회 없음. 되돌리기 알림(6초)이 UIA 쓰기 2초씩 사이에 사라져 알림 되돌리기를 UIA로 시험하지 못했다 | 마지막 확인 보고 verify §1·§7, `cleaner_driver.cpp:47`(알림 시간) |
+| 2.6 컨텍스트 메뉴 키 (이번 판 2, HEAD `93e5de6`) | 크기 지도 요소가 고른 칸 가운데에 `right_click` 액션을 다시 건다(칸 자리는 배치에서야 알므로 `arrange`에서). 표 본문은 표 목록을 감싸는 겉(`table_menu_key_host`)이 목록 자신에 `right_click`을 달고, 커서 행(없으면 첫 보이는 행, 흘러 가려졌으면 `table_scroll_to_intent`로 보이게 한 뒤)의 메뉴를 그 행 가운데에 연다. **앞 판의 "앱 쪽 확인이 필요하다"는 확인됐다.** 같은 입력 제어기로 보낸 Shift+F10이 고치기 전에는 동작을 하나도 내지 않았다(고침 3 보고 `s3o_check\fix_e.md` 3절, 증거 `fe\pre_f10_keep.txt` 290 test 중 4 실패). 그래서 2.6의 전제는 맞고 1부는 "호출하는 쪽의 시험으로 재현했다"를 더했다 | `ui/treemap_element.cpp:528-540`, `views/artifact_table.cpp:117-130`(`table_menu_key_host`)·`:1014`, 시험 `tests/access_tests.cpp:1249`, 커밋 76d4056 |
+| 6.5 UIA 쓰기 (이번 판, 이번 판 2에서 보강) | 앱 쪽 우회 없음. 되돌리기 알림(6초)이 UIA 쓰기 2초씩 사이에 사라져 알림 되돌리기를 UIA로 시험하지 못했다. 마지막 확인 2(`s3o_check\verify_2.md`)에서 결과 카드를 닫는 Invoke 뒤의 초점이 0.01초에 없고 2.07초에 크기 지도였다(80 ms 간격 읽기, `v_a2.log`). 앱의 지연인지 쓰기 지연인지 가르지 못했고 쓰기 시간을 따로 재지는 않았다 | 마지막 확인 보고 verify §1·§7, `cleaner_driver.cpp:47`(알림 시간) |
 | 12.5 글자 단추 줄임 (이번 판) | 앞 행 "8.2 글자 단추 줄임"과 같다. 칩 이름을 가운데 줄임으로 짧게 만들어 넣고(최대 12자 어림) 접근 이름은 줄이지 않은 글로 따로 준다 | `views/artifact_table.cpp:556-600`(`chip_limit`, `elide_middle`) |
-| 12.6 입력 칸 테두리 | 앱은 내장 라이트 팔레트를 그대로 쓴다. 덮으면 설계 체계가 갈린다고 보아 두었다 | 앱 쪽 코드 없음. 사진은 마지막 확인 보고 F8 |
+| 12.6 입력 칸 테두리 (이번 판 2에서 고침) | 앱은 `ui_frame::style`로 라이트 `input_border`의 알파만 0x59→0x80으로 덮었다(색 대비 3.23:1, f4f9b71). 같은 슬롯을 읽는 앱의 직접 그리기 세 곳(크기 지도 작업 영역 칸 테, 끌어 놓기 점선, 사이드바 막대 바탕)은 `quiet_border`로 옛 값을 되돌렸다. 12.6이 받아들여지면 덮기와 `quiet_border`를 걷는다. 그려진 픽셀 대비는 6.6 | `app_style.cpp:6-24`, `app_style.h:1-10`, 보고 `s3o_check\fix_f.md` 2절, `verify_2.md` 발견 2 |
 | 16.4 안쪽 숨기기 (이번 판) | 글 조각 여럿을 이름 하나로 읽히게 하는 `access_leaf`를 만들어, 조각을 tree 자식이 아닌 소유 객체로 둔다 | `views/view_parts.cpp:297-330`(`access_leaf`), 쓰임 `views/help_dialog.cpp:617,772`, `views/rules_dialog.cpp:741` |
 | 23 창 없이 그리기 (이번 판) | 앱 시험이 luil의 비공개 소스 디렉터리를 include 경로에 더해 `draw_frame`·`font_registry`를 쓴다 | `tests/CMakeLists.txt:31`(`LUIL_SOURCE_DIRECTORY`), `tests/snapshot_tests.cpp:17-18,284` |
+| 23.1 창 없는 글 폭 (이번 판 2) | 시험 프로세스의 글 폭 측정이 한글을 창보다 좁게 재서, 한글 글줄이 한 줄에 드는지 보는 시험은 한글을 넉넉히 세는 추정 함수(`hangul_safe_width`)로 글 자리의 90%까지만 쓰게 했다 | `tests/states_tests.cpp:350`(`hangul_safe_width`), `:915-929` |
 | 24 글꼴 대체 | 앱은 UI 글꼴 목록에 "Segoe UI", "Malgun Gothic"을 주고 대체는 시스템에 맡긴다. 한글 글꼴은 모양으로만 확인했다 | `src/platform/win32/main.cpp:87` |
 | 25 키 목록 | 단축키 탭의 지역 키(표·크기 지도 키)를 손으로 적는다 | `help_content.cpp`(`.local(...)` 줄들, 예 `:266-267`) |
 | 26 초점 되돌리기 | 대화상자를 연 자리 뒤에 후보를 앞에서부터 보는 목록(`dialog_return`)을 앱이 만들어 닫히는 frame에서 직접 초점을 옮긴다. 대화상자 설정의 `focus_return`에는 첫 후보만 준다 | `cleaner_driver.cpp:309-350`(`make_dialog_return`, `dialog_return`), `:4049`, `views/delete_dialogs.cpp:445`, `views/settings_dialog.cpp:750` |
+| 26.1 사라진 초점 (이번 판 2) | 막대가 걷히면 그 단추에 있던 초점이 사라지므로(luil은 거두기만 한다) 걷는 길마다 앱이 후보 목록(`dialog-return`)으로 초점을 새로 청한다. 타이머·작업 결과로 걷히는 길에서 빠뜨리면 초점이 비는 것을 검토가 찾아(B3) 고쳤다 | `cleaner_driver.cpp:1649-1655`(다시 읽기 성공 뒤), `:4310`(`dialog-return` 처리) |
 
 다음 요청은 앱 쪽에서 맞는 우회·근거를 찾지 못했다(앱이 아직 그 기능을 쓰지 않거나, 요청이 일반 지식에서 나온 것이다): 2.2 가운데 누름, 3의 `mixed`, 11 앱 정의 UI 명령·화면 남기기의 logic thread 게시, 12.1~12.4(글자 단추의 글 크기·최소 폭은 8.2의 칩 줄임과만 이어진다), 13.2, 16.3, 17.3, 4.7. 이들은 "쓰임이 흔하다"는 판단이 근거이고 앱 수요로는 확인하지 못했다.
 
@@ -1490,14 +1607,19 @@ public:
 - C50(panel 바탕에 알파 0)은 읽은 추정이다. 그려 보지 않았다.
 - 1부 제안 API가 luil의 설계 문서가 이미 정한 이름과 겹치는지는 모른다(예: 메뉴의 설명 줄·제목 줄에 대한 결정이 따로 있을 수 있다).
 - 제출 형식(이슈 템플릿·작업 지시문 양식)을 모른다. 대상이 정해지면 1부를 그 양식에 맞춰 나눈다. 요청은 서로 독립이라 하나씩 떼어 낼 수 있다.
-- 1부에 앱 이름·경로·화면 이름이 없는지는 `LUIL-REQUEST-BEGIN`~`LUIL-REQUEST-END` 사이만 검색으로 확인했다(scratchpad의 `luil_1.md`, 이번 판은 `luil_2.md`).
-- (이번 판) 2.6: 가상 목록·표 본문의 Shift+F10이 열리지 않는다는 것은 코드(`ui_interaction.cpp:3631-3642`, `virtual_list_element.cpp:941-943`, `:108`, `:521`)를 읽은 결론이고 실행하지 않았다. 목록 행이 키보드 초점을 따로 받는 길이 있는지(`ui_element::focusable`의 쓰임)는 끝까지 보지 못했다.
+- 1부에 앱 이름·경로·화면 이름이 없는지는 `LUIL-REQUEST-BEGIN`~`LUIL-REQUEST-END` 사이만 검색으로 확인했다(scratchpad의 `luil_1.md`, 앞 판은 `luil_2.md`, 이번 판은 `luil_3.md`).
+- (이번 판) 2.6: 가상 목록·표 본문의 Shift+F10이 열리지 않는다는 것은 코드(`ui_interaction.cpp:3631-3642`, `virtual_list_element.cpp:941-943`, `:108`, `:521`)를 읽은 결론이다. 네 번째 대조에서 앱 쪽 자동 시험이 재현했지만(고치기 전 실패) luil 예제로는 실행하지 않았다. 목록 행이 키보드 초점을 따로 받는 길이 있는지(`ui_element::focusable`의 쓰임)는 끝까지 보지 못했다.
 - (이번 판) 6.5: 읽기와 쓰기의 시간 차는 마지막 확인 보고가 앱에서 잰 값이다. luil 예제로는 재지 못했고, 클라이언트(PowerShell UI Automation 래퍼) 쪽 원인일 가능성을 못 지웠다. 그래서 1부에서 "원인 미확정"으로 적었다.
 - (이번 판) 12.6: 대비 수치는 `assets/style.json`의 값으로 계산했다(표면 위 합성). 그려진 픽셀을 재지 않았고, 입력 칸 채움과 테두리가 겹치는 순서는 그리기 코드에서 확인하지 않아 범위(2.1~2.5:1)로 적었다.
 - (이번 판) 16.4: 숨은 자식에 초점이 서는 경우 보조 기술의 초점 질의가 어떻게 답하는지(`accessibility_focus`)는 읽지 못했다. 1부의 기준 문장은 제안이다.
 - (이번 판) 23: 제안 함수 이름·`render_options`는 초안이다. 팝업·모달 막을 합성하는 규약이 `draw_frame`(`frame_state.cpp:84`)과 `ui_popup`의 배치를 그대로 쓸 수 있는지는 읽지 못했다.
 - (이번 판) 24: `font_settings`(`ui_frame::fonts`)가 대체 가족을 이미 받을 수 있는지는 `include/luil/app/app_host.h`의 해당 구조체를 끝까지 읽지 못했다.
 - (이번 판) 26: 닫힘 감지와 대체 후보 평가가 같은 frame 안에서 도는지(`ui_interaction.cpp:4705`는 가둠이 사라진 frame의 `set_tree`에서 돈다)는 읽은 결론이고, 작업 스레드 결과로 닫히는 경로(마지막 확인 verify F2와 3차 나 review_2 C의 "닫힌 뒤 초점 없음")가 luil의 이 코드와 직접 관련 있는지는 실행으로 가르지 못했다.
+- (네 번째) 4.10: 제안 함수가 배치 전에 본문 전체 높이(`body_content_height`)를 알 수 있는지(행 높이가 균일하지 않은 표)는 읽지 못했다. 그래서 그 값을 호출하는 쪽이 넘기는 인자로 적었다.
+- (네 번째) 6.6: 그려진 픽셀 대비는 앱 시험이 그린 래스터(스냅숏)에서 잰 값이고 luil raster로 재현하지 않았다. 반 픽셀 오므린 선이 배율 1.25·1.5에서 한 줄로 떨어지는지는 계산하지 않았다(기준은 `round(scale)` 줄이라 적었다).
+- (네 번째) 9.1: 꺼진 단추가 Tab 자리에서 빠진다는 것은 `update_focus`가 꺼진 요소의 초점을 거두는 것(`ui_interaction.cpp:4644`)과 일반 규약에서 읽은 추정이다. 접근 정보의 비활성은 `access_info_of`가 `enabled`를 싣는 것으로 읽었다(`accessibility.cpp:121`).
+- (네 번째) 23.1: 창 없는 프로세스에서 `fallback_typeface`가 시스템 글꼴 관리자를 실제로 만들 수 있는지(`platform_font_source().make_system_manager()`)는 읽지 못했다. 시험 프로세스에서 한글 폭이 좁게 재진다는 것은 앱 시험의 관찰이고, 해석기를 끼운 경우와 나란히 재 보지 않았다(원인은 읽은 결론).
+- (네 번째) 26.1: "가까운 자리" 규칙이 luil의 초점 진입 설계(`docs/focus-entry-design.md`)와 맞는지는 읽지 못했다. `prior_tree_`가 쥐는 물러나는 tree가 한 번의 `set_tree` 동안만 사는지, 그 사이 두 번 연달아 사라진 요소를 찾을 수 있는지도 끝까지 보지 않았다.
 
 ## 2.6 `docs/design.md`에 바뀌어야 할 문구
 
