@@ -8,6 +8,7 @@
 #include "presentation/path_text.h"
 #include "presentation/rules_editor.h"
 #include "presentation/workspace_view_model.h"
+#include "presentation/views/main_view.h"
 #include "presentation/views/result_card.h"
 #include "presentation/views/rules_dialog.h"
 
@@ -1055,6 +1056,171 @@ namespace wsc {
             const std::u8string unchecked_name { inner_name() };
             WSC_CHECK(unchecked_name.empty() == false && unchecked_name.find(u8"체크됨") == std::u8string::npos);
         }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 표에서 Shift+F10은 커서 행의 우클릭 메뉴를 그 행 자리에 연다(커서가 없으면 첫 보이는 행)")
+    {
+        const access_scratch folder { L"wsc-fix-table-menu-key" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        // 표가 흘러야 하므로 행을 늘린다(1280x800에서 보이는 행보다 많게).
+        for (int index { 0 }; index < 40; ++index)
+            put_file(root / (L"m" + std::to_wstring(index)) / L"__pycache__" / L"z.pyc", std::string(1000 + index, 'z'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        const luil::ui_element_id table { luil::ui_element_kind::virtual_list, u8"artifacts" };
+        // 표에 초점을 두고 키를 친다. 앱 메시지를 driver에 넣고 나온 동작 수를 돌려준다.
+        const auto press_on_table = [&driver, &table](const luil::key_code key, const bool shift) -> std::vector<luil::input_action>
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            static_cast<void>(controller.process(luil::access_focus_event { table, {}, {} }));
+            luil::key_pressed_event event {};
+            event.key = key;
+            event.shift = shift;
+            std::vector<luil::input_action> actions { controller.process(event) };
+            deliver(driver, actions);
+            return actions;
+        };
+        const auto row_box = [&driver](const std::u8string& key) -> std::optional<luil::rect_f>
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            if (const luil::ui_element* const element { frame->tree->find(luil::virtual_list_row_id(u8"artifacts", key)) }; element != nullptr)
+                return element->bounds();
+            return std::nullopt;
+        };
+        const auto rows { driver.state().row_items };
+        WSC_CHECK(rows != nullptr && rows->size() >= 40);
+        if (rows == nullptr || rows->size() < 40)
+        {
+            driver.stop_workers();
+            return;
+        }
+
+        // 초점이 정말 표에 섰는지 본다. ↓가 표의 커서 이동이 된다.
+        {
+            driver.handle(luil::app_message { table_pick_intent { (*rows)[0].key } });
+            const std::vector<luil::input_action> moved { press_on_table(luil::key_code::arrow_down, false) };
+            const bool table_moved { std::ranges::any_of(moved, [](const luil::input_action& action)
+                {
+                    const luil::app_message* const message { std::get_if<luil::app_message>(&action) };
+                    return message != nullptr && message->get<table_move_intent>() != nullptr;
+                })
+            };
+            WSC_CHECK(table_moved);
+        }
+
+        // (가) 고른 행이 없다(크기 지도에서 행이 아닌 폴더를 골랐다). 첫 보이는 행의 메뉴를 그 행 위에 연다.
+        driver.handle(luil::app_message { select_node_intent { u8"src" } });
+        WSC_CHECK(driver.state().table_selection.cursor.empty());
+        {
+            const std::u8string first { (*rows)[0].key };
+            const std::optional<luil::rect_f> box { row_box(first) };
+            const std::vector<luil::input_action> actions { press_on_table(luil::key_code::f10, true) };
+            std::printf("  table Shift+F10 actions: %zu\n", actions.size());
+            WSC_CHECK(box.has_value());
+            WSC_CHECK(driver.state().menu.has_value());
+            if (driver.state().menu.has_value())
+            {
+                WSC_CHECK(driver.state().menu->key == first);
+                WSC_CHECK(driver.state().menu->from_table);
+                WSC_CHECK(box.has_value() && box->contains(driver.state().menu->x, driver.state().menu->y));
+            }
+            driver.handle(luil::app_message { close_node_menu_intent {} });
+        }
+
+        // (나) 커서가 둘째 행에 있다. 메뉴는 그 행의 메뉴(표에서 연 것)이고 그 행 위에 선다.
+        {
+            const std::u8string second { (*rows)[1].key };
+            driver.handle(luil::app_message { table_pick_intent { second } });
+            WSC_CHECK(driver.state().table_selection.cursor == second);
+            const std::optional<luil::rect_f> box { row_box(second) };
+            static_cast<void>(press_on_table(luil::key_code::f10, true));
+            WSC_CHECK(box.has_value());
+            WSC_CHECK(driver.state().menu.has_value());
+            if (driver.state().menu.has_value())
+            {
+                WSC_CHECK(driver.state().menu->key == second);
+                WSC_CHECK(driver.state().menu->from_table);
+                WSC_CHECK(box.has_value() && box->contains(driver.state().menu->x, driver.state().menu->y));
+            }
+            driver.handle(luil::app_message { close_node_menu_intent {} });
+        }
+
+        // (다) 커서 행이 흘러 보이지 않는다. 그 행을 보이게 흘리고 그 행 자리에 연다.
+        {
+            const std::u8string first { (*rows)[0].key };
+            driver.handle(luil::app_message { table_pick_intent { first } });
+            driver.handle(luil::app_message { table_scroll_to_intent { 100000.0f } });
+            WSC_CHECK(driver.state().table_scroll > 24.0f);
+            WSC_CHECK(row_box(first).has_value() == false || row_box(first)->y + row_box(first)->height <= 0.0f);
+            static_cast<void>(press_on_table(luil::key_code::f10, true));
+            WSC_CHECK(driver.state().menu.has_value());
+            if (driver.state().menu.has_value())
+            {
+                WSC_CHECK(driver.state().menu->key == first);
+                WSC_CHECK(driver.state().table_scroll <= 0.5f);
+                const std::optional<luil::rect_f> box { row_box(first) };
+                WSC_CHECK(box.has_value() && box->contains(driver.state().menu->x, driver.state().menu->y));
+            }
+            driver.handle(luil::app_message { close_node_menu_intent {} });
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 묶음 표의 묶음 행과 경로 막대 조각에서도 Shift+F10이 그 자리의 메뉴를 연다")
+    {
+        const access_scratch folder { L"wsc-fix-group-menu-key" };
+        make_workspace(folder.path() / L"many" / L"ws-a");
+        make_workspace(folder.path() / L"many" / L"ws-b");
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8((folder.path() / L"many").native()), open_mode::folder_of_workspaces } });
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr && state.row_items != nullptr; }));
+        const auto shift_f10 = [&driver](const luil::ui_element_id& at)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            static_cast<void>(controller.process(luil::access_focus_event { at, {}, {} }));
+            luil::key_pressed_event event {};
+            event.key = luil::key_code::f10;
+            event.shift = true;
+            deliver(driver, controller.process(event));
+        };
+
+        // 묶음 행(작업 영역)이 커서면 그 작업 영역의 메뉴다.
+        const std::u8string group { u8"|ws-a" };
+        const bool has_group { driver.state().row_items != nullptr && std::ranges::any_of(*driver.state().row_items, [&group](const luil::virtual_list_item& item) { return item.key == group; }) };
+        WSC_CHECK(has_group);
+        if (has_group)
+        {
+            driver.handle(luil::app_message { table_pick_intent { group } });
+            shift_f10({ luil::ui_element_kind::virtual_list, u8"artifacts" });
+            WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == u8"ws-a" && driver.state().menu->from_table);
+            driver.handle(luil::app_message { close_node_menu_intent {} });
+        }
+
+        // 경로 막대: 확대한 조각과 루트 조각에 초점이 있으면 그 조각의 메뉴(경로 복사 · 탐색기에서 보기)다.
+        driver.handle(luil::app_message { zoom_into_intent { u8"ws-a\\out" } });
+        WSC_CHECK(driver.state().zoom == u8"ws-a\\out");
+        shift_f10(luil::breadcrumb_segment_id(path_bar_owner, u8"ws-a"));
+        WSC_CHECK(driver.state().path_menu.has_value() && driver.state().path_menu->kind == path_menu_kind::segment && driver.state().path_menu->key == u8"ws-a");
+        driver.handle(luil::app_message { close_path_menu_intent {} });
+        shift_f10({ kind_button, std::u8string { path_root_owner } });
+        WSC_CHECK(driver.state().path_menu.has_value() && driver.state().path_menu->kind == path_menu_kind::segment && driver.state().path_menu->key.empty());
+        driver.handle(luil::app_message { close_path_menu_intent {} });
         driver.stop_workers();
     }
 }
