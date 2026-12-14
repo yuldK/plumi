@@ -302,7 +302,10 @@ namespace wsc {
             float width { 0.0f };
             float height { 0.0f };
             bool inside_window { true };
-            // 창 밖으로 나간 판의 자리다(물리 픽셀). 실패 줄이 숫자를 함께 적는다.
+            // 창 밖으로 나간 판의 자리다(물리 픽셀). inside_window가 거짓일 때만 채우고, 실패 줄도 그때만 숫자를 적는다
+            // (컨트롤만 판 밖이면 비어 있다).
+            //  - 판이 여럿 나가면 마지막 판을 남긴다. 모달 host는 트리 차례로 모으므로 마지막이 맨 위에 뜬 판(대화상자 위의
+            //    확인 상자)이다.
             luil::rect_f escaped {};
             std::u8string outside {};
             // 머리 닫기 단추의 접근 이름이다(툴팁이 곧 이름이다). 단축키를 넣지 않는다.
@@ -346,6 +349,22 @@ namespace wsc {
                 collect_close_names(*host->children().back(), fit.close_names);
             }
             return fit;
+        }
+
+        // check_dialogs가 찾은 실패를 한 줄로 적는다. 판 밖으로 나간 컨트롤 이름(outside)과, 판이 창 밖으로 나갔을 때만 그 판의
+        // 자리(escaped)다.
+        void print_fit_failure(const char* const name, const float width, const float height, const float scale, const dialog_fit& fit)
+        {
+            if (fit.outside.empty() && fit.inside_window)
+                return;
+            std::printf("  %s %.0fx%.0f@%.1f outside: %s", name, width, height, scale, reinterpret_cast<const char*>(fit.outside.c_str()));
+            if (fit.inside_window == false)
+            {
+                std::printf(" escaped: %.1f %.1f %.1f %.1f"
+                    , static_cast<double>(fit.escaped.x), static_cast<double>(fit.escaped.y), static_cast<double>(fit.escaped.width), static_cast<double>(fit.escaped.height)
+                );
+            }
+            std::printf("\n");
         }
 
         struct body_fit
@@ -610,12 +629,7 @@ namespace wsc {
                     // 크기 = min(기본, 창 폭 − 32) × min(기본, 창 높이 − 36 − 2·여백)
                     WSC_CHECK(fit.width <= logical_width - 32.0f + 0.5f);
                     WSC_CHECK(fit.height <= logical_height - 36.0f - margin * 2.0f + 0.5f);
-                    if (fit.outside.empty() == false || fit.inside_window == false)
-                    {
-                        std::printf("  %s %.0fx%.0f@%.1f outside: %s surface: %.1f %.1f %.1f %.1f\n", name, window.width, window.height, window.scale, reinterpret_cast<const char*>(fit.outside.c_str())
-                            , static_cast<double>(fit.escaped.x), static_cast<double>(fit.escaped.y), static_cast<double>(fit.escaped.width), static_cast<double>(fit.escaped.height)
-                        );
-                    }
+                    print_fit_failure(name, window.width, window.height, window.scale, fit);
                     summary += std::string { name } + "@" + std::to_string(static_cast<int>(logical_width)) + "x" + std::to_string(static_cast<int>(window.scale * 10.0f))
                         + "=" + std::to_string(static_cast<int>(fit.width + 0.5f)) + "x" + std::to_string(static_cast<int>(fit.height + 0.5f)) + " "
                     ;
@@ -632,7 +646,8 @@ namespace wsc {
                     const dialog_fit fit { check_dialogs(driver, window.width, window.height, window.scale) };
                     WSC_CHECK(std::abs(fit.width - 800.0f) < 1.0f && std::abs(fit.height - 548.0f) < 1.0f);
                 }
-                // 바꾼 것이 있는 규칙·예외 관리와 빠른 지정은 닫기 전에 묻는다. 그 확인 상자도 창 안이다.
+                // 바꾼 것이 있는 규칙·예외 관리는 닫기([취소]·Esc) 전에, 쓴 글이 있는 빠른 지정은 창 닫기 요청에 묻는다. 그 확인
+                // 상자도 창 안이다.
                 if (item.kind == modal_kind::rules)
                 {
                     driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
@@ -646,12 +661,18 @@ namespace wsc {
                 {
                     driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_quick_note, .command = luil::text::text_edit_command::insert, .text = u8"메모" } } });
                     driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_quick_name, .command = luil::text::text_edit_command::insert, .text = u8"이름" } } });
-                    driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
-                    if (driver.state().quick.has_value() && driver.state().quick->confirm_close)
-                    {
-                        measure("quick-confirm", 16.0f);
-                        driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::discard } });
-                    }
+                    // 빠른 지정의 [취소]·Esc는 쓴 글이 있어도 묻지 않고 닫는다(close_quick). 묻는 상자는 창 닫기 요청만 띄운다.
+                    driver.handle(luil::app_message { window_close_request_intent {} });
+                    WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->confirm_close);
+                    measure("quick-confirm", 16.0f);
+                    // 창 닫기 요청은 끝내기 표시(exit_after_close_)를 켠다. [저장 안 함](discard)으로 닫으면 앱 끝내기가 나가므로
+                    // [취소](keep)로 대화상자에 돌아간다 — settle_window_close가 표시를 끈다. 대화상자는 아래 Esc가 닫는다.
+                    //  - 시험의 relay는 host에 묶이지 않아 끝내기 명령을 받지 못한다(post_ui_command가 거짓). 그래서 묻는 상자가
+                    //    걷히고 앱이 끝나지 않았는지를 본다.
+                    driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::keep } });
+                    WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+                    WSC_CHECK(driver.state().quick.has_value() && driver.state().quick->confirm_close == false);
+                    WSC_CHECK(driver.shutdown_completed() == false);
                 }
                 press_at(driver, std::nullopt, luil::key_code::escape);
                 if (driver.state().modal != modal_kind::none)
@@ -817,12 +838,7 @@ namespace wsc {
                         , body.matches_buttons ? "" : " (button mismatch)"
                     );
                 }
-                if (fit.outside.empty() == false || fit.inside_window == false)
-                {
-                    std::printf("  %s %.0fx%.0f@%.1f outside: %s surface: %.1f %.1f %.1f %.1f\n", item.name, window.width, window.height, window.scale, reinterpret_cast<const char*>(fit.outside.c_str())
-                        , static_cast<double>(fit.escaped.x), static_cast<double>(fit.escaped.y), static_cast<double>(fit.escaped.width), static_cast<double>(fit.escaped.height)
-                    );
-                }
+                print_fit_failure(item.name, window.width, window.height, window.scale, fit);
                 // 긴 이름은 본문이 더 많은 줄로 바뀌어 짧은 이름보다 낮지 않다.
                 if (item.driver == &short_driver)
                     short_height = fit.height;
