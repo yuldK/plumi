@@ -15,6 +15,7 @@
 #include <mutex>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace wsc {
@@ -66,6 +67,13 @@ namespace wsc {
         // 사용자 예외는 모른다 — 예외 폴더 안의 저장소는 여기 섰다가 판정 뒤에 빠질 수 있다(잠정 목록이다).
         bool find_workspaces { false };
     };
+
+    // 폴더 바로 아래에 작업 영역 표지(.git 폴더·파일, CMakeLists.txt 파일, *.sln·*.slnx 파일)가 있는가다. 스캔이 그 폴더를 열거하며 세우는
+    // 표지와 같은 판단이다(marker_flags_of, workspace_kind_of, is_solution_file_name).
+    //  - 폴더 열기를 시작하기 전에 driver가 한 번 부른다. 스캐너는 연 폴더를 열거한 뒤 첫 진행 보고(100ms)에야 이것을 알려 주므로, 그 사이
+    //    찾는 중 사이드바가 섰다가 사라지지 않게 첫 frame부터 정한다.
+    //  - 이름 둘의 특성 묻기와 `*.sln*` 찾기 하나뿐이다. 하위 폴더는 보지 않는다. 읽지 못하면 표지가 없는 것으로 본다(스캔이 바로잡는다).
+    [[nodiscard]] bool folder_has_workspace_marker(std::wstring_view root_path);
 
     // 취소되면 `cancelled == true`이고 노드는 루트 하나만 남긴다. 루트를 열지 못하면 루트에 `access_denied`를 세운다.
     // 어떤 경우에도 노드 0(루트)은 있다.

@@ -28,6 +28,7 @@
 #include "infrastructure/win32/delete_log.h"
 #include "infrastructure/win32/drive_kind.h"
 #include "infrastructure/win32/settings_store.h"
+#include "infrastructure/win32/workspace_scanner.h"
 
 #include <algorithm>
 #include <array>
@@ -2201,6 +2202,10 @@ namespace wsc {
         std::erase_if(state_.notices, [](const workspace_notice& notice) { return notice.key == u8"scan-failed"; });
         // 진행률과 함께 찾는 중 사이드바의 행·고른 행도 비운다. 다시 스캔·다른 곳 열기에서 앞 스캔의 행이 남지 않는다.
         state_.progress = {};
+        // 연 폴더 자신이 작업 영역이면 판정이 작업 영역 하나로 연다. 스캐너는 그것을 첫 진행 보고(100ms)에야 알려 주므로, 시작하기 전에
+        // 표지를 한 번 봐서 첫 frame부터 찾는 중 사이드바를 세우지 않는다(섰다가 사라지지 않는다).
+        if (state_.mode == open_mode::folder_of_workspaces)
+            state_.progress.root_workspace = folder_has_workspace_marker(to_wide(state_.workspace_path));
         state_.table_scroll = 0.0f;
         state_.sidebar_sort_open = false;
         scan_started_ = std::chrono::steady_clock::now();
@@ -4020,7 +4025,8 @@ namespace wsc {
         // 받은 수 뒤의 꼬리만 가져온다. 진행률은 스캔마다 새것이라 앞 스캔의 행이 섞이지 않는다.
         if (state_.stage == app_stage::scanning)
         {
-            state_.progress.root_workspace = snapshot.root_workspace;
+            // 시작할 때 본 표지(begin_scan)를 스캐너가 아직 알리지 않았다고 되돌리지 않는다.
+            state_.progress.root_workspace = state_.progress.root_workspace || snapshot.root_workspace;
             std::vector<found_workspace> fresh { scanner_.found_workspaces_since(state_.progress.found.size()) };
             state_.progress.found.insert(state_.progress.found.end(), std::make_move_iterator(fresh.begin()), std::make_move_iterator(fresh.end()));
         }

@@ -664,6 +664,36 @@ namespace wsc {
         return { workspaces_.begin() + static_cast<std::ptrdiff_t>(first), workspaces_.end() };
     }
 
+    bool folder_has_workspace_marker(const std::wstring_view root_path)
+    {
+        const std::wstring normalized { normalize_root(root_path) };
+        if (normalized.empty())
+            return false;
+        const std::wstring base { to_extended(normalized) };
+        const DWORD git { GetFileAttributesW((base + L"\\.git").c_str()) };
+        const DWORD lists { GetFileAttributesW((base + L"\\CMakeLists.txt").c_str()) };
+        bool has_solution { false };
+        // `*.sln*`은 .sln·.slnx와 그 밖의 이름(.sln.bak)도 맞으므로 스캔과 같은 이름 판정으로 거른다.
+        WIN32_FIND_DATAW data {};
+        const find_handle find { FindFirstFileExW((base + L"\\*.sln*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0) };
+        if (find.valid())
+        {
+            do
+            {
+                if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0
+                    && is_solution_file_name(to_utf8(data.cFileName)))
+                {
+                    has_solution = true;
+                    break;
+                }
+            } while (FindNextFileW(find.get(), &data));
+        }
+        return workspace_kind_of(git != INVALID_FILE_ATTRIBUTES
+            , lists != INVALID_FILE_ATTRIBUTES && (lists & FILE_ATTRIBUTE_DIRECTORY) == 0
+            , has_solution
+        ).has_value();
+    }
+
     scan_result scan_workspace(const scan_options& options, scan_progress& progress, const std::stop_token stop)
     {
         scan_result result {};

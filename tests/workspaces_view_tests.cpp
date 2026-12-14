@@ -1,6 +1,7 @@
 #include "test_support.h"
 
 #include "domain/size_format.h"
+#include "infrastructure/win32/workspace_scanner.h"
 #include "presentation/app_state.h"
 #include "presentation/cleaner_driver.h"
 #include "presentation/commands.h"
@@ -1262,5 +1263,71 @@ namespace wsc {
         gate.finish();
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.overview != nullptr; }));
         driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 연 폴더 자신이 작업 영역인 폴더 열기는 첫 frame부터 찾는 중 사이드바를 세우지 않는다(표지를 스캔 전에 본다)")
+    {
+        const workspaces_scratch folder { L"wsc-fix-root-marker" };
+        // 표지 판단은 스캔과 같다: .git 폴더·파일, CMakeLists.txt 파일, *.sln·*.slnx 파일. 같은 이름의 폴더나 다른 확장자는 아니다.
+        const std::filesystem::path cmake { folder.path() / L"cmake" };
+        put_file(cmake / L"CMakeLists.txt", "project(app)");
+        const std::filesystem::path git_folder { folder.path() / L"git-folder" };
+        put_file(git_folder / L".git" / L"HEAD", "ref: refs/heads/main");
+        const std::filesystem::path git_file { folder.path() / L"git-file" };
+        put_file(git_file / L".git", "gitdir: ../.git/worktrees/x");
+        const std::filesystem::path solution { folder.path() / L"solution" };
+        put_file(solution / L"App.SLNX", "<Solution />");
+        const std::filesystem::path plain { folder.path() / L"plain" };
+        put_file(plain / L"alpha" / L"CMakeLists.txt", "project(alpha)");
+        put_file(plain / L"CMakeLists.txt" / L"keep.txt", "folder, not a file");
+        put_file(plain / L"old.sln.bak", "backup");
+        put_file(plain / L"slnx" / L"x.txt", "x");
+        for (const std::filesystem::path& root : { cmake, git_folder, git_file, solution })
+            WSC_CHECK(folder_has_workspace_marker(root.native()));
+        WSC_CHECK(folder_has_workspace_marker(plain.native()) == false);
+        WSC_CHECK(folder_has_workspace_marker((folder.path() / L"missing").native()) == false);
+        // 끝의 구분자·`/`도 받는다(스캔의 정규화와 같다).
+        WSC_CHECK(folder_has_workspace_marker(cmake.native() + L"\\"));
+        WSC_CHECK(folder_has_workspace_marker(cmake.generic_wstring()));
+
+        for (const bool workspace_root : { true, false })
+        {
+            const std::filesystem::path root { workspace_root ? cmake : plain };
+            // 스캔을 붙잡아 진행 보고가 표지를 알리지 않는 동안을 본다(고치기 전에는 이 사이에 사이드바가 섰다).
+            scan_gate gate { std::vector<found_workspace> {} };
+            cleaner_options options {};
+            options.settings_path = (folder.path() / (workspace_root ? L"root.json" : L"plain.json")).native();
+            options.scan = gate.function();
+            cleaner_driver driver { options };
+            driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
+            driver.handle(luil::app_message { open_workspace_intent { to_utf8(root.native()), open_mode::folder_of_workspaces } });
+            WSC_CHECK(driver.state().stage == app_stage::scanning);
+            WSC_CHECK(driver.state().progress.root_workspace == workspace_root);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK((find_owner(*frame, u8"sidebar-column") != nullptr) == (workspace_root == false));
+            }
+            // 진행 보고가 몇 번 지나도(스캐너는 아직 표지를 알리지 않았다) 미리 본 값을 되돌리지 않는다.
+            for (int round { 0 }; round < 3; ++round)
+            {
+                driver.handle(luil::app_message { relay_drain_intent {} });
+                driver.tick(std::chrono::steady_clock::now() + std::chrono::seconds { 1 });
+            }
+            WSC_CHECK(driver.state().stage == app_stage::scanning);
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK((find_owner(*frame, u8"sidebar-column") != nullptr) == (workspace_root == false));
+            }
+            gate.finish();
+            WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+            // 끝나면 연 폴더 자신이 작업 영역인 쪽은 작업 영역 하나로 열린다(사이드바 없음).
+            if (workspace_root)
+            {
+                WSC_CHECK(driver.state().mode == open_mode::workspace);
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK(find_owner(*frame, u8"sidebar-column") == nullptr);
+            }
+            driver.stop_workers();
+        }
     }
 }
