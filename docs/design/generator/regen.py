@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = [
     'main_v2.py', 'menus.py', 'welcome.py',
     'rules.py', 'quick_rule.py', 'settings_v2.py', 'workspaces_v2.py', 'states.py',
-    'help.py', 'scan_errors.py', 'settings_trouble.py', 'compact_card.py',
+    'help.py', 'scan_errors.py', 'settings_trouble.py', 'settings_carry.py', 'compact_card.py',
 ]
 
 for script in SCRIPTS:
