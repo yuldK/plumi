@@ -365,10 +365,11 @@ namespace wsc {
                 // 작업 영역 루트 자신·작업 영역을 품은 폴더다. 경로가 연 폴더 기준이라 범위를 연 폴더에 묶어 둔다(exclusion_scope_locked).
                 disable_choice_group(*scope);
                 return field_row(u8"quick-scope", u8"적용 범위", std::move(scope), luil::choice_toggle_height
-                    , hint_label(u8"quick-scope-hint", u8"연 폴더 기준 경로입니다 — 연 폴더 = " + quick.workspace)
+                    , make_path_hint(u8"quick-scope-hint", u8"연 폴더 기준 경로입니다 — 연 폴더 =", quick.workspace)
                 );
             }
-            return field_row(u8"quick-scope", u8"적용 범위", std::move(scope), luil::choice_toggle_height, hint_label(u8"quick-scope-hint", u8"이 작업 영역 = " + quick.workspace));
+            // 경로는 길면 가운데를 줄여 작업 영역 이름을 남긴다(make_path_hint).
+            return field_row(u8"quick-scope", u8"적용 범위", std::move(scope), luil::choice_toggle_height, make_path_hint(u8"quick-scope-hint", u8"이 작업 영역 =", quick.workspace));
         }
 
         void add_artifact_fields(column_builder& body, const app_state& state, const quick_rule_state& quick)

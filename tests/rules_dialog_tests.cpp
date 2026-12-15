@@ -678,7 +678,8 @@ namespace wsc {
 
     WSC_TEST("presentation: a condition bound to another workspace shows its path and a link that unbinds it")
     {
-        // 긴 경로여도 "모든 작업 영역으로 바꾸기"가 폼 안에 남아야 한다. 경로 글이 남는 자리를 갖고 끝을 줄인다.
+        // 긴 경로여도 "모든 작업 영역으로 바꾸기"가 폼 안에 남아야 한다. 경로 글이 남는 자리를 갖고 가운데를 줄인다
+        // (끝 이름이 보이는지는 path_elision_tests.cpp가 그려서 본다).
         const rules_scratch folder { L"wsc-rules-other-scope" };
         cleaner_options options {};
         options.settings_path = (folder.path() / L"settings.json").native();

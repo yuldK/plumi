@@ -68,10 +68,34 @@ namespace wsc {
         constexpr float swatch_width { 28.0f };
         constexpr float swatch_height { 16.0f };
         constexpr float swatch_lock_size { 11.0f };
+        // 경로 안내의 머리글과 경로 사이다(시안의 빈칸 한 자쯤). 둘이 따로 선 글이라 사이를 줄의 간격으로 둔다.
+        constexpr float path_hint_gap { 4.0f };
 
         [[nodiscard]] SkRect to_sk(const luil::rect_f& box) noexcept
         {
             return SkRect::MakeXYWH(box.x, box.y, box.width, box.height);
+        }
+
+        // 글 한 줄이다(make_label·make_path_label). 잘린 글은 툴팁으로 되살리고, 누를 수 없으니 아래 클릭을 먹지 않는다.
+        [[nodiscard]] std::unique_ptr<luil::label_element> label_with(
+            std::u8string owner
+            , std::u8string text
+            , const float size
+            , const luil::label_color_role role
+            , const luil::font_weight weight
+            , const luil::text_elide elide
+        )
+        {
+            luil::label_config config {};
+            config.text = text;
+            config.font_size = size;
+            config.weight = weight;
+            config.color = role;
+            config.elide = elide;
+            auto label { std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, std::move(owner) }, std::move(config)) };
+            label->set_tooltip(std::move(text));
+            label->set_hit_opaque(false);
+            return label;
         }
 
         // 범례 칩 툴팁의 분류 설명이다(MainV2 범례 칩의 title).
@@ -204,15 +228,42 @@ namespace wsc {
         , const luil::font_weight weight
     )
     {
-        luil::label_config config {};
-        config.text = text;
-        config.font_size = size;
-        config.weight = weight;
-        config.color = role;
-        auto label { std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, std::move(owner) }, std::move(config)) };
-        label->set_tooltip(std::move(text));
-        label->set_hit_opaque(false);
-        return label;
+        return label_with(std::move(owner), std::move(text), size, role, weight, luil::text_elide::end);
+    }
+
+    std::unique_ptr<luil::label_element> make_path_label(
+        std::u8string owner
+        , std::u8string text
+        , const float size
+        , const luil::label_color_role role
+    )
+    {
+        return label_with(std::move(owner), std::move(text), size, role, luil::font_weight::regular, luil::text_elide::middle);
+    }
+
+    std::unique_ptr<luil::ui_element> make_path_hint(std::u8string owner, std::u8string prefix, std::u8string path, const float size)
+    {
+        if (path.empty())
+            return make_label(std::move(owner), std::move(prefix), size, luil::label_color_role::dim);
+        // 머리글을 줄 높이에 맞춘다(stretch). 시스템 글자 크기를 키우면 맞춤 머리글이 줄보다 높아져, 가운데에 세우면 위 줄을 덮고 그 자리의 누름을 받는다.
+        luil::stack_config config {};
+        config.direction = luil::stack_direction::row;
+        config.spacing = path_hint_gap;
+        config.cross_alignment = luil::stack_alignment::stretch;
+        auto row { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, owner }, config) };
+        // 머리글의 툴팁은 안내 전체다. 경로 자리가 좁아 거의 다 줄거나 아예 없어져도(큰 글자 크기) 줄 위에서 전체 경로를 볼 수 있다.
+        auto head { make_label(owner + u8"-prefix", prefix, size, luil::label_color_role::dim) };
+        head->set_tooltip(prefix + u8" " + path);
+        row->add_fit(std::move(head));
+        auto text {
+            std::make_unique<mono_text>(owner + u8"-path", path, size
+                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+                , luil::text_elide::middle
+            )
+        };
+        text->set_tooltip(std::move(path));
+        row->add_flexible(std::move(text));
+        return row;
     }
 
     std::unique_ptr<luil::stack_element> make_row(std::u8string owner, const float spacing, const luil::edge_insets padding)

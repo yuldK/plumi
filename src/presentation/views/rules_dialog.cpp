@@ -642,13 +642,14 @@ namespace wsc {
 
         // 적용 범위 줄이다. 다른 작업 영역으로 묶인 항목은 선택 묶음 대신 "범위: <경로>"와 "모든 작업 영역으로 바꾸기"를 보인다.
         // 그렇지 않으면 "모든 작업 영역 / 이 작업 영역"이고 힌트가 이 작업 영역의 경로다.
+        // 경로는 길면 가운데를 줄여 드라이브와 끝 폴더 이름(작업 영역 이름)을 남긴다(make_path_label·make_path_hint).
         // item은 그 항목의 미리 보기다(없으면 세는 중이거나 연 곳이 없다). opened는 작업 영역이나 폴더를 열었는가다.
         // locked면 범위가 연 폴더 자신인 예외다(exclusion_scope_locked). 바꾸기 링크를 두지 않는다.
         [[nodiscard]] sized_element scope_row(const std::u8string& bound, const std::u8string& scope, const rules_item_preview* const item, const bool opened, const bool locked = false)
         {
             if (locked)
             {
-                auto path { make_label(u8"rules-scope-bound", u8"범위: " + bound, 12.0f, luil::label_color_role::primary) };
+                auto path { make_path_label(u8"rules-scope-bound", u8"범위: " + bound, 12.0f, luil::label_color_role::primary) };
                 path->set_tooltip(bound);
                 return field_row(u8"rules-scope", u8"적용 범위", std::move(path), field_height
                     , hint_label(u8"rules-scope-hint", u8"연 폴더 기준 경로라 범위를 바꿀 수 없습니다")
@@ -656,9 +657,9 @@ namespace wsc {
             }
             if (bound.empty() == false && (scope.empty() || same_folder(bound, scope) == false))
             {
-                // 경로는 길 수 있다. 남는 자리를 경로가 갖고 끝을 줄여, 바꾸기 링크가 늘 보이게 한다.
+                // 경로는 길 수 있다. 남는 자리만 경로가 가져 바꾸기 링크가 늘 보이고, 가운데를 줄여 끝 폴더 이름이 남는다.
                 auto row { make_row(u8"rules-scope-other", 8.0f) };
-                auto path { make_label(u8"rules-scope-bound", u8"범위: " + bound, 12.0f, luil::label_color_role::primary) };
+                auto path { make_path_label(u8"rules-scope-bound", u8"범위: " + bound, 12.0f, luil::label_color_role::primary) };
                 path->set_tooltip(bound);
                 row->add_flexible(std::move(path));
                 auto link { make_text_button(u8"rules-scope-all", u8"모든 작업 영역으로 바꾸기", luil::text_button_visual::link, 0, luil::make_message_action(rules_set_scope_intent { false })) };
@@ -677,16 +678,14 @@ namespace wsc {
             }
             const bool this_workspace { bound.empty() == false };
             const std::u8string shown { this_workspace ? bound : scope };
-            std::u8string hint {};
+            std::unique_ptr<luil::ui_element> hint {};
             if (shown.empty() == false)
-                hint = u8"이 작업 영역 = " + shown;
+                hint = make_path_hint(u8"rules-scope-hint", u8"이 작업 영역 =", shown);
             else if (opened)
-                hint = u8"여러 작업 영역을 보는 중입니다 — 그 안을 고른 뒤 열면 묶을 수 있습니다";
+                hint = hint_label(u8"rules-scope-hint", u8"여러 작업 영역을 보는 중입니다 — 그 안을 고른 뒤 열면 묶을 수 있습니다");
             else
-                hint = u8"작업 영역을 열면 그 작업 영역으로 묶을 수 있습니다";
-            return field_row(u8"rules-scope", u8"적용 범위", scope_choice(this_workspace, scope.empty() == false), luil::choice_toggle_height
-                , hint_label(u8"rules-scope-hint", std::move(hint))
-            );
+                hint = hint_label(u8"rules-scope-hint", u8"작업 영역을 열면 그 작업 영역으로 묶을 수 있습니다");
+            return field_row(u8"rules-scope", u8"적용 범위", scope_choice(this_workspace, scope.empty() == false), luil::choice_toggle_height, std::move(hint));
         }
 
         [[nodiscard]] std::u8string count_text(const rules_item_preview& item)

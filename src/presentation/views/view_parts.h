@@ -38,6 +38,24 @@ namespace wsc {
         , luil::font_weight weight = luil::font_weight::regular
     );
 
+    // 경로를 담은 글 한 줄이다. 길면 가운데를 줄여 드라이브 쪽과 끝 폴더 이름을 남긴다(툴팁은 전체 글).
+    //  - 끝을 줄이면 "C:\Users\…"만 남아 어느 작업 영역·폴더인지 모른다(사이드바 "전체" 꼬리, 시작 화면 경로 칸과 같은 까닭).
+    //  - 가운데 줄임은 앞뒤를 같은 글자 수만큼 남긴다. 끝 이름이 그 몫보다 길면 이름의 앞이 줄어든다.
+    [[nodiscard]] std::unique_ptr<luil::label_element> make_path_label(
+        std::u8string owner
+        , std::u8string text
+        , float size = 12.0f
+        , luil::label_color_role role = luil::label_color_role::primary
+    );
+
+    // 머리글 뒤에 경로를 두는 안내 한 줄이다("이 작업 영역 = <경로>"). owner가 줄이고 머리글은 owner-prefix, 경로는 owner-path다.
+    //  - 머리글은 제 폭을 갖고 줄지 않는다. 경로는 고정폭 글(시안의 code)로 남는 자리를 갖고, 길면 make_path_label처럼 가운데를 줄인다.
+    //  - 머리글과 경로를 한 글로 두면 경로만 고정폭으로 그릴 수 없고, 가운데 줄임의 앞쪽 몫을 머리글이 써서 경로의 드라이브 쪽이 사라진다.
+    //    머리글이 긴 안내("연 폴더 기준 경로입니다 — 연 폴더 =")는 경로가 받는 글자 수도 그만큼 준다.
+    //  - 경로 글자색은 흐린 보조 글(secondary_foreground)이다. 경로의 툴팁과 보조 기술 이름은 전체 경로이고, 머리글의 툴팁은 안내 전체다.
+    //    머리글은 줄 높이에 맞춰 선다. 경로가 비면 머리글만 둔다.
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_path_hint(std::u8string owner, std::u8string prefix, std::u8string path, float size = 11.0f);
+
     [[nodiscard]] std::unique_ptr<luil::stack_element> make_row(std::u8string owner, float spacing, luil::edge_insets padding = {});
     [[nodiscard]] std::unique_ptr<luil::stack_element> make_column(std::u8string owner, float spacing, luil::edge_insets padding = {});
 
