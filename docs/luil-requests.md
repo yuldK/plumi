@@ -1642,7 +1642,7 @@ public:
 | 12.5 글자 단추 줄임 (이번 판) | 앞 행 "8.2 글자 단추 줄임"과 같다. 칩 이름을 가운데 줄임으로 짧게 만들어 넣고(최대 12자 어림) 접근 이름은 줄이지 않은 글로 따로 준다 | `views/artifact_table.cpp:556-600`(`chip_limit`, `elide_middle`) |
 | 12.6 입력 칸 테두리 (이번 판 2에서 고침) | 앱은 `ui_frame::style`로 라이트 `input_border`의 알파만 0x59→0x80으로 덮었다(색 대비 3.23:1, f4f9b71). 같은 슬롯을 읽는 앱의 직접 그리기 세 곳(크기 지도 작업 영역 칸 테, 끌어 놓기 점선, 사이드바 막대 바탕)은 `quiet_border`로 옛 값을 되돌렸다. 12.6이 받아들여지면 덮기와 `quiet_border`를 걷는다. 그려진 픽셀 대비는 6.6 | `app_style.cpp:6-24`, `app_style.h:1-10`, 보고 `s3o_check\fix_f.md` 2절, `verify_2.md` 발견 2 |
 | 16.4 안쪽 숨기기 (이번 판) | 글 조각 여럿을 이름 하나로 읽히게 하는 `access_leaf`를 만들어, 조각을 tree 자식이 아닌 소유 객체로 둔다 | `views/view_parts.cpp:297-330`(`access_leaf`), 쓰임 `views/help_dialog.cpp:617,772`, `views/rules_dialog.cpp:741` |
-| 23 창 없이 그리기 (이번 판) | 앱 시험이 luil의 비공개 소스 디렉터리를 include 경로에 더해 `draw_frame`·`font_registry`를 쓴다 | `tests/CMakeLists.txt:31`(`LUIL_SOURCE_DIRECTORY`), `tests/snapshot_tests.cpp:17-18,284` |
+| 23 창 없이 그리기 (이번 판) | 앱 시험이 luil의 비공개 소스 디렉터리를 include 경로에 더해 `draw_frame`·`font_registry`를 쓴다 | `tests/CMakeLists.txt:31`(`LUIL_SOURCE_DIRECTORY`), `tests/snapshot_tests.cpp:17-18,284`. 적용 범위 경로 줄임 고침에서 같은 헤더 둘과 `draw_frame`을 쓰는 둘째 시험 `tests/path_elision_tests.cpp`가 더해졌다 |
 | 23.1 창 없는 글 폭 (이번 판 2) | 시험 프로세스의 글 폭 측정이 한글을 창보다 좁게 재서, 한글 글줄이 한 줄에 드는지 보는 시험은 한글을 넉넉히 세는 추정 함수(`hangul_safe_width`)로 글 자리의 90%까지만 쓰게 했다 | `tests/states_tests.cpp:350`(`hangul_safe_width`), `:915-929` |
 | 24 글꼴 대체 | 앱은 UI 글꼴 목록에 "Segoe UI", "Malgun Gothic"을 주고 대체는 시스템에 맡긴다. 한글 글꼴은 모양으로만 확인했다 | `src/platform/win32/main.cpp:87` |
 | 25 키 목록 | 단축키 탭의 지역 키(표·크기 지도 키)를 손으로 적는다 | `help_content.cpp`(`.local(...)` 줄들, 예 `:266-267`) |
