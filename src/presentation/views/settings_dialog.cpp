@@ -829,14 +829,18 @@ namespace wsc {
         auto body { make_column(u8"settings-body", 0.0f, luil::edge_insets { body_padding_x, body_padding_top, body_padding_x, body_padding_bottom }) };
         if (has_error)
         {
-            // 저장하지 못했다. 바꾼 값은 화면에 그대로 있고 "다시 시도"가 같은 값을 다시 쓴다(design.md 608행).
+            // 저장하지 못했다. 바꾼 값은 화면에 그대로 있고 "다시 시도"가 같은 값을 다시 쓴다(design.md "설정 (SettingsV2)" 절).
+            //  - 실패 까닭에는 설정 폴더 경로가 붙어 한 줄 제목의 끝이 잘린다. 막대 높이는 그대로 두고 툴팁이 전체 제목을 보인다.
             luil::info_bar_config bar {};
             bar.owner = u8"settings-save-error";
             bar.severity = luil::ui_severity::error;
             bar.title = u8"설정을 저장하지 못했습니다 — " + state.settings_save_error;
             bar.action_label = u8"다시 시도";
             bar.action = luil::make_message_action(settings_retry_save_intent {});
-            body->add(std::make_unique<luil::info_bar_element>(std::move(bar)), error_bar_height);
+            const std::u8string full_title { bar.title };
+            auto error_bar { std::make_unique<luil::info_bar_element>(std::move(bar)) };
+            error_bar->set_tooltip(full_title);
+            body->add(std::move(error_bar), error_bar_height);
             body->add_gap(error_bar_gap);
         }
         body->add_flexible(std::move(body_row));

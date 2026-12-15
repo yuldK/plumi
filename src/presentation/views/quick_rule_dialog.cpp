@@ -186,7 +186,13 @@ namespace wsc {
                 , { .length = 16.0f, .cross_length = 16.0f }
             );
             auto text { make_column(u8"quick-target-text", 0.0f) };
-            auto path { std::make_unique<mono_text>(u8"quick-target-path", quick.relative, 12.0f, [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }) };
+            // 길면 가운데를 줄여 대상 폴더 이름(끝)을 남긴다. 툴팁은 절대 경로, 보조 기술 이름은 상대 경로 전체다.
+            auto path {
+                std::make_unique<mono_text>(u8"quick-target-path", quick.relative, 12.0f
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
+                    , luil::text_elide::middle
+                )
+            };
             path->set_tooltip(quick.absolute);
             text->add(std::move(path), 18.0f);
             text->add(make_label(u8"quick-target-facts", quick.facts, 11.0f, luil::label_color_role::dim), 16.0f);
@@ -228,10 +234,12 @@ namespace wsc {
             row->add_fit(std::move(check));
             if (pattern.empty() == false)
             {
-                // 칩 폭은 담을 때 정한다(panel은 원하는 크기를 답하지 않는다). 긴 상대 경로는 가운데를 줄인다.
+                // 칩 폭은 담을 때 정한다(panel은 원하는 크기를 답하지 않는다). 긴 상대 경로는 가운데를 줄이고 툴팁이 전체 패턴이다.
                 const float chip_width { std::min(mono_text_width(pattern, 11.0f), chip_max_width) + chip_padding_x * 2.0f };
                 auto chip_row { make_row(owner + u8"-chip-row", 0.0f, luil::edge_insets::symmetric(chip_padding_x, 0.0f)) };
-                chip_row->add_flexible(std::make_unique<mono_text>(owner + u8"-pattern", pattern, 11.0f, secondary_color(), luil::text_elide::middle));
+                auto chip_text { std::make_unique<mono_text>(owner + u8"-pattern", pattern, 11.0f, secondary_color(), luil::text_elide::middle) };
+                chip_text->set_tooltip(pattern);
+                chip_row->add_flexible(std::move(chip_text));
                 luil::panel_config chip {};
                 chip.background = [](const luil::ui_color_palette& palette) { return palette.input_background; };
                 chip.corner_radius = 3.0f;
@@ -438,6 +446,29 @@ namespace wsc {
             add_field(body, field_row(u8"quick-default", u8"", std::make_unique<luil::check_element>(std::move(checked)), luil::check_row_height, nullptr));
         }
 
+        // 안내 상자의 굵은 줄이다. "<후보>는 이 폴더를 남기고 나눠 지웁니다"처럼 경로로 시작하면 경로만 가운데를 줄인다.
+        //  - 한 줄 글 하나로 그리면 끝이 잘려 후보 폴더 이름과 뒤 문장이 함께 사라졌다. 경로를 줄여 이름(끝)과 문장을 남긴다.
+        //  - 문장 쪽은 줄지 않는다. 대화상자 폭은 468로 고정이고(창의 최소 폭 960) 경로를 notice_path_minimum까지 줄이면
+        //    문장이 늘 들어간다. 문장도 줄게 두면 모자란 폭을 경로와 나눠 가져 문장 끝이 잘린다.
+        //  - 보조 기술에는 한 문장으로 읽히고(access_leaf), 툴팁이 전체 글이다. 높이는 그대로 한 줄이다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_notice_title(const quick_rule_notice& notice)
+        {
+            constexpr float notice_path_minimum { 48.0f };
+            const bool split { notice.title_path.empty() == false && notice.title.starts_with(notice.title_path) };
+            if (split == false)
+                return make_label(u8"quick-notice-title", notice.title, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold);
+
+            auto row { make_row(u8"quick-notice-title-row", 0.0f) };
+            row->add(make_path_label(u8"quick-notice-title-path", notice.title_path, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold)
+                , { .minimum = notice_path_minimum, .fit = true, .shrink = true }
+            );
+            row->add_fit(make_label(u8"quick-notice-title-tail", notice.title.substr(notice.title_path.size()), 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+            row->add_flexible_gap();
+            auto title { std::make_unique<access_leaf>(luil::ui_element_id { kind_label, u8"quick-notice-title" }, luil::access_role::static_text, notice.title, std::move(row)) };
+            title->set_tooltip(notice.title);
+            return title;
+        }
+
         void add_exclusion_fields(column_builder& body, const quick_rule_state& quick)
         {
             add_field(body, scope_field(quick));
@@ -469,7 +500,7 @@ namespace wsc {
                 glyph_column->add_flexible_gap();
                 row->add(std::move(glyph_column), { .length = 16.0f });
                 auto text { make_column(u8"quick-notice-text", 0.0f) };
-                text->add(make_label(u8"quick-notice-title", notice->title, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold), notice_title_height);
+                text->add(make_notice_title(*notice), notice_title_height);
                 luil::label_config body_config {};
                 body_config.text = notice->body;
                 body_config.font_size = 11.0f;
@@ -523,9 +554,14 @@ namespace wsc {
             row->add_fit(std::move(details));
             if (quick.save_error.empty() == false)
             {
-                row->add_flexible(std::make_unique<colored_text>(luil::ui_element_id { kind_label, u8"quick-footer-status" }, quick.save_error, 11.0f, luil::text_align::start
-                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.error_accent; }
-                ));
+                // 실패 글에는 설정 파일 경로가 붙어 길다. 꼬리 높이는 그대로 두고 툴팁이 전체 글을 보인다(보조 기술 이름도 전체 글).
+                auto status {
+                    std::make_unique<colored_text>(luil::ui_element_id { kind_label, u8"quick-footer-status" }, quick.save_error, 11.0f, luil::text_align::start
+                        , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.error_accent; }
+                    )
+                };
+                status->set_tooltip(quick.save_error);
+                row->add_flexible(std::move(status));
             }
             else
             {

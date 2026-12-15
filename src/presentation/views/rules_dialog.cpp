@@ -181,13 +181,17 @@ namespace wsc {
         };
 
         // 조건·예외 목록 줄의 내용이다(스위치 오른쪽 두 줄). 누름은 그 아래의 목록 행이 받는다.
+        //  - 패턴은 경로라 넘치면 가운데를 줄여 끝 폴더 이름을 남긴다. 첫 줄이 패턴이면(예외, 이름 없는 조건) pattern_title이고,
+        //    둘째 줄 끝의 패턴(조건 "종류 · 패턴")은 detail_pattern이다. 전체 글은 행 툴팁(virtual_list_item::tooltip)이 보인다.
         struct list_row_model
         {
             std::u8string key {};
             std::u8string title {};
             bool mono_title { false };
+            bool pattern_title { false };
             std::u8string id {};
             std::u8string detail {};
+            std::u8string detail_pattern {};
             std::u8string count {};
             bool warn { false };
             bool enabled { true };
@@ -231,7 +235,7 @@ namespace wsc {
                 const float dot { model_.dirty ? 12.0f * scale : 0.0f };
                 const luil::rect_f title_box {
                     luil::draw_text_block(context, model_.title, { first.x, first.y, std::max(0.0f, title_right - first.x - dot), line }
-                        , { .font = title_font }
+                        , { .font = title_font, .elide = model_.pattern_title ? luil::text_elide::middle : luil::text_elide::end }
                         , luil::solid_paint(model_.enabled ? palette.primary_foreground : palette.secondary_foreground)
                     )
                 };
@@ -246,10 +250,16 @@ namespace wsc {
                 const luil::text_block_style small { .font = { .size = 11.0f }, .align = luil::text_align::end };
                 const luil::rect_f count_box { luil::draw_text_block(context, model_.count, second, small, luil::solid_paint(model_.warn ? palette.warning_accent : palette.secondary_foreground)) };
                 const float detail_right { count_box.width > 0.0f ? count_box.x - 8.0f * scale : second.x + second.width };
-                luil::draw_text_block(context, model_.detail, { second.x, second.y, std::max(0.0f, detail_right - second.x), line }
-                    , { .font = { .size = 11.0f } }
-                    , luil::solid_paint(palette.secondary_foreground)
-                );
+                const luil::rect_f detail_box { second.x, second.y, std::max(0.0f, detail_right - second.x), line };
+                if (model_.detail_pattern.empty() == false && model_.detail.ends_with(model_.detail_pattern))
+                {
+                    const std::u8string_view head { std::u8string_view { model_.detail }.substr(0, model_.detail.size() - model_.detail_pattern.size()) };
+                    draw_path_line(context, head, model_.detail_pattern, {}, detail_box, { .size = 11.0f }, palette.secondary_foreground);
+                }
+                else
+                {
+                    luil::draw_text_block(context, model_.detail, detail_box, { .font = { .size = 11.0f } }, luil::solid_paint(palette.secondary_foreground));
+                }
             }
 
             [[nodiscard]] luil::access_info accessibility() const override
@@ -803,14 +813,15 @@ namespace wsc {
             const bool has_result { state.result != nullptr && state.stage == app_stage::main };
             auto models { std::make_shared<std::vector<list_row_model>>() };
             std::vector<luil::virtual_list_item> items {};
-            const auto push = [&](list_row_model model, std::u8string name)
+            // 행 툴팁은 두 줄의 전체 글이다("<이름> — <종류 · 패턴>"). 이름 없는 조건은 첫 줄이 패턴이라 둘째 줄만 말한다.
+            const auto push = [&](list_row_model model, std::u8string name, std::u8string tooltip)
             {
                 std::u8string label { std::move(name) + u8", " + model.id + u8", " + model.detail };
                 if (model.count.empty() == false)
                     label += u8", " + model.count;
                 if (model.dirty)
                     label += u8", 저장하지 않은 변경";
-                items.push_back({ .key = model.key, .label = std::move(label) });
+                items.push_back({ .key = model.key, .label = std::move(label), .tooltip = std::move(tooltip) });
                 models->push_back(std::move(model));
             };
             if (exclusions)
@@ -819,17 +830,19 @@ namespace wsc {
                 {
                     auto [count, warn] { list_count(editor, item.id, item.enabled, has_result) };
                     const std::u8string title { item.pattern.empty() ? item.id : item.pattern };
+                    const std::u8string detail { std::u8string { user_match_kind_name(item.kind) } + (item.note.empty() ? std::u8string {} : u8" · " + item.note) };
                     push({
                         .key = item.id
                         , .title = title
                         , .mono_title = true
+                        , .pattern_title = item.pattern.empty() == false
                         , .id = item.id
-                        , .detail = std::u8string { user_match_kind_name(item.kind) } + (item.note.empty() ? std::u8string {} : u8" · " + item.note)
+                        , .detail = detail
                         , .count = std::move(count)
                         , .warn = warn
                         , .enabled = item.enabled
                         , .dirty = rule_item_dirty(saved, editor.draft, item.id)
-                    }, title);
+                    }, title, title + u8" — " + detail);
                 }
             }
             else
@@ -838,17 +851,21 @@ namespace wsc {
                 {
                     auto [count, warn] { list_count(editor, item.id, item.enabled, has_result) };
                     const std::u8string title { rule_display_name(item) };
+                    // 패턴이 비면(막 추가함) "폴더 이름 ·"로 끝나지 않게 구분점도 함께 뺀다.
+                    const std::u8string detail { std::u8string { user_match_kind_name(item.kind) } + (item.pattern.empty() ? std::u8string {} : u8" · " + item.pattern) };
+                    const bool named { item.name.empty() == false };
                     push({
                         .key = item.id
                         , .title = title
+                        , .pattern_title = named == false && item.pattern.empty() == false
                         , .id = item.id
-                        // 패턴이 비면(막 추가함) "폴더 이름 ·"로 끝나지 않게 구분점도 함께 뺀다.
-                        , .detail = std::u8string { user_match_kind_name(item.kind) } + (item.pattern.empty() ? std::u8string {} : u8" · " + item.pattern)
+                        , .detail = detail
+                        , .detail_pattern = item.pattern
                         , .count = std::move(count)
                         , .warn = warn
                         , .enabled = item.enabled
                         , .dirty = rule_item_dirty(saved, editor.draft, item.id)
-                    }, title);
+                    }, title, named ? title + u8" — " + detail : detail);
                 }
             }
 
@@ -1027,18 +1044,34 @@ namespace wsc {
 
         // ── 편집 폼 ──────────────────────────────────────────────
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_form_header(std::u8string title, const bool mono, const std::u8string& id, const bool enabled, const rules_tab tab)
+        // pattern이면 제목이 패턴이다(예외, 이름 없는 조건). mono면 고정폭으로 그린다(예외).
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_form_header(
+            std::u8string title
+            , const bool mono
+            , const bool pattern
+            , const std::u8string& id
+            , const bool enabled
+            , const rules_tab tab
+        )
         {
             // 제목(이름 또는 패턴)은 남은 폭까지만 쓰고 줄임표로 줄인다. 붙여 넣은 긴 절대 경로도 ID·"켜짐"·스위치를 밀어내지 않는다(title_row).
+            //  - 경로·패턴은 앞(작업 영역)과 끝(폴더 이름)이 다 뜻이 있어 가운데를 줄인다. 툴팁이 전체 제목이다.
             auto row { std::make_unique<title_row>(u8"rules-form-header", 8.0f, 120.0f) };
             const bool same_as_id { title == id };
             if (mono)
             {
-                // 경로·패턴은 앞(작업 영역)과 끝(폴더 이름)이 다 뜻이 있어 가운데를 줄인다.
-                row->set_name(std::make_unique<mono_text>(u8"rules-form-title", std::move(title), 13.0f
-                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
-                    , luil::text_elide::middle
-                ));
+                auto text {
+                    std::make_unique<mono_text>(u8"rules-form-title", title, 13.0f
+                        , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; }
+                        , luil::text_elide::middle
+                    )
+                };
+                text->set_tooltip(std::move(title));
+                row->set_name(std::move(text));
+            }
+            else if (pattern)
+            {
+                row->set_name(make_path_label(u8"rules-form-title", std::move(title), 13.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             }
             else
             {
@@ -1128,7 +1161,7 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_rule_form(const app_state& state, const rules_editor_state& editor, const user_artifact_rule& rule, const std::u8string& scope)
         {
             column_builder form { make_column(u8"rules-form", 0.0f, luil::edge_insets::symmetric(form_padding_x, form_padding_y)) };
-            form.add(make_form_header(rule_display_name(rule), false, rule.id, rule.enabled, rules_tab::conditions), form_header_height);
+            form.add(make_form_header(rule_display_name(rule), false, rule.name.empty() && rule.pattern.empty() == false, rule.id, rule.enabled, rules_tab::conditions), form_header_height);
 
             form.gap(form_gap);
             add_field(form, field_row(u8"rules-name", u8"이름"
@@ -1258,7 +1291,7 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_exclusion_form(const app_state& state, const rules_editor_state& editor, const user_exclusion& exclusion, const std::u8string& scope)
         {
             auto form { make_column(u8"rules-form", 0.0f, luil::edge_insets::symmetric(form_padding_x, form_padding_y)) };
-            form->add(make_form_header(exclusion.pattern.empty() ? exclusion.id : exclusion.pattern, true, exclusion.id, exclusion.enabled, rules_tab::exclusions), form_header_height);
+            form->add(make_form_header(exclusion.pattern.empty() ? exclusion.id : exclusion.pattern, true, exclusion.pattern.empty() == false, exclusion.id, exclusion.enabled, rules_tab::exclusions), form_header_height);
 
             form->add_gap(form_gap);
             add_field(*form, field_row(u8"rules-kind", u8"맞출 것", kind_choice(exclusion.kind), luil::choice_toggle_height, hint_label(u8"rules-kind-hint", kind_hint(exclusion.kind, true))));
@@ -1448,14 +1481,24 @@ namespace wsc {
 
             const rules_item_preview* const item { item_preview(editor, id) };
             std::u8string message {};
+            std::u8string scope {};
             if (state.result == nullptr && state.stage != app_stage::scanning)
+            {
                 message = u8"작업 영역을 열면 맞는 곳을 미리 봅니다.";
+            }
             else if (state.stage == app_stage::scanning)
+            {
                 message = u8"스캔이 끝나면 셉니다.";
+            }
             else if (item == nullptr)
+            {
                 message = u8"세는 중…";
+            }
             else if (item->out_of_scope)
-                message = u8"이 작업 영역에는 쓰이지 않습니다 — 범위: " + workspace_scope;
+            {
+                message = u8"이 작업 영역에는 쓰이지 않습니다";
+                scope = workspace_scope;
+            }
 
             if (message.empty() == false)
             {
@@ -1464,9 +1507,23 @@ namespace wsc {
                 text.text = std::move(message);
                 text.font_size = 12.0f;
                 text.wrap = true;
-                text.max_lines = 3;
+                text.max_lines = scope.empty() ? 3 : 2;
                 text.color = luil::label_color_role::dim;
-                column->add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"rules-preview-message" }, std::move(text)), 54.0f);
+                auto label { std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"rules-preview-message" }, std::move(text)) };
+                if (scope.empty())
+                {
+                    column->add(std::move(label), 54.0f);
+                }
+                else
+                {
+                    // 범위는 경로다. 문장 뒤에 이어 감싸면 끝 폴더 이름이 셋째 줄 밖으로 밀려 잘렸다. 문장 아래 제 줄에 두고 가운데를
+                    // 줄인다(make_path_hint). 묶음 높이는 예전 글 상자(54)와 같고, 문장은 두 줄까지 맞춤 높이라 범위 줄이 바로 아래 선다.
+                    auto block { make_column(u8"rules-preview-message-block", 0.0f) };
+                    block->add(std::move(label), { .fit = true, .shrink = true });
+                    block->add(make_path_hint(u8"rules-preview-scope", u8"범위:", scope, 12.0f), 18.0f);
+                    block->add_flexible_gap();
+                    column->add(std::move(block), 54.0f);
+                }
                 column->add_flexible_gap();
             }
             else
@@ -1909,9 +1966,9 @@ namespace wsc {
             );
             if (failed)
             {
-                row->add_flexible(std::make_unique<colored_text>(luil::ui_element_id { kind_label, u8"rules-footer-status" }, editor.save_error, 11.0f, luil::text_align::start
-                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.error_accent; }
-                ));
+                // 실패 글에는 설정 파일 경로가 붙어 길다. 꼬리 높이는 그대로 두고 툴팁이 전체 글을 보인다(make_label). 다른 꼬리 글과
+                // 같은 글 요소라 시작 자리도 같다.
+                row->add_flexible(make_label(u8"rules-footer-status", editor.save_error, 11.0f, luil::label_color_role::error));
             }
             else if (errors > 0)
             {

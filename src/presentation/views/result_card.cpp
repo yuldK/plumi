@@ -79,7 +79,8 @@ namespace wsc {
                 , { .length = glyph_width, .cross_length = 20.0f }
             );
             auto text { make_column(owner + u8"-text", 2.0f) };
-            text->add(make_label(owner + u8"-path", row.path, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold), 18.0f);
+            // 길면 가운데를 줄여 옮긴 폴더 이름(끝)을 남긴다. 툴팁과 보조 기술 이름은 전체 경로다.
+            text->add(make_path_label(owner + u8"-path", row.path, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold), 18.0f);
             const luil::label_color_role role { row.outcome == delete_outcome::failed ? luil::label_color_role::error : luil::label_color_role::dim };
             text->add(make_label(owner + u8"-outcome", outcome_text(row), 11.0f, role), 16.0f);
             line->add(std::move(text), { .weight = 1.0f, .cross_length = 36.0f, .minimum = 0.0f });
@@ -150,7 +151,8 @@ namespace wsc {
         }
         title->add_flexible_gap();
         column->add(std::move(title), title_height);
-        column->add(make_label(u8"result-subtitle", u8"휴지통으로 이동 · " + result.workspace_path, 11.0f, luil::label_color_role::dim), subtitle_height);
+        // 작업 영역 경로는 가운데를 줄여 작업 영역 이름(끝)을 남긴다(make_path_hint, 시작 화면·규칙 범위 안내와 같은 모양).
+        column->add(make_path_hint(u8"result-subtitle", result.workspace_path.empty() ? u8"휴지통으로 이동" : u8"휴지통으로 이동 ·", result.workspace_path), subtitle_height);
         column->add_gap(8.0f);
 
         auto header { make_row(u8"result-header", 6.0f) };

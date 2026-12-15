@@ -236,9 +236,10 @@ namespace wsc {
         , std::u8string text
         , const float size
         , const luil::label_color_role role
+        , const luil::font_weight weight
     )
     {
-        return label_with(std::move(owner), std::move(text), size, role, luil::font_weight::regular, luil::text_elide::middle);
+        return label_with(std::move(owner), std::move(text), size, role, weight, luil::text_elide::middle);
     }
 
     std::unique_ptr<luil::ui_element> make_path_hint(std::u8string owner, std::u8string prefix, std::u8string path, const float size)
@@ -1123,6 +1124,7 @@ namespace wsc {
         , const luil::text_align align
         , theme_color color
         , const luil::font_weight weight
+        , const luil::text_elide elide
     )
         : ui_element(std::move(id))
         , text_ { std::move(text) }
@@ -1130,6 +1132,7 @@ namespace wsc {
         , align_ { align }
         , color_ { std::move(color) }
         , weight_ { weight }
+        , elide_ { elide }
     {
         set_hit_opaque(false);
     }
@@ -1149,7 +1152,7 @@ namespace wsc {
         const luil::rect_f box { bounds() };
         const float padding { luil::table_cell_padding * context.scale };
         const luil::rect_f text_box { box.x + padding, box.y, std::max(0.0f, box.width - padding * 2.0f), box.height };
-        luil::draw_text_block(context, text_, text_box, { .font = { .size = size_, .weight = weight_ }, .align = align_ }
+        luil::draw_text_block(context, text_, text_box, { .font = { .size = size_, .weight = weight_ }, .align = align_, .elide = elide_ }
             , luil::solid_paint(pick(color_, context, context.palette.primary_foreground))
         );
     }
@@ -1157,6 +1160,47 @@ namespace wsc {
     luil::access_info colored_text::accessibility() const
     {
         return { .role = luil::access_role::static_text, .name = text_ };
+    }
+
+    void draw_path_line(
+        luil::draw_context& context
+        , const std::u8string_view head
+        , const std::u8string_view path
+        , const std::u8string_view tail
+        , const luil::rect_f& box
+        , const luil::text_font& font
+        , const luil::ui_color color
+        , const float path_minimum
+    )
+    {
+        const SkPaint paint { luil::solid_paint(color) };
+        const luil::text_block_style plain { .font = font };
+        const luil::text_block_style middle { .font = font, .elide = luil::text_elide::middle };
+        std::u8string whole { head };
+        whole += path;
+        whole += tail;
+        const SkFont measured { luil::make_text_font(context, font) };
+        if (path.empty() || luil::measure_text(whole, measured) <= box.width)
+        {
+            luil::draw_text_block(context, whole, box, middle, paint);
+            return;
+        }
+        const float head_width { luil::measure_text(head, measured) };
+        const float tail_width { luil::measure_text(tail, measured) };
+        const float room { box.width - head_width - tail_width };
+        if (room < path_minimum * context.scale)
+        {
+            luil::draw_text_block(context, whole, box, middle, paint);
+            return;
+        }
+        if (head.empty() == false)
+            luil::draw_text_block(context, head, box, plain, paint);
+        // 뒤 글은 줄인 경로의 바로 뒤에 잇는다. 줄인 경로는 room보다 조금 좁을 수 있어 자리 끝에 붙이면 틈이 생긴다.
+        const luil::rect_f drawn { luil::draw_text_block(context, path, { box.x + head_width, box.y, room, box.height }, middle, paint) };
+        if (tail.empty())
+            return;
+        const float right { drawn.x + drawn.width };
+        luil::draw_text_block(context, tail, { right, box.y, std::max(0.0f, box.x + box.width - right), box.height }, plain, paint);
     }
 
     size_cell::size_cell(luil::ui_element_id id, std::u8string text, const float fraction, const display_class kind, const bool dimmed)

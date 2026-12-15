@@ -90,11 +90,22 @@ namespace wsc {
             return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height;
         }
 
+        // 여러 줄 툴팁의 보조 줄 하나다. path가 비지 않으면 줄은 head + path + tail이다.
+        struct tooltip_line
+        {
+            std::u8string head {};
+            std::u8string path {};
+            std::u8string tail {};
+        };
+
         // 여러 줄 툴팁의 내용이다. 첫 줄은 굵은 이름 + 크기, 다음 줄들은 보조 글자다.
+        //  - 보조 줄은 넘치면 가운데를 줄인다. 끝을 줄이면 근거 줄("EX-1 예외 폴더 · 상대 경로 = <경로>")과 상위 판정 줄
+        //    끝의 폴더 이름이 사라졌다. 툴팁의 폭(tooltip_width)과 줄 수는 그대로다.
+        //  - 줄 안에 경로가 있으면 그 경로만 가운데를 줄여 앞뒤 글("상위 "·"의 판정을 따릅니다")을 남긴다(draw_path_line).
         class tooltip_lines final : public luil::ui_element
         {
         public:
-            tooltip_lines(std::u8string name, std::u8string size, std::vector<std::u8string> lines)
+            tooltip_lines(std::u8string name, std::u8string size, std::vector<tooltip_line> lines)
                 : ui_element({ kind_mark, u8"tile-tooltip" })
                 , name_ { std::move(name) }
                 , size_ { std::move(size) }
@@ -130,9 +141,9 @@ namespace wsc {
                     );
                 }
                 float y { box.y + line };
-                for (const std::u8string& text : lines_)
+                for (const tooltip_line& text : lines_)
                 {
-                    luil::draw_text_block(context, text, { box.x, y, box.width, line }, regular, luil::solid_paint(context.palette.secondary_foreground));
+                    draw_path_line(context, text.head, text.path, text.tail, { box.x, y, box.width, line }, regular.font, context.palette.secondary_foreground);
                     y += line;
                 }
             }
@@ -140,8 +151,21 @@ namespace wsc {
         private:
             std::u8string name_ {};
             std::u8string size_ {};
-            std::vector<std::u8string> lines_ {};
+            std::vector<tooltip_line> lines_ {};
         };
+
+        // 셋째 줄을 경로와 앞뒤 글로 나눈다. 경로가 없거나 글에서 찾지 못하면 한 덩이다.
+        [[nodiscard]] tooltip_line note_line(const treemap_cell& cell, const std::u8string& suffix)
+        {
+            const std::size_t at { cell.tooltip_note_path.empty() ? std::u8string::npos : cell.tooltip_note.find(cell.tooltip_note_path) };
+            if (at == std::u8string::npos)
+                return { .head = cell.tooltip_note + suffix };
+            return {
+                .head = cell.tooltip_note.substr(0, at)
+                , .path = cell.tooltip_note_path
+                , .tail = cell.tooltip_note.substr(at + cell.tooltip_note_path.size()) + suffix
+            };
+        }
 
         // 칸 색의 알파에 배율을 곱한다(범례 강조 밖 칸).
         [[nodiscard]] luil::ui_color fade(const luil::ui_color color, const float factor) noexcept
@@ -154,11 +178,11 @@ namespace wsc {
         // 체크는 배치 캐시의 키가 아니라서 둘째 줄 끝은 frame에서 붙인다.
         [[nodiscard]] luil::tooltip_config make_tile_tooltip(const treemap_cell& cell, const std::u8string& suffix, const std::uint8_t checked)
         {
-            std::vector<std::u8string> lines {};
+            std::vector<tooltip_line> lines {};
             if (cell.tooltip_class.empty() == false)
-                lines.push_back(cell.tooltip_class + std::u8string { checked_suffix(checked, u8" · ") });
+                lines.push_back({ .head = cell.tooltip_class + std::u8string { checked_suffix(checked, u8" · ") } });
             if (cell.tooltip_note.empty() == false)
-                lines.push_back(cell.tooltip_note + suffix);
+                lines.push_back(note_line(cell, suffix));
             auto content { std::make_unique<tooltip_lines>(cell.name, cell.size_text, std::move(lines)) };
             const float height { content->height() };
             luil::tooltip_config config {};

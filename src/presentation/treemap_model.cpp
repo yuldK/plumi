@@ -134,7 +134,8 @@ namespace wsc {
             {
                 cell.inner = true;
                 cell.tooltip_class = class_line(*value);
-                cell.tooltip_note = u8"상위 " + node_relative_path(result, value->node) + u8"의 판정을 따릅니다";
+                cell.tooltip_note_path = node_relative_path(result, value->node);
+                cell.tooltip_note = u8"상위 " + cell.tooltip_note_path + u8"의 판정을 따릅니다";
             }
             else
             {

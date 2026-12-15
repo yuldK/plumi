@@ -372,6 +372,7 @@ namespace wsc {
             return quick_rule_notice {
                 .title = quick.covering + std::u8string { topic_particle(quick.covering) } + u8" 이 폴더를 남기고 나눠 지웁니다"
                 , .body = u8"후보는 그대로 남고 지우는 양만 줄어듭니다."
+                , .title_path = quick.covering
             };
         case quick_rule_target_state::none:
         case quick_rule_target_state::protected_:

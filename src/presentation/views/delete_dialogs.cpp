@@ -66,9 +66,16 @@ namespace wsc {
             return row;
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> table_cell(std::u8string owner, std::u8string text, const luil::text_align align, theme_color color, const luil::font_weight weight = luil::font_weight::regular)
+        [[nodiscard]] std::unique_ptr<colored_text> table_cell(
+            std::u8string owner
+            , std::u8string text
+            , const luil::text_align align
+            , theme_color color
+            , const luil::font_weight weight = luil::font_weight::regular
+            , const luil::text_elide elide = luil::text_elide::end
+        )
         {
-            return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, std::move(owner) }, std::move(text), 12.0f, align, std::move(color), weight);
+            return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, std::move(owner) }, std::move(text), 12.0f, align, std::move(color), weight, elide);
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> table_line(
@@ -95,6 +102,15 @@ namespace wsc {
         [[nodiscard]] theme_color primary_color()
         {
             return [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; };
+        }
+
+        // 계획 표의 경로 칸이다. 길면 가운데를 줄여 지울 폴더 이름(끝)을 남기고, 툴팁이 전체 경로다.
+        //  - 끝을 줄이면 같은 부모 아래의 여러 폴더가 모두 같은 "C:\…\부모…"로 보여 무엇을 지우는지 가릴 수 없었다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> path_cell(std::u8string owner, const std::u8string& path)
+        {
+            auto cell { table_cell(std::move(owner), path, luil::text_align::start, primary_color(), luil::font_weight::regular, luil::text_elide::middle) };
+            cell->set_tooltip(path);
+            return cell;
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_plan_table(const delete_confirm_view& confirm, const std::size_t max_rows, float& height)
@@ -125,7 +141,7 @@ namespace wsc {
                 const confidence grade { row.grade };
                 const regen_cost cost { row.cost };
                 column->add(table_line(owner
-                        , table_cell(owner + u8"-path", row.path, luil::text_align::start, primary_color())
+                        , path_cell(owner + u8"-path", row.path)
                         , table_cell(owner + u8"-size", format_bytes(row.bytes), luil::text_align::end, primary_color())
                         , table_cell(owner + u8"-grade", std::u8string { confidence_letter(grade) }, luil::text_align::start
                             , [grade](const luil::ui_color_palette& palette, const luil::color_theme theme) { return grade_color(grade, theme, palette); }
@@ -182,6 +198,27 @@ namespace wsc {
             return label;
         }
 
+        // 수동 파일 의심 줄 하나다: "<경로> — 이름, 이름 …". 경로는 가운데를, 이름 목록은 끝을 줄인다. 높이는 한 줄 그대로다.
+        //  - 한 덩이 글로 끝을 줄이면 긴 경로가 후보 폴더 이름과 의심한 파일 이름을 함께 밀어냈다.
+        //  - 이름 목록은 제 폭과 줄 폭의 절반 중 작은 쪽까지 남기고, 나머지 폭을 경로가 쓴다(경로는 suspect_path_minimum까지 준다).
+        //  - 보조 기술에는 한 문장으로 읽히고(access_leaf), 툴팁이 전체 글이다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_suspect_line(std::u8string owner, const std::u8string& path, const std::u8string& names, const float width)
+        {
+            constexpr float suspect_path_minimum { 48.0f };
+            if (names.empty())
+                return make_path_label(std::move(owner), path, 12.0f, luil::label_color_role::primary);
+            const std::u8string tail { u8" — " + names };
+            const std::u8string text { path + tail };
+            const float tail_width { luil::measure_context {}.text_width(tail, 12.0f) };
+            auto row { make_row(owner + u8"-parts", 0.0f) };
+            row->add(make_path_label(owner + u8"-path", path, 12.0f, luil::label_color_role::primary), { .minimum = suspect_path_minimum, .fit = true, .shrink = true });
+            row->add(make_label(owner + u8"-names", tail, 12.0f, luil::label_color_role::primary), { .minimum = std::min(tail_width, width / 2.0f), .fit = true, .shrink = true });
+            row->add_flexible_gap();
+            auto line { std::make_unique<access_leaf>(luil::ui_element_id { kind_label, std::move(owner) }, luil::access_role::static_text, text, std::move(row)) };
+            line->set_tooltip(text);
+            return line;
+        }
+
         // 수동 파일 의심 묶음이다. 맨 위에 서서 무엇이 왜 위험한지 먼저 읽히게 한다. 줄은 판정 하나에 하나이고 셋까지 보인다.
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_suspect_group(const delete_confirm_view& confirm, const float width, float& height)
         {
@@ -217,22 +254,18 @@ namespace wsc {
             for (std::size_t index = 0; index < count; ++index)
             {
                 const confirm_suspect& suspect { confirm.suspects[index] };
-                std::u8string text { suspect.path };
-                if (suspect.names.empty() == false)
+                std::u8string names {};
+                for (std::size_t name = 0; name < suspect.names.size() && name < shown_names; ++name)
                 {
-                    text += u8" — ";
-                    for (std::size_t name = 0; name < suspect.names.size() && name < shown_names; ++name)
-                    {
-                        if (name > 0)
-                            text += u8", ";
-                        text += suspect.names[name];
-                    }
-                    if (suspect.names.size() > shown_names)
-                        text += u8" …";
+                    if (name > 0)
+                        names += u8", ";
+                    names += suspect.names[name];
                 }
+                if (suspect.names.size() > shown_names)
+                    names += u8" …";
                 auto line { make_row(u8"confirm-suspect-" + format_count(index) + u8"-row", 0.0f, luil::edge_insets { .left = 22.0f }) };
                 line->set_hit_opaque(false);
-                line->add_flexible(make_label(u8"confirm-suspect-" + format_count(index), std::move(text), 12.0f, luil::label_color_role::primary));
+                line->add_flexible(make_suspect_line(u8"confirm-suspect-" + format_count(index), suspect.path, names, text_width));
                 add(std::move(line), 18.0f);
             }
             if (confirm.suspects.size() > count)

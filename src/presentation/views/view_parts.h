@@ -41,11 +41,13 @@ namespace wsc {
     // 경로를 담은 글 한 줄이다. 길면 가운데를 줄여 드라이브 쪽과 끝 폴더 이름을 남긴다(툴팁은 전체 글).
     //  - 끝을 줄이면 "C:\Users\…"만 남아 어느 작업 영역·폴더인지 모른다(사이드바 "전체" 꼬리, 시작 화면 경로 칸과 같은 까닭).
     //  - 가운데 줄임은 앞뒤를 같은 글자 수만큼 남긴다. 끝 이름이 그 몫보다 길면 이름의 앞이 줄어든다.
+    //  - 굵기는 그 자리의 글과 같게 받는다(결과 카드의 항목 경로는 굵다).
     [[nodiscard]] std::unique_ptr<luil::label_element> make_path_label(
         std::u8string owner
         , std::u8string text
         , float size = 12.0f
         , luil::label_color_role role = luil::label_color_role::primary
+        , luil::font_weight weight = luil::font_weight::regular
     );
 
     // 머리글 뒤에 경로를 두는 안내 한 줄이다("이 작업 영역 = <경로>"). owner가 줄이고 머리글은 owner-prefix, 경로는 owner-path다.
@@ -383,10 +385,19 @@ namespace wsc {
     };
 
     // 한 줄 글이다. 색을 테마 선택자로 받는다(표의 등급·비용 글자).
+    //  - 넘치면 끝을 줄인다. 경로 칸은 가운데를 줄여(elide) 드라이브 쪽과 끝 이름을 남긴다(make_path_label과 같은 까닭).
     class colored_text final : public luil::ui_element
     {
     public:
-        colored_text(luil::ui_element_id id, std::u8string text, float size, luil::text_align align, theme_color color, luil::font_weight weight = luil::font_weight::regular);
+        colored_text(
+            luil::ui_element_id id
+            , std::u8string text
+            , float size
+            , luil::text_align align
+            , theme_color color
+            , luil::font_weight weight = luil::font_weight::regular
+            , luil::text_elide elide = luil::text_elide::end
+        );
 
         void arrange(const luil::arrange_context& context) override;
         [[nodiscard]] std::optional<luil::size_f> preferred_size(const luil::measure_context& context, float available_width) const override;
@@ -399,7 +410,23 @@ namespace wsc {
         luil::text_align align_ { luil::text_align::start };
         theme_color color_ {};
         luil::font_weight weight_ { luil::font_weight::regular };
+        luil::text_elide elide_ { luil::text_elide::end };
     };
+
+    // 한 줄 글 head + path + tail을 상자(물리 픽셀)에 그린다. 넘치면 path만 가운데를 줄여 앞뒤 글과 끝 폴더 이름을 남긴다.
+    //  - 한 덩이로 끝을 줄이면 줄 뒤쪽의 경로가 폴더 이름부터 사라진다(규칙 목록 둘째 줄 "종류 · <패턴>", 크기 지도 툴팁의
+    //    "상위 <경로>의 판정을 따릅니다").
+    //  - path가 비었거나 path 자리가 path_minimum(논리 픽셀)보다 좁으면 줄 전체를 가운데 줄임으로 그린다.
+    void draw_path_line(
+        luil::draw_context& context
+        , std::u8string_view head
+        , std::u8string_view path
+        , std::u8string_view tail
+        , const luil::rect_f& box
+        , const luil::text_font& font
+        , luil::ui_color color
+        , float path_minimum = 48.0f
+    );
 
     // 표의 크기 칸이다. 오른쪽에 크기 글, 그 왼쪽에 행 크기 비율의 4px 막대를 분류 색으로 그린다.
     class size_cell final : public luil::ui_element

@@ -50,6 +50,9 @@ namespace wsc {
         std::u8string tooltip_class {};
         // 셋째 줄: 근거나 경계 안내.
         std::u8string tooltip_note {};
+        // 셋째 줄 안의 경로다("상위 <경로>의 판정을 따릅니다"의 <경로>). 툴팁은 넘치면 이 경로만 가운데를 줄여 앞뒤 글과 끝 폴더
+        // 이름을 남긴다. 비면 줄 전체를 가운데 줄임으로 그린다(근거 줄의 패턴도 끝에 온다).
+        std::u8string tooltip_note_path {};
         display_class kind { display_class::other };
         // 판정 노드의 자손이다(산출물 안쪽 — 더 옅게 그린다). 보호 판정 안도 참이다.
         bool inner { false };

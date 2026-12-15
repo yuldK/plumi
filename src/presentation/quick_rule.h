@@ -179,6 +179,8 @@ namespace wsc {
     {
         std::u8string title {};
         std::u8string body {};
+        // 제목이 이 경로로 시작한다(대상을 품은 후보). 대화상자는 이 앞부분을 가운데 줄임으로 그려 후보 폴더 이름(끝)을 남긴다.
+        std::u8string title_path {};
     };
 
     [[nodiscard]] std::optional<quick_rule_notice> quick_rule_notice_of(const quick_rule_state& quick);
