@@ -79,6 +79,8 @@ namespace wsc {
     // 보조 기술에 영역(묶음) 하나로 서는 감싸개다. 안의 요소를 그대로 그리고 배치하며, 이름과 역할만 더한다.
     //  - luil의 stack·panel은 구조(none)라 이름을 주어도 접근 tree에서 접히고 자식이 위로 올라온다. 영역 이름("선택한 항목",
     //    "분류 강조")은 이 감싸개가 단다.
+    //  - luil 7695e7d에 배치 요소에 구조 역할(pane·group·list 등)을 주는 `ui_element::set_access_role`이 생겼다. 앱은 아직
+    //    쓰지 않는다 — 시안·결정이 먼저다.
     class access_frame final : public luil::ui_element
     {
     public:
@@ -99,6 +101,8 @@ namespace wsc {
     // 보조 기술에 잎 하나로 서는 감싸개다(우선순위 조각 줄, 판 줄). 한 문장으로 읽혀야 하는 줄을 조각 글로 쪼개 읽지 않게 한다.
     //  - luil은 이름 있는 요소의 자식도 접근 tree에 낸다(구조 none만 접는다). 그래서 안의 그림(글 조각·배지)을 tree의 자식으로 두지
     //    않고 이 요소가 들고 배치·그리기만 한다. 찾기·누름·초점에도 서지 않으므로 안에 누르는 요소를 두지 않는다.
+    //  - luil 7695e7d에 자식을 접근 tree에서만 빼는 `ui_element::set_access_leaf`가 생겼다. 앱은 아직 쓰지 않는다 — 시안·결정이
+    //    먼저다.
     class access_leaf final : public luil::ui_element
     {
     public:

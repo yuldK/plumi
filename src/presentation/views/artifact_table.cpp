@@ -301,6 +301,8 @@ namespace wsc {
         //  - 경로는 앞(어느 폴더 아래)과 끝(무슨 폴더)이 다 중요해 가운데를 줄인다(design.md 표).
         //  - 둘 다 넘치면 꼬리는 name_tail_share까지만 갖고 끝을 줄인다.
         //  - 툴팁을 달지 않는다. 단 칸은 hit 대상이 되어 행 누름을 가로챈다(luil ui_element::interactive).
+        //    luil 7695e7d에 누름을 행으로 넘기는 툴팁(`ui_element::set_tooltip_passthrough`)이 생겼다. 앱은 아직 쓰지 않는다 —
+        //    시안·결정이 먼저다.
         class name_cell final : public luil::ui_element
         {
         public:
@@ -904,6 +906,8 @@ namespace wsc {
         body.select_all = [] { return luil::make_app_action(run_command_intent { std::u8string { command_ids::select_all }, true }); };
         // activate(Space·Enter)를 두지 않는다. 두면 표가 두 키를 삼켜 하나의 메시지로 만든다 — 명령 표의 Space(체크)와
         // Enter(확대)가 갈리지 않는다(luil virtual_list_config::activate).
+        //  - luil 7695e7d에 두 키를 문맥의 origin으로 가르는 `virtual_list_config::activate_with`가 생겼다. 앱은 아직 쓰지 않는다 —
+        //    시안·결정이 먼저다.
         body.double_click = [](const std::u8string& key) { return luil::make_app_action(table_double_click_intent { key }); };
         // 키보드 우클릭 메뉴가 읽는 값이다. 커서 행은 하나만 골랐으면 그 행이고, 고른 것이 없으면 키를 누를 때 첫 보이는 행을 찾는다.
         auto menu_key { std::make_shared<table_menu_key_source>() };
@@ -1010,6 +1014,8 @@ namespace wsc {
             {
                 // 툴팁을 달지 않는다. luil은 툴팁 있는 element를 hit 대상으로 삼아(ui_element::interactive) 그 칸의 누름이
                 // 행에 닿지 않는다 — 조건·예외 행만 규칙 열에서 고르기·두 번 누르기·우클릭이 죽는다. 행을 고르면 상세 카드의 근거 상자가 규칙을 보인다.
+                //  - luil 7695e7d에 누름을 행으로 넘기는 툴팁(`ui_element::set_tooltip_passthrough`)이 생겼다. 앱은 아직 쓰지 않는다 —
+                //    시안·결정이 먼저다.
                 return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, row->rule_id, 11.0f, luil::text_align::start
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
                 );
