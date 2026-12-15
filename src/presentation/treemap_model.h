@@ -48,6 +48,9 @@ namespace wsc {
         std::u8string tooltip {};
         // 둘째 줄: "분류 · 등급 · 비용".
         std::u8string tooltip_class {};
+        // 둘째 줄이 넘칠 때 가운데를 줄일 부분이다(tooltip_note_span과 같다). 산출물 안쪽 칸의 품은 후보 이름이다
+        // ("산출물 안쪽 — <후보>(등급)에 포함"). 줄 전체를 가운데 줄이면 긴 후보 이름의 끝이 빠졌다.
+        std::u8string tooltip_class_span {};
         // 셋째 줄: 근거나 경계 안내.
         std::u8string tooltip_note {};
         // 셋째 줄이 넘칠 때 가운데를 줄일 부분이다. 툴팁은 이 부분만 줄여 앞뒤 글을 남긴다. 비면 줄 전체를 가운데 줄임으로 그린다.

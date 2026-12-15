@@ -99,6 +99,8 @@ namespace wsc {
         };
 
         // 여러 줄 툴팁의 내용이다. 첫 줄은 굵은 이름 + 크기, 다음 줄들은 보조 글자다.
+        //  - 첫 줄은 " · 크기" 몫을 먼저 남기고 이름의 가운데를 줄인다. 이름이 폭을 다 쓰면 크기가 그려지지 않았고, 끝을 줄이면
+        //    pnpm 폴더처럼 버전이 끝에 오는 이름이 서로 갈리지 않았다.
         //  - 보조 줄은 넘치면 가운데를 줄인다. 끝을 줄이면 근거 줄("EX-1 예외 폴더 · 상대 경로 = <경로>")과 상위 판정 줄
         //    끝의 폴더 이름이 사라졌다. 툴팁의 폭(tooltip_width)과 줄 수는 그대로다.
         //  - 줄일 부분이 정해진 줄은 그 부분만 가운데를 줄여 앞뒤 글("상위 "·"의 판정을 따릅니다", " — 기본으로 고르지 않습니다")을
@@ -131,16 +133,23 @@ namespace wsc {
                 const float line { tooltip_line_height * scale };
                 const luil::text_block_style bold { .font = { .size = label_font_size, .weight = luil::font_weight::bold } };
                 const luil::text_block_style regular { .font = { .size = label_font_size } };
+                const luil::text_block_style bold_middle { .font = bold.font, .elide = luil::text_elide::middle };
                 const SkFont bold_font { luil::make_text_font(context, bold.font) };
-                const float name_width { std::min(box.width, luil::measure_text(name_, bold_font)) };
-                luil::draw_text_block(context, name_, { box.x, box.y, name_width, line }, bold, luil::solid_paint(context.palette.primary_foreground));
-                const float rest { box.width - name_width };
-                if (rest > 0.0f)
+                const SkFont regular_font { luil::make_text_font(context, regular.font) };
+                const std::u8string size_text { u8" · " + size_ };
+                const float size_width { std::min(box.width, luil::measure_text(size_text, regular_font)) };
+                const float name_width { std::min(box.width - size_width, luil::measure_text(name_, bold_font)) };
+                const SkPaint paint { luil::solid_paint(context.palette.primary_foreground) };
+                // 크기는 줄인 이름의 바로 뒤에 잇는다. 줄인 이름은 name_width보다 조금 좁을 수 있다(draw_path_line과 같다).
+                float right { box.x };
+                if (name_width > 0.0f)
                 {
-                    luil::draw_text_block(context, u8" · " + size_, { box.x + name_width, box.y, rest, line }, regular
-                        , luil::solid_paint(context.palette.primary_foreground)
-                    );
+                    const luil::rect_f drawn { luil::draw_text_block(context, name_, { box.x, box.y, name_width, line }, bold_middle, paint) };
+                    right = drawn.x + drawn.width;
                 }
+                const float rest { box.x + box.width - right };
+                if (rest > 0.0f)
+                    luil::draw_text_block(context, size_text, { right, box.y, rest, line }, regular, paint);
                 float y { box.y + line };
                 for (const tooltip_line& text : lines_)
                 {
@@ -155,16 +164,17 @@ namespace wsc {
             std::vector<tooltip_line> lines_ {};
         };
 
-        // 셋째 줄을 줄일 부분(tooltip_note_span)과 앞뒤 글로 나눈다. 그 부분이 없거나 글에서 찾지 못하면 한 덩이다.
-        [[nodiscard]] tooltip_line note_line(const treemap_cell& cell, const std::u8string& suffix)
+        // 보조 줄 글(text)을 줄일 부분(span: tooltip_class_span·tooltip_note_span)과 앞뒤 글로 나누고 끝에 suffix를 잇는다.
+        // 그 부분이 없거나 글에서 찾지 못하면 한 덩이다.
+        [[nodiscard]] tooltip_line span_line(const std::u8string& text, const std::u8string& span, const std::u8string_view suffix)
         {
-            const std::size_t at { cell.tooltip_note_span.empty() ? std::u8string::npos : cell.tooltip_note.find(cell.tooltip_note_span) };
+            const std::size_t at { span.empty() ? std::u8string::npos : text.find(span) };
             if (at == std::u8string::npos)
-                return { .head = cell.tooltip_note + suffix };
+                return { .head = text + std::u8string { suffix } };
             return {
-                .head = cell.tooltip_note.substr(0, at)
-                , .path = cell.tooltip_note_span
-                , .tail = cell.tooltip_note.substr(at + cell.tooltip_note_span.size()) + suffix
+                .head = text.substr(0, at)
+                , .path = span
+                , .tail = text.substr(at + span.size()) + std::u8string { suffix }
             };
         }
 
@@ -181,9 +191,9 @@ namespace wsc {
         {
             std::vector<tooltip_line> lines {};
             if (cell.tooltip_class.empty() == false)
-                lines.push_back({ .head = cell.tooltip_class + std::u8string { checked_suffix(checked, u8" · ") } });
+                lines.push_back(span_line(cell.tooltip_class, cell.tooltip_class_span, checked_suffix(checked, u8" · ")));
             if (cell.tooltip_note.empty() == false)
-                lines.push_back(note_line(cell, suffix));
+                lines.push_back(span_line(cell.tooltip_note, cell.tooltip_note_span, suffix));
             auto content { std::make_unique<tooltip_lines>(cell.name, cell.size_text, std::move(lines)) };
             const float height { content->height() };
             luil::tooltip_config config {};

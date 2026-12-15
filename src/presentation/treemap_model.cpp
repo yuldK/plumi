@@ -127,6 +127,7 @@ namespace wsc {
                 cell.tooltip_class = u8"산출물 안쪽 — " + std::u8string { owner_name } + u8"(" + std::u8string { grade_word(candidate->grade) } + u8"("
                     + std::u8string { confidence_letter(candidate->grade) } + (left ? u8")) 안, 지우지 않음" : u8"))에 포함")
                 ;
+                cell.tooltip_class_span = std::u8string { owner_name };
                 if (item.is_directory())
                     cell.tooltip_note = u8"파일 " + format_count(item.file_count) + u8"개 · 폴더 " + format_count(item.directory_count) + u8"개";
                 else

@@ -575,6 +575,56 @@ namespace wsc {
             return capture(*content, nullptr, static_cast<int>(std::ceil(box.width)), static_cast<int>(std::ceil(box.height)), 1.0f, luil::rect_f { box.x, box.y + 32.0f, box.width, 16.0f });
         }
 
+        // 크기 지도 칸 툴팁의 한 줄(line: 0이 첫 줄)을 그린다. name은 "top" 아래 폴더의 이름이고 그 안에 "inner\data.bin"(bytes)이 있다.
+        //  - inner가 거짓이면 그 폴더 칸(판정 없음)의 툴팁이다. 첫 줄은 "<이름> · <크기>"다.
+        //  - inner가 참이면 그 폴더를 산출물 조건(US-1, 처음 체크)으로 잡고 그 안쪽 칸("inner")의 툴팁이다. 둘째 줄은
+        //    "산출물 안쪽 — <이름>(후보(H))에 포함 · 후보 체크됨"이다(품은 후보가 체크되었다).
+        [[nodiscard]] std::optional<drawn_region> draw_tooltip_line(const std::u8string_view name, const std::uint64_t bytes, const bool inner, const int line)
+        {
+            classifier_test::tree_builder tree { L"C:\\ws\\proj" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index top { tree.directory(0, u8"top") };
+            const node_index folder { tree.directory(top, name) };
+            const node_index under { tree.directory(folder, u8"inner") };
+            tree.file(under, u8"data.bin", bytes);
+            const scan_result result { tree.build() };
+            const std::u8string key { u8"top\\" + std::u8string { name } };
+            classify_options options {};
+            if (inner)
+            {
+                user_artifact_rule rule {};
+                rule.id = u8"US-1";
+                rule.name = u8"손으로 둔 출력";
+                rule.kind = user_match_kind::relative_path;
+                rule.pattern = key;
+                options.user_rules.rules = { rule };
+            }
+            const classification classes { classify(result, options, read_text_file {}) };
+            treemap_view view {};
+            view.model = build_treemap_model(result, classes, inner ? key : std::u8string { u8"top" }, 1200.0f, 800.0f);
+            view.tooltip_owner = inner ? key + u8"\\inner" : key;
+            const auto cell { std::ranges::find_if(view.model->cells, [&view](const treemap_cell& item) { return item.owner == view.tooltip_owner; }) };
+            WSC_CHECK(cell != view.model->cells.end());
+            view.checked.assign(view.model->cells.size(), 0);
+            if (inner && cell != view.model->cells.end())
+                view.checked[static_cast<std::size_t>(cell - view.model->cells.begin())] = treemap_container_checked;
+            const std::u8string owner { view.tooltip_owner };
+            const treemap_element map { std::move(view) };
+            const luil::ui_element* const tile { find_owner(map, owner) };
+            WSC_CHECK(tile != nullptr && tile->tooltip_content() != nullptr && tile->tooltip_content()->content != nullptr);
+            if (tile == nullptr || tile->tooltip_content() == nullptr || tile->tooltip_content()->content == nullptr)
+                return std::nullopt;
+            const std::shared_ptr<const luil::ui_tree> content { tile->tooltip_content()->content };
+            if (content->root() == nullptr)
+                return std::nullopt;
+            const luil::rect_f box { content->root()->bounds() };
+            WSC_CHECK(std::abs(box.width - 248.0f) < 0.01f);
+            WSC_CHECK(box.height >= 16.0f * static_cast<float>(line + 1) - 0.01f);
+            return capture(*content, nullptr, static_cast<int>(std::ceil(box.width)), static_cast<int>(std::ceil(box.height)), 1.0f
+                , luil::rect_f { box.x, box.y + 16.0f * static_cast<float>(line), box.width, 16.0f }
+            );
+        }
+
         // 알림 하나만 든 상태다. action이면 최근 목록의 [빼기]처럼 단추를 단다(글 자리 306, 없으면 376).
         //  - 흐려지지 않게 머무는 시간을 두지 않는다. 0이면 늘 다 보인다(`toast_element::opacity_at`).
         [[nodiscard]] app_state toast_state(const std::u8string_view text, const bool action)
@@ -1136,6 +1186,24 @@ namespace wsc {
         //    잘린다("US-1 산출…out-x64"). design.md 크기 지도 툴팁의 [ ] 항목이다.
         //  - 근거의 앞 몫은 규칙 이름 글("US-1 산출물 조건 · …")이 쓰므로 패턴의 앞은 어느 쪽이든 보이지 않는다(보지 않는다).
         check_tail_drawn(draw_tooltip_note(first, u8"a-out-x64", false, true), draw_tooltip_note(first, u8"b-out-x64", false, true));
+    }
+
+    WSC_TEST("fix: 크기 지도 툴팁의 긴 칸 이름은 크기를 남기고 가운데를 줄이며, 안쪽 칸의 후보 이름도 끝이 보인다")
+    {
+        // pnpm 폴더처럼 라틴 글자 40여 자를 넘는 이름이다. 첫 줄의 굵은 이름이 폭(248)을 다 쓰면 끝이 "…"로 줄고 " · 크기"가
+        // 그려지지 않았다(S2). 끝 한 글자만 다른 두 이름(끝이 보인다)과 크기만 다른 둘(크기가 그려진다)을 견준다.
+        const std::u8string name_a { u8"typescript-eslint+typescript-estree@6.21.0_typescript@5.3.3-a" };
+        const std::u8string name_b { name_a.substr(0, name_a.size() - 1) + u8"b" };
+        const std::optional<drawn_region> first { draw_tooltip_line(name_a, 400000, false, 0) };
+        if (first.has_value())
+            check_overflows(name_a, 11.0f, 1.0f, first->bounds);
+        check_tail_drawn(first, draw_tooltip_line(name_b, 400000, false, 0));
+        check_pixels(first, draw_tooltip_line(name_a, 900000000, false, 0), true);
+        // 안쪽 칸의 둘째 줄 "산출물 안쪽 — <후보>(후보(H))에 포함 · 후보 체크됨"은 줄 전체를 가운데에서 줄여, 뒤 몫을 꼬리 글이
+        // 거의 다 쓰고 후보 이름은 끝 한두 글자만 남았다(S3). 후보 이름만 가운데를 줄이면 이름의 끝 몇 글자가 남는다. 그래서 끝에서
+        // 셋째 글자만 다른 두 이름("…5.3.3-a"·"…5.3.4-a")을 견준다 — 고치기 전에는 그 글자가 그려지지 않아 픽셀이 같았다.
+        const std::u8string name_c { name_a.substr(0, name_a.size() - 3) + u8"4-a" };
+        check_tail_drawn(draw_tooltip_line(name_a, 400000, true, 1), draw_tooltip_line(name_c, 400000, true, 1));
     }
 
     WSC_TEST("presentation: the settings save failure bar and the rules footer carry the whole failure text")
