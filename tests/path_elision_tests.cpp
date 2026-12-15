@@ -1690,7 +1690,9 @@ namespace wsc {
         const luil::ui_element* const pin_button { tree->find({ kind_button, u8"welcome-recent-pin:" + second }) };
         WSC_CHECK(pin_button != nullptr && pin_button->tooltip() == u8"고정");
         const luil::ui_element* const forget_button { tree->find({ kind_button, u8"welcome-recent-forget:" + third }) };
-        WSC_CHECK(forget_button != nullptr && forget_button->tooltip() == u8"목록에서 빼기");
+        // 빼기 단추의 툴팁은 시안대로 키(Delete)를 함께 알린다. 접근 이름은 단추 이름 그대로다.
+        WSC_CHECK(forget_button != nullptr && forget_button->tooltip() == u8"목록에서 빼기 (Delete)");
+        WSC_CHECK(forget_button != nullptr && forget_button->accessibility().name == u8"목록에서 빼기");
 
         // 행 위에서는 행의 툴팁이, 단추 위에서는 단추의 툴팁이 선다.
         const hover_view over_row { hover(tree, row_id(second)) };

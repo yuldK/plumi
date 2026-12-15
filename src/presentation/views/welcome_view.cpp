@@ -630,13 +630,17 @@ namespace wsc {
                     ), { .length = row_button_size, .cross_length = row_button_size }
                 );
             }
-            buttons->add(std::make_unique<row_button>(forget_owner
+            auto forget {
+                std::make_unique<row_button>(forget_owner
                     , luil::codicons::icon_close
                     , u8"목록에서 빼기"
                     , luil::make_message_action(forget_recent_intent { model.path })
                     , group, cursor_row, model.missing, false
-                ), { .length = row_button_size, .cross_length = row_button_size }
-            );
+                )
+            };
+            // 툴팁은 시안대로 키를 함께 알린다 — 목록의 Delete가 커서 행을 뺀다(make_recent_list). 접근 이름은 단추 이름 그대로다.
+            forget->set_tooltip(u8"목록에서 빼기 (Delete)");
+            buttons->add(std::move(forget), { .length = row_button_size, .cross_length = row_button_size });
             buttons->add_flexible_gap();
             row->add(std::move(buttons), column_buttons);
             return row;
