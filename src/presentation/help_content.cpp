@@ -264,7 +264,7 @@ namespace wsc {
             .command(id::shortcuts, u8"단축키")
             .command(id::palette, u8"명령 찾기…")
             .local(u8"menu-bar", u8"메뉴 막대로", { keys({ { u8"Alt" } }), keys({ { u8"F10" } }) }, {}, u8"Alt+" + menu_keys + u8"로 그 메뉴를 바로 엽니다")
-            .local(u8"context-menu", u8"우클릭 메뉴", { keys({ { u8"Shift" }, { u8"F10" } }) })
+            .local(u8"context-menu", u8"우클릭 메뉴", { keys({ { u8"Shift" }, { u8"F10" } }), keys({ { u8"메뉴 키" } }) })
             .covered(u8"escape", id::stop_scan, u8"닫기·취소", u8"차례로 하나만: 메뉴 → 대화상자 → 스캔 → 분류 강조 → 검색 글")
             .take()
         );

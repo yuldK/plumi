@@ -220,6 +220,10 @@ namespace wsc {
         const help_key_row* const highlight { find_row(groups, command_ids::highlight) };
         WSC_CHECK(highlight != nullptr && help_key_text(*highlight) == u8"Ctrl+1~6");
 
+        // 우클릭 메뉴는 Shift+F10과 메뉴 키(VK_APPS) 둘 다 연다(luil 키보드 메뉴 규칙).
+        const help_key_row* const context_menu { find_row(groups, u8"local.context-menu") };
+        WSC_CHECK(context_menu != nullptr && help_key_text(*context_menu) == u8"Shift+F10 또는 메뉴 키");
+
         // 명령이 없는 키도 있다.
         for (const std::u8string_view id : { u8"local.focus-next", u8"local.focus-previous", u8"local.group-check", u8"local.treemap-check", u8"local.treemap-wheel", u8"local.escape", u8"local.menu-bar", u8"local.context-menu", u8"local.focus-control" })
             WSC_CHECK(find_row(groups, id) != nullptr);
