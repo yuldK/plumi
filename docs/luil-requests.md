@@ -21,9 +21,9 @@ luil(Skia·Win32 C++20 UI 라이브러리)로 메뉴 막대, 표, 목록, 칸이
 
 **읽는 법.**
 - 기준은 luil 커밋 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15)이고, 파일:줄은 모두 luil 저장소 기준 경로다.
-- 판단은 헤더·구현·문서를 읽은 것이다. 실행으로 확인한 것은 그 자리에 적었다(6.5의 측정, 6.7의 자동 시험). "공개 이름이 없다"고 적은 것 가운데 `info_bar_config::close_enabled`, `win32::window_config`·`window_environment`의 입력 정책 칸, 공개 `set_configured_fonts`는 공개 헤더만 include한 번역 단위를 컴파일해 없음을 확인했고, `interaction_controller::move_focus_region`이 private이라는 것도 같은 방법으로 확인했다.
+- 판단은 헤더·구현·문서를 읽은 것이다. 실행으로 확인한 것은 그 자리에 적었다(2.5의 재현 시험, 6.5의 측정, 6.7의 자동 시험). "공개 이름이 없다"고 적은 것 가운데 `info_bar_config::close_enabled`, `win32::window_config`·`window_environment`의 입력 정책 칸, 공개 `set_configured_fonts`는 공개 헤더만 include한 번역 단위를 컴파일해 없음을 확인했고, `interaction_controller::move_focus_region`이 private이라는 것도 같은 방법으로 확인했다.
 - 번호는 앞 판 번호를 그대로 쓴다. 다 들어온 요청은 이 판에서 뺐으므로 번호가 건너뛴다. 새 요청은 27부터다.
-- 새 칸의 기본값은 모두 지금 동작과 같게 잡았다. 기존 test와 raster가 그대로 통과해야 한다는 것이 모든 요청의 공통 기준이다. 새 칸 없이 동작을 더하는 요청(2.3)은 바뀌는 범위를 그 절에 따로 적었다.
+- 새 칸의 기본값은 모두 지금 동작과 같게 잡았다. 기존 test와 raster가 그대로 통과해야 한다는 것이 모든 요청의 공통 기준이다. 새 칸 없이 동작을 더하거나 바꾸는 요청(2.3·2.5)은 바뀌는 범위를 그 절에 따로 적었다.
 - 제안 API의 이름·기본값은 luil의 기존 규약(`*_config` 구조체, 0·빈 값이 기존 동작)을 따라 쓴 초안이다. 색 선택자는 luil의 여러 칸이 쓰는 `std::function<ui_color(const ui_color_palette&)>`가 기준이지만, 설정을 literal로 두려고 함수 포인터를 쓰는 칸(배지·진행 막대 구간)은 그 결정을 따랐다. luil의 설계가 다르면 그쪽을 따른다.
 - 앞 판 요청에 luil이 까닭을 적고 다르게 답한 곳(설계 문서·헤더 주석)은 그 까닭을 인용하고, 그 위에서 남는 쓰임만 적었다.
 - "중요도"는 높음·보통·낮음이다. 높음은 호출하는 쪽이 라이브러리 밖에서 메꾸기 어려운 것이다.
@@ -34,6 +34,7 @@ luil(Skia·Win32 C++20 UI 라이브러리)로 메뉴 막대, 표, 목록, 칸이
 | --- | --- | --- | --- |
 | 2.3 | 키보드의 브라우저 뒤로·앞으로 키 | 낮음 | 마우스 X1·X2(`back_click`·`forward_click`) |
 | 2.4 | 요소 안 칸의 접근 항목, 칸 단위 머무름, 칸의 툴팁 내용 | 보통 | 칸 단위 hover·문자열 툴팁(`set_regions`) |
+| 2.5 | 메뉴 항목을 포인터로 누르면 키보드 초점이 거둬진다 | 보통 | 문맥의 `focused`, 메뉴의 `after_select` |
 | 4.9 | 표 체크 열: 상자 없는 행의 표식, 상자의 이름·툴팁 | 낮음 | `check_state::none`, `table_check_space` |
 | 6.5 | UIA 쓰기 호출 한 번이 약 2초 (원인 미확정) | 보통 | — |
 | 6.6 | 안쪽 테의 두께와 자리를 물리 픽셀에 맞추기 | 보통 | `draw_inset_border` |
@@ -131,6 +132,27 @@ struct hover_dwell_target
 - `per_region` 머무름에서 칸을 옮기면 앞 칸의 끝(`on_end`)이 오고 새 칸에서 지연을 다시 잰다. 같은 칸 안의 이동은 시계를 잇는다.
 - 칸의 툴팁 내용이 있으면 문자열 대신 그것이 뜨고, 자리·지연 규칙은 문자열과 같다.
 - 칸 항목을 내지 않는 요소와 기본값에서 기존 동작·test가 그대로다.
+
+### 2.5 명령을 시킨 자리: 메뉴 항목을 포인터로 누르면 키보드 초점이 거둬진다
+
+**중요도: 보통.**
+
+**필요한 것.** 메뉴 popup(`make_menu_popup`, 그것을 쓰는 `make_menu_bar_popup`·`make_submenu_popup`)의 항목을 포인터로 눌러도, 메뉴 막대 항목을 누를 때처럼 키보드 초점이 그대로 있다. 그래야 끝 항목의 액션과 `after_select`가 받는 문맥의 `focused`가 명령을 시킨 자리다.
+
+**흔한 쓰임.** 목록에 초점을 둔 채 메뉴 막대의 "삭제"를 포인터로 고르면 그 목록을 대상으로 삼는다. 메뉴로 연 대화상자를 닫으면 초점이 메뉴를 열기 전 자리로 돌아간다. 메뉴를 고른 뒤에도 Tab·화살표가 그 자리에서 이어진다.
+
+**지금 luil에서 안 되는 점.**
+- 헤더와 문서는 메뉴 막대·메뉴가 누르는 동안 초점을 옮기지 않으므로 문맥의 `focused`가 명령을 시킨 자리라고 적는다(`include/luil/ui/ui_element.h:148-149`, `docs/concepts/interaction.md:30`).
+- 메뉴 막대의 항목과 막대 자신, 콤보 상자의 popup은 누름의 초점 보존(`set_preserve_pointer_focus(true)`)을 건다(`src/ui/menu_bar_element.cpp:46`·`:208`, `src/ui/combo_box_element.cpp:15-19`·`:184`). 메뉴 항목은 Tab 자리에서만 빠지고(`src/ui/menu_element.cpp:41`) 초점 보존이 없으며, `make_menu_popup`도 popup 뿌리에 걸지 않는다(`src/host/menu_popup.cpp:14-58`).
+- 그래서 누름의 초점 처리가 초점을 받을 수 없는 항목을 "다른 곳을 누른" 것으로 보고 초점을 거둔다(`src/ui/ui_interaction.cpp:1529-1565`). 끝 항목의 액션과 `after_select`(`src/ui/menu_element.cpp:51-59`)가 받는 문맥의 `focused`는 빈 id다.
+- 재현: 초점을 받는 단추 하나를 둔 주 tree의 단추에 초점을 주고(`access_focus_event`), `make_menu_popup`으로 지은 popup을 `set_surface_trees`로 올린 뒤 그 끝 항목을 popup 표면에서 누르고 뗐다(`pointer_pressed_event`·`pointer_released_event`의 `surface`). 누르기 전 초점은 단추였고, `after_select`가 받은 `focused`는 빈 id였다.
+- 키(↑↓·Enter·접근 키)로 고르면 메뉴는 초점을 옮기지 않으므로 이 문제가 없다(코드로 읽음). 포인터로 고를 때만 명령을 시킨 자리를 잃는다.
+
+**제안(선택).** 메뉴 항목(또는 `make_menu_popup`이 짓는 popup 뿌리)에 `set_preserve_pointer_focus(true)`를 건다. 콤보 상자 popup과 같은 방식이고 새 칸은 없다.
+- 바뀌는 범위: 메뉴 항목을 포인터로 눌렀을 때 거둬지던 초점이 남는다. 메뉴 바깥 누름, 키로 고르기, 메뉴가 닫히는 차례는 그대로다. 헤더 주석과 문서가 이미 적은 동작에 구현을 맞추는 것이다.
+- 지금 동작(누르면 초점을 거둔다)에 기대는 호출자가 있을 수 있다면, 기본을 지금대로 두고 `menu_config`에 켜는 칸을 두는 길도 받아들일 만하다. 그때는 헤더 주석을 그 칸에 맞춰 고친다.
+
+**받아들일 기준.** 위 재현에서 끝 항목의 액션과 `after_select`가 받는 `focused`가 popup을 열기 전 초점(단추)이고, popup이 닫힌 뒤에도 초점이 단추에 있다. 메뉴 막대 popup과 하위 메뉴 popup도 같다. 키로 고르는 동작과 기존 test는 그대로다.
 
 ---
 
@@ -803,7 +825,7 @@ struct ui_metrics
 | 2.1 Enter와 Space | 표 본문에 `activate`를 두지 않는다. 두면 표가 두 키를 삼켜 한 메시지가 된다. Space(체크)와 Enter(확대)는 명령 표의 단축키로 갈린다 | `views/artifact_table.cpp:769-771` |
 | 2.3 X1·X2 | 뒤로·앞으로 단추와 Alt+←·→는 만들었지만 마우스 X1·X2는 받을 길이 없어 만들지 못했다 (여섯 번째) 마우스 X1·X2(`ui_trigger::back_click`·`forward_click`)가 들어왔으나 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다(`docs/design.md:262`). 키보드의 브라우저 뒤로·앞으로 키는 이름 없이 플랫폼 대역 값으로만 정책에 오고 `back_click`·`forward_click`으로 가지 않는다(1부 2.3). | `views/main_view.cpp:480`(`navigate-back`) |
 | 2.4 칸별 hover·tooltip | 크기 지도 칸마다 `tile_element`를 만든다. tooltip·hover·누름·머무름·접근성 항목을 칸 요소가 맡는다 (여섯 번째) `ui_element::set_regions`·`region_at`이 들어왔으나 보조 기술의 칸 항목이 없어 칸 요소를 그대로 둔다(1부 2.4). | `ui/treemap_element.cpp`(`tile_element`, `set_tooltip` `:203-205`, `set_hover_dwell`) |
-| 2.5 명령을 시킨 자리 | 키로 온 명령은 정책이 `snapshot.focused`를 `origin`에 담는다. 메뉴·명령 찾기로 온 명령은 알 수 없어 대화상자가 "마지막으로 고른 영역"으로 되돌린다 (여섯 번째) `ui_action_context::focused`가 들어왔고, 메뉴는 끝 항목을 고르면 같은 문맥으로 `after_select`를 불러 고른 항목(`element`)과 시킨 자리(`focused`)를 함께 준다. 그래서 메뉴 막대로 온 명령의 자리는 지금 luil로 알 수 있다. 명령 찾기는 앱이 열 때 초점을 검색 칸으로 옮기므로 연 자리를 열 때 기억해야 한다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다(`intents.h`의 `run_command_intent::origin` 주석, `3c056e9`에서 고침). 처음 이 칸에 적은 "메뉴는 그것을 항목을 모르는 `after_select`에만 싣는다"는 틀렸다(2.7 "조사 정정·보탬"). | `cleaner_driver.cpp:5486-5488`(`run_command_intent`의 `origin`·`origin_pane`), `app_state.h:713-717`(`dialog_focus_return`, `dialog_return`), `views/delete_dialogs.cpp:445`, `views/help_dialog.cpp:840`, `views/quick_rule_dialog.cpp:571` |
+| 2.5 명령을 시킨 자리 | 키로 온 명령은 정책이 `snapshot.focused`를 `origin`에 담는다. 메뉴·명령 찾기로 온 명령은 알 수 없어 대화상자가 "마지막으로 고른 영역"으로 되돌린다 (여섯 번째) `ui_action_context::focused`가 들어왔고, 메뉴는 끝 항목을 고르면 같은 문맥으로 `after_select`를 불러 고른 항목(`element`)과 시킨 자리(`focused`)를 함께 준다. 그래서 메뉴 막대에서 키로 고른 명령의 자리는 지금 luil로 알 수 있다. 포인터로 고르면 메뉴 popup 항목이 누를 때 초점을 거둬 `focused`가 빈 id다(임시 시험으로 확인, 1부 2.5). 명령 찾기는 앱이 열 때 초점을 검색 칸으로 옮기므로 연 자리를 열 때 기억해야 한다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다(`intents.h`의 `run_command_intent::origin` 주석, `3c056e9`에서 고치고 이번에 포인터 경로를 갈라 다시 고침). 처음 이 칸에 적은 "메뉴는 그것을 항목을 모르는 `after_select`에만 싣는다"는 틀렸다(2.7 "조사 정정·보탬"). | `cleaner_driver.cpp:5486-5488`(`run_command_intent`의 `origin`·`origin_pane`), `app_state.h:713-717`(`dialog_focus_return`, `dialog_return`), `views/delete_dialogs.cpp:445`, `views/help_dialog.cpp:840`, `views/quick_rule_dialog.cpp:571` |
 | 3 메뉴: 꺼진 이유·부가 글 | 오른쪽 글 칸에 단축키 대신 부가 정보(개수·규칙·최근 항목 상세)를 `status.detail`로 넣는다. 꺼진 이유는 별도 경로(명령 표의 `reason`)로 보인다 (바뀜, `50a43de`) 새 luil은 메뉴 오른쪽 글을 보조 기술에 단축키로 알리므로, 부가 정보 항목은 `menu_trailing_kind::detail`을 달아 도움말로 읽히게 한다(`commands.cpp:432-434`, 기본 규칙 묶음 `:211`). | `commands.cpp:343,373,393,412,421,426`(`make_item`·`dynamic_spec`의 `shortcut_text = status.detail`) |
 | 3 메뉴: 체크·라디오 아이콘 | 체크·라디오 항목은 아이콘을 비운다("표식 칸을 쓴다") | `commands.cpp:428-430`(`make_item` 끝의 `item.icon = 0`) |
 | 4.3 열별 여백 | 시안은 34px인 등급·비용 열을 38px로 넓혔다 | `views/delete_dialogs.cpp:32`(`grade_column_width`), `views/artifact_table.cpp`의 열 폭 상수 |
@@ -865,7 +887,7 @@ struct ui_metrics
 - 요청 4.5에서 `grouped_list_element`의 머리행 역할은 읽었으나, 표 본문 행에 같은 방식을 적용하는 길은 읽지 못했다. **여섯 번째:** luil이 `virtual_list_item::role`(`virtual_list_item_role`)로 행마다 역할을 주게 했다. 앱은 아직 쓰지 않는다(2.7).
 - 요청 2.1에서 `set_key_handler`가 활성화 키보다 뒤라는 것은 호출 순서(`ui_interaction.cpp:3650` 대 `:3697`)를 읽어 판단한 것이고 실행으로 확인하지 않았다. **여섯 번째:** luil이 `virtual_list_config::activate_with`로 Enter·Space·보조 기술을 문맥의 `origin`으로 가르게 했다(`include/luil/ui/virtual_list_element.h:301-304`). 처리기 순서는 다시 보지 않았다.
 - 15.1의 "툴팁 요소가 누름을 조상에게 넘기지 않는다"는 `run_trigger`(`ui_interaction.cpp:4041-4046`)와 hit test(`ui_element.cpp:586-593`)를 읽은 결론이다. 세 보고가 같은 증상을 실행으로 봤다는 것이 보강이지만 luil에서 재현한 것은 아니다. **여섯 번째:** luil이 누름을 넘기는 툴팁(`ui_element::set_tooltip_passthrough`, `include/luil/ui/ui_element.h:1389`)을 더했다. 앱은 아직 쓰지 않는다. (바뀜, `581a7b1`) 앱이 표 이름 칸·묶음 행 라벨·자물쇠에 쓴다. 고치기 전 앱 시험에서 툴팁만 있는 묶음 이름 라벨과 자물쇠 위의 누름이 행을 고르지 못했고 hover도 행이 아니라 그 요소에 섰다. 고친 뒤 넘기기를 끈 변이에서는 표 시험이 단언 31건(넘기기 값 6, hover 4, 누르기 11, 우클릭 4, 두 번 누르기 6)으로 실패했다 — 툴팁 요소가 누름을 조상에게 넘기지 않는다는 읽은 결론이 앱 시험으로 확인됐다. luil 예제로는 실행하지 않았다.
-- 요청 2.5는 보고의 원인(막대가 초점을 옮긴다)이 틀렸음을 `docs/menu-bar-design.md:114`로 고쳤다. 실제로 초점이 그대로인지는 실행으로 보지 않았다. **여섯 번째:** luil 헤더가 메뉴 막대·메뉴는 누르는 동안 초점을 옮기지 않는다고 적는다(`include/luil/ui/ui_element.h:148-149`). 실행으로는 여전히 보지 않았다.
+- 요청 2.5는 보고의 원인(막대가 초점을 옮긴다)이 틀렸음을 `docs/menu-bar-design.md:114`로 고쳤다. 실제로 초점이 그대로인지는 실행으로 보지 않았다. **여섯 번째:** luil 헤더가 메뉴 막대·메뉴는 누르는 동안 초점을 옮기지 않는다고 적는다(`include/luil/ui/ui_element.h:148-149`). 실행으로는 여전히 보지 않았다. **(이번에 실행으로 봄)** 앱 시험 실행 파일에 임시 시험을 넣어 `make_menu_popup`의 끝 항목을 popup 표면에서 누르고 떼자, 누르기 전 주 tree의 단추에 있던 초점이 거둬지고 `after_select` 문맥의 `focused`가 빈 id였다. 메뉴 popup 항목에는 누름의 초점 보존이 없다(1부 2.5). 메뉴 막대 항목 자신을 누를 때 초점이 그대로인지는 보지 않았다(막대는 초점 보존을 건다, `src/ui/menu_bar_element.cpp:46`·`:208`). 임시 시험은 결과를 적은 뒤 걷었다.
 - 16.3의 `access_info::sort`와 손잡이 값 쓰기는 UIA의 어느 속성·패턴에 대응시킬지 정하지 않았다. **여섯 번째:** luil이 머리글은 `access_sort`(`include/luil/ui/accessibility.h:100`, `access_info::sort`는 `:190`)로, 열 폭은 절대 폭을 받는 `table_config::resize_column_to`(`include/luil/ui/table_element.h:238`)로 정했다.
 - 20.2의 `measure_context::text_width`에 글꼴 종류를 더하는 방식이 luil의 글꼴 측정기 주입 규약(`text_font::measurer`)과 맞는지는 읽지 못했다. **여섯 번째:** luil이 글꼴 종류(`face`)를 받는 `measure_context::text_width`를 더했고, 넣은 측정기가 글꼴보다 앞선다고 적었다(`include/luil/ui/ui_element.h:825-828`).
 - 다(6)로 가른 C33(UIA 쓰기 2초)과 C37(모달 뒤 IsEnabled)은 "재현·근거 없음"이지 "없다"는 증명이 아니다. 앞으로 실행으로 다시 보면 요청이 될 수 있다.
@@ -896,8 +918,8 @@ struct ui_metrics
 
 luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitHub main)로 올린 뒤(앱 `9849230`) 앞 판 1부의 요청 72개(소항목을 하나씩 셈)를 그 판과 다시 대조했다. 앞 판 핀 `e79c480`은 역사가 다시 쓰여 `7695e7d`의 조상이 아니므로, 커밋 차이로 가르지 않고 `7695e7d`의 헤더·구현·문서·시험을 직접 읽었다. luil 파일:줄은 luil 저장소 기준 경로다. 앱 파일:줄은 `0361526` 기준이고(처음 `b0885b2`에서 적었고, 뒤 커밋이 밀어 어긋난 줄은 `aed7b40`·`0361526`에서 옮겼다. `0361526` 뒤 커밋이 민 줄은 옮기지 않았다), 2.4처럼 `views/`·`ui/`로 시작하거나 맨 파일 이름인 것은 `src/presentation/` 아래다. 이 대조 동안 luil은 읽기만 했다.
 
-- **판정 수.** 반영 54, 다른 길로 반영 7(2.5·2.6·4.10·6.2·6.4·12.4·16.3), 일부 9(2.3·2.4·6.6·9.2·17.1·18·23·25·26.1), 빠짐 2(6.5·6.7).
-- **새 1부로 간 것.** 일부·빠짐 11개는 남은 몫만 새 1부에 다시 썼다(17.1·18·26.1은 "Win32 창 앱이 `interaction_config`를 정할 길" 하나로 묶어 1부 18). 2.5는 처음 일부로 판정해 1부에 썼으나 뒤에 다른 길로 반영으로 고치고 1부에서 뺐다(아래 "조사 정정·보탬"). 반영·다른 길로 반영 가운데 받은 칸을 쓰려다 남는 몫이 드러난 4.9·8.1·8.3·12.4(13.3의 색 선택자 포함)·20.4도 새 요청 글로 남겼다. 새 요청 27(경로 줄임: 마지막 이름을 통째로 남기기, 27.1은 알림·정보 막대의 쓰임)과 28(문자열 툴팁의 줄 바꿈과 최대 폭)은 경로 표시 고침(`9dcd5e1`·`b0885b2`)에서 나왔다. 앱에 쓸 자리가 없는 것은 1부에 쓰지 않았다.
+- **판정 수.** 반영 54, 다른 길로 반영 6(2.6·4.10·6.2·6.4·12.4·16.3), 일부 10(2.3·2.4·2.5·6.6·9.2·17.1·18·23·25·26.1), 빠짐 2(6.5·6.7). 2.5는 다른 길로 반영에서 일부로 다시 고쳤다(아래 "조사 정정·보탬").
+- **새 1부로 간 것.** 일부·빠짐 12개는 남은 몫만 새 1부에 다시 썼다(17.1·18·26.1은 "Win32 창 앱이 `interaction_config`를 정할 길" 하나로 묶어 1부 18). 2.5는 처음 일부로 판정해 1부에 썼으나 뒤에 다른 길로 반영으로 고치고 1부에서 뺐다가, 포인터로 고른 메뉴 항목의 문맥에 명령을 시킨 자리가 실리지 않는 것을 임시 시험으로 보고 다시 일부로 고쳐 그 몫만 1부 2.5에 새로 썼다(아래 "조사 정정·보탬"). 반영·다른 길로 반영 가운데 받은 칸을 쓰려다 남는 몫이 드러난 4.9·8.1·8.3·12.4(13.3의 색 선택자 포함)·20.4도 새 요청 글로 남겼다. 새 요청 27(경로 줄임: 마지막 이름을 통째로 남기기, 27.1은 알림·정보 막대의 쓰임)과 28(문자열 툴팁의 줄 바꿈과 최대 폭)은 경로 표시 고침(`9dcd5e1`·`b0885b2`)에서 나왔다. 앱에 쓸 자리가 없는 것은 1부에 쓰지 않았다.
 - **판정 낱말.** "반영"은 요청한 쓰임이 공개 API나 기본 동작으로 들어온 것, "다른 길로 반영"은 요청과 다른 모양(다른 API, 주석으로 정한 규약, 인자로 받는 값)으로 같은 쓰임이 풀린 것, "일부"는 한 몫이 남은 것, "빠짐"은 들어온 것이 없는 것이다.
 - **앱에서 한 일의 낱말.** "씀"은 이번에 쓰기 시작했거나 우회를 걷은 것이다. "기본값으로 들어옴"은 앱 코드를 바꾸지 않고 판 올림으로 동작이 바뀐 것이다. "안 씀(시안·결정)"은 쓰면 화면이 바뀌어 시안과 결정이 먼저인 것이고, 앱 주석이나 design.md에 "앱은 아직 쓰지 않는다 — 시안·결정이 먼저다"로 적었다(`0c7b5cc`·`bf293af`·`8f46085`·`3c056e9`, 괄호 안이 그 자리). "안 씀(보류)"은 쓸 수 있으나 이번 범위 밖이거나 남은 몫이 있어 미룬 것이고, "다음에 쓸 후보"는 조사가 쓰기를 권한 것이다. "안 씀(쓸 자리 없음)"은 앱에 그 쓰임이 없는 것이다.
 - **확인 방법의 낱말.** "컴파일"은 공개 이름의 컴파일 탐침, "음성 컴파일"은 없다고 판정한 이름이 컴파일 오류가 나는지 본 것, "시험"은 앱 시험(괄호 안의 재현은 고치기 전 실패, 변이는 고친 줄을 걷었을 때 실패), "읽음"은 소스·문서를 읽은 것, "계산"은 손으로 셈한 것이다. 자세한 것은 표 아래에 있다.
@@ -909,7 +931,7 @@ luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitH
 | 2.2 목록 행 가운데 누름 | 반영 | `virtual_list_config::middle_click` (`9b37fbbd`) | 안 씀(쓸 자리 없음): 표에 가운데 누름 설계가 없다. 크기 지도는 자기 요소의 `ui_trigger::middle_click`을 이미 쓴다(`ui/treemap_element.cpp:265`) | 컴파일 |
 | 2.3 뒤로·앞으로 단추 | 일부 → 1부 2.3 | 마우스 `pointer_button::back`·`forward`, `ui_trigger::back_click`·`forward_click` (`cd822255`·`b39a1773`). 키보드의 브라우저 키는 "아직 옮기지 않는다"(`docs/concepts/interaction.md:13`) — 이름 없이 플랫폼 대역 값으로 정책에 오고 `back_click`·`forward_click`으로 가지 않는다(`src/win32/surface_input.cpp:238-244`) | 안 씀(시안·결정, `docs/design.md:262`) | 컴파일·읽음 |
 | 2.4 요소 안 칸별 hover·툴팁·접근성 | 일부 → 1부 2.4 | `ui_element::set_regions`·`region_at`, `ui_region`(`key`·`bounds`·`tooltip`), `interaction_snapshot::hovered_region` (`9ab27cc5`·`4e7b779a`·`56b8889e`). 보조 기술의 칸 항목은 아직 없다(`docs/region-hover-design.md:23`) | 안 씀(보류): 접근성 몫이 없어 칸 요소(`tile_element`)를 걷을 수 없다 | 컴파일·읽음 |
-| 2.5 명령을 시킨 자리 | 다른 길로 반영 | `ui_action_context::focused`·`focused_surface`, `ui_element::preserves_pointer_focus` (`9b37fbbd`·`7d12d30f`). 메뉴의 끝 항목은 `select(key)` 뒤 같은 문맥으로 `after_select`를 부르고, 그 문맥의 `element`가 고른 항목(`{menu_item, key}`)이다(`src/ui/menu_element.cpp:33`·`:46-59`). 요청한 짝(`menu_select_context`)은 없다 | 안 씀(시안·결정): 메뉴 막대로 연 대화상자의 초점 돌려주기는 `after_select` 문맥으로 할 수 있다. 명령 찾기는 앱이 열 때 검색 칸에 초점을 주므로 연 자리를 열 때 기억해야 한다(앱 주석 `intents.h`의 `run_command_intent::origin`, `docs/design.md` 도움말의 "열릴 때 초점", 둘 다 `3c056e9`) | 컴파일·음성 컴파일·읽음 |
+| 2.5 명령을 시킨 자리 | 일부 → 1부 2.5 | `ui_action_context::focused`·`focused_surface`, `ui_element::preserves_pointer_focus` (`9b37fbbd`·`7d12d30f`). 메뉴의 끝 항목은 `select(key)` 뒤 같은 문맥으로 `after_select`를 부르고, 그 문맥의 `element`가 고른 항목(`{menu_item, key}`)이다(`src/ui/menu_element.cpp:33`·`:46-59`). 요청한 짝(`menu_select_context`)은 없다. 메뉴 popup 항목에는 누름의 초점 보존이 없어 포인터로 고르면 `focused`가 빈 id다(`src/ui/menu_element.cpp:41`, `src/ui/ui_interaction.cpp:1529-1565`) | 안 씀(시안·결정): 메뉴 막대에서 키로 고른 명령은 `after_select` 문맥으로 초점을 돌려줄 수 있다. 포인터로 고른 명령은 자리를 알 수 없다. 명령 찾기는 앱이 열 때 검색 칸에 초점을 주므로 연 자리를 열 때 기억해야 한다(앱 주석 `intents.h`의 `run_command_intent::origin`, `docs/design.md` 도움말의 "열릴 때 초점", `3c056e9`에서 고치고 이번에 포인터 경로를 갈라 다시 고침) | 컴파일·음성 컴파일·읽음·시험(임시: popup 항목을 포인터로 눌러 `focused`가 빈 id임을 봄, 결과를 적고 걷음) |
 | 2.6 컨텍스트 메뉴 키의 지금 칸 | 다른 길로 반영 | `context_menu_target`, `ui_element::keyboard_context_menu_target`, `action_origin::keyboard_context_menu` (`6d7d11d5`). 가상 목록은 커서 행의 행 메뉴로 먼저 보낸다 | 씀: 표의 Shift+F10·메뉴 키를 새 길로 받고 가려진 행은 흘려 보인다(`9849230`, `views/artifact_table.cpp:931-937`). 목록 자신의 우클릭(`table_menu_key_host`)은 보조 기술의 ShowContextMenu 자리로 남는다(`e8aaa2c`). 크기 지도의 칸 겨냥 우회는 그대로 | 컴파일·시험(변이) |
 | 3 메뉴 항목 표현력 | 반영 | `menu_item_kind::header`, `menu_trailing_kind`(`shortcut`·`detail`), `menu_item_config::mixed`·`description`·`trailing_kind`, `menu_config::separate_mark_column` (`967fd84e`·`f8afc584`) | 씀: 부가 정보를 `menu_trailing_kind::detail`로 단다(`50a43de`, `commands.cpp:432-434`·`:211`). 묶음 제목·일부 상태·설명 줄·표식 칸 나눔은 안 씀(보류) | 컴파일·시험(재현·변이) |
 | 4.1 머리글 열 구분선 | 반영 | `table_header_separators`(`all`·`resizable_only`·`none`), `table_config::header_separators` (`5d8ca47a`·`309d90b3`) | 안 씀(쓸 자리 없음): 기본 `all`이 지금 그림이다 | 컴파일 |
@@ -1015,7 +1037,7 @@ luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitH
 - 18의 `interaction_controller::move_focus_region`은 private이다(`include/luil/ui/ui_interaction.h:975`, `private:`은 `:570`). 공개 길은 `ui_tree::next_focus_region`(`include/luil/ui/ui_tree.h:180`)이다.
 - 6.4의 규약 주석은 `96de52b7`에서 들어왔다(`git log -S`로 찾음).
 - **(검토 뒤 고침) 1부 2.3.** 처음 "호출하는 쪽은 이 키를 단축키로도 받을 수 없다"고 적었으나 틀렸다. 이름 없는 키는 플랫폼 대역 값으로 `key_pressed_event`에 실려 정책에 온다(`src/win32/surface_input.cpp:238-244`, `include/luil/ui/ui_events.h:348-351`, 정책에 넘기는 자리 `src/ui/ui_interaction.cpp:3927`). 그래서 제안 (a)(이름 키로 옮기기)의 기준은 지금 판에서도 참이었다. (a)는 볼륨 키를 대역에 둔 까닭(`ui_events.h:355-356`)과 부딪쳐 뺐고, (b)는 정책이 받지 않은 키에만 걸어 그 키를 이미 받는 앱의 동작이 그대로이게 고쳤다. 판정(일부)은 그대로다.
-- **(검토 뒤 고침) 1부 2.5.** 처음 "어느 항목인가와 어디서 시켰는가가 두 메시지로 나뉜다"며 일부로 판정해 1부에 썼으나 틀렸다. 끝 항목의 액션은 `select(key)` 뒤 같은 문맥으로 `after_select`를 부르고(`src/ui/menu_element.cpp:46-59`), 그 문맥의 `element`가 고른 항목(`{menu_item, key}`, `:33`)이며 `focused`·`origin`도 실린다(`src/ui/ui_interaction.cpp:4272-4277`·`:4324-4331`). 그래서 다른 길로 반영으로 고치고 1부에서 뺐다. 남는 불편은 요청으로 남기지 않았다 — `select`가 비면 항목이 눌리지 않아 빈 메시지라도 돌려줘야 하고(`menu_element.cpp:46-48`), 메뉴 막대 popup에서 앱이 `after_select`를 채우면 `make_menu_bar_popup`이 넣던 막대 닫기(`src/host/menu_popup.cpp:68-69`)를 앱이 함께 내야 한다(뒤 것을 luil이 바꾸면 기본 동작이 바뀐다). 명령 찾기는 앱이 열 때 초점을 검색 칸으로 옮기므로(`cleaner_driver.cpp:3548`·`:4586-4587`) 문맥의 `focused`가 검색 칸이다. 연 자리는 앱이 열 때 기억할 몫이고, 앞 판이 제안한 `run_with_context`로도 풀리지 않는다. 같은 전제를 적은 `docs/design.md`·`intents.h`는 `3c056e9`에서 고쳤다. 위 음성 컴파일의 `menu_select_context`는 여전히 없는 이름이다.
+- **(검토 뒤 고침) 1부 2.5.** 처음 "어느 항목인가와 어디서 시켰는가가 두 메시지로 나뉜다"며 일부로 판정해 1부에 썼으나 틀렸다. 끝 항목의 액션은 `select(key)` 뒤 같은 문맥으로 `after_select`를 부르고(`src/ui/menu_element.cpp:46-59`), 그 문맥의 `element`가 고른 항목(`{menu_item, key}`, `:33`)이며 `focused`·`origin`도 실린다(`src/ui/ui_interaction.cpp:4272-4277`·`:4324-4331`). 그래서 다른 길로 반영으로 고치고 1부에서 뺐다. 남는 불편은 요청으로 남기지 않았다 — `select`가 비면 항목이 눌리지 않아 빈 메시지라도 돌려줘야 하고(`menu_element.cpp:46-48`), 메뉴 막대 popup에서 앱이 `after_select`를 채우면 `make_menu_bar_popup`이 넣던 막대 닫기(`src/host/menu_popup.cpp:68-69`)를 앱이 함께 내야 한다(뒤 것을 luil이 바꾸면 기본 동작이 바뀐다). 명령 찾기는 앱이 열 때 초점을 검색 칸으로 옮기므로(`cleaner_driver.cpp:3548`·`:4586-4587`) 문맥의 `focused`가 검색 칸이다. 연 자리는 앱이 열 때 기억할 몫이고, 앞 판이 제안한 `run_with_context`로도 풀리지 않는다. 같은 전제를 적은 `docs/design.md`·`intents.h`는 `3c056e9`에서 고쳤다. 위 음성 컴파일의 `menu_select_context`는 여전히 없는 이름이다. **(다시 고침)** 위 결론은 키로 고른 경우에만 참이다. 헤더 주석(`include/luil/ui/ui_element.h:148-149`)의 "메뉴는 누르는 동안 초점을 옮기지 않는다"를 믿고 포인터 경로를 실행으로 보지 않았다. 앱 시험 실행 파일에 임시 시험을 넣어 `make_menu_popup`의 끝 항목을 popup 표면에서 누르고 떼자 누르기 전의 초점(주 tree의 단추)이 거둬지고 `after_select` 문맥의 `focused`가 빈 id였다. 메뉴 항목은 Tab 자리에서만 빠지고(`src/ui/menu_element.cpp:41`) 누름의 초점 보존이 없어, 누름의 초점 처리(`src/ui/ui_interaction.cpp:1529-1565`)가 초점을 거둔다. 그래서 판정을 일부로 다시 고치고, 그 몫(메뉴 popup 항목의 누름도 초점을 지킨다)을 1부 2.5에 범용 요청으로 썼다. `docs/design.md` 도움말 "열릴 때 초점"과 `intents.h`의 주석도 키 경로와 포인터 경로로 갈라 고쳤다.
 - **(검토 뒤 고침) 1부 6.7.** 자동 시험 설명에서 정보 막대 동작 단추를 "`action_enabled = false`인" 단추라 적었으나, 시험은 지은 막대에서 그 단추를 찾아 끈 것이다(`views/main_view.cpp:660-672`, 앱은 `action_enabled`를 쓰지 않는다). luil의 `action_enabled`도 손 모양을 건 뒤 같은 단추를 꺼(`src/ui/info_bar_element.cpp:195`·`:200`) 같은 상태가 되므로 결론은 그대로이고 글만 고쳤다.
 - **(검토 뒤 고침) 1부 28.** "최대 폭을 정하지 않았어도 창보다 넓은 글은 줄을 바꾼다"와 `\n` 규칙이 "기본값(0)에서 raster가 그대로다"와 부딪쳤다. 둘을 "최대 폭을 주면" 아래로 옮겨, 기본값은 지금 그대로 한 줄(창 폭에서 자름)이다.
 - **(검토 뒤 고침) 2부 인용의 기준.** `aed7b40`이 앞 대조 행의 `tests/states_tests.cpp` 인용 가운데 일부만 옮겨(2.2 C74의 `:1750`, 2.4 6.7·9.2 행의 `1748-1750`, 6.7 도우미 행의 `3656-3709`) 한 인용 안에 기준이 섞였다. 나머지(`:3510`, `1759-1765,3505-3510`, `:3691-3709`)도 `0361526` 줄로 옮기고 행에 시험 줄의 기준을 적었다. 2.4·2.7 머리의 "`b0885b2` 기준"도 `0361526`으로 고쳤다. 덧붙인 글과 2.7 표의 앱 인용을 `b0885b2`와 `0361526`에서 견주어, 줄이 바뀐 인용이 `0361526`에서 인용한 내용을 가리키는 것을 보았다.
