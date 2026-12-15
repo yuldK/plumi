@@ -88,8 +88,9 @@ namespace wsc {
         };
 
         // 사이드바 목록 행의 내용이다. 목록이 행 바탕·선택·초점을 그리고, 이 요소는 글·막대만 그린다.
-        // 누름은 목록 행이 받도록 hit를 내주고, 툴팁만 위해 자기 hit를 쓰지 않는다 — 툴팁은 행(목록)이 아니라 이 요소의 것이라
-        // 누름이 행에 닿지 않게 되기 때문이다(artifact_table.cpp 규칙 열 주석과 같은 까닭). 길고 자세한 것은 보조 기술 이름이 말한다.
+        // 누름은 목록 행이 받도록 hit를 내준다. 툴팁은 이 요소에 달지 않고 행 자신의 것(`virtual_list_item::tooltip`, make_list)으로
+        // 둔다 — 이 요소에 달면 luil이 이 요소를 hit로 삼아(ui_element::interactive) 누름이 행에 닿지 않는다. 수치는 보조 기술
+        // 이름이, 경로와 후보 수는 행 툴팁이 말한다.
         class workspace_row_element final : public luil::ui_element
         {
         public:
@@ -408,6 +409,21 @@ namespace wsc {
             return name;
         }
 
+        // 작업 영역 행의 툴팁이다(시안 WorkspacesV2): "<절대 경로> — <종류> · 후보 N개". 종류는 보조 기술 이름과 같은 긴 이름이고,
+        // 후보 수는 상세 카드의 "후보 N개"와 같은 값(체크할 수 있는 행 수)이다. 후보가 없어도 "후보 0개"라 쓴다.
+        [[nodiscard]] std::u8string workspace_tooltip(const app_state& state, const workspace_summary& summary)
+        {
+            return workspace_absolute_path(state, summary.key) + u8" — " + std::u8string { workspace_kind_long(summary.kind) }
+                + u8" · 후보 " + format_count(summary.candidate_count) + u8"개"
+            ;
+        }
+
+        // "전체" 행의 툴팁이다. 스캔 중에도 같다 — 고르면 모든 작업 영역을 함께 보는 것은 스캔 전후가 같다.
+        [[nodiscard]] std::u8string all_tooltip(const app_state& state)
+        {
+            return state.workspace_path + u8" — 모든 작업 영역의 후보를 함께 봅니다";
+        }
+
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_header(const app_state& state)
         {
             auto row { make_row(u8"sidebar-head", 6.0f, luil::edge_insets { .left = header_padding_x, .top = 0.0f, .right = 6.0f, .bottom = 0.0f }) };
@@ -480,11 +496,12 @@ namespace wsc {
         {
             const std::vector<const found_workspace*> shown { sidebar_found_workspaces(state) };
             auto items { std::make_shared<std::vector<luil::virtual_list_item>>() };
-            items->push_back({ .key = std::u8string { sidebar_all_key }, .label = all_access_name(state), .height = row_height });
+            items->push_back({ .key = std::u8string { sidebar_all_key }, .label = all_access_name(state), .height = row_height, .tooltip = all_tooltip(state) });
             items->push_back({ .key = std::u8string { sidebar_separator_key }, .label = {}, .height = separator_height, .enabled = false });
             auto values { std::make_shared<std::vector<std::pair<row_values, std::u8string>>>() };
             for (const found_workspace* item : shown)
             {
+                // 찾는 중 행에는 툴팁을 달지 않는다(시안 StatesV2). 후보 수를 아직 모르고, 끝나면 판정의 행이 툴팁과 함께 선다.
                 items->push_back({ .key = item->key, .label = item->name + u8", 찾는 중", .height = row_height });
                 values->emplace_back(found_values(*item), item->key);
             }
@@ -549,13 +566,14 @@ namespace wsc {
             const std::u8string current { current_workspace(state) };
             const std::uint64_t largest { state.overview != nullptr ? state.overview->largest_bytes : 0 };
 
+            // 행 툴팁은 행 자신의 것이라 누르기·두 번 누르기가 그대로 행에 닿는다(workspace_row_element 주석).
             auto items { std::make_shared<std::vector<luil::virtual_list_item>>() };
-            items->push_back({ .key = std::u8string { sidebar_all_key }, .label = all_access_name(state), .height = row_height });
+            items->push_back({ .key = std::u8string { sidebar_all_key }, .label = all_access_name(state), .height = row_height, .tooltip = all_tooltip(state) });
             items->push_back({ .key = std::u8string { sidebar_separator_key }, .label = {}, .height = separator_height, .enabled = false });
             auto values { std::make_shared<std::vector<std::pair<row_values, std::u8string>>>() };
             for (const workspace_summary* summary : shown)
             {
-                items->push_back({ .key = summary->key, .label = workspace_access_name(*summary), .height = row_height });
+                items->push_back({ .key = summary->key, .label = workspace_access_name(*summary), .height = row_height, .tooltip = workspace_tooltip(state, *summary) });
                 values->emplace_back(workspace_values(*summary, largest), summary->key);
             }
             const auto all { std::make_shared<const row_values>(all_values(state)) };

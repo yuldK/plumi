@@ -787,7 +787,9 @@ namespace wsc {
                         entries->push_back({ .group = true, .pinned_group = pinned });
                     }
                     recent_row_model model { make_recent_row_model(state, recent, now) };
-                    items.push_back({ .key = recent.path, .label = row_label(model), .height = recent_row_height });
+                    // 행 툴팁은 "<경로> 열기"다(시안 WelcomeV2). 고정한 행·폴더가 없어진 행도 같다 — 누르면 여는 것은 같고, 없어진
+                    // 곳은 열려 할 때 알림이 말한다. 행 자신의 툴팁이라 누름을 가로채지 않고, 단추 위에서는 단추의 툴팁이 선다.
+                    items.push_back({ .key = recent.path, .label = row_label(model), .height = recent_row_height, .tooltip = model.path + u8" 열기" });
                     entries->push_back({ .model = std::move(model) });
                 }
             }

@@ -946,8 +946,8 @@ namespace wsc {
             WSC_CHECK(builtin_cell != nullptr && builtin_cell->has_tooltip() == false);
             const luil::ui_element* const cell { frame->tree->find({ kind_cell, u8"rule:tools\\gen-out" }) };
             WSC_CHECK(cell != nullptr && cell->accessibility().name == u8"US-1");
-            // 규칙 칸에는 툴팁을 달지 않는다. 툴팁이 있으면 luil이 칸을 hit 대상으로 삼아 행 누름을 가로챈다(기본). luil 7695e7d의
-            // 누름을 넘기는 툴팁(`set_tooltip_passthrough`)은 앱이 아직 쓰지 않는다 — 시안·결정이 먼저다.
+            // 규칙 칸에는 툴팁을 달지 않는다(시안의 규칙 칸에 없다). 툴팁만 달면 luil이 칸을 hit 대상으로 삼아 행 누름을 가로챈다(기본) —
+            // 달게 되면 이름 칸처럼 누름을 넘기는 툴팁(`set_tooltip_passthrough`)이어야 한다.
             WSC_CHECK(cell != nullptr && cell->has_tooltip() == false);
             // 조건이 판정한 행의 규칙 칸을 눌러도 행 고르기가 그대로 산다.
             if (cell != nullptr)

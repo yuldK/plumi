@@ -3,6 +3,7 @@
 
 #include "domain/classifier.h"
 #include "domain/delete_plan.h"
+#include "domain/size_format.h"
 #include "infrastructure/win32/settings_store.h"
 #include "presentation/app_state.h"
 #include "presentation/cleaner_driver.h"
@@ -20,10 +21,15 @@
 #include "presentation/views/settings_dialog.h"
 #include "presentation/views/toasts.h"
 #include "presentation/views/view_parts.h"
+#include "presentation/views/welcome_view.h"
+#include "presentation/views/workspace_sidebar.h"
+#include "presentation/workspace_groups.h"
 
 #include "luil/text/fonts.h"
 #include "luil/theme/ui_style.h"
+#include "luil/ui/accessibility.h"
 #include "luil/ui/draw_primitives.h"
+#include "luil/ui/selection_model.h"
 #include "luil/ui/text_block.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/ui_tree.h"
@@ -68,6 +74,8 @@
 //    앱 글꼴에서 경로 자리에 몇 글자가 남는지(긴 머리글의 잠긴 안내 등)는 이 test가 아니라 실제 앱 화면으로 본다.
 //  - 알림은 줄이지 않고 줄을 바꿔 끝을 남긴다(세 줄까지, 높이는 줄 수만큼). 같은 견주기로 끝 이름이 그려졌는지 보고, 두 줄에
 //    드는 경로를 써서 세 줄 상한의 끝 줄임이 견주기를 헛돌게 하지 않는다.
+//  - 행 툴팁(사이드바·최근 목록의 행, 표의 이름 칸·묶음 이름)은 시안의 전체 글이다. 툴팁이 누름을 가로채지 않는지는 실제 입력
+//    제어기로 누르기·두 번 누르기·우클릭을 보내 행의 메시지가 나오는지, 포인터를 올려 hover가 행에 서는지로 본다.
 namespace wsc {
     namespace {
         class elision_scratch
@@ -586,6 +594,132 @@ namespace wsc {
         {
             const luil::text_block_style body { .font = { .size = luil::default_ui_style().metrics.body_font_size } };
             return std::ceil(luil::text_block_line_height(body) * 3.0f) + 2.0f * 10.0f;
+        }
+
+        // 행 툴팁 시험의 폴더 열기 자리다. CMake 둘(alpha, 이름이 긴 작업 영역), Visual Studio 하나(gamma), 후보가 없는 저장소 하나(delta).
+        //  - 이름이 긴 작업 영역은 가장 커서 표의 맨 위 묶음이고, 묶음 행의 이름 열에 다 들지 않아 이름이 줄어 그려진다.
+        //  - delta는 .git(보호 행)뿐이라 후보가 0개다. 그 보호 행에 자물쇠가 선다.
+        constexpr std::u8string_view wide_workspace { u8"a-workspace-folder-whose-name-is-long-enough-to-be-shortened-in-the-table" };
+
+        void make_many(const std::filesystem::path& root)
+        {
+            make_workspace(root / L"alpha");
+            put_file(root / L"gamma" / L"gamma.sln", "Microsoft Visual Studio Solution File");
+            put_file(root / L"gamma" / L".vs" / L"Browse.VC.db", std::string(5000, 'g'));
+            put_file(root / L"delta" / L".git" / L"HEAD", "ref: refs/heads/main");
+            put_file(root / L"delta" / L"src" / L"main.cpp", "int main() {}");
+            const std::filesystem::path wide { root / std::filesystem::path { std::u8string { wide_workspace } } };
+            put_file(wide / L"CMakeLists.txt", "project(wide)");
+            put_file(wide / L".vs" / L"Browse.VC.db", std::string(60000, 'w'));
+        }
+
+        [[nodiscard]] std::vector<luil::app_message> messages_of(const std::vector<luil::input_action>& actions)
+        {
+            std::vector<luil::app_message> messages {};
+            for (const luil::input_action& action : actions)
+            {
+                if (const luil::app_message* const message { std::get_if<luil::app_message>(&action) }; message != nullptr)
+                    messages.push_back(*message);
+            }
+            return messages;
+        }
+
+        template<typename intent_type>
+        [[nodiscard]] const intent_type* find_intent(const std::vector<luil::app_message>& messages)
+        {
+            for (const luil::app_message& message : messages)
+            {
+                if (const intent_type* const intent { message.get<intent_type>() }; intent != nullptr)
+                    return intent;
+            }
+            return nullptr;
+        }
+
+        // 그 요소의 가운데를 button으로 presses번 눌렀다 떼고 나온 앱 메시지를 누를 때마다 driver에 넣는다. 돌려주는 것은 나온 메시지 전부다.
+        //  - 제어기 하나가 누름을 이어 받는다. 두 번 누르기는 같은 대상·같은 자리(거리 4 안)·500ms 안의 두 누름이라, click처럼
+        //    누를 때마다 제어기를 새로 지으면 한 번 누르기 둘이 된다.
+        //  - 누름 사이에 새 frame을 받는다. 창이 첫 누름의 메시지로 다시 그린 뒤 둘째 누름이 오는 것과 같다.
+        [[nodiscard]] std::vector<luil::app_message> press(cleaner_driver& driver, const luil::ui_element_id& id, const luil::pointer_button button = luil::pointer_button::left, const int presses = 1)
+        {
+            std::vector<luil::app_message> sent {};
+            std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const element { frame != nullptr && frame->tree != nullptr ? frame->tree->find(id) : nullptr };
+            if (element == nullptr)
+                return sent;
+            const luil::rect_f box { element->bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + box.height / 2.0f };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            std::chrono::steady_clock::time_point at {};
+            for (int round { 0 }; round < presses; ++round)
+            {
+                if (round > 0)
+                    frame = driver.make_frame();
+                if (frame == nullptr || frame->tree == nullptr)
+                    break;
+                controller.set_tree(frame->tree);
+                std::vector<luil::input_action> actions { controller.process(luil::pointer_pressed_event { x, y, button, at }) };
+                at += std::chrono::milliseconds { 40 };
+                for (luil::input_action& action : controller.process(luil::pointer_released_event { x, y, button, at }))
+                    actions.push_back(std::move(action));
+                at += std::chrono::milliseconds { 60 };
+                for (luil::app_message& message : messages_of(actions))
+                    sent.push_back(std::move(message));
+                deliver(driver, actions);
+            }
+            return sent;
+        }
+
+        // driver 없이 지은 tree에서 그 요소의 가운데를 왼쪽으로 한 번 눌렀다 떼고 나온 앱 메시지다.
+        [[nodiscard]] std::vector<luil::app_message> press(const std::shared_ptr<const luil::ui_tree>& tree, const luil::ui_element_id& id)
+        {
+            const luil::ui_element* const element { tree != nullptr ? tree->find(id) : nullptr };
+            if (element == nullptr)
+                return {};
+            const luil::rect_f box { element->bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + box.height / 2.0f };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(tree);
+            const std::chrono::steady_clock::time_point start {};
+            std::vector<luil::input_action> actions { controller.process(luil::pointer_pressed_event { x, y, luil::pointer_button::left, start }) };
+            for (luil::input_action& action : controller.process(luil::pointer_released_event { x, y, luil::pointer_button::left, start + std::chrono::milliseconds { 40 } }))
+                actions.push_back(std::move(action));
+            return messages_of(actions);
+        }
+
+        // 포인터를 그 요소의 가운데로 옮겨 온 뒤의 hover다. target·tooltip은 그 자리에 설 툴팁의 임자와 글이다(`ui_tree::tooltip_target`).
+        //  - 툴팁 시계는 포인터가 움직여 들어와야 선다. 그래서 이동 사건 하나를 보낸다.
+        struct hover_view
+        {
+            luil::ui_element_id hovered {};
+            luil::ui_element_id tooltip_owner {};
+            luil::ui_element_id target {};
+            std::u8string tooltip {};
+        };
+
+        [[nodiscard]] hover_view hover(const std::shared_ptr<const luil::ui_tree>& tree, const luil::ui_element_id& id)
+        {
+            hover_view view {};
+            const luil::ui_element* const element { tree != nullptr ? tree->find(id) : nullptr };
+            if (element == nullptr)
+                return view;
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(tree);
+            const luil::rect_f box { element->bounds() };
+            static_cast<void>(controller.process(luil::pointer_moved_event { box.x + box.width / 2.0f, box.y + box.height / 2.0f, std::chrono::steady_clock::time_point {} }));
+            const luil::interaction_snapshot& snapshot { controller.snapshot() };
+            view.hovered = snapshot.hovered;
+            view.tooltip_owner = snapshot.tooltip_owner;
+            if (const luil::ui_element* const target { tree->tooltip_target(snapshot) }; target != nullptr)
+            {
+                view.target = target->id();
+                view.tooltip = target->tooltip();
+            }
+            return view;
         }
     }
 
@@ -1206,5 +1340,281 @@ namespace wsc {
                 check_tail_drawn(draw_toast(one, scale), draw_toast(two, scale));
             }
         }
+    }
+
+    WSC_TEST("presentation: the sidebar rows carry the workspace path, kind and candidate count in a row tooltip and still take presses")
+    {
+        // 시안(WorkspacesV2)의 행 툴팁이다. 작업 영역 행은 "<절대 경로> — <종류 전체 이름> · 후보 N개", "전체"는 "<연 폴더> — 모든
+        // 작업 영역의 후보를 함께 봅니다"다. 행 자신의 툴팁(virtual_list_item::tooltip)이라 누르기·두 번 누르기는 그대로 행의 것이다.
+        const elision_scratch folder { L"wsc-row-tips-sidebar" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        make_many(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root, open_mode::folder_of_workspaces));
+        set_window(driver, window_cases[0]);
+        const std::u8string base { to_utf8(root.native()) };
+        const workspace_summary* const alpha { find_workspace(driver.state(), u8"alpha") };
+        const workspace_summary* const gamma { find_workspace(driver.state(), u8"gamma") };
+        const workspace_summary* const delta { find_workspace(driver.state(), u8"delta") };
+        WSC_CHECK(alpha != nullptr && alpha->kind == workspace_kind::cmake && alpha->candidate_count > 0);
+        WSC_CHECK(gamma != nullptr && gamma->kind == workspace_kind::visual_studio);
+        WSC_CHECK(delta != nullptr && delta->kind == workspace_kind::repository && delta->candidate_count == 0);
+        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        WSC_CHECK(frame != nullptr && frame->tree != nullptr);
+        if (frame == nullptr || frame->tree == nullptr || alpha == nullptr || gamma == nullptr || delta == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const auto row_id = [](const std::u8string_view key) { return luil::virtual_list_row_id(sidebar_list_owner, key); };
+        const auto tooltip_of = [&frame](const luil::ui_element_id& id) -> std::u8string
+        {
+            const luil::ui_element* const row { frame->tree->find(id) };
+            return row != nullptr ? row->tooltip() : std::u8string { u8"(행 없음)" };
+        };
+        // 종류는 접근 이름과 같은 긴 이름이고, 후보 수는 상세 카드의 "후보 N개"와 같은 값이다.
+        const std::u8string alpha_tip { base + u8"\\alpha — CMake 작업 영역 · 후보 " + format_count(alpha->candidate_count) + u8"개" };
+        const std::u8string gamma_tip { base + u8"\\gamma — Visual Studio 작업 영역 · 후보 " + format_count(gamma->candidate_count) + u8"개" };
+        WSC_CHECK(tooltip_of(row_id(u8"alpha")) == alpha_tip);
+        WSC_CHECK(tooltip_of(row_id(u8"gamma")) == gamma_tip);
+        // 후보가 없는 작업 영역도 수를 말한다(시안의 "후보 0개").
+        WSC_CHECK(tooltip_of(row_id(u8"delta")) == base + u8"\\delta — 저장소 · 후보 0개");
+        WSC_CHECK(tooltip_of(row_id(sidebar_all_key)) == base + u8" — 모든 작업 영역의 후보를 함께 봅니다");
+        const luil::ui_element* const separator { frame->tree->find(row_id(sidebar_separator_key)) };
+        WSC_CHECK(separator == nullptr || separator->has_tooltip() == false);
+        // 보조 기술 이름은 그대로이고, 툴팁은 도움말로 함께 실린다.
+        if (const luil::ui_element* const row { frame->tree->find(row_id(u8"alpha")) }; row != nullptr)
+        {
+            WSC_CHECK(row->accessibility().name == workspace_access_name(*alpha));
+            WSC_CHECK(luil::access_info_of(*row).help == alpha_tip);
+        }
+        // 포인터를 올리면 hover도 툴팁도 행이다.
+        const hover_view over { hover(frame->tree, row_id(u8"gamma")) };
+        WSC_CHECK(over.hovered == row_id(u8"gamma"));
+        WSC_CHECK(over.tooltip_owner == luil::ui_element_id {});
+        WSC_CHECK(over.target == row_id(u8"gamma") && over.tooltip == gamma_tip);
+
+        // 누르면 고르고, 두 번 누르면 그 작업 영역으로 확대하고, "전체"를 누르면 거르기·확대를 푼다.
+        {
+            const std::vector<luil::app_message> sent { press(driver, row_id(u8"gamma")) };
+            const select_workspace_intent* const pick { find_intent<select_workspace_intent>(sent) };
+            WSC_CHECK(pick != nullptr && pick->key == u8"gamma");
+            WSC_CHECK(driver.state().workspace_filter == u8"gamma");
+        }
+        {
+            const std::vector<luil::app_message> sent { press(driver, row_id(u8"alpha"), luil::pointer_button::left, 2) };
+            const zoom_workspace_intent* const zoom { find_intent<zoom_workspace_intent>(sent) };
+            WSC_CHECK(zoom != nullptr && zoom->key == u8"alpha");
+            WSC_CHECK(driver.state().zoom == u8"alpha");
+        }
+        {
+            const std::vector<luil::app_message> sent { press(driver, row_id(sidebar_all_key)) };
+            WSC_CHECK(find_intent<select_workspace_intent>(sent) != nullptr);
+            WSC_CHECK(driver.state().workspace_filter.empty() && driver.state().zoom.empty());
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("presentation: the table name cell and an elided group name carry the full name in a tooltip that passes presses to the row")
+    {
+        // 시안(MainV2·WorkspacesV2)의 이름 칸 툴팁은 줄이지 않은 이름(작업 영역 루트 기준 상대 경로)이고 꼬리는 넣지 않는다.
+        // 칸 툴팁은 누름을 행으로 넘긴다: 칸 위의 누르기·두 번 누르기·우클릭이 행의 것이고 hover 바탕도 행에 선다. 묶음 행의
+        // 이름·개수 글과 보호 행 자물쇠의 툴팁도 같다 — 툴팁만 달면 luil이 그 요소를 hit로 삼아(ui_element::interactive) 행 누름을
+        // 가로챈다.
+        const elision_scratch folder { L"wsc-row-tips-table" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        make_many(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root, open_mode::folder_of_workspaces));
+        set_window(driver, { 1600.0f, 1000.0f, 1.0f });
+        const std::u8string wide { wide_workspace };
+        const std::u8string child { wide + u8"\\.vs" };
+        const std::u8string group { group_row_key(wide) };
+        const std::u8string kept { u8"delta\\.git" };
+        const luil::ui_element_id child_row { luil::virtual_list_row_id(u8"artifacts", child) };
+        const luil::ui_element_id child_name { kind_cell, u8"name:" + child };
+        const luil::ui_element_id group_row { luil::virtual_list_row_id(u8"artifacts", group) };
+        const luil::ui_element_id lock_id { kind_mark, u8"artifact-lock:" + kept };
+        luil::ui_element_id title_id {};
+        luil::ui_element_id plain_id {};
+        luil::ui_element_id count_id {};
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(frame != nullptr && frame->tree != nullptr);
+            if (frame == nullptr || frame->tree == nullptr)
+            {
+                driver.stop_workers();
+                return;
+            }
+            // 묶음 안 행의 이름 칸: 툴팁은 작업 영역 루트 기준 이름이고 누름을 넘긴다. 접근 이름은 그대로다.
+            const luil::ui_element* const name { frame->tree->find(child_name) };
+            WSC_CHECK(name != nullptr && name->tooltip() == u8".vs" && name->tooltip_passthrough());
+            WSC_CHECK(name != nullptr && name->accessibility().name == u8".vs");
+            // 보호 행은 꼬리(보호 이유)를 그리지만 툴팁은 이름뿐이다(시안 protected_row의 title).
+            const luil::ui_element* const kept_name { frame->tree->find({ kind_cell, u8"name:" + kept }) };
+            WSC_CHECK(kept_name != nullptr && kept_name->tooltip() == u8".git" && kept_name->tooltip_passthrough());
+            WSC_CHECK(kept_name != nullptr && kept_name->accessibility().name.starts_with(u8".git — "));
+            const luil::ui_element* const lock { frame->tree->find(lock_id) };
+            WSC_CHECK(lock != nullptr && lock->tooltip() == u8"보호 — 체크할 수 없습니다" && lock->tooltip_passthrough());
+            // 묶음 이름: 긴 이름은 줄어 그려지고 툴팁이 전체 이름이다. 줄지 않은 이름·개수 글도 make_label이 단 툴팁(제 글)이
+            // 있어, 둘 다 누름을 넘겨야 묶음 행이 누름을 받는다.
+            const luil::ui_element* const title { find_owner(*frame, u8"artifact-group-title:" + group) };
+            WSC_CHECK(title != nullptr && title->accessibility().name != wide);
+            WSC_CHECK(title != nullptr && title->tooltip() == wide && title->tooltip_passthrough());
+            if (title != nullptr)
+                title_id = title->id();
+            const luil::ui_element* const plain { find_owner(*frame, u8"artifact-group-title:" + group_row_key(u8"alpha")) };
+            WSC_CHECK(plain != nullptr && plain->accessibility().name == u8"alpha");
+            WSC_CHECK(plain != nullptr && plain->tooltip() == u8"alpha" && plain->tooltip_passthrough());
+            if (plain != nullptr)
+                plain_id = plain->id();
+            const luil::ui_element* const count { find_owner(*frame, u8"artifact-group-count:" + group) };
+            WSC_CHECK(count != nullptr && count->has_tooltip() && count->tooltip_passthrough());
+            if (count != nullptr)
+                count_id = count->id();
+            // 포인터를 올리면 hover는 행에, 툴팁은 칸에 선다.
+            const hover_view over_name { hover(frame->tree, child_name) };
+            WSC_CHECK(over_name.hovered == child_row);
+            WSC_CHECK(over_name.tooltip_owner == child_name);
+            WSC_CHECK(over_name.target == child_name && over_name.tooltip == u8".vs");
+            const hover_view over_title { hover(frame->tree, title_id) };
+            WSC_CHECK(over_title.hovered == group_row);
+            WSC_CHECK(over_title.target == title_id && over_title.tooltip == wide);
+            const hover_view over_lock { hover(frame->tree, lock_id) };
+            WSC_CHECK(over_lock.hovered == luil::virtual_list_row_id(u8"artifacts", kept));
+            WSC_CHECK(over_lock.target == lock_id);
+        }
+
+        // 이름 칸·묶음 이름(줄였든 아니든)·개수 글·자물쇠를 누르면 그 행을 고른다.
+        {
+            const std::vector<luil::app_message> sent { press(driver, child_name) };
+            const table_pick_intent* const pick { find_intent<table_pick_intent>(sent) };
+            WSC_CHECK(pick != nullptr && pick->key == child);
+            WSC_CHECK(luil::selection_contains(driver.state().table_selection, child));
+        }
+        {
+            const std::vector<luil::app_message> sent { press(driver, title_id) };
+            const table_pick_intent* const pick { find_intent<table_pick_intent>(sent) };
+            WSC_CHECK(pick != nullptr && pick->key == group);
+            WSC_CHECK(luil::selection_contains(driver.state().table_selection, group));
+            WSC_CHECK(driver.state().selected == wide);
+        }
+        {
+            const std::vector<luil::app_message> sent { press(driver, plain_id) };
+            const table_pick_intent* const pick { find_intent<table_pick_intent>(sent) };
+            WSC_CHECK(pick != nullptr && pick->key == group_row_key(u8"alpha"));
+            WSC_CHECK(driver.state().selected == u8"alpha");
+        }
+        {
+            const std::vector<luil::app_message> sent { press(driver, count_id) };
+            const table_pick_intent* const pick { find_intent<table_pick_intent>(sent) };
+            WSC_CHECK(pick != nullptr && pick->key == group);
+            WSC_CHECK(driver.state().selected == wide);
+        }
+        {
+            const std::vector<luil::app_message> sent { press(driver, lock_id) };
+            const table_pick_intent* const pick { find_intent<table_pick_intent>(sent) };
+            WSC_CHECK(pick != nullptr && pick->key == kept);
+            WSC_CHECK(luil::selection_contains(driver.state().table_selection, kept));
+        }
+        // 이름 칸의 우클릭은 그 행의 메뉴를, 묶음 이름의 우클릭은 그 작업 영역의 메뉴를 연다.
+        {
+            const std::vector<luil::app_message> sent { press(driver, child_name, luil::pointer_button::right) };
+            const open_node_menu_intent* const menu { find_intent<open_node_menu_intent>(sent) };
+            WSC_CHECK(menu != nullptr && menu->row == child);
+            WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == child);
+            driver.handle(luil::app_message { close_node_menu_intent {} });
+            WSC_CHECK(driver.state().menu.has_value() == false);
+        }
+        {
+            const std::vector<luil::app_message> sent { press(driver, title_id, luil::pointer_button::right) };
+            const open_node_menu_intent* const menu { find_intent<open_node_menu_intent>(sent) };
+            WSC_CHECK(menu != nullptr && menu->row == group && menu->key == wide);
+            WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == wide);
+            driver.handle(luil::app_message { close_node_menu_intent {} });
+            WSC_CHECK(driver.state().menu.has_value() == false);
+        }
+        // 이름 칸을 두 번 누르면 그 항목의 부모(여기서는 작업 영역 루트)로 확대하고 그 행을 고른다.
+        //  - 행을 먼저 골라 둔다. 고르는 누름이 상세 카드의 높이를 바꾸면(이 창에서 작업 영역 요약 154 → 항목 210) 표가 내려가 둘째 누름이
+        //    다른 행에 떨어진다 — 툴팁과 무관한 배치 문제라 여기서는 그 누름을 빼고 툴팁이 두 번 누르기를 넘기는지만 본다.
+        static_cast<void>(press(driver, child_name));
+        {
+            const std::vector<luil::app_message> sent { press(driver, child_name, luil::pointer_button::left, 2) };
+            const table_double_click_intent* const twice { find_intent<table_double_click_intent>(sent) };
+            WSC_CHECK(twice != nullptr && twice->key == child);
+            WSC_CHECK(driver.state().zoom == wide);
+            WSC_CHECK(luil::selection_contains(driver.state().table_selection, child));
+        }
+        // 묶음 이름을 두 번 누르면 그 작업 영역으로 확대한다. 확대를 풀고 다른 묶음(alpha)을 눌러 앞의 확대와 섞이지 않게 한다.
+        // 위와 같은 까닭으로 묶음 행을 먼저 골라 둔다.
+        driver.handle(luil::app_message { select_workspace_intent {} });
+        WSC_CHECK(driver.state().zoom.empty());
+        static_cast<void>(press(driver, plain_id));
+        WSC_CHECK(driver.state().selected == u8"alpha");
+        {
+            const std::vector<luil::app_message> sent { press(driver, plain_id, luil::pointer_button::left, 2) };
+            const table_double_click_intent* const twice { find_intent<table_double_click_intent>(sent) };
+            WSC_CHECK(twice != nullptr && twice->key == group_row_key(u8"alpha"));
+            WSC_CHECK(driver.state().zoom == u8"alpha");
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("presentation: the recent rows carry an open tooltip with the whole path and the row buttons keep their own")
+    {
+        // 시안(WelcomeV2)의 최근 행 툴팁은 "<경로> 열기"다. 고정한 행·여러 작업 영역 폴더·폴더가 없어진 행도 같고 묶음 머리에는 없다.
+        // 행 끝의 고정·빼기 단추는 자기 툴팁을 그대로 쓴다(단추 위에서는 단추의 툴팁이 선다).
+        app_state state {};
+        state.stage = app_stage::welcome;
+        const std::u8string first { u8"D:\\work\\products\\desktop-suite" };
+        const std::u8string second { u8"D:\\work\\many-places" };
+        const std::u8string third { u8"D:\\work\\gone-place" };
+        state.settings.recents.push_back({ .path = first, .total_bytes = 1000, .artifact_bytes = 810, .pinned = true });
+        state.settings.recents.push_back({ .path = second, .mode = open_mode::folder_of_workspaces, .workspace_count = 4 });
+        state.settings.recents.push_back({ .path = third });
+        state.missing_recents.insert(third);
+        const auto tree { std::make_shared<const luil::ui_tree>(arranged(build_welcome_view(state, 1280.0f, 760.0f, std::chrono::system_clock::now()), 1280.0f, 760.0f)) };
+        const auto row_id = [](const std::u8string_view path) { return luil::virtual_list_row_id(recent_list_owner, path); };
+        for (const std::u8string& path : { first, second, third })
+        {
+            const luil::ui_element* const row { tree->find(row_id(path)) };
+            WSC_CHECK(row != nullptr && row->tooltip() == path + u8" 열기");
+        }
+        const luil::ui_element* const gone { tree->find(row_id(third)) };
+        WSC_CHECK(gone != nullptr && gone->tooltip() == u8"D:\\work\\gone-place 열기");
+        for (const std::u8string_view key : { recent_group_pinned_key, recent_group_recent_key })
+        {
+            const luil::ui_element* const head { tree->find(row_id(key)) };
+            WSC_CHECK(head != nullptr && head->has_tooltip() == false);
+        }
+        const luil::ui_element_id unpin { kind_button, u8"welcome-recent-pin:" + first };
+        const luil::ui_element* const unpin_button { tree->find(unpin) };
+        WSC_CHECK(unpin_button != nullptr && unpin_button->tooltip() == u8"고정 풀기");
+        const luil::ui_element* const pin_button { tree->find({ kind_button, u8"welcome-recent-pin:" + second }) };
+        WSC_CHECK(pin_button != nullptr && pin_button->tooltip() == u8"고정");
+        const luil::ui_element* const forget_button { tree->find({ kind_button, u8"welcome-recent-forget:" + third }) };
+        WSC_CHECK(forget_button != nullptr && forget_button->tooltip() == u8"목록에서 빼기");
+
+        // 행 위에서는 행의 툴팁이, 단추 위에서는 단추의 툴팁이 선다.
+        const hover_view over_row { hover(tree, row_id(second)) };
+        WSC_CHECK(over_row.hovered == row_id(second));
+        WSC_CHECK(over_row.tooltip_owner == luil::ui_element_id {});
+        WSC_CHECK(over_row.target == row_id(second) && over_row.tooltip == second + u8" 열기");
+        const hover_view over_button { hover(tree, unpin) };
+        WSC_CHECK(over_button.hovered == unpin);
+        WSC_CHECK(over_button.target == unpin && over_button.tooltip == u8"고정 풀기");
+
+        // 행을 누르면 연다. 단추를 누르면 단추의 일이다.
+        const std::vector<luil::app_message> opened { press(tree, row_id(second)) };
+        const open_recent_intent* const open { find_intent<open_recent_intent>(opened) };
+        WSC_CHECK(open != nullptr && open->path == second);
+        const std::vector<luil::app_message> unpinned { press(tree, unpin) };
+        const pin_recent_intent* const pin { find_intent<pin_recent_intent>(unpinned) };
+        WSC_CHECK(pin != nullptr && pin->path == first);
+        WSC_CHECK(find_intent<open_recent_intent>(unpinned) == nullptr);
     }
 }

@@ -964,6 +964,9 @@ namespace wsc {
             const luil::ui_element* const all { sidebar_row(*frame, u8"*") };
             WSC_CHECK(all != nullptr && all->accessibility().name.ends_with(u8", 찾는 중"));
             WSC_CHECK(all != nullptr && all->accessibility().selected);
+            // 찾는 중 행에는 툴팁이 없다(시안 StatesV2 — 후보 수를 아직 모른다). "전체"는 끝난 뒤와 같은 툴팁이다.
+            WSC_CHECK(gamma != nullptr && gamma->has_tooltip() == false);
+            WSC_CHECK(all != nullptr && all->tooltip() == to_utf8(root.native()) + u8" — 모든 작업 영역의 후보를 함께 봅니다");
             // 아래 줄은 판정이 끝나야 아는 "작업 영역 밖"이라 누를 수 없다.
             const luil::ui_element* const outside { find_owner(*frame, u8"sidebar-outside") };
             WSC_CHECK(outside != nullptr && outside->enabled() == false && outside->accessibility().name == u8"작업 영역 밖, 찾는 중");
@@ -1018,6 +1021,8 @@ namespace wsc {
             WSC_CHECK(sidebar_row(*frame, u8"loose\\ghost") == nullptr);
             const luil::ui_element* const alpha { sidebar_row(*frame, u8"alpha") };
             WSC_CHECK(alpha != nullptr && alpha->accessibility().name.find(u8"찾는 중") == std::u8string::npos);
+            // 끝나면 행 툴팁이 선다: "<절대 경로> — <종류> · 후보 N개".
+            WSC_CHECK(alpha != nullptr && alpha->tooltip().starts_with(to_utf8(root.native()) + u8"\\alpha — CMake 작업 영역 · 후보 "));
             WSC_CHECK(find_owner(*frame, u8"sidebar-sort") != nullptr);
             const luil::ui_element* const count { find_owner(*frame, u8"sidebar-count") };
             WSC_CHECK(count != nullptr && count->accessibility().name == u8"4");

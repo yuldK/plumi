@@ -300,9 +300,9 @@ namespace wsc {
         // 이름 칸이다. 이름(경로)은 가운데를 줄이고, 뒤에 붙는 꼬리(산출물 조건 이름·보호 이유)는 보조 글자색으로 그린다.
         //  - 경로는 앞(어느 폴더 아래)과 끝(무슨 폴더)이 다 중요해 가운데를 줄인다(design.md 표).
         //  - 둘 다 넘치면 꼬리는 name_tail_share까지만 갖고 끝을 줄인다.
-        //  - 툴팁을 달지 않는다. 단 칸은 hit 대상이 되어 행 누름을 가로챈다(luil ui_element::interactive).
-        //    luil 7695e7d에 누름을 행으로 넘기는 툴팁(`ui_element::set_tooltip_passthrough`)이 생겼다. 앱은 아직 쓰지 않는다 —
-        //    시안·결정이 먼저다.
+        //  - 툴팁은 줄이지 않은 이름이다(시안 MainV2·WorkspacesV2의 이름 칸, 꼬리는 넣지 않는다). 누름을 넘기는 툴팁이라 칸은
+        //    hit가 되지 않는다 — 누르기·두 번 누르기·우클릭이 행에 닿고 hover 바탕도 행에 선다. 툴팁만 달면 luil이 칸을 hit로
+        //    삼아(ui_element::interactive) 행 누름을 가로챈다.
         class name_cell final : public luil::ui_element
         {
         public:
@@ -312,6 +312,8 @@ namespace wsc {
                 , tail_ { std::move(tail) }
                 , protected_ { protected_row }
             {
+                set_tooltip(name_);
+                set_tooltip_passthrough(true);
             }
 
             void arrange(const luil::arrange_context& context) override
@@ -373,10 +375,15 @@ namespace wsc {
         {
             if (row.checkable == false)
             {
-                return std::make_unique<glyph_mark>(u8"artifact-lock:" + row.key, luil::codicons::icon_lock, 13.0f
-                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
-                    , u8"보호 — 체크할 수 없습니다"
-                );
+                auto lock {
+                    std::make_unique<glyph_mark>(u8"artifact-lock:" + row.key, luil::codicons::icon_lock, 13.0f
+                        , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+                        , u8"보호 — 체크할 수 없습니다"
+                    )
+                };
+                // 자물쇠의 툴팁은 누름을 넘긴다. 아니면 자물쇠 자리의 누르기·두 번 누르기·우클릭이 보호 행에 닿지 않는다(이름 칸과 같은 까닭).
+                lock->set_tooltip_passthrough(true);
+                return lock;
             }
             luil::check_config config {};
             config.owner = u8"artifact-check:" + row.key;
@@ -479,10 +486,15 @@ namespace wsc {
                     title = elide_middle(group.name, limit);
                 }
                 auto title_label { make_label(u8"artifact-group-title:" + key, title, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold) };
-                if (title != group.name)
-                    title_label->set_tooltip(group.name);
+                // 툴팁은 줄이지 않은 이름이다(줄였으면 전체를 보인다). 두 라벨 모두 툴팁이 누름을 넘긴다 — make_label은 라벨마다 제 글을
+                // 툴팁으로 달아, 그대로 두면 이름·개수 글이 hit가 되어(ui_element::interactive) 묶음 행의 고르기·두 번 누르기(확대)·
+                // 우클릭을 가로챈다.
+                title_label->set_tooltip(group.name);
+                title_label->set_tooltip_passthrough(true);
                 cell->add_fit(std::move(title_label));
-                cell->add_fit(make_label(u8"artifact-group-count:" + key, count_text, 11.0f, luil::label_color_role::dim));
+                auto count_label { make_label(u8"artifact-group-count:" + key, count_text, 11.0f, luil::label_color_role::dim) };
+                count_label->set_tooltip_passthrough(true);
+                cell->add_fit(std::move(count_label));
                 cell->add_flexible_gap();
                 return cell;
             }
@@ -1012,10 +1024,9 @@ namespace wsc {
             }
             if (column.key == u8"rule")
             {
-                // 툴팁을 달지 않는다. luil은 툴팁 있는 element를 hit 대상으로 삼아(ui_element::interactive) 그 칸의 누름이
-                // 행에 닿지 않는다 — 조건·예외 행만 규칙 열에서 고르기·두 번 누르기·우클릭이 죽는다. 행을 고르면 상세 카드의 근거 상자가 규칙을 보인다.
-                //  - luil 7695e7d에 누름을 행으로 넘기는 툴팁(`ui_element::set_tooltip_passthrough`)이 생겼다. 앱은 아직 쓰지 않는다 —
-                //    시안·결정이 먼저다.
+                // 툴팁을 달지 않는다(시안의 규칙 칸에 없다). 행을 고르면 상세 카드의 근거 상자가 규칙을 보인다.
+                //  - 달게 되면 이름 칸처럼 누름을 넘기는 툴팁(`set_tooltip_passthrough`)이어야 한다. 그냥 달면 luil이 칸을 hit로
+                //    삼아(ui_element::interactive) 조건·예외 행의 규칙 열에서 고르기·두 번 누르기·우클릭이 죽는다.
                 return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, row->rule_id, 11.0f, luil::text_align::start
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
                 );
