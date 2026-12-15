@@ -326,6 +326,7 @@ def body():
 <nav aria-label="경로" style="display:flex;align-items:center;min-width:0">
 <a class="seg" href="#" title="luil로 이동">luil</a>
 <span class="chv" role="button" aria-label="luil · 하위 폴더" title="luil · 하위 폴더">{ci('EAB6', 14)}</span>
+<!-- 지금 자리 조각은 폭이 모자라 글이 줄면 포인터를 두었을 때 전체 이름을 툴팁으로 보인다 -->
 <span class="seg cur" aria-current="location" aria-label="build · 현재 위치">build</span>
 <span class="chv" role="button" aria-label="build · 하위 폴더" title="build · 하위 폴더">{ci('EAB6', 14)}</span>
 </nav>
@@ -342,7 +343,8 @@ def body():
 <!-- 크기 지도: 깊이 제한 없이, 머리 띠와 자식 한 칸이 들어가는 칸만 안쪽을 그린다 -->
 <div role="list" aria-label="크기 지도" style="flex:1;position:relative;margin:8px">
 {treemap(838, 648)}
-<!-- hover 툴팁: 라벨이 들어가지 않는 좁은 칸은 툴팁이 이름을 대신한다 -->
+<!-- hover 툴팁: 라벨이 들어가지 않는 좁은 칸은 툴팁이 이름을 대신한다. 이름이 폭을 넘으면 " · 크기"를 남기고 이름의 가운데를 줄인다.
+     안쪽 칸의 둘째 줄 "산출물 안쪽 — <후보>(<등급>)에 포함"이 넘치면 후보 이름만 가운데를 줄여 앞뒤 글을 남긴다 -->
 <div role="tooltip" style="position:absolute;left:540px;top:544px;width:264px;box-sizing:border-box;background:@tipbg@;border:1px solid @tipbd@;border-radius:2px;padding:6px 8px;font-size:11px;line-height:16px;box-shadow:0 4px 12px @shadow@">
 <div><b style="font-weight:600">out</b> · 160 MB</div>
 <div style="color:@fg2@">후보(H) · 재빌드(R1) · 체크됨</div>
