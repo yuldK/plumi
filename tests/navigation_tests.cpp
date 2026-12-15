@@ -674,6 +674,70 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("fix: 경로 막대의 지금 자리 조각이 폭이 모자라 줄면 전체 이름을 툴팁으로 보인다")
+    {
+        // 루트 › packages › <last> 사슬이다. 지금 자리 조각은 다 접은 뒤에도 들지 않으면 끝을 줄여 그리는데(luil 막대) 툴팁이
+        // 없어 전체 이름을 볼 길이 없었다(S1). 줄었을 때만 툴팁이 서고, 다 들면 서지 않는다(접근 이름은 늘 전체 이름이다).
+        const auto chain_of = [](const std::u8string& last)
+        {
+            deep_chain chain {};
+            chain.result = std::make_shared<scan_result>();
+            scan_result& result { *chain.result };
+            add_node(result, no_node, u8"root", true);
+            const node_index packages { add_node(result, 0, u8"packages", true) };
+            const node_index leaf { add_node(result, packages, last, true) };
+            add_node(result, leaf, u8"file.bin", false, 4096);
+            finish_tree(result);
+            chain.keys = { u8"packages", u8"packages\\" + last };
+            return chain;
+        };
+        const std::u8string nuget { u8"microsoft.windows.cppwinrt.2.0.240405.15" };
+        struct shape
+        {
+            std::u8string last {};
+            float width {};
+            float scale {};
+            // 줄어야 하는가. 비면 재기만 하고 툴팁이 줄어듦과 맞는지만 본다.
+            std::optional<bool> elided {};
+        };
+        const std::vector<shape> shapes {
+            { nuget, 960.0f, 1.0f, std::nullopt }
+            , { nuget, 960.0f, 1.5f, std::nullopt }
+            , { nuget + u8"-" + nuget + u8"-" + nuget, 960.0f, 1.0f, true }
+            , { u8"short", 1280.0f, 1.0f, false }
+        };
+        for (const shape& value : shapes)
+        {
+            const deep_chain chain { chain_of(value.last) };
+            const auto classes { plain_classes(*chain.result) };
+            // chain_state는 30단계 사슬의 뒤로 자리(keys[27])를 쓰므로 두 단계 사슬에는 상태를 따로 짓는다.
+            app_state state {};
+            state.stage = app_stage::main;
+            state.workspace_name = u8"root";
+            state.workspace_path = u8"C:\\ws\\root";
+            state.result = chain.result;
+            state.classes = classes;
+            state.rows = std::make_shared<const std::vector<artifact_row>>();
+            state.zoom = chain.keys.back();
+            state.zoom_info = { .bytes = 4096, .total_bytes = 4096, .has_folders = false };
+            const auto tree { arrange_view(state, value.width, 600.0f, value.scale) };
+            const luil::ui_element* const last { tree->find(luil::breadcrumb_segment_id(path_bar_owner, chain.keys.back())) };
+            WSC_CHECK(last != nullptr && last->bounds().width > 0.0f);
+            if (last == nullptr)
+                continue;
+            // luil 조각의 원하는 폭이다(글 + 안쪽 여백 6 양쪽, breadcrumb_element.cpp item_width).
+            const luil::measure_context measure { .scale = value.scale };
+            const float natural { measure.text_width(value.last, 12.0f) + 12.0f };
+            const bool elided { last->bounds().width / value.scale + 0.5f < natural };
+            std::printf("    %.0fx600 x%.1f: last %zu chars, %.1f of %.1f, elided %d, tooltip '%s'\n", value.width, value.scale, value.last.size()
+                , last->bounds().width / value.scale, natural, elided, reinterpret_cast<const char*>(last->tooltip().c_str())
+            );
+            if (value.elided.has_value())
+                WSC_CHECK(elided == *value.elided);
+            WSC_CHECK(last->tooltip() == (elided ? value.last : std::u8string {}));
+        }
+    }
+
     WSC_TEST("navigation: a path longer than 260 characters keeps the root, the end and the legend at scale 1 and 1.5")
     {
         const deep_chain chain { make_deep_chain() };

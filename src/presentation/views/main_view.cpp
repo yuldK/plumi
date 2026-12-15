@@ -32,6 +32,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -224,6 +226,8 @@ namespace wsc {
         // 막대의 원하는 폭과 남은 폭 중 작은 쪽을 주고, 그러고도 남는 폭에만 꼬리 글을 둔다.
         //  - 확대 요약("14.9 GB · 전체의 80%")은 다 들어갈 때만 둔다. 반 토막 난 수치는 틀린 수치로 읽힌다.
         //  - 안내 글은 120 이상 남으면 끝을 줄여 둔다.
+        //  - 막대의 지금 자리 조각(current)이 다 접고도 들지 않아 끝이 줄면 그 조각에 전체 이름을 툴팁으로 단다. luil 막대의 조각은
+        //    툴팁이 없어 줄어든 이름을 볼 길이 없었다. 다 들면 달지 않는다(같은 글이 겹쳐 뜬다).
         class path_bar_element final : public luil::ui_element
         {
         public:
@@ -231,11 +235,13 @@ namespace wsc {
                 std::unique_ptr<luil::ui_element> root
                 , std::unique_ptr<luil::ui_element> chevron
                 , std::unique_ptr<luil::ui_element> rest
+                , std::optional<luil::breadcrumb_segment> current
                 , std::unique_ptr<luil::ui_element> tail
                 , const bool tail_elides
                 , const float tail_gap
             )
                 : ui_element({ kind_layout, u8"path-bar-row" })
+                , current_ { std::move(current) }
                 , tail_elides_ { tail_elides }
                 , tail_gap_ { tail_gap }
             {
@@ -295,6 +301,7 @@ namespace wsc {
                             used = std::max(used, child->bounds().x + child->bounds().width);
                     }
                     x = std::min(x, used);
+                    mark_current_elided(measure, scale);
                 }
                 x += tail_gap_ * scale;
                 const float room { right - x };
@@ -315,10 +322,39 @@ namespace wsc {
             }
 
         private:
+            [[nodiscard]] static luil::ui_element* find_child(luil::ui_element& element, const luil::ui_element_id& id)
+            {
+                for (const std::unique_ptr<luil::ui_element>& child : element.children())
+                {
+                    if (child->id() == id)
+                        return child.get();
+                    if (luil::ui_element* const found { find_child(*child, id) }; found != nullptr)
+                        return found;
+                }
+                return nullptr;
+            }
+
+            // 지금 자리 조각이 받은 폭이 그 조각의 원하는 폭(luil이 재는 글 + 안쪽 여백)보다 좁으면 전체 이름을 툴팁으로 단다.
+            void mark_current_elided(const luil::measure_context& measure, const float scale)
+            {
+                if (current_.has_value() == false || rest_ == nullptr)
+                    return;
+                luil::ui_element* const item { find_child(*rest_, luil::breadcrumb_segment_id(path_bar_owner, current_->key)) };
+                if (item == nullptr)
+                    return;
+                luil::breadcrumb_config alone {};
+                alone.segments = { *current_ };
+                const float natural { luil::breadcrumb_element::width_for(alone, measure, std::numeric_limits<float>::infinity()) };
+                const bool elided { item->bounds().width / scale + 0.5f < natural };
+                item->set_tooltip(elided ? current_->label : std::u8string {});
+            }
+
             luil::ui_element* root_ { nullptr };
             luil::ui_element* chevron_ { nullptr };
             luil::ui_element* rest_ { nullptr };
             luil::ui_element* tail_ { nullptr };
+            // 막대의 지금 자리 조각이다(꺾쇠 없이 그 조각 하나만의 폭을 잰다). 루트에 있으면 비어 있다.
+            std::optional<luil::breadcrumb_segment> current_ {};
             bool tail_elides_ { false };
             float tail_gap_ { 0.0f };
         };
@@ -357,8 +393,11 @@ namespace wsc {
             const bool at_root { rest.empty() };
 
             std::unique_ptr<luil::ui_element> rest_bar {};
+            std::optional<luil::breadcrumb_segment> current {};
             if (at_root == false)
             {
+                current = rest.back();
+                current->has_children = false;
                 luil::breadcrumb_config crumbs {};
                 crumbs.owner = std::u8string { path_bar_owner };
                 crumbs.segments = std::move(rest);
@@ -418,6 +457,7 @@ namespace wsc {
                 std::make_unique<root_crumb_element>(state.workspace_name, at_root, main, folder ? luil::codicons::icon_folder_library : 0)
                 , std::move(chevron)
                 , std::move(rest_bar)
+                , std::move(current)
                 , std::move(tail)
                 , elides
                 , gap
