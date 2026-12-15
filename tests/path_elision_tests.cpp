@@ -485,7 +485,9 @@ namespace wsc {
         // 툴팁을 그리고, 셋째 줄(근거·상위 판정) 자리의 픽셀을 돌려준다. 툴팁 내용은 배율 1로 배치된다(make_tile_tooltip).
         //  - inner면 지킨 폴더로 확대해 그 안쪽 칸("상위 <경로>의 판정을 따릅니다")을 보고, 아니면 부모로 확대해 예외 칸 자신
         //    ("EX-1 예외 폴더 · 상대 경로 = <경로>")을 본다.
-        [[nodiscard]] std::optional<drawn_region> draw_tooltip_note(const std::u8string_view first, const std::u8string_view leaf, const bool inner)
+        //  - artifact면 예외 대신 기본으로 고르지 않는 산출물 조건 US-1이 같은 폴더를 잡는다
+        //    ("US-1 산출물 조건 · 손으로 둔 출력 · 상대 경로 = <경로> — 기본으로 고르지 않습니다").
+        [[nodiscard]] std::optional<drawn_region> draw_tooltip_note(const std::u8string_view first, const std::u8string_view leaf, const bool inner, const bool artifact = false)
         {
             const std::u8string_view second { u8"another-deeply-nested-folder-with-a-long-name" };
             classifier_test::tree_builder tree { L"C:\\ws\\proj" };
@@ -498,12 +500,25 @@ namespace wsc {
             const scan_result result { tree.build() };
             const std::u8string parent { std::u8string { first } + u8"\\" + std::u8string { second } };
             const std::u8string key { parent + u8"\\" + std::u8string { leaf } };
-            user_exclusion exclusion {};
-            exclusion.id = u8"EX-1";
-            exclusion.kind = user_match_kind::relative_path;
-            exclusion.pattern = key;
             classify_options options {};
-            options.user_rules.exclusions = { exclusion };
+            if (artifact)
+            {
+                user_artifact_rule rule {};
+                rule.id = u8"US-1";
+                rule.name = u8"손으로 둔 출력";
+                rule.kind = user_match_kind::relative_path;
+                rule.pattern = key;
+                rule.default_checked = false;
+                options.user_rules.rules = { rule };
+            }
+            else
+            {
+                user_exclusion exclusion {};
+                exclusion.id = u8"EX-1";
+                exclusion.kind = user_match_kind::relative_path;
+                exclusion.pattern = key;
+                options.user_rules.exclusions = { exclusion };
+            }
             const classification classes { classify(result, options, read_text_file {}) };
             treemap_view view {};
             view.model = build_treemap_model(result, classes, inner ? key : parent, 1200.0f, 800.0f);
@@ -906,6 +921,10 @@ namespace wsc {
         const std::optional<drawn_region> kept_a { draw_tooltip_note(first, u8"leaf-a", false) };
         check_tail_drawn(kept_a, draw_tooltip_note(first, u8"leaf-b", false));
         check_pixels(kept_a, draw_tooltip_note(changed, u8"leaf-a", false), true);
+        // 기본으로 고르지 않는 산출물 조건은 근거 뒤에 " — 기본으로 고르지 않습니다"가 붙는다. 그 꼬리를 남기고도 근거 끝의 폴더
+        // 이름이 첫 글자부터 보인다(첫 글자만 다른 두 이름). 줄 전체를 가운데 줄이면 꼬리가 뒤 몫을 거의 다 써 이름의 앞이 잘렸다.
+        //  - 근거의 앞 몫은 규칙 이름 글("US-1 산출물 조건 · …")이 쓰므로 패턴의 앞은 어느 쪽이든 보이지 않는다(보지 않는다).
+        check_tail_drawn(draw_tooltip_note(first, u8"a-out-x64", false, true), draw_tooltip_note(first, u8"b-out-x64", false, true));
     }
 
     WSC_TEST("presentation: the settings save failure bar and the rules footer carry the whole failure text")

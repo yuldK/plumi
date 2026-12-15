@@ -78,15 +78,21 @@ namespace wsc {
             return text;
         }
 
+        // 판정 칸 셋째 줄의 앞부분 "규칙 ID 근거 첫 줄"이다. 막는 항목이 있으면 그 안내만 쓰므로 비어 있다.
+        [[nodiscard]] std::u8string verdict_evidence(const verdict& value)
+        {
+            if (value.blockers.empty() == false)
+                return {};
+            if (value.evidence.empty() == false)
+                return std::u8string { value.rule_id } + u8" " + value.evidence.front();
+            return std::u8string { value.rule_id };
+        }
+
         [[nodiscard]] std::u8string verdict_note(const verdict& value)
         {
             if (value.blockers.empty() == false)
                 return u8"통째로 지울 수 없음 — 막는 항목 " + format_count(value.blockers.size()) + u8"개";
-            std::u8string note {};
-            if (value.evidence.empty() == false)
-                note = std::u8string { value.rule_id } + u8" " + value.evidence.front();
-            else
-                note = std::u8string { value.rule_id };
+            std::u8string note { verdict_evidence(value) };
             if (value.grade != confidence::protected_ && value.default_checked == false)
                 note += u8" — 기본으로 고르지 않습니다";
             return note;
@@ -108,6 +114,7 @@ namespace wsc {
                 cell.detail = verdict_detail(*value);
                 cell.tooltip_class = class_line(*value);
                 cell.tooltip_note = verdict_note(*value);
+                cell.tooltip_note_span = verdict_evidence(*value);
             }
             else if (const verdict* const candidate { enclosing_candidate(classes, node) }; candidate != nullptr)
             {
@@ -134,8 +141,8 @@ namespace wsc {
             {
                 cell.inner = true;
                 cell.tooltip_class = class_line(*value);
-                cell.tooltip_note_path = node_relative_path(result, value->node);
-                cell.tooltip_note = u8"상위 " + cell.tooltip_note_path + u8"의 판정을 따릅니다";
+                cell.tooltip_note_span = node_relative_path(result, value->node);
+                cell.tooltip_note = u8"상위 " + cell.tooltip_note_span + u8"의 판정을 따릅니다";
             }
             else
             {

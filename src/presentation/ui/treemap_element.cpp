@@ -101,7 +101,8 @@ namespace wsc {
         // 여러 줄 툴팁의 내용이다. 첫 줄은 굵은 이름 + 크기, 다음 줄들은 보조 글자다.
         //  - 보조 줄은 넘치면 가운데를 줄인다. 끝을 줄이면 근거 줄("EX-1 예외 폴더 · 상대 경로 = <경로>")과 상위 판정 줄
         //    끝의 폴더 이름이 사라졌다. 툴팁의 폭(tooltip_width)과 줄 수는 그대로다.
-        //  - 줄 안에 경로가 있으면 그 경로만 가운데를 줄여 앞뒤 글("상위 "·"의 판정을 따릅니다")을 남긴다(draw_path_line).
+        //  - 줄일 부분이 정해진 줄은 그 부분만 가운데를 줄여 앞뒤 글("상위 "·"의 판정을 따릅니다", " — 기본으로 고르지 않습니다")을
+        //    남긴다(draw_path_line).
         class tooltip_lines final : public luil::ui_element
         {
         public:
@@ -154,16 +155,16 @@ namespace wsc {
             std::vector<tooltip_line> lines_ {};
         };
 
-        // 셋째 줄을 경로와 앞뒤 글로 나눈다. 경로가 없거나 글에서 찾지 못하면 한 덩이다.
+        // 셋째 줄을 줄일 부분(tooltip_note_span)과 앞뒤 글로 나눈다. 그 부분이 없거나 글에서 찾지 못하면 한 덩이다.
         [[nodiscard]] tooltip_line note_line(const treemap_cell& cell, const std::u8string& suffix)
         {
-            const std::size_t at { cell.tooltip_note_path.empty() ? std::u8string::npos : cell.tooltip_note.find(cell.tooltip_note_path) };
+            const std::size_t at { cell.tooltip_note_span.empty() ? std::u8string::npos : cell.tooltip_note.find(cell.tooltip_note_span) };
             if (at == std::u8string::npos)
                 return { .head = cell.tooltip_note + suffix };
             return {
                 .head = cell.tooltip_note.substr(0, at)
-                , .path = cell.tooltip_note_path
-                , .tail = cell.tooltip_note.substr(at + cell.tooltip_note_path.size()) + suffix
+                , .path = cell.tooltip_note_span
+                , .tail = cell.tooltip_note.substr(at + cell.tooltip_note_span.size()) + suffix
             };
         }
 
