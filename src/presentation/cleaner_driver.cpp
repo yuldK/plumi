@@ -1193,7 +1193,7 @@ namespace wsc {
         }
         if (const auto* const open_menu { message.get<open_node_menu_intent>() }; open_menu != nullptr)
         {
-            // 키로 연 표 행 메뉴가 가려진 행을 가리키면 먼저 그 행이 보이게 흘린다. 흘리기를 따로 내던 때와 같은 차례다.
+            // 키·보조 기술로 연 표 행 메뉴가 가려진 행을 가리키면 먼저 그 행이 보이게 흘린다. 흘리기를 따로 내던 때와 같은 차례다.
             if (open_menu->table_scroll.has_value())
                 scroll_table_to(state_, *open_menu->table_scroll);
             if (state_.stage != app_stage::main || state_.modal != modal_kind::none || state_.result == nullptr || node_exists(*state_.result, open_menu->key) == false)
@@ -1214,7 +1214,13 @@ namespace wsc {
             }
             state_.filter_menu_open = false;
             state_.column_menu.reset();
-            state_.menu = node_menu_state { keep ? state_.selected : open_menu->key, open_menu->x, open_menu->y, open_menu->row.empty() == false };
+            state_.menu = node_menu_state {
+                keep ? state_.selected : open_menu->key
+                , open_menu->x
+                , open_menu->y
+                , open_menu->row.empty() == false
+                , open_menu->on_row ? open_menu->row : std::u8string {}
+            };
             state_.path_menu.reset();
             state_.menu_bar = {};
             state_.palette_open = false;
@@ -4569,7 +4575,7 @@ namespace wsc {
             for (luil::ui_popup& popup : build_menu_bar_popups(state_, *bar, scale, { 0.0f, 0.0f, width, height }))
                 frame->popups.push_back(std::move(popup));
         }
-        if (std::optional<luil::ui_popup> menu { build_node_menu(state_, scale) }; menu.has_value())
+        if (std::optional<luil::ui_popup> menu { build_node_menu(state_, *frame->tree, scale) }; menu.has_value())
             frame->popups.push_back(std::move(*menu));
         if (std::optional<luil::ui_popup> path { build_path_menu(state_, *frame->tree, scale) }; path.has_value())
             frame->popups.push_back(std::move(*path));

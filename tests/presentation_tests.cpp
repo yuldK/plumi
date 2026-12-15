@@ -1996,7 +1996,7 @@ namespace wsc {
         // 우클릭 메뉴: 연 항목을 고르고, 항목은 명령 표의 것이며, 고른 명령이 그 항목에 대해 돈다.
         driver.handle(luil::app_message { open_node_menu_intent { u8".vs", 100.0f, 100.0f } });
         WSC_CHECK(driver.state().selected == u8".vs");
-        WSC_CHECK(build_node_menu(driver.state(), 1.0f).has_value());
+        WSC_CHECK(build_node_menu(driver.state(), *driver.make_frame()->tree, 1.0f).has_value());
         std::set<std::u8string> menu_keys {};
         for (const luil::menu_item_config& item : node_menu_items(driver.state()))
             menu_keys.insert(item.key);

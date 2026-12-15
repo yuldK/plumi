@@ -6,10 +6,12 @@
 #include "presentation/app_state.h"
 
 #include "luil/app/menu_popup.h"
+#include "luil/ui/ui_tree.h"
 
 #include <optional>
 
 namespace wsc {
     // 메뉴가 열려 있지 않거나 노드가 사라졌으면 비어 있다.
-    [[nodiscard]] std::optional<luil::ui_popup> build_node_menu(const app_state& state, float scale);
+    //  - tree는 이 frame의 배치가 끝난 주 tree다. 표 행에 붙은 메뉴(`node_menu_state::anchor_row`)는 그 행 자리에 선다.
+    [[nodiscard]] std::optional<luil::ui_popup> build_node_menu(const app_state& state, const luil::ui_tree& tree, float scale);
 }

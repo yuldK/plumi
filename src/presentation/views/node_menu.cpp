@@ -4,10 +4,38 @@
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
 
+#include "luil/ui/virtual_list_element.h"
+
+#include <algorithm>
 #include <utility>
 
 namespace wsc {
-    std::optional<luil::ui_popup> build_node_menu(const app_state& state, const float scale)
+    namespace {
+        // 메뉴가 설 자리다(창의 물리 픽셀). 표 행에 붙은 메뉴는 이 frame에 배치된 그 행이 목록 창에 보이는 부분의 가운데다.
+        //  - 키를 누른 frame에서 잰 자리(state.menu의 x·y)는 메뉴를 열며 그 행을 고른 뒤 상세 카드가 바뀌어 표가 움직이면 그 행
+        //    밖이다. 그래서 popup을 지을 때마다 다시 잰다.
+        //  - 그 행이 tree에 없거나 목록 창 밖이면 잰 자리로 연다.
+        [[nodiscard]] std::pair<float, float> node_menu_point(const node_menu_state& menu, const luil::ui_tree& tree)
+        {
+            if (menu.anchor_row.empty())
+                return { menu.x, menu.y };
+            const luil::ui_element* const list { tree.find({ luil::ui_element_kind::virtual_list, u8"artifacts" }) };
+            const luil::ui_element* const row { tree.find(luil::virtual_list_row_id(u8"artifacts", menu.anchor_row)) };
+            if (list == nullptr || row == nullptr)
+                return { menu.x, menu.y };
+            const luil::rect_f view { list->bounds() };
+            const luil::rect_f box { row->bounds() };
+            const float left { std::max(box.x, view.x) };
+            const float top { std::max(box.y, view.y) };
+            const float right { std::min(box.x + box.width, view.x + view.width) };
+            const float bottom { std::min(box.y + box.height, view.y + view.height) };
+            if (right <= left || bottom <= top)
+                return { menu.x, menu.y };
+            return { (left + right) / 2.0f, (top + bottom) / 2.0f };
+        }
+    }
+
+    std::optional<luil::ui_popup> build_node_menu(const app_state& state, const luil::ui_tree& tree, const float scale)
     {
         if (state.menu.has_value() == false || state.result == nullptr || state.stage != app_stage::main)
             return std::nullopt;
@@ -34,10 +62,11 @@ namespace wsc {
         };
         menu.after_select = luil::make_message_action(close_node_menu_intent {});
 
+        const auto [x, y] { node_menu_point(*state.menu, tree) };
         luil::menu_popup_config popup {};
         popup.id = u8"node-menu";
-        popup.x = state.menu->x / scale;
-        popup.y = state.menu->y / scale;
+        popup.x = x / scale;
+        popup.y = y / scale;
         popup.scale = scale;
         popup.dismiss = [](luil::popup_dismiss_reason) { return luil::make_app_action(close_node_menu_intent {}); };
         return luil::make_menu_popup(std::move(menu), std::move(popup));

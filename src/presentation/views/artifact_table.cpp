@@ -114,7 +114,7 @@ namespace wsc {
             return nullptr;
         }
 
-        // 표 본문의 키보드 우클릭 메뉴(Shift+F10·메뉴 키)가 행과 자리를 고르는 데 드는 값이다.
+        // 표 본문의 키보드·보조 기술 우클릭 메뉴(Shift+F10·메뉴 키·ShowContextMenu)가 행과 자리를 고르는 데 드는 값이다.
         //  - 목록 창의 자리는 배치에서야 알므로 겉(table_menu_key_host)이 배치 뒤에 채운다. 행 메뉴 factory와 목록 자신의 우클릭이
         //    함께 읽는다. tree는 배치가 끝난 뒤 바뀌지 않으므로 읽는 쪽은 채워진 값만 본다.
         struct table_menu_key_source
@@ -129,8 +129,47 @@ namespace wsc {
             bool arranged { false };
         };
 
+        // 목록 창의 높이(논리 픽셀)다.
+        [[nodiscard]] float table_viewport(const table_menu_key_source& source) noexcept
+        {
+            return source.view.height / (source.scale > 0.0f ? source.scale : 1.0f);
+        }
+
+        // 지금 흘림을 창이 갈 수 있는 끝 안으로 자른 값이다. driver는 행 수만큼의 높이로만 자르므로(scroll_table_to) 끝을 넘을 수 있다.
+        [[nodiscard]] float table_top_offset(const table_menu_key_source& source) noexcept
+        {
+            const float limit { std::max(0.0f, static_cast<float>(source.items->size()) * row_height - table_viewport(source)) };
+            return std::clamp(source.scroll, 0.0f, limit);
+        }
+
+        // 표 행 하나(index)의 메뉴다. 메뉴는 그 행 가운데에 선다.
+        //  - 그 행이 목록 창 안에 온전히 없으면 보이게 흘릴 자리를 함께 싣는다. x·y는 흘린 뒤의 그 행 자리다.
+        //  - 메뉴는 x·y가 아니라 그 행에 붙는다(on_row). 메뉴를 열며 그 행을 고르면 상세 카드가 바뀌어 표가 움직이기 때문이다.
+        [[nodiscard]] open_node_menu_intent table_row_menu(const table_menu_key_source& source, const std::size_t index)
+        {
+            const float scale { source.scale > 0.0f ? source.scale : 1.0f };
+            const float viewport { table_viewport(source) };
+            float top_offset { table_top_offset(source) };
+            const float row_top { static_cast<float>(index) * row_height };
+            std::optional<float> reveal {};
+            if (row_top < top_offset || row_top + row_height > top_offset + viewport)
+            {
+                top_offset = row_top < top_offset ? row_top : std::max(0.0f, row_top + row_height - viewport);
+                reveal = top_offset;
+            }
+            const std::u8string& key { (*source.items)[index].key };
+            const std::optional<std::u8string> workspace { group_of_row_key(key) };
+            return open_node_menu_intent {
+                .key = workspace.value_or(key)
+                , .x = source.view.x + source.view.width / 2.0f
+                , .y = source.view.y + (row_top - top_offset + row_height / 2.0f) * scale
+                , .row = key
+                , .table_scroll = reveal
+                , .on_row = true
+            };
+        }
+
         // 키로 여는 표 행 메뉴다. 대상은 커서 행이고, 없으면(행이 아닌 곳을 골랐거나 찾기로 가려졌다) 맨 위에 온전히 보이는 행이다.
-        //  - 그 행이 흘러 가려졌으면 보이게 흘릴 자리를 함께 싣고, 메뉴는 흘린 뒤의 그 행 가운데에 선다.
         //  - 어느 행인지는 키를 누를 때 찾는다 — frame마다 행 수만큼 훑지 않는다.
         [[nodiscard]] std::optional<open_node_menu_intent> table_key_menu(const table_menu_key_source& source)
         {
@@ -138,10 +177,6 @@ namespace wsc {
                 return std::nullopt;
             const std::vector<luil::virtual_list_item>& items { *source.items };
             const std::size_t count { items.size() };
-            const float scale { source.scale > 0.0f ? source.scale : 1.0f };
-            const float viewport { source.view.height / scale };
-            const float limit { std::max(0.0f, static_cast<float>(count) * row_height - viewport) };
-            float top_offset { std::clamp(source.scroll, 0.0f, limit) };
             std::size_t index { count };
             if (source.cursor.empty() == false)
             {
@@ -150,23 +185,22 @@ namespace wsc {
                     index = static_cast<std::size_t>(found - items.begin());
             }
             if (index >= count)
-                index = std::min(count - 1, static_cast<std::size_t>(std::ceil(top_offset / row_height - 0.01f)));
-            const float row_top { static_cast<float>(index) * row_height };
-            std::optional<float> reveal {};
-            if (row_top < top_offset || row_top + row_height > top_offset + viewport)
-            {
-                top_offset = row_top < top_offset ? row_top : std::max(0.0f, row_top + row_height - viewport);
-                reveal = top_offset;
-            }
-            const std::u8string& key { items[index].key };
-            const std::optional<std::u8string> workspace { group_of_row_key(key) };
-            return open_node_menu_intent {
-                .key = workspace.value_or(key)
-                , .x = source.view.x + source.view.width / 2.0f
-                , .y = source.view.y + (row_top - top_offset + row_height / 2.0f) * scale
-                , .row = key
-                , .table_scroll = reveal
-            };
+                index = std::min(count - 1, static_cast<std::size_t>(std::ceil(table_top_offset(source) / row_height - 0.01f)));
+            return table_row_menu(source, index);
+        }
+
+        // 보조 기술이 그 행에 부른 메뉴(ShowContextMenu)다. 그 행의 메뉴를 그 행 위에 열고, 가려졌으면 흘려 들인다.
+        //  - 행이 준 좌표(상자 가운데)는 믿지 않는다. 창 밖에 지어진 커서 행이면 창 밖이고, 지어지지 않은 행을 따로 지어
+        //    물으면(access_item_probe) 배치 전의 (0,0)이다. (0,0)을 표지로 가르지 않고 늘 행과 흘림으로 자리를 낸다.
+        [[nodiscard]] std::optional<open_node_menu_intent> table_item_menu(const table_menu_key_source& source, const std::u8string_view key)
+        {
+            if (source.arranged == false || source.items == nullptr)
+                return std::nullopt;
+            const std::vector<luil::virtual_list_item>& items { *source.items };
+            const auto found { std::ranges::find_if(items, [key](const luil::virtual_list_item& item) { return item.key == key; }) };
+            if (found == items.end())
+                return std::nullopt;
+            return table_row_menu(source, static_cast<std::size_t>(found - items.begin()));
         }
 
         // 표 본문의 키보드 우클릭 메뉴가 읽는 목록 창 자리를 채우고, 목록 자신에도 같은 메뉴를 다는 겉이다.
@@ -930,12 +964,15 @@ namespace wsc {
         menu_key->scroll = state.table_scroll;
         body.context_menu = [menu_key](const std::u8string& key, const luil::ui_action_context& context)
         {
-            // 키(Shift+F10·메뉴 키)로 열었으면 앱의 커서 행 규칙을 따른다(table_key_menu). 포인터·보조 기술은 그 행 그 자리다.
+            // 키(Shift+F10·메뉴 키)로 열었으면 앱의 커서 행 규칙을 따른다(table_key_menu). 보조 기술은 그 행이되 자리는 행과 흘림으로
+            // 낸다(table_item_menu). 포인터는 그 행 그 자리다.
+            std::optional<open_node_menu_intent> menu {};
             if (context.origin == luil::action_origin::keyboard_context_menu)
-            {
-                if (std::optional<open_node_menu_intent> menu { table_key_menu(*menu_key) }; menu.has_value())
-                    return luil::make_app_action(std::move(*menu));
-            }
+                menu = table_key_menu(*menu_key);
+            else if (context.origin == luil::action_origin::assistive_technology)
+                menu = table_item_menu(*menu_key, key);
+            if (menu.has_value())
+                return luil::make_app_action(std::move(*menu));
             const std::optional<std::u8string> workspace { group_of_row_key(key) };
             return luil::make_app_action(open_node_menu_intent { workspace.value_or(key), context.x, context.y, key });
         };

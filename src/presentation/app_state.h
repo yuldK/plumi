@@ -584,7 +584,7 @@ namespace wsc {
         std::size_t rescan_resolvable_count { 0 };
     };
 
-    // 트리맵 칸·표 행의 우클릭 메뉴다. 좌표는 논리 픽셀이다.
+    // 트리맵 칸·표 행의 우클릭 메뉴다. 좌표는 창의 물리 픽셀이다(popup을 지을 때 배율로 나눈다).
     struct node_menu_state
     {
         std::u8string key {};
@@ -592,6 +592,8 @@ namespace wsc {
         float y { 0.0f };
         // 표 행에서 열었다(아니면 크기 지도 칸이다). 메뉴로 연 대화상자를 닫으면 초점이 그 영역으로 돌아간다.
         bool from_table { false };
+        // 메뉴가 붙는 표 행 키다(키·보조 기술로 연 표 메뉴, `open_node_menu_intent::on_row`). 비면 x·y에 선다.
+        std::u8string anchor_row {};
     };
 
     // 경로 막대에서 연 메뉴의 종류다(design.md 우클릭 메뉴 "경로 막대").

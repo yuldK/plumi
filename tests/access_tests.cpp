@@ -1774,6 +1774,150 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("fix: 키·보조 기술로 연 표 메뉴는 연 뒤의 그 행 자리에 선다(커서 없음·창 밖·지어지지 않은 행, 배율 1·1.5·2)")
+    {
+        const access_scratch folder { L"wsc-fix-table-menu-anchor" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        // 표가 흘러야 하므로 행을 늘린다(1280x800에서 보이는 행보다 많게).
+        for (int index { 0 }; index < 40; ++index)
+            put_file(root / (L"m" + std::to_wstring(index)) / L"__pycache__" / L"z.pyc", std::string(1000 + index, 'z'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        const luil::ui_element_id table { luil::ui_element_kind::virtual_list, u8"artifacts" };
+        // 표에 초점을 두고 키(Shift+F10 또는 메뉴 키)를 친다.
+        const auto press_on_table = [&driver, &table](const luil::key_code key, const bool shift)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            static_cast<void>(controller.process(luil::access_focus_event { table, {}, {} }));
+            luil::key_pressed_event event {};
+            event.key = key;
+            event.shift = shift;
+            deliver(driver, controller.process(event));
+        };
+        // 보조 기술이 ShowContextMenu를 부른다(UIA provider가 타는 plan_access_request). 할 수 없으면 거짓이다.
+        const auto show_context_menu = [&driver](const luil::ui_element& element) -> bool
+        {
+            const std::optional<std::vector<luil::input_action>> actions { luil::plan_access_request(element, { .command = luil::access_command::show_context_menu }) };
+            if (actions.has_value() == false || actions->empty())
+                return false;
+            deliver(driver, *actions);
+            return true;
+        };
+        // tree에 선 행에 부른다. 커서 행은 창 밖에 있어도 tree에 선다(luil 가상 목록) — 그 상자 가운데는 창 밖이다.
+        const auto show_on_row = [&driver, &show_context_menu](const std::u8string& key) -> bool
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const row { frame->tree->find(luil::virtual_list_row_id(u8"artifacts", key)) };
+            return row != nullptr && show_context_menu(*row);
+        };
+        // 지어지지 않은 행에 부른다. UIA provider는 그 행을 tree 밖에 따로 지어(access_item_probe) 묻는다 — 배치 전이라 상자가
+        // (0,0)이다.
+        const auto show_on_probe = [&driver, &table, &show_context_menu](const std::size_t index) -> bool
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const list { frame->tree->find(table) };
+            const luil::access_item_model* const model { list != nullptr ? list->access_items() : nullptr };
+            if (model == nullptr || frame->tree->find(model->access_item_id(index)) != nullptr)
+                return false;
+            const std::unique_ptr<luil::ui_element> probe { model->access_item_probe(index) };
+            return probe != nullptr && show_context_menu(*probe);
+        };
+        // 연 뒤의 frame에서 잰다: 그 행이 목록 창 안에 온전히 보이고 메뉴 popup의 자리가 그 행 상자 안인가.
+        //  - 메뉴를 열며 그 행을 고르면 상세 카드가 바뀌어 표가 움직인다. 누르기 전의 상자로 재면 그 움직임을 보지 못한다.
+        const auto menu_on_row = [&driver, &table](const std::u8string& key, const float scale) -> bool
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const list { frame->tree->find(table) };
+            const luil::ui_element* const row { frame->tree->find(luil::virtual_list_row_id(u8"artifacts", key)) };
+            const auto popup { std::ranges::find_if(frame->popups, [](const luil::ui_popup& item) { return item.id == u8"node-menu"; }) };
+            if (list == nullptr || row == nullptr || popup == frame->popups.end())
+                return false;
+            const luil::rect_f view { list->bounds() };
+            const luil::rect_f box { row->bounds() };
+            const float x { popup->x * scale };
+            const float y { popup->y * scale };
+            std::printf("  menu (%.1f, %.1f) row [%.1f, %.1f] view [%.1f, %.1f] @%.1f\n", x, y, box.y, box.y + box.height, view.y, view.y + view.height, scale);
+            const bool shown { box.y >= view.y - 0.5f && box.y + box.height <= view.y + view.height + 0.5f };
+            return shown && box.contains(x, y);
+        };
+        const auto rows { driver.state().row_items };
+        WSC_CHECK(rows != nullptr && rows->size() >= 40);
+        if (rows == nullptr || rows->size() < 40)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const std::size_t count { rows->size() };
+
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            // set_window는 물리 픽셀을 받는다. 논리 크기는 1280x800 그대로다.
+            set_window(driver, 1280.0f * scale, 800.0f * scale, scale);
+
+            // (가) 고른 것이 행이 아니다(폴더 src·루트) — 커서가 없다. 반 행이 걸친 흘림 127에서는 맨 위에 온전히 보이는 행(rows[6])의
+            //     메뉴를 흘림 그대로 연다. 그 행을 고르며 상세 카드가 바뀌어 표가 움직여도 메뉴는 그 행 위에 선다.
+            for (const std::u8string_view picked : { std::u8string_view { u8"src" }, std::u8string_view {} })
+            {
+                for (const bool menu_key : { false, true })
+                {
+                    driver.handle(luil::app_message { select_node_intent { std::u8string { picked } } });
+                    driver.handle(luil::app_message { table_scroll_to_intent { 127.0f } });
+                    WSC_CHECK(driver.state().table_selection.cursor.empty());
+                    press_on_table(menu_key ? luil::key_code::context_menu : luil::key_code::f10, menu_key == false);
+                    WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == (*rows)[6].key);
+                    WSC_CHECK(std::abs(driver.state().table_scroll - 127.0f) <= 0.5f);
+                    WSC_CHECK(menu_on_row((*rows)[6].key, scale));
+                    driver.handle(luil::app_message { close_node_menu_intent {} });
+                }
+            }
+
+            // (나) 커서 행이 아래로 흘러 가려졌다. 그 행이 보이게 흘리고 그 행 위에 연다.
+            {
+                const std::u8string last { (*rows)[count - 1].key };
+                driver.handle(luil::app_message { table_pick_intent { last } });
+                driver.handle(luil::app_message { table_scroll_to_intent { 0.0f } });
+                press_on_table(luil::key_code::f10, true);
+                WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == last);
+                WSC_CHECK(driver.state().table_scroll > 24.0f);
+                WSC_CHECK(menu_on_row(last, scale));
+                driver.handle(luil::app_message { close_node_menu_intent {} });
+            }
+
+            // (다) 보조 기술이 창 밖에 지어진 커서 행에 ShowContextMenu를 부른다. 그 행을 흘려 들이고 그 행 위에 연다.
+            {
+                const std::u8string first { (*rows)[0].key };
+                driver.handle(luil::app_message { table_pick_intent { first } });
+                driver.handle(luil::app_message { table_scroll_to_intent { 100000.0f } });
+                WSC_CHECK(show_on_row(first));
+                WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == first);
+                WSC_CHECK(driver.state().table_scroll <= 0.5f);
+                WSC_CHECK(menu_on_row(first, scale));
+                driver.handle(luil::app_message { close_node_menu_intent {} });
+            }
+
+            // (라) 보조 기술이 지어지지 않은 행(rows[35])에 ShowContextMenu를 부른다. 그 행을 흘려 들이고 그 행 위에 연다.
+            {
+                const std::u8string target { (*rows)[35].key };
+                driver.handle(luil::app_message { table_pick_intent { (*rows)[0].key } });
+                driver.handle(luil::app_message { table_scroll_to_intent { 0.0f } });
+                WSC_CHECK(show_on_probe(35));
+                WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == target);
+                WSC_CHECK(driver.state().table_scroll > 24.0f);
+                WSC_CHECK(menu_on_row(target, scale));
+                driver.handle(luil::app_message { close_node_menu_intent {} });
+            }
+        }
+        driver.stop_workers();
+    }
+
     WSC_TEST("fix: 묶음 표의 묶음 행과 경로 막대 조각에서도 Shift+F10이 그 자리의 메뉴를 연다")
     {
         const access_scratch folder { L"wsc-fix-group-menu-key" };
