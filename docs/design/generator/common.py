@@ -58,8 +58,8 @@ LIGHT = {
     'dim': '#f8f8f8b8',
 }
 
-# inbdx는 입력 칸(글 입력 칸·드롭다운·찾기 칸)의 테두리다. 라이트는 앱이 알파를 0x80으로 올려 덮는다(src/presentation/app_style.cpp, 흰 표면 위 3.2:1).
-# inbd는 입력 칸이 아닌 테(타일 테, 끌어 놓기 점선, 막대 바탕)가 그대로 쓰는 내장 값이다(quiet_border).
+# inbdx는 입력 칸(글 입력 칸·드롭다운·찾기 칸)의 테두리다. 라이트 #1f1f1f80은 luil 7695e7d의 내장값이다(흰 표면 위 3.2:1, 앱은 덮지 않는다).
+# inbd는 입력 칸이 아닌 테(타일 테, 끌어 놓기 점선, 막대 바탕)가 쓰는 시안의 옅은 값이다(src/presentation/app_style.h light_quiet_border, quiet_border).
 # warnfg·errfg는 옅은 주의·오류 바탕(warnsoft·errsoft) 위에 쓰는 글자색이다. 라이트의 warn(#9a6700)은 warnsoft 위에서 4.05:1,
 # err는 errsoft 위에서 다크 3.6:1·라이트 3.7:1이라 글자로 쓰지 않는다(읽어야 하는 글은 4.5:1 이상).
 _TOKEN = re.compile(r'@([a-z0-9]+)@')
