@@ -157,6 +157,8 @@ namespace wsc {
             char32_t access_key { 0 };
             luil::key_chord shortcut {};
             std::u8string shortcut_text {};
+            // 오른쪽 글의 뜻이다. 단축키가 아닌 글(기본 규칙 묶음의 규칙 ID)은 보조 기술에 도움말로 읽힌다(luil menu_trailing_kind).
+            luil::menu_trailing_kind trailing_kind { luil::menu_trailing_kind::shortcut };
             std::u8string_view parent {};
             luil::menu_item_kind kind { luil::menu_item_kind::action };
         };
@@ -206,6 +208,7 @@ namespace wsc {
                             , .label = std::u8string { group.label }
                             , .access_key = group.access_key
                             , .shortcut_text = std::u8string { group.rule_text }
+                            , .trailing_kind = luil::menu_trailing_kind::detail
                             , .parent = id::builtin
                             , .kind = luil::menu_item_kind::check
                         });
@@ -419,12 +422,16 @@ namespace wsc {
                 item.access_key = dynamic->access_key;
                 item.kind = dynamic->kind;
                 item.shortcut_text = status.detail.empty() ? dynamic->shortcut_text : status.detail;
+                item.trailing_kind = dynamic->trailing_kind;
             }
             else
             {
                 item.label = status.label;
                 item.shortcut_text = status.detail;
             }
+            // 상태의 부가 정보("2개 · 6.8 GB", 규칙 ID, 부모 폴더)는 단축키가 아니다. 보조 기술이 단축키로 읽지 않고 도움말로 읽는다.
+            if (status.detail.empty() == false)
+                item.trailing_kind = luil::menu_trailing_kind::detail;
             // 체크·라디오 항목은 표식 칸을 쓴다. 글리프와 겹치지 않게 아이콘을 비운다.
             if (item.kind != luil::menu_item_kind::action)
                 item.icon = 0;

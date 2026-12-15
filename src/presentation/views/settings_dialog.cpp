@@ -555,9 +555,9 @@ namespace wsc {
             luil::dropdown_config dropdown {};
             dropdown.owner = u8"settings-ai-mode";
             dropdown.text = u8"사용 안 함";
-            // 드롭다운의 보조 기술 이름은 placeholder다(dropdown_element.cpp:101 — set_access_name을 보지 않는다). 글이 있어 화면에는 안 보인다.
-            dropdown.placeholder = u8"AI에게 판정 묻기";
             auto element { std::make_unique<luil::dropdown_element>(std::move(dropdown)) };
+            // 보조 기술 이름은 줄의 라벨이고 도움말은 꺼진 까닭(툴팁)이다. 값이 늘 있어 placeholder를 두지 않는다.
+            element->set_access_name(u8"AI에게 판정 묻기");
             element->set_enabled(false);
             element->set_tooltip(u8"다음 판에서 켭니다");
             row_parts ai { .owner = u8"settings-ai-row", .label = u8"AI에게 판정 묻기" };

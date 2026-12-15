@@ -173,6 +173,9 @@ namespace wsc {
                     child.close_submenu = luil::make_message_action(menu_bar_submenu_intent {});
                     child.depth = 1;
                     child.parent_surface = std::u8string { menu_bar_popup_id };
+                    // 접근 키 밑줄은 막대를 연 방법을 따른다(위 메뉴는 make_menu_bar_popup이 채운다). 비워 두면 luil이 막대가 선 동안
+                    // 그어, 포인터로 연 막대의 하위 메뉴에만 밑줄이 선다.
+                    child.show_access_underline = state.menu_bar.keyboard;
                     child.anchor_key = item.key;
                     luil::menu_popup_config child_popup {};
                     child_popup.id = std::u8string { submenu_popup_id };

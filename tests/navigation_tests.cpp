@@ -16,6 +16,7 @@
 #include "presentation/workspace_view_model.h"
 
 #include "luil/ui/breadcrumb_element.h"
+#include "luil/ui/menu_element.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/ui_tree.h"
 
@@ -28,6 +29,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <process.h>
 #include <set>
 #include <string>
@@ -395,6 +397,133 @@ namespace wsc {
         driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::children, .key = u8"big" } } });
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::back } } });
         WSC_CHECK(driver.state().path_menu.has_value() == false);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 메뉴 오른쪽의 부가 정보(크기·개수·규칙 ID·부모 폴더)는 보조 기술에 도움말로 읽히고, 단축키만 단축키로 읽힌다")
+    {
+        const nav_scratch folder { L"wsc-nav-menu-detail" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().result == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        // 떠 있는 popup에서 메뉴 항목 하나의 접근 정보를 읽는다. 없으면 빈 값이다.
+        const auto item_info = [&driver](const std::u8string_view popup_id, const std::u8string_view key) -> std::optional<luil::access_info>
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const auto popup { std::ranges::find_if(frame->popups, [popup_id](const luil::ui_popup& item) { return item.id == popup_id; }) };
+            if (popup == frame->popups.end() || popup->tree == nullptr)
+                return std::nullopt;
+            const luil::ui_element* const element { popup->tree->find({ luil::ui_element_kind::menu_item, std::u8string { key } }) };
+            if (element == nullptr)
+                return std::nullopt;
+            return element->accessibility();
+        };
+        // 부가 정보는 단축키(UIA AcceleratorKey)가 비고 도움말이 그 글이다. 단축키는 단축키 칸에 그 글이 있다.
+        const auto reads_detail = [](const std::optional<luil::access_info>& info, const std::u8string_view text)
+        {
+            return info.has_value() && text.empty() == false && info->accelerator_key.empty() && info->help == text;
+        };
+        const auto reads_shortcut = [](const std::optional<luil::access_info>& info, const std::u8string_view text)
+        {
+            return info.has_value() && info->accelerator_key == text && info->help.find(text) == std::u8string::npos;
+        };
+        // 메뉴 막대의 메뉴와 그 하위 메뉴를 포인터로 연 것처럼 연다.
+        const auto open_submenu = [&driver](const std::u8string_view menu, const std::u8string_view submenu)
+        {
+            driver.handle(luil::app_message { menu_bar_state_intent { luil::menu_bar_state { .current = std::u8string { menu }, .open = true } } });
+            driver.handle(luil::app_message { menu_bar_submenu_intent { std::u8string { submenu } } });
+        };
+        constexpr std::u8string_view submenu_popup { u8"menu-bar-sub" };
+
+        // 경로 막대 꺾쇠 메뉴: 하위 폴더의 크기다.
+        driver.handle(luil::app_message { path_menu_intent { path_menu_state { .kind = path_menu_kind::children } } });
+        WSC_CHECK(reads_detail(item_info(u8"path-menu", u8"big"), format_bytes(node_bytes(*driver.state().result, u8"big"))));
+        driver.handle(luil::app_message { close_path_menu_intent {} });
+
+        // 편집 ▸ 분류별 체크: 그 분류의 후보 수와 크기다.
+        open_submenu(menu_edit, command_ids::check_class);
+        {
+            const std::u8string id { std::u8string { command_ids::check_class_prefix } + u8"certain" };
+            const command_status status { evaluate_command(driver.state(), id) };
+            WSC_CHECK(status.detail.find(u8"개 · ") != std::u8string::npos);
+            WSC_CHECK(reads_detail(item_info(submenu_popup, id), status.detail));
+        }
+        // 규칙 ▸ 기본 규칙: 그 묶음의 규칙 ID다.
+        const std::u8string cmake_tree { std::u8string { command_ids::builtin_prefix } + u8"cmake-tree" };
+        open_submenu(menu_rules, command_ids::builtin);
+        WSC_CHECK(reads_detail(item_info(submenu_popup, cmake_tree), u8"CM-01~03"));
+        // 대화상자가 떠 있으면 상태에 부가 정보가 없어 묶음 표의 규칙 ID를 그대로 싣는다. 그때도 부가 정보다.
+        {
+            app_state modal_state { driver.state() };
+            modal_state.modal = modal_kind::settings;
+            const std::vector<luil::menu_item_config> rules { menu_items(modal_state, menu_rules) };
+            const auto builtin { std::ranges::find_if(rules, [](const luil::menu_item_config& item) { return item.key == command_ids::builtin; }) };
+            const luil::menu_item_config* group { nullptr };
+            if (builtin != rules.end())
+            {
+                for (const luil::menu_item_config& child : builtin->children)
+                {
+                    if (child.key == cmake_tree)
+                        group = &child;
+                }
+            }
+            WSC_CHECK(group != nullptr && group->shortcut_text == u8"CM-01~03" && group->trailing_kind == luil::menu_trailing_kind::detail);
+        }
+        // 파일 ▸ 최근 작업 영역: 부모 폴더다.
+        open_submenu(menu_file, command_ids::recent);
+        {
+            const std::u8string id { std::u8string { command_ids::recent_prefix } + u8"0" };
+            const command_status status { evaluate_command(driver.state(), id) };
+            WSC_CHECK(reads_detail(item_info(submenu_popup, id), status.detail));
+        }
+        // 보기 ▸ 분류 강조의 Ctrl+0·Ctrl+1과 보기 메뉴의 보호 행 숨기기(Ctrl+H)는 단축키다.
+        open_submenu(menu_view, command_ids::highlight);
+        WSC_CHECK(reads_shortcut(item_info(submenu_popup, command_ids::highlight_all), u8"Ctrl+0"));
+        WSC_CHECK(reads_shortcut(item_info(submenu_popup, std::u8string { command_ids::highlight_prefix } + u8"certain"), u8"Ctrl+1"));
+        WSC_CHECK(reads_shortcut(item_info(u8"menu-bar", command_ids::hide_protected), u8"Ctrl+H"));
+        driver.handle(luil::app_message { menu_bar_state_intent {} });
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 메뉴 막대의 하위 메뉴는 막대를 연 방법을 따라 포인터로 열면 접근 키 밑줄이 없고 키보드로 열면 있다")
+    {
+        const nav_scratch folder { L"wsc-nav-menu-underline" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        // 떠 있는 메뉴 popup이 접근 키 밑줄을 긋는가다. 메뉴가 정하지 않았으면 luil은 막대가 선 동안(menu_keys) 긋는다.
+        const auto underline = [&driver](const std::u8string_view popup_id) -> std::optional<bool>
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const auto popup { std::ranges::find_if(frame->popups, [popup_id](const luil::ui_popup& item) { return item.id == popup_id; }) };
+            if (popup == frame->popups.end() || popup->tree == nullptr)
+                return std::nullopt;
+            const auto* const menu { dynamic_cast<const luil::menu_element*>(popup->tree->root()) };
+            if (menu == nullptr)
+                return std::nullopt;
+            return menu->config().show_access_underline.value_or(true);
+        };
+        for (const bool keyboard : { false, true })
+        {
+            driver.handle(luil::app_message { menu_bar_state_intent { luil::menu_bar_state { .current = std::u8string { menu_edit }, .open = true, .keyboard = keyboard } } });
+            driver.handle(luil::app_message { menu_bar_submenu_intent { std::u8string { command_ids::check_class } } });
+            WSC_CHECK(underline(u8"menu-bar") == keyboard);
+            WSC_CHECK(underline(u8"menu-bar-sub") == keyboard);
+        }
+        driver.handle(luil::app_message { menu_bar_state_intent {} });
         driver.stop_workers();
     }
 

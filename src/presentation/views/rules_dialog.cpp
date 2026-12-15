@@ -1176,12 +1176,11 @@ namespace wsc {
             luil::dropdown_config category {};
             category.owner = u8"rules-category";
             category.text = std::u8string { category_name(rule.category) };
-            // dropdown_element는 placeholder를 접근 이름으로 읽는다. 값이 늘 있어 화면에는 보이지 않는다.
-            category.placeholder = u8"분류";
             category.open = editor.category_open;
             category.set_open = [](const bool open) { return luil::make_app_action(rules_category_open_intent { open }); };
             auto category_row { make_row(u8"rules-category-box", 0.0f) };
             auto dropdown { std::make_unique<luil::dropdown_element>(std::move(category)) };
+            // 보조 기술 이름은 라벨이다. 값이 늘 있어 placeholder를 두지 않는다 — 두면 luil이 그 글을 도움말로 한 번 더 읽는다.
             dropdown->set_access_name(u8"분류");
             category_row->add(std::move(dropdown), { .length = category_width, .cross_length = luil::dropdown_height });
             category_row->add_flexible_gap();

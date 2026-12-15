@@ -632,6 +632,77 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("fix: 드롭다운은 보조 기술에 라벨을 이름으로 한 번만 읽고 같은 말을 도움말로 다시 읽지 않는다")
+    {
+        const quick_scratch folder { L"wsc-quick-dropdown-name" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().classes == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        // 지금 frame에서 그 드롭다운의 접근 정보다. 도움말은 luil이 툴팁으로 채우는 것까지 본다(access_info_of).
+        const auto dropdown_info = [&driver](const std::u8string_view owner) -> std::optional<luil::access_info>
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const element { frame->tree->find({ luil::ui_element_kind::dropdown, std::u8string { owner } }) };
+            if (element == nullptr)
+                return std::nullopt;
+            return luil::access_info_of(*element);
+        };
+
+        // 빠른 지정의 "맞출 것": 이름은 라벨, 값은 고른 종류이고 도움말은 없다.
+        driver.handle(luil::app_message { select_node_intent { u8"gen-out" } });
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::mark_artifact } } });
+        WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
+        {
+            const std::optional<luil::access_info> kind { dropdown_info(u8"quick-kind") };
+            WSC_CHECK(kind.has_value());
+            if (kind.has_value())
+            {
+                WSC_CHECK(kind->name == u8"맞출 것");
+                WSC_CHECK(kind->value.empty() == false);
+                WSC_CHECK(kind->help.empty());
+            }
+        }
+
+        // 규칙·예외 관리의 "분류": 상세로 넘긴 조건의 폼이다.
+        driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::details } });
+        WSC_CHECK(driver.state().modal == modal_kind::rules);
+        {
+            const std::optional<luil::access_info> category { dropdown_info(u8"rules-category") };
+            WSC_CHECK(category.has_value());
+            if (category.has_value())
+            {
+                WSC_CHECK(category->name == u8"분류");
+                WSC_CHECK(category->value.empty() == false);
+                WSC_CHECK(category->help.empty());
+            }
+        }
+        driver.handle(luil::app_message { rules_close_intent { rules_close::cancel } });
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+
+        // 설정의 "AI에게 판정 묻기": 꺼진 까닭(툴팁)이 도움말이다.
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::settings } } });
+        WSC_CHECK(driver.state().modal == modal_kind::settings);
+        {
+            const std::optional<luil::access_info> ai { dropdown_info(u8"settings-ai-mode") };
+            WSC_CHECK(ai.has_value());
+            if (ai.has_value())
+            {
+                WSC_CHECK(ai->name == u8"AI에게 판정 묻기");
+                WSC_CHECK(ai->value == u8"사용 안 함");
+                WSC_CHECK(ai->help == u8"다음 판에서 켭니다");
+            }
+        }
+        driver.stop_workers();
+    }
+
     WSC_TEST("toasts: bulk checks offer undo that restores the previous checks")
     {
         const quick_scratch folder { L"wsc-bulk-undo" };

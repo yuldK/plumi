@@ -854,7 +854,9 @@ namespace wsc {
             // 아주 긴 폴더 이름(255자)은 메뉴를 창보다 넓게 만든다. 가운데를 줄인다 — 고르면 경로 막대에 온전한 이름이 선다.
             entry.label = elide_middle(item.name, path_menu_label_limit);
             entry.icon = luil::codicons::icon_folder;
+            // 오른쪽 글은 크기다. 단축키가 아니라 보조 기술에는 도움말로 읽힌다.
             entry.shortcut_text = format_bytes(treemap_bytes(item, measure));
+            entry.trailing_kind = luil::menu_trailing_kind::detail;
             items.push_back(std::move(entry));
         }
         if (folders.size() > shown)

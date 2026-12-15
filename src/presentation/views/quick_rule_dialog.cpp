@@ -284,10 +284,10 @@ namespace wsc {
             luil::dropdown_config kind {};
             kind.owner = u8"quick-kind";
             kind.text = std::u8string { user_match_kind_name(quick.custom_kind) };
-            kind.placeholder = u8"맞출 것";
             kind.open = quick.kind_open;
             kind.set_open = [](const bool open) { return luil::make_app_action(quick_rule_kind_open_intent { open }); };
             auto dropdown { std::make_unique<luil::dropdown_element>(std::move(kind)) };
+            // 보조 기술 이름은 라벨이다. 값이 늘 있어 placeholder를 두지 않는다 — 두면 luil이 그 글을 도움말로 한 번 더 읽는다.
             dropdown->set_access_name(u8"맞출 것");
             dropdown->set_enabled(custom);
             dropdown->set_cursor(button_cursor(custom));
