@@ -1,5 +1,5 @@
 # v0.2 둘째 묶음 보드(규칙·예외 관리, 빠른 지정, 설정, 여러 작업 영역)의 공통 도우미다.
-# 앞 묶음의 common.py·main_v2.py는 읽어 쓰기만 한다(고치지 않는다).
+# 앞 묶음의 common.py·main_v2.py는 읽어 쓰기만 한다(그 보드를 바꾸지 않는다).
 import os
 import subprocess
 import sys
@@ -19,15 +19,15 @@ PAL_LIGHT = dict(LIGHT, scrim='#00000059', plate='#ffffff', annbg='#f8f8f8f2', n
 MONO = "'Cascadia Code',Consolas,'Malgun Gothic',monospace"
 
 
-def shoot(name):
-    """미리보기를 찍는다. 사용자 프로필은 이 폴더의 것을 따로 쓴다."""
+def shoot(name, height=800):
+    """미리보기를 찍는다. 사용자 프로필은 이 폴더의 것을 따로 쓴다. height는 보드 높이다(write_board와 같다)."""
     if os.environ.get('WSC_NOSHOOT'):
         return
     png = f'{common.DESIGN}/preview/{name}.png'
     if os.path.exists(png):
         os.remove(png)
     subprocess.run([
-        common.EDGE, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--window-size=1280,800',
+        common.EDGE, '--headless=new', '--disable-gpu', '--hide-scrollbars', f'--window-size=1280,{height}',
         '--user-data-dir=' + common.EDGE_PROFILE,
         '--screenshot=' + png.replace('/', '\\'), 'file:///' + f'{common.PREVIEW}/{name}.html',
     ], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)

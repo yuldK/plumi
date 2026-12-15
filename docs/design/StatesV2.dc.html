@@ -157,6 +157,7 @@ body{margin:0}
 .ssr .k{font-size:11px;color:#ffffffbf}
 .ssr .z{margin-left:auto;color:#ffffffbf}
 .spin{width:14px;height:14px;box-sizing:border-box;border-radius:7px;border:2px solid #ffffff59;border-top-color:#2ca483;display:inline-block;flex:none}
+.root{height:900px}
 </style>
 </helmet>
 <div class="root">
@@ -339,10 +340,18 @@ body{margin:0}
 </section>
 </div>
 
-<!-- 알림(토스트): 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64이고 동작이 없으면 글만 쓴다 -->
-<div class="scp" style="left:444px;top:731px"><b>알림(토스트)</b> · 40×420 · 동작 단추 폭 64, 없으면 글만 · 요약 막대 위 12</div>
+<!-- 알림(토스트): 한 줄이면 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64이고 동작이 없으면 글만 쓴다 -->
+<div class="scp" style="left:444px;top:731px"><b>알림(토스트)</b> · 한 줄이면 40×420 · 동작 단추 폭 64, 없으면 글만 · 요약 막대 위 12</div>
 <div style="position:absolute;left:444px;top:749px;width:420px">
 <div class="sto" role="status"><i class="ci" style="font-size:14px;color:#2ca483;" aria-hidden="true">&#xEBA4;</i><span class="stt">예외로 지정했습니다 — third_party\skia-prep</span><button class="qb" title="예외 EX-4를 지우고 다시 판정합니다">되돌리기</button></div>
+</div>
+
+<!-- 여러 줄 알림: 글이 한 줄 자리(376, 동작 단추가 있으면 306)를 넘으면 줄을 바꿔 세 줄까지 쓴다. 높이는 위아래 10 + 줄 19 × 줄 수(2줄 58 · 3줄 77)이고
+     글리프·단추는 세로 가운데에 선다. 세 줄에도 넘치면 마지막 줄의 끝을 줄인다. 모든 알림이 같고, 넘치는 것은 경로·까닭이 붙은 알림이다
+     (없는 폴더·끌어 놓은 파일·설정 저장 실패) -->
+<div class="scp" style="left:444px;top:797px"><b>여러 줄 알림</b> · 넘치면 줄을 바꿔 최대 3줄, 높이는 줄 수만큼(위아래 10 + 줄 19: 2줄 58 · 3줄 77) · 3줄을 넘으면 마지막 줄 끝을 줄임</div>
+<div style="position:absolute;left:444px;top:815px;width:420px">
+<div class="sto" role="status" style="height:58px"><i class="ci" style="font-size:14px;color:#e06c75;" aria-hidden="true">&#xEA87;</i><span class="stt" style="line-height:19px">폴더를 찾지 못했습니다: D:\work\example\products\desktop-<br>suite\build\vs2026-x64-release</span></div>
 </div>
 <!-- 표: 검색과 분류로 거른 상태 -->
 <div class="scp" style="left:876px;top:260px"><b>표 — 거르는 중</b> · 배지 "맞는 수 / 전체", 지우기 단추, 켜진 거르기</div>
@@ -403,7 +412,7 @@ body{margin:0}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

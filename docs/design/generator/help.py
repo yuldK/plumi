@@ -175,7 +175,7 @@ GROUPS = [
         ('help.shortcuts', '단축키', '', [['F1']], ''),
         ('help.palette', '명령 찾기…', '', [['Ctrl', 'Shift', 'P']], ''),
         ('local.menu-bar', '메뉴 막대로', '', [['Alt'], ['F10']], 'Alt+F · E · V · R · H로 그 메뉴를 바로 엽니다'),
-        ('local.context-menu', '우클릭 메뉴', '', [['Shift', 'F10']], ''),
+        ('local.context-menu', '우클릭 메뉴', '', [['Shift', 'F10'], ['메뉴 키']], ''),
         ('local.escape', '닫기·취소', '', [['Esc']], '차례로 하나만: 메뉴 → 대화상자 → 스캔 → 분류 강조 → 검색 글'),
     ]),
     ('treemap', '크기 지도 안', [

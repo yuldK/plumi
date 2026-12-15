@@ -101,7 +101,7 @@ body{margin:0}
 </helmet>
 %(body)s
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":%(height)d}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};
@@ -115,8 +115,9 @@ return {};
 DROP = {'<script src="./support.js"></script>', '<x-dc>', '</x-dc>', '<helmet>', '</helmet>'}
 
 
-def write_board(name, title, css, body, palette):
-    html = paint(SHELL % {'title': title, 'css': css.strip('\n'), 'body': body.strip('\n')}, palette)
+# height는 미리보기 높이다. 보드는 1280×800이고, 그 안에 들지 않는 문서용 보드(StatesV2)만 높이를 늘린다.
+def write_board(name, title, css, body, palette, height=800):
+    html = paint(SHELL % {'title': title, 'css': css.strip('\n'), 'body': body.strip('\n'), 'height': height}, palette)
     left = _TOKEN.findall(html)
     if left:
         raise SystemExit(f'{name}: 바꾸지 못한 색 자리 {left}')

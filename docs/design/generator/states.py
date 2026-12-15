@@ -1,10 +1,14 @@
 # StatesV2 보드: 다른 보드가 한 상태만 보여서 빠진 상태를 한 장에 모은 문서용 보드다.
 # 스캔 중의 윗줄, 주의·오류 정보 막대, 상세 카드의 다섯 경우, 표의 거른 상태와 빈 상태, 알림(토스트).
-# 자리가 빠듯하다(1280×800에 세 열). 윗줄은 TOP, 아래 세 열은 Y0에서 시작하고 카드 높이는 HEIGHT에 적어 두고 쌓는다.
+# 자리가 빠듯하다(세 열). 윗줄은 TOP, 아래 세 열은 Y0에서 시작하고 카드 높이는 HEIGHT에 적어 두고 쌓는다.
+# 보드는 1280×900이다(다른 보드는 1280×800). 여러 줄 알림을 더하며 가운데 열이 800을 넘었다.
 # 카드의 줄 수를 바꾸면 HEIGHT도 고친다(미리보기 PNG에서 잰 값이다).
 from kit import KIT_CSS, MONO, PAL, ci, shoot, write_board
 import main_v2
 from main_v2 import legend_chip, table_row
+
+# settings_trouble.py가 CSS를 이어 쓰므로 이 보드에만 쓰는 높이는 CSS가 아니라 쓸 때 더한다.
+BOARD_HEIGHT = 900
 
 CSS = main_v2.CSS + KIT_CSS + '''
 .scp{position:absolute;font-size:11px;line-height:16px;color:@fg2@;white-space:nowrap}
@@ -42,7 +46,7 @@ FRAME = 226  # 윗줄 두 틀의 높이
 Y0 = 260     # 아래 세 열의 첫 설명 글 위쪽
 CAP = 18     # 설명 글에서 카드까지
 GAP = 8      # 카드에서 다음 설명 글까지
-HEIGHT = {'none': 135, 'plain': 208, 'multi': 112, 'excluded': 201, 'user': 218, 'toast': 40, 'table': 168, 'empty': 112, 'blank': 156}
+HEIGHT = {'none': 135, 'plain': 208, 'multi': 112, 'excluded': 201, 'user': 218, 'toast': 40, 'wrap': 58, 'table': 168, 'empty': 112, 'blank': 156}
 
 
 def stack(names):
@@ -52,7 +56,7 @@ def stack(names):
     for name in names:
         out[name] = (top, top + CAP)
         top += CAP + HEIGHT[name] + GAP
-    if top - GAP > 792:
+    if top - GAP > BOARD_HEIGHT - 8:
         raise SystemExit(f'StatesV2: 열이 넘친다 {names} {top - GAP}')
     return out
 
@@ -71,6 +75,14 @@ def info_bar(glyph, tone, title, message, action='', tip=''):
 def toast(glyph, tone, text, action='', tip=''):
     button = f'<button class="qb" title="{tip}">{action}</button>' if action else ''
     return f'<div class="sto" role="status">{ci(glyph, 14, tone)}<span class="stt">{text}</span>{button}</div>'
+
+
+def wrapped_toast(glyph, tone, lines, action='', tip=''):
+    """여러 줄 알림이다(luil `toast_config::max_lines`). 높이는 위아래 10 + 줄 19 × 줄 수이고 한 줄이면 40이다.
+    줄은 luil이 바꾸는 자리(공백·하이픈 뒤 따위. 경로 구분자 \\ 앞뒤에서는 바꾸지 않는다)에서 미리 나눠 <br>로 고정한다."""
+    button = f'<button class="qb" title="{tip}">{action}</button>' if action else ''
+    height = max(40, 19 * len(lines) + 20)
+    return f'<div class="sto" role="status" style="height:{height}px">{ci(glyph, 14, tone)}<span class="stt" style="line-height:19px">{"<br>".join(lines)}</span>{button}</div>'
 
 
 def card_head(name, badges, check=''):
@@ -156,7 +168,7 @@ def cards():
     mixed = '<label style="display:flex;align-items:center;gap:6px;color:@fg2@" title="고른 5개 모두에 적용합니다 (Space)"><span class="cb mx" role="checkbox" aria-checked="mixed" aria-label="고른 항목 체크"></span>체크</label>'
     neutral = '<span class="bd" style="background:@inbg@;color:@fg2@">{}</span>'
     left = stack(['none', 'plain', 'multi'])
-    mid = stack(['excluded', 'user', 'toast'])
+    mid = stack(['excluded', 'user', 'toast', 'wrap'])
     return f'''<!-- 상세 카드: 선택 없음 -->
 <div class="scp" style="left:12px;top:{left['none'][0]}px"><b>상세 카드 — 선택 없음</b> · 연 곳의 요약</div>
 <div class="spn" style="left:12px;top:{left['none'][1]}px;width:420px">
@@ -231,10 +243,18 @@ def cards():
 </section>
 </div>
 
-<!-- 알림(토스트): 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64이고 동작이 없으면 글만 쓴다 -->
-<div class="scp" style="left:444px;top:{mid['toast'][0]}px"><b>알림(토스트)</b> · 40×420 · 동작 단추 폭 64, 없으면 글만 · 요약 막대 위 12</div>
+<!-- 알림(토스트): 한 줄이면 높이 40, 창 아래 가운데, 요약 막대 위 12. 동작 단추는 폭 64이고 동작이 없으면 글만 쓴다 -->
+<div class="scp" style="left:444px;top:{mid['toast'][0]}px"><b>알림(토스트)</b> · 한 줄이면 40×420 · 동작 단추 폭 64, 없으면 글만 · 요약 막대 위 12</div>
 <div style="position:absolute;left:444px;top:{mid['toast'][1]}px;width:420px">
 {toast('EBA4', '@acchi@', '예외로 지정했습니다 — third_party\\skia-prep', '되돌리기', '예외 EX-4를 지우고 다시 판정합니다')}
+</div>
+
+<!-- 여러 줄 알림: 글이 한 줄 자리(376, 동작 단추가 있으면 306)를 넘으면 줄을 바꿔 세 줄까지 쓴다. 높이는 위아래 10 + 줄 19 × 줄 수(2줄 58 · 3줄 77)이고
+     글리프·단추는 세로 가운데에 선다. 세 줄에도 넘치면 마지막 줄의 끝을 줄인다. 모든 알림이 같고, 넘치는 것은 경로·까닭이 붙은 알림이다
+     (없는 폴더·끌어 놓은 파일·설정 저장 실패) -->
+<div class="scp" style="left:444px;top:{mid['wrap'][0]}px"><b>여러 줄 알림</b> · 넘치면 줄을 바꿔 최대 3줄, 높이는 줄 수만큼(위아래 10 + 줄 19: 2줄 58 · 3줄 77) · 3줄을 넘으면 마지막 줄 끝을 줄임</div>
+<div style="position:absolute;left:444px;top:{mid['wrap'][1]}px;width:420px">
+{wrapped_toast('EA87', '@err@', ['폴더를 찾지 못했습니다: D:\\work\\example\\products\\desktop-', 'suite\\build\\vs2026-x64-release'])}
 </div>'''
 
 
@@ -294,6 +314,6 @@ def body():
 
 
 if __name__ == '__main__':
-    write_board('StatesV2', '상태 모음 v0.2 — 스캔 중·정보 막대·상세 카드·표·알림', CSS, body(), PAL)
-    shoot('StatesV2')
+    write_board('StatesV2', '상태 모음 v0.2 — 스캔 중·정보 막대·상세 카드·표·알림', CSS + f'.root{{height:{BOARD_HEIGHT}px}}', body(), PAL, BOARD_HEIGHT)
+    shoot('StatesV2', BOARD_HEIGHT)
     print('ok')
