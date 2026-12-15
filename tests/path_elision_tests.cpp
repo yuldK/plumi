@@ -18,10 +18,13 @@
 #include "presentation/views/result_card.h"
 #include "presentation/views/rules_dialog.h"
 #include "presentation/views/settings_dialog.h"
+#include "presentation/views/toasts.h"
 #include "presentation/views/view_parts.h"
 
 #include "luil/text/fonts.h"
+#include "luil/theme/ui_style.h"
 #include "luil/ui/draw_primitives.h"
+#include "luil/ui/text_block.h"
 #include "luil/ui/ui_interaction.h"
 #include "luil/ui/ui_tree.h"
 #include "luil/ui/virtual_list_element.h"
@@ -63,6 +66,8 @@
 //  - 글꼴은 이 실행이 이미 쓰는 것이다(배치가 잰 것과 같다). 전역 글꼴 목록·대체 글꼴을 바꾸면 뒤 test의 재기가 달라진다.
 //    그래서 글자 폭이 앱과 다르다. 한글 대체 글꼴이 없어 머리글은 .notdef 폭이고, 고정폭 글도 UI 글꼴로 그린다.
 //    앱 글꼴에서 경로 자리에 몇 글자가 남는지(긴 머리글의 잠긴 안내 등)는 이 test가 아니라 실제 앱 화면으로 본다.
+//  - 알림은 줄이지 않고 줄을 바꿔 끝을 남긴다(세 줄까지, 높이는 줄 수만큼). 같은 견주기로 끝 이름이 그려졌는지 보고, 두 줄에
+//    드는 경로를 써서 세 줄 상한의 끝 줄임이 견주기를 헛돌게 하지 않는다.
 namespace wsc {
     namespace {
         class elision_scratch
@@ -537,6 +542,50 @@ namespace wsc {
             WSC_CHECK(std::abs(box.width - 248.0f) < 0.01f);
             WSC_CHECK(std::abs(box.height - 48.0f) < 0.01f);
             return capture(*content, nullptr, static_cast<int>(std::ceil(box.width)), static_cast<int>(std::ceil(box.height)), 1.0f, luil::rect_f { box.x, box.y + 32.0f, box.width, 16.0f });
+        }
+
+        // 알림 하나만 든 상태다. action이면 최근 목록의 [빼기]처럼 단추를 단다(글 자리 306, 없으면 376).
+        //  - 흐려지지 않게 머무는 시간을 두지 않는다. 0이면 늘 다 보인다(`toast_element::opacity_at`).
+        [[nodiscard]] app_state toast_state(const std::u8string_view text, const bool action)
+        {
+            app_toast toast {};
+            toast.id = 7;
+            toast.text = std::u8string { text };
+            toast.severity = luil::ui_severity::warning;
+            if (action)
+            {
+                toast.action_label = u8"빼기";
+                toast.action = toast_action::forget_recent;
+            }
+            toast.shown_at = std::chrono::steady_clock::now();
+            toast.duration = std::chrono::milliseconds { 0 };
+            app_state state {};
+            state.toasts.push_back(std::move(toast));
+            return state;
+        }
+
+        // 앱이 짓는 쌓음을 폭 420의 이 높이(논리 픽셀) 자리에 세운다. 세 줄 알림보다 넉넉하다.
+        constexpr float toast_room { 240.0f };
+
+        // 쌓음이 세운 알림 요소의 높이다(논리 픽셀).
+        [[nodiscard]] float arranged_toast_height(const app_state& state, const float scale)
+        {
+            const luil::ui_tree tree { arranged(build_toast_stack(state), toast_stack_width, toast_room, scale) };
+            const luil::ui_element* const toast { find_owner(tree, u8"toast-7") };
+            WSC_CHECK(toast != nullptr);
+            return toast != nullptr ? toast->bounds().height / scale : 0.0f;
+        }
+
+        [[nodiscard]] std::optional<drawn_region> draw_toast(const app_state& state, const float scale)
+        {
+            return draw_alone(build_toast_stack(state), toast_stack_width, toast_room, scale, u8"toast-7");
+        }
+
+        // 세 줄 알림의 높이다(논리 픽셀): 위아래 여백 10(luil `toast_element.cpp`의 `toast_vertical_padding`)과 본문 글 줄 셋이다.
+        [[nodiscard]] float three_line_toast_height()
+        {
+            const luil::text_block_style body { .font = { .size = luil::default_ui_style().metrics.body_font_size } };
+            return std::ceil(luil::text_block_line_height(body) * 3.0f) + 2.0f * 10.0f;
         }
     }
 
@@ -1108,6 +1157,54 @@ namespace wsc {
             WSC_CHECK(scopes[0].size() == std::size(window_cases) && scopes[1].size() == std::size(window_cases));
             if (at < scopes[0].size() && at < scopes[1].size())
                 check_tail_drawn(scopes[0][at], scopes[1][at]);
+        }
+    }
+
+    WSC_TEST("presentation: a toast with a long path wraps to at most three lines and a short toast stays one line high")
+    {
+        // 최근 목록의 없는 폴더 알림 꼴이다. 한 줄(글 자리 376, [빼기]가 있으면 306)에 들지 않는다.
+        const std::u8string long_path { u8"폴더를 찾을 수 없습니다 — D:\\work\\example\\products\\desktop-suite\\build\\vs2026-x64-release" };
+        // 세 줄에도 들지 않는 글이다. 넘친 끝을 마지막 줄에서 줄이고 높이는 세 줄에서 멈춘다.
+        std::u8string very_long { long_path };
+        for (int index { 0 }; index < 6; ++index)
+            very_long += u8"\\desktop-suite\\build\\vs2026-x64-release";
+        const float three_lines { three_line_toast_height() };
+        for (const float scale : { 1.0f, 1.5f })
+        {
+            for (const bool action : { false, true })
+            {
+                const float wrapped { arranged_toast_height(toast_state(long_path, action), scale) };
+                std::printf("  toast @%.1f %s: wrapped %.1f, three lines %.1f\n", static_cast<double>(scale), action ? "with action" : "plain", static_cast<double>(wrapped), static_cast<double>(three_lines));
+                WSC_CHECK(wrapped > luil::toast_height + 0.5f);
+                WSC_CHECK(wrapped <= three_lines + 0.01f);
+                WSC_CHECK(std::abs(arranged_toast_height(toast_state(very_long, action), scale) - three_lines) < 0.01f);
+                // 한 줄에 드는 알림은 높이 40 그대로다.
+                WSC_CHECK(std::abs(arranged_toast_height(toast_state(u8"경로를 복사했습니다", action), scale) - luil::toast_height) < 0.01f);
+            }
+        }
+    }
+
+    WSC_TEST("presentation: a toast with a long path draws the folder name at its end")
+    {
+        // 끝 이름의 마지막 한 글자만 다른 두 알림이다. 글이 한 줄 자리보다 1.2배 넘게 길어 한 줄이면 끝 이름이 반드시 지워진다.
+        // 두 줄에 들어 세 줄 상한의 끝 줄임에도 닿지 않는다(닿으면 고친 뒤에도 두 그림이 같다).
+        const std::u8string head { u8"폴더를 찾을 수 없습니다 — D:\\work\\example\\products\\desktop-suite\\build\\vs2026-x64-release\\package-" };
+        const std::u8string first { head + u8"a" };
+        const std::u8string second { head + u8"b" };
+        const float three_lines { three_line_toast_height() };
+        for (const float scale : { 1.0f, 1.5f })
+        {
+            for (const bool action : { false, true })
+            {
+                // 글 자리는 폭 420에서 앞 여백·글리프·사이(10 + 16 + 8)와 뒤(단추 64 + 16, 단추가 없으면 10)를 뺀 폭이다
+                // (luil `toast_element.cpp`의 `reserved_width`).
+                const float room { toast_stack_width - (action ? 114.0f : 44.0f) };
+                check_overflows(first, luil::default_ui_style().metrics.body_font_size, scale, luil::rect_f { 0.0f, 0.0f, room * scale, 0.0f });
+                const app_state one { toast_state(first, action) };
+                const app_state two { toast_state(second, action) };
+                WSC_CHECK(arranged_toast_height(one, scale) < three_lines - 0.5f);
+                check_tail_drawn(draw_toast(one, scale), draw_toast(two, scale));
+            }
         }
     }
 }

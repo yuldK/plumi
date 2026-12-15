@@ -2979,7 +2979,7 @@ namespace wsc {
             shown->shown_at = std::chrono::steady_clock::now();
             return;
         }
-        // 알림은 한 줄이다(높이 40). "한 행씩 확인하고 체크하세요"는 단추 [보기]가 대신한다 — 누르면 그 행들을 골라 보인다.
+        // 글은 [보기]와 함께 한 줄(높이 40)에 들게 짧게 쓴다. "한 행씩 확인하고 체크하세요"는 단추 [보기]가 대신한다 — 누르면 그 행들을 골라 보인다.
         const std::uint64_t toast { push_toast(held_back_toast_text(keys.size()), luil::ui_severity::warning, u8"보기", toast_action::reveal_held_back, toast_long) };
         state_.held_back_reveals.push_back({ .toast = toast, .keys = keys });
     }
@@ -4528,11 +4528,13 @@ namespace wsc {
         // 대화상자가 떠 있으면 그 안의 컨트롤을 가리지 않는 자리로 옮긴다(`place_toasts`).
         if (state_.toasts.empty() == false)
         {
+            // 장 높이는 글의 줄 수(세 줄까지)에 따라 다르다. 자리를 고를 때 잰 설정 그대로 쌓음을 지어 잰 높이대로 서게 한다.
+            std::vector<luil::toast_config> toasts { make_toast_configs(state_) };
             const float bottom { height - (summary_bar_height + toast_bottom_gap) * scale };
-            const toast_placement placement { place_toasts(dialogs, { 0.0f, 0.0f, width, height }, top, caption_height, bottom, scale, state_.toasts.size()) };
+            const toast_placement placement { place_toasts(dialogs, { 0.0f, 0.0f, width, height }, top, caption_height, bottom, scale, toasts) };
             if (placement.count > 0)
             {
-                auto stack { build_toast_stack(state_, placement) };
+                auto stack { build_toast_stack(std::move(toasts), placement) };
                 stack->arrange({ placement.slot, scale });
                 root->add(std::move(stack));
             }

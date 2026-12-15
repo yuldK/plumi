@@ -246,7 +246,7 @@ namespace wsc {
     // 저장이 막힌 실행에서 규칙을 저장했거나 규칙·예외 관리·설정 대화상자가 떠 있을 때 말하는 글이다.
     inline constexpr std::u8string_view settings_unsaved_rules_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 규칙은 앱을 닫으면 사라집니다" };
     inline constexpr std::u8string_view settings_unsaved_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 설정은 앱을 닫으면 사라집니다" };
-    // 저장이 막힌 실행에서 규칙을 저장한 뒤의 알림 글이다. 알림은 한 줄(글 자리 376)이라 대화상자 줄보다 짧다.
+    // 저장이 막힌 실행에서 규칙을 저장한 뒤의 알림 글이다. 알림 글은 한 줄(글 자리 376)에 들게 써서 대화상자 줄보다 짧다.
     inline constexpr std::u8string_view settings_unsaved_toast_text { u8"이번 실행은 저장하지 않습니다 — 앱을 닫으면 사라집니다" };
     // 화면의 판정(app_state::classes)이 지금 판정 옵션(규칙·예외·기본 체크·열기 방식)의 것인가다. current가 아니면 휴지통으로
     // 이동을 받지 않는다. 판정이 없으면 current다 — 지울 것도 없다.

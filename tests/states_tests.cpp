@@ -297,6 +297,10 @@ namespace wsc {
             std::size_t dialogs { 0 };
             std::u8string covered {};
             bool outside_window { false };
+            // 알림이 쌓음의 자리(앱이 `place_toasts`로 정한 slot) 밖에 섰다. 앱이 잰 장 높이와 luil 쌓음이 세운 높이가 어긋나면 생긴다.
+            bool outside_slot { false };
+            // 보이는 알림의 높이다(물리 픽셀). 첫 장이 가장 최근 것이다.
+            std::vector<float> heights {};
         };
 
         [[nodiscard]] toast_cover check_toasts(const luil::ui_frame& frame, const float width, const float height)
@@ -306,14 +310,21 @@ namespace wsc {
             std::vector<luil::rect_f> toasts {};
             if (const luil::ui_element* const stack { find_owner(*root, u8"toasts") }; stack != nullptr)
             {
+                const luil::rect_f slot { stack->bounds() };
                 for (const std::unique_ptr<luil::ui_element>& toast : stack->children())
                 {
                     if (toast->visible() && toast->bounds().width > 0.0f)
                     {
                         toasts.push_back(toast->bounds());
                         const luil::rect_f box { toast->bounds() };
+                        report.heights.push_back(box.height);
                         if (box.x < -0.5f || box.y < -0.5f || box.x + box.width > width + 0.5f || box.y + box.height > height + 0.5f)
                             report.outside_window = true;
+                        if (box.x < slot.x - 0.5f
+                            || box.y < slot.y - 0.5f
+                            || box.x + box.width > slot.x + slot.width + 0.5f
+                            || box.y + box.height > slot.y + slot.height + 0.5f)
+                            report.outside_slot = true;
                     }
                 }
             }
@@ -338,6 +349,70 @@ namespace wsc {
                 }
             }
             return report;
+        }
+
+        // 대화상자 하나를 띄운 frame의 알림 자리다. name은 "대화상자@창 폭x배율×10"이다.
+        struct dialog_toasts
+        {
+            std::string name {};
+            float scale { 1.0f };
+            toast_cover cover {};
+        };
+
+        // 배율 1·1.5·2와 창 1280×800·960×600마다 대화상자 다섯을 하나씩 열어, 알림이 대화상자 안의 컨트롤을 가리지 않고 창과
+        // 쌓음 자리 안에 서는지 본다. 대화상자가 없는 frame의 결과는 그 배율과 함께 plain에 먼저 넘긴다.
+        //  - 열지 못한 폴더 대화상자는 작업 영역에 잠긴 폴더가 있어야 열린다(access-denied 막대).
+        [[nodiscard]] std::vector<dialog_toasts> toasts_over_dialogs(cleaner_driver& driver, const std::function<void(const toast_cover&, float)>& plain)
+        {
+            struct opener
+            {
+                const char* name;
+                std::function<void()> open;
+                modal_kind kind;
+            };
+            const std::vector<opener> openers {
+                { "settings", [&driver] { run(driver, command_ids::settings); }, modal_kind::settings }
+                , { "rules", [&driver] { run(driver, command_ids::manage_rules); }, modal_kind::rules }
+                , { "help", [&driver] { run(driver, command_ids::shortcuts); }, modal_kind::help }
+                , { "scan-errors", [&driver] { driver.handle(luil::app_message { notice_action_intent { u8"access-denied" } }); }, modal_kind::scan_errors }
+                , { "confirm-delete", [&driver] { run(driver, command_ids::recycle); }, modal_kind::confirm_delete }
+            };
+            std::vector<dialog_toasts> found {};
+            for (const float scale : { 1.0f, 1.5f, 2.0f })
+            {
+                for (const auto& [width, height] : { std::pair { 1280.0f, 800.0f }, std::pair { 960.0f, 600.0f } })
+                {
+                    const float physical_width { width * scale };
+                    const float physical_height { height * scale };
+                    driver.handle(luil::app_message { metrics_intent { physical_width, physical_height, scale } });
+                    {
+                        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                        plain(check_toasts(*frame, physical_width, physical_height), scale);
+                    }
+                    for (const opener& item : openers)
+                    {
+                        item.open();
+                        WSC_CHECK(driver.state().modal == item.kind);
+                        if (driver.state().modal != item.kind)
+                        {
+                            std::printf("  dialog did not open: %s\n", item.name);
+                            continue;
+                        }
+                        const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                        const toast_cover cover { check_toasts(*frame, physical_width, physical_height) };
+                        WSC_CHECK(cover.dialogs >= 1);
+                        WSC_CHECK(cover.covered.empty());
+                        WSC_CHECK(cover.outside_window == false);
+                        WSC_CHECK(cover.outside_slot == false);
+                        if (cover.covered.empty() == false)
+                            std::printf("  %s %.0fx%.0f @%.1f covers %s\n", item.name, width, height, scale, reinterpret_cast<const char*>(cover.covered.c_str()));
+                        found.push_back({ std::string { item.name } + "@" + std::to_string(static_cast<int>(width)) + "x" + std::to_string(static_cast<int>(scale * 10.0f)), scale, cover });
+                        press_escape(driver);
+                        WSC_CHECK(driver.state().modal == modal_kind::none);
+                    }
+                }
+            }
+            return found;
         }
 
         [[nodiscard]] std::optional<drive_space> fake_drive(const std::uint64_t total, const std::uint64_t free)
@@ -951,8 +1026,8 @@ namespace wsc {
             }
         }
 
-        // 이 실행들이 띄우는 알림은 한 줄(폭 420, 글 자리 376)에 든다.
-        //  - luil 알림은 본문 글자(12, 보통 굵기)로 그리고, 넘치면 끝을 줄인다(toast_element.cpp).
+        // 이 실행들이 띄우는 알림은 한 줄(폭 420, 글 자리 376)에 든다. 고정 글은 줄을 바꾸지 않게 짧게 쓴다.
+        //  - luil 알림은 본문 글자(12, 보통 굵기)로 그리고, 넘치면 줄을 바꿔 세 줄까지 쓴다(toast_element.cpp, `toast_max_lines`).
         //  - 시험 실행 파일의 글꼴 관리자는 한글 대체 글꼴을 찾지 못해 한글을 실제(맑은 고딕)보다 좁게 잰다. 그래서 잰 폭이 258인
         //    글이 화면에서는 376을 넘어 잘렸다(s3o verify_2 발견 1). 한글 음절은 한 자에 글자 크기(1em)로 셈하고 나머지만 잰다
         //    (hangul_safe_width). 배율 1·1.25·1.5·2에서 재고 글 자리의 90%까지만 쓴다.
@@ -1134,58 +1209,123 @@ namespace wsc {
         WSC_CHECK(driver.state().toasts.size() >= 2);
         WSC_CHECK(driver.state().checked.empty() == false);
 
-        struct opener
+        // 대화상자가 없으면 평소 자리에 모두 선다.
+        const auto check_plain = [&driver](const toast_cover& plain, float)
         {
-            const char* name;
-            std::function<void()> open;
-            modal_kind kind;
+            WSC_CHECK(plain.shown == std::min(driver.state().toasts.size(), toast_stack_limit));
+            WSC_CHECK(plain.outside_window == false);
+            WSC_CHECK(plain.outside_slot == false);
         };
-        const std::vector<opener> openers {
-            { "settings", [&driver] { run(driver, command_ids::settings); }, modal_kind::settings }
-            , { "rules", [&driver] { run(driver, command_ids::manage_rules); }, modal_kind::rules }
-            , { "help", [&driver] { run(driver, command_ids::shortcuts); }, modal_kind::help }
-            , { "scan-errors", [&driver] { driver.handle(luil::app_message { notice_action_intent { u8"access-denied" } }); }, modal_kind::scan_errors }
-            , { "confirm-delete", [&driver] { run(driver, command_ids::recycle); }, modal_kind::confirm_delete }
-        };
+        const std::vector<dialog_toasts> found { toasts_over_dialogs(driver, check_plain) };
         std::string summary {};
-        for (const float scale : { 1.0f, 1.5f, 2.0f })
-        {
-            for (const auto& [width, height] : { std::pair { 1280.0f, 800.0f }, std::pair { 960.0f, 600.0f } })
-            {
-                const float physical_width { width * scale };
-                const float physical_height { height * scale };
-                driver.handle(luil::app_message { metrics_intent { physical_width, physical_height, scale } });
-                // 대화상자가 없으면 평소 자리에 모두 선다.
-                {
-                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
-                    const toast_cover plain { check_toasts(*frame, physical_width, physical_height) };
-                    WSC_CHECK(plain.shown == std::min(driver.state().toasts.size(), toast_stack_limit));
-                    WSC_CHECK(plain.outside_window == false);
-                }
-                for (const opener& item : openers)
-                {
-                    item.open();
-                    WSC_CHECK(driver.state().modal == item.kind);
-                    if (driver.state().modal != item.kind)
-                    {
-                        std::printf("  dialog did not open: %s\n", item.name);
-                        continue;
-                    }
-                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
-                    const toast_cover cover { check_toasts(*frame, physical_width, physical_height) };
-                    WSC_CHECK(cover.dialogs >= 1);
-                    WSC_CHECK(cover.covered.empty());
-                    WSC_CHECK(cover.outside_window == false);
-                    if (cover.covered.empty() == false)
-                        std::printf("  %s %.0fx%.0f @%.1f covers %s\n", item.name, width, height, scale, reinterpret_cast<const char*>(cover.covered.c_str()));
-                    summary += std::string { item.name } + "@" + std::to_string(static_cast<int>(width)) + "x" + std::to_string(static_cast<int>(scale * 10.0f)) + "=" + std::to_string(cover.shown) + " ";
-                    press_escape(driver);
-                    WSC_CHECK(driver.state().modal == modal_kind::none);
-                }
-            }
-        }
+        for (const dialog_toasts& item : found)
+            summary += item.name + "=" + std::to_string(item.cover.shown) + " ";
         std::printf("  toast counts over dialogs: %s\n", summary.c_str());
         driver.stop_workers();
+    }
+
+    WSC_TEST("states: a long path toast wraps, and still keeps off the controls of every dialog at 1280x800 and 960x600, scale 1, 1.5 and 2")
+    {
+        const states_scratch folder { L"wsc-states-long-toast" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        const locked_folder locked { root / L"locked" };
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.drive_reader = [](const std::wstring&) { return fake_drive(100 * gigabyte, 50 * gigabyte); };
+        options.shell.copy = [](const std::u8string&) { return true; };
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, root));
+        // 알림 둘(의심 행 건너뜀 + 되돌리기) 위에 끌어 놓은 파일의 경로 알림(경고, 단추 없음)이 가장 최근 장으로 선다.
+        // 없는 파일이라 열지 않고 알림만 띄운다. 이름이 길어 임시 폴더 경로가 짧아도 한 줄(글 자리 376)을 넘는다 — 줄 수는 보지 않는다.
+        run(driver, command_ids::uncheck_all);
+        driver.handle(luil::app_message { table_header_check_intent {} });
+        const std::u8string dropped { to_utf8((folder.path() / L"dropped-setup-package-for-the-desktop-suite-x64-release-build-with-symbols.msi").native()) };
+        driver.handle(luil::app_message { drop_folder_intent { dropped } });
+        WSC_CHECK(driver.state().toasts.size() == toast_stack_limit);
+        WSC_CHECK(driver.state().toasts.empty() == false && driver.state().toasts.back().text == u8"폴더만 열 수 있습니다 — " + dropped);
+
+        // 대화상자가 없으면 세 장이 평소 자리에 서고, 맨 아래(가장 최근) 경로 알림은 줄을 바꿔 한 줄 40보다 높다.
+        const auto check_plain = [](const toast_cover& plain, const float scale)
+        {
+            WSC_CHECK(plain.shown == toast_stack_limit);
+            WSC_CHECK(plain.outside_window == false);
+            WSC_CHECK(plain.outside_slot == false);
+            WSC_CHECK(plain.heights.empty() == false && plain.heights.front() > luil::toast_height * scale + 0.5f);
+        };
+        const std::vector<dialog_toasts> found { toasts_over_dialogs(driver, check_plain) };
+        // 대화상자 위에서도 가장 최근 장부터 선다. 여러 줄로 선 경우를 센다 — 하나도 없으면 겹침 견주기가 한 줄 알림만 본 것이다.
+        std::size_t wrapped { 0 };
+        std::string summary {};
+        for (const dialog_toasts& item : found)
+        {
+            const bool tall { item.cover.heights.empty() == false && item.cover.heights.front() > luil::toast_height * item.scale + 0.5f };
+            if (tall)
+                ++wrapped;
+            summary += item.name + "=" + std::to_string(item.cover.shown) + (tall ? "w " : " ");
+        }
+        std::printf("  toast counts over dialogs (w: wrapped newest): %s\n", summary.c_str());
+        WSC_CHECK(wrapped > 0);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("states: the toast stack keeps the newest toasts that fit under the menu bar, each at its measured height")
+    {
+        // 세 장 모두 세 줄에도 넘치는 글이다. 가장 최근 것(id 3)이 첫 장이다.
+        app_state state {};
+        for (std::uint64_t id { 1 }; id <= 3; ++id)
+        {
+            app_toast toast {};
+            toast.id = id;
+            toast.text = u8"폴더를 찾을 수 없습니다 — D:\\work\\example\\products\\desktop-suite\\build\\vs2026-x64-release";
+            for (int index { 0 }; index < 6; ++index)
+                toast.text += u8"\\desktop-suite\\build\\vs2026-x64-release";
+            toast.severity = luil::ui_severity::warning;
+            toast.duration = std::chrono::milliseconds { 0 };
+            state.toasts.push_back(std::move(toast));
+        }
+        const std::vector<luil::toast_config> toasts { make_toast_configs(state) };
+        WSC_CHECK(toasts.size() == 3 && toasts.front().id == u8"toast-3" && toasts.front().max_lines == toast_max_lines);
+        // 오래된 두 장만 한 줄로 짧다. 가장 최근 장은 그대로 세 줄이다.
+        app_state mixed { state };
+        mixed.toasts[0].text = u8"경로를 복사했습니다";
+        mixed.toasts[1].text = u8"경로를 복사했습니다";
+        const std::vector<luil::toast_config> mixed_toasts { make_toast_configs(mixed) };
+        for (const float scale : { 1.0f, 1.5f })
+        {
+            const float tall { luil::toast_element::height_for(toasts.front(), luil::measure_context { .scale = scale }, toast_stack_width) * scale };
+            WSC_CHECK(tall > luil::toast_height * scale + 0.5f);
+            const luil::rect_f window { 0.0f, 0.0f, 1280.0f * scale, 800.0f * scale };
+            const float caption { 36.0f * scale };
+            const float bottom { (800.0f - 52.0f) * scale };
+
+            // 본문이 넉넉하면 세 장이 모두 선다. 쌓음 높이는 장마다 잰 높이와 틈의 합이고, 쌓음이 세운 장은 모두 그 자리 안이다.
+            const toast_placement roomy { place_toasts({}, window, 64.0f * scale, caption, bottom, scale, toasts) };
+            WSC_CHECK(roomy.count == toast_stack_limit);
+            WSC_CHECK(std::abs(roomy.slot.height - (tall * 3.0f + 16.0f * scale)) < 0.5f);
+            WSC_CHECK(std::abs(roomy.slot.y + roomy.slot.height - bottom) < 0.5f);
+            const std::unique_ptr<luil::ui_element> stack { build_toast_stack(toasts, roomy) };
+            stack->arrange({ roomy.slot, scale });
+            WSC_CHECK(stack->children().size() == toast_stack_limit);
+            for (const std::unique_ptr<luil::ui_element>& child : stack->children())
+            {
+                const luil::rect_f box { child->bounds() };
+                WSC_CHECK(std::abs(box.height - tall) < 0.5f);
+                WSC_CHECK(box.y >= roomy.slot.y - 0.5f && box.y + box.height <= roomy.slot.y + roomy.slot.height + 0.5f);
+            }
+
+            // 본문이 두 장보다 낮으면 최근 한 장만 선다. 쌓음이 메뉴 막대(본문 위)로 올라가지 않는다.
+            const float short_top { bottom - tall * 2.0f };
+            const toast_placement tight { place_toasts({}, window, short_top, caption, bottom, scale, toasts) };
+            WSC_CHECK(tight.count == 1);
+            WSC_CHECK(tight.slot.y >= short_top - 0.5f);
+
+            // 가장 최근 장이 들지 않으면 그 뒤의 짧은 옛 장만 세우지 않는다.
+            const float one_line_top { bottom - (luil::toast_height + 10.0f) * scale };
+            WSC_CHECK(place_toasts({}, window, one_line_top, caption, bottom, scale, mixed_toasts).count == 0);
+        }
     }
 
     WSC_TEST("states: the scan errors dialog fits the window and keeps its buttons inside at scale 1.5 and 2")
