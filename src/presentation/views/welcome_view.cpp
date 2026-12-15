@@ -595,7 +595,7 @@ namespace wsc {
             row->add(std::make_unique<glyph_mark>(owner + u8"-glyph", pinned ? luil::codicons::icon_pinned : luil::codicons::icon_history, 13.0f, theme_color {})
                 , { .length = 16.0f, .cross_length = 16.0f }
             );
-            row->add_fit(make_label(owner + u8"-text", pinned ? u8"고정됨" : u8"최근", 11.0f, luil::label_color_role::dim, luil::font_weight::semibold));
+            row->add_fit(make_label(owner + u8"-text", pinned ? u8"고정" : u8"최근", 11.0f, luil::label_color_role::dim, luil::font_weight::semibold));
             row->add_flexible_gap();
             return row;
         }
@@ -787,7 +787,7 @@ namespace wsc {
                     {
                         header = true;
                         const std::u8string_view key { pinned ? recent_group_pinned_key : recent_group_recent_key };
-                        items.push_back({ .key = std::u8string { key }, .label = pinned ? u8"고정됨" : u8"최근", .height = group_row_height, .enabled = false });
+                        items.push_back({ .key = std::u8string { key }, .label = pinned ? u8"고정" : u8"최근", .height = group_row_height, .enabled = false });
                         entries->push_back({ .group = true, .pinned_group = pinned });
                     }
                     recent_row_model model { make_recent_row_model(state, recent, now) };

@@ -1848,6 +1848,13 @@ namespace wsc {
         WSC_CHECK(row != nullptr);
         WSC_CHECK(tree_view->find(luil::virtual_list_row_id(recent_list_owner, recent_group_pinned_key)) != nullptr);
         WSC_CHECK(tree_view->find(luil::virtual_list_row_id(recent_list_owner, recent_group_recent_key)) != nullptr);
+        // 묶음 머리 글은 시안(WelcomeV2)대로 "고정"·"최근"이다. 보조 기술이 읽는 행 이름도 같다.
+        if (const luil::ui_element* const pinned_text { tree_view->find({ kind_label, u8"welcome-group-pinned-text" }) }; pinned_text != nullptr)
+            WSC_CHECK(pinned_text->accessibility().name == u8"고정");
+        else
+            WSC_CHECK(false);
+        if (const luil::ui_element* const pinned_head { tree_view->find(luil::virtual_list_row_id(recent_list_owner, recent_group_pinned_key)) }; pinned_head != nullptr)
+            WSC_CHECK(pinned_head->accessibility().name == u8"고정");
         if (row != nullptr)
             WSC_CHECK(has_text(row->accessibility().name, u8"작업 영역 4개"));
         if (const luil::ui_element* const missing { tree_view->find(luil::virtual_list_row_id(recent_list_owner, third)) }; missing != nullptr)
@@ -2118,6 +2125,52 @@ namespace wsc {
         state.settings.hide_protected_rows = true;
         const std::vector<std::u8string> hidden { keys() };
         WSC_CHECK(std::ranges::find(hidden, std::u8string { u8".git" }) == hidden.end());
+    }
+
+    WSC_TEST("fix: 크기·정렬 열 값이 같은 표 행은 키 오름차순으로 늘 같은 차례에 선다")
+    {
+        // 크기가 같은 __pycache__ 셋을 키의 거꾸로 차례(zz, mm, aa)로 짓는다. 동률이면 앞 판은 판정 차례(지은 차례)를
+        // 그대로 두어, 같은 폴더를 다시 열 때 차례가 판정·스캔 차례에 따라 달라질 수 있었다(B2).
+        tree_builder tree { L"C:\\ws\\proj" };
+        for (const std::u8string_view name : { u8"zz", u8"mm", u8"aa" })
+        {
+            const node_index parent { tree.directory(0, name) };
+            const node_index pycache { tree.directory(parent, u8"__pycache__") };
+            tree.file(pycache, u8"a.pyc", 300);
+        }
+        const auto result { std::make_shared<const scan_result>(tree.build()) };
+        const auto classes { std::make_shared<const classification>(classify(*result, rules_options({}), read_text_file {})) };
+        const std::vector<std::u8string> sorted { u8"aa\\__pycache__", u8"mm\\__pycache__", u8"zz\\__pycache__" };
+        std::vector<std::u8string> built {};
+        for (const artifact_row& row : build_artifact_rows(*result, *classes))
+            built.push_back(row.key);
+        WSC_CHECK(built == sorted);
+        app_state state { judged_state(result, classes) };
+        // 보이는 행의 정렬은 받은 행 차례에 기대지 않는다. 행을 키 차례도 그 거꾸로도 아닌 차례(mm, zz, aa)로 넣어 본다.
+        std::vector<artifact_row> shuffled {};
+        for (const std::u8string_view key : { u8"mm\\__pycache__", u8"zz\\__pycache__", u8"aa\\__pycache__" })
+        {
+            const artifact_row* const row { find_row(*state.rows, key) };
+            WSC_CHECK(row != nullptr);
+            if (row != nullptr)
+                shuffled.push_back(*row);
+        }
+        state.rows = std::make_shared<const std::vector<artifact_row>>(std::move(shuffled));
+        const auto keys = [&state]()
+        {
+            std::vector<std::u8string> list {};
+            for (const luil::virtual_list_item& item : build_visible_items(state))
+                list.push_back(item.key);
+            return list;
+        };
+        // 크기 큰 순과 등급(모두 같다)의 두 방향 모두 동률은 키 오름차순이다.
+        WSC_CHECK(keys() == sorted);
+        state.settings.sort_column = u8"grade";
+        for (const bool descending : { true, false })
+        {
+            state.settings.sort_descending = descending;
+            WSC_CHECK(keys() == sorted);
+        }
     }
     namespace {
         // 수동 파일 의심 행 둘(x64\Debug의 main.cpp, 산출물 조건 gen 아래 notes.md)과 의심 없는 행(.vs)을 둔 손 트리다.

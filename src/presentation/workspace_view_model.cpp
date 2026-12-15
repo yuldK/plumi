@@ -73,11 +73,14 @@ namespace wsc {
             rows.push_back(std::move(row));
         }
         // 고를 수 있는 행이 먼저, 그 안에서 큰 것부터다(시안). 보호 행은 왜 빠졌는지 알리는 몫이라 아래에 모은다.
+        // 크기가 같으면 키 오름차순이다. 판정 차례에 기대면 같은 폴더를 다시 열 때 차례가 바뀔 수 있다.
         std::ranges::stable_sort(rows, [](const artifact_row& left, const artifact_row& right)
         {
             if (left.checkable != right.checkable)
                 return left.checkable;
-            return left.bytes > right.bytes;
+            if (left.bytes != right.bytes)
+                return left.bytes > right.bytes;
+            return left.key < right.key;
         });
         // 폴더 열기면 행마다 든 작업 영역을 적는다(묶음 표, 사이드바 거르기).
         assign_row_workspaces(rows, result, classes);
@@ -378,7 +381,10 @@ namespace wsc {
             const int order { compare(*left, *right) };
             if (order != 0)
                 return descending ? order > 0 : order < 0;
-            return left->bytes > right->bytes;
+            // 동률은 방향과 상관없이 크기 큰 순, 그다음 키 오름차순이다. 받은 행 차례에 기대지 않는다.
+            if (left->bytes != right->bytes)
+                return left->bytes > right->bytes;
+            return left->key < right->key;
         });
 
         // 폴더 열기의 "전체"는 작업 영역별 묶음 트리다. 작업 영역 하나를 골랐거나 작업 영역 하나로 열었으면 평평한 표다.
@@ -439,7 +445,10 @@ namespace wsc {
                 order = left.bytes < right.bytes ? -1 : (right.bytes < left.bytes ? 1 : 0);
             if (order != 0)
                 return descending ? order > 0 : order < 0;
-            return left.name < right.name;
+            // 이름도 같으면(다른 폴더의 같은 이름 작업 영역) 작업 영역 키 오름차순이다.
+            if (left.name != right.name)
+                return left.name < right.name;
+            return left.workspace < right.workspace;
         });
 
         std::vector<luil::virtual_list_item> items {};
