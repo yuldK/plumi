@@ -268,8 +268,9 @@ namespace wsc {
             toasts.push_back(std::move(config));
         }
 
-        // luil 쌓음에는 가운데 모서리가 없다(toast_element.h `toast_corner`). driver가 slot을 그 폭으로 가운데에 잡고,
-        // 여백 0으로 한 모서리에 붙여 가운데 쌓음이 되게 한다. 자리·장 수·폭은 `place_toasts`가 정한다.
+        // driver가 slot을 그 폭으로 가운데에 잡고, 여백 0으로 한 모서리에 붙여 가운데 쌓음이 되게 한다. 자리·장 수·폭은
+        // `place_toasts`가 정한다. 앞 판 luil 쌓음에는 가운데 자리가 없었다 — luil 7695e7d에 `toast_corner::top_center`·
+        // `bottom_center`가 생겼다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다.
         luil::toast_stack_config config {};
         config.owner = u8"toasts";
         config.corner = placement.corner;

@@ -460,6 +460,8 @@ namespace wsc {
             {
                 // luil 표는 앱 칸을 칸 왼쪽 + 들여쓰기·삼각형 자리에 두고 칸 안쪽 여백은 주지 않는다(삼각형만 여백 뒤에 선다).
                 // 글이 삼각형에 겹치지 않게 같은 여백을 앞에 둔다(table_element.cpp의 part_kind::cell 배치).
+                //  - luil 7695e7d에 지은 칸에도 여백을 주는 `table_config::inset_built_cells`(기본 거짓)가 생겼다. 앱은 아직 쓰지
+                //    않는다 — 시안·결정이 먼저다.
                 auto cell { make_row(u8"artifact-group-name:" + key, 6.0f, luil::edge_insets { .left = luil::table_cell_padding, .top = 0.0f, .right = 0.0f, .bottom = 0.0f }) };
                 cell->set_hit_opaque(false);
                 // 이름이 열보다 길면 가운데를 줄인다. 맞춤 라벨은 스스로 줄이지 않아 긴 작업 영역 이름이 크기 열 위로 넘쳐
@@ -671,8 +673,9 @@ namespace wsc {
         const bool ready { state.stage == app_stage::main && state.rows != nullptr };
         auto row { make_row(u8"artifact-head", 8.0f, luil::edge_insets::symmetric(14.0f, 0.0f)) };
         // 사이드바·확대로 작업 영역 하나를 보고 있으면 제목 뒤에 그 이름 칩이 선다. 줄은 좌우 여백·배지·단추 둘·사이 간격이 늘
-        // 차지하고, 남는 폭을 제목·칩·찾기 칸이 나눈다. luil 글자 단추는 스스로 줄이지 않으므로(text_button_config) 칩 이름을
-        // 남는 폭에 맞춰 가운데를 줄인다. 그래도 모자라면(최소 패널 폭) 제목을 내린다 — 칩과 배지가 무엇을 보는지 말한다.
+        // 차지하고, 남는 폭을 제목·칩·찾기 칸이 나눈다. 앞 판 luil 글자 단추는 스스로 줄이지 않았으므로 칩 이름을 남는 폭에
+        // 맞춰 앱이 가운데를 줄인다(luil 7695e7d에 `text_button_config::elide`가 생겼다. 앱은 아직 쓰지 않는다 — 시안·결정이
+        // 먼저다). 그래도 모자라면(최소 패널 폭) 제목을 내린다 — 칩과 배지가 무엇을 보는지 말한다.
         const workspace_summary* const current { ready ? find_workspace(state, current_workspace(state)) : nullptr };
         std::size_t chip_limit { workspace_chip_limit };
         bool show_title { true };
@@ -731,8 +734,9 @@ namespace wsc {
                 , luil::make_message_action(select_workspace_intent {})
             )
             };
-            // 줄인 이름의 전체는 툴팁이 말한다. luil 글자 단추는 접근 이름보다 적힌 글을 먼저 읽어(dialog_elements.cpp
-            // text_button_element::accessibility) set_access_name으로 전체 이름을 줄 수 없다.
+            // 줄인 이름의 전체는 툴팁이 말한다. 앞 판 luil 글자 단추는 접근 이름보다 적힌 글을 먼저 읽어 set_access_name으로 전체
+            // 이름을 줄 수 없었다. luil 7695e7d는 set_access_name을 적힌 글보다 먼저 읽는다(dialog_elements.cpp
+            // text_button_element::accessibility). 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다.
             chip->set_tooltip(current->name + u8" — 작업 영역 거르기를 풀고 전체를 봅니다");
             auto chip_column { make_column(u8"artifact-head-workspace-column", 0.0f) };
             chip_column->add_flexible_gap();

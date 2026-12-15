@@ -209,8 +209,10 @@ namespace wsc {
         }
 
         // 제목 줄 끝의 "체크" 상자다. 보조 기술 이름은 "<이름> 체크"다(design.md 보조 기술 이름).
-        //  - luil check_element는 보이는 글(label)을 접근 이름보다 먼저 읽는다(check_element.cpp:286). 그래서 상자는 글 없이 두고
-        //    이름을 따로 주며, 옆의 "체크" 글은 그냥 글이다 — 눌러도 같은 동작이라 누르는 자리는 그대로다.
+        //  - 앞 판 luil check_element는 보이는 글(label)을 접근 이름보다 먼저 읽었다. 그래서 상자는 글 없이 두고 이름을 따로
+        //    주며, 옆의 "체크" 글은 그냥 글이다 — 눌러도 같은 동작이라 누르는 자리는 그대로다.
+        //  - luil 7695e7d는 set_access_name을 보이는 글보다 먼저 읽는다(check_element.cpp:344-346). 앱은 아직 나눈 그대로 둔다 —
+        //    시안·결정이 먼저다.
         [[nodiscard]] std::unique_ptr<luil::ui_element> labeled_check(luil::check_config check, std::u8string name)
         {
             const std::u8string owner { check.owner };

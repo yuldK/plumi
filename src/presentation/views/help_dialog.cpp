@@ -173,7 +173,8 @@ namespace wsc {
             return { std::move(label), height };
         }
 
-        // 글자 링크다(한 줄에 따로 선다 — 문장 안 링크는 luil 마크다운 링크가 툴팁·owner를 받지 못해 쓰지 않는다).
+        // 글자 링크다(한 줄에 따로 선다 — 문장 안 링크는 luil 마크다운 링크가 owner를 받지 못해 쓰지 않는다. 툴팁은 luil 7695e7d에
+        // `markdown_config::link_tooltip`이 생겼다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다).
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_link(std::u8string owner, std::u8string text, std::u8string tooltip, luil::ui_action action, const bool enabled = true)
         {
             auto link { make_text_button(std::move(owner), std::move(text), luil::text_button_visual::link, 0, std::move(action), enabled) };

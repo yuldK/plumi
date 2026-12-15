@@ -12,8 +12,10 @@
 #include "luil/ui/ui_image.h"
 #include "luil/ui/ui_interaction.h"
 
-// luil의 화면 밖 그리기는 공개 API에 없다. 주 tree와 팝업(우클릭 메뉴)을 창과 같은 차례로 그리는 길은
+// 앞 판 luil의 화면 밖 그리기는 공개 API에 없었다. 주 tree와 팝업(우클릭 메뉴)을 창과 같은 차례로 그리는 길은
 // 비공개 `draw_frame`뿐이라 그 헤더를 읽는다(앱 시험만 쓴다. luil은 고치지 않는다).
+//  - luil 7695e7d에 공개 `render_frame`(luil/app/frame_render.h)이 생겼으나 코드 글꼴을 정하는 `set_configured_fonts`는 여전히
+//    비공개다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다.
 #include "host/font_registry.h"
 #include "host/frame_state.h"
 

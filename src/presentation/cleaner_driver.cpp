@@ -6283,8 +6283,10 @@ namespace wsc {
 
     std::vector<luil::input_action> cleaner_policy::on_key(const luil::ui_tree* tree, const luil::key_pressed_event& event, const luil::interaction_snapshot& snapshot)
     {
-        // F6·Shift+F6은 영역을 돈다: 사이드바 → 크기 지도 → 상세 카드 → 표 → 요약 막대(design.md 접근성). luil에는 영역 순환이 없어
-        // 앱이 지금 tree에서 초점이 든 영역을 찾고 다음 영역의 초점 자리를 driver에 청한다(focus_pane_intent → frame의 focus 요청).
+        // F6·Shift+F6은 영역을 돈다: 사이드바 → 크기 지도 → 상세 카드 → 표 → 요약 막대(design.md 접근성). 앱이 지금 tree에서
+        // 초점이 든 영역을 찾고 다음 영역의 초점 자리를 driver에 청한다(focus_pane_intent → frame의 focus 요청).
+        //  - luil 7695e7d에 영역 순환(`ui_element::set_focus_region`, `interaction_config::region_cycle_keys`)이 생겼으나 키
+        //    스위치를 Win32 host가 앱에 열어 두지 않는다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다.
         if (event.key == luil::key_code::f6 && event.control == false && event.alt == false && tree != nullptr)
         {
             const std::optional<std::u8string> target { next_focus_pane(*tree, snapshot.focused, event.shift) };

@@ -294,12 +294,12 @@ namespace wsc {
     {
         if (group.id().kind != luil::ui_element_kind::choice_group)
             return;
+        // 칸은 luil 묶음이 배치에서 함께 끈다(choice_group_element::arrange). 커서만 앱이 바꾼다.
         group.set_enabled(false);
         for (const std::unique_ptr<luil::ui_element>& cell : group.children())
         {
             if (cell->id().kind != luil::ui_element_kind::choice)
                 continue;
-            cell->set_enabled(false);
             cell->set_cursor(button_cursor(false));
         }
     }

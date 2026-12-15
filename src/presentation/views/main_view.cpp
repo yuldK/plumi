@@ -653,8 +653,9 @@ namespace wsc {
         auto bar { std::make_unique<luil::info_bar_element>(make_notice_config(notice)) };
         if (notice.action_blocked.empty() && notice.action_tooltip.empty() && notice.close_blocked.empty())
             return bar;
-        // luil 정보 막대에는 단추를 끄거나 동작 툴팁을 다는 칸이 없다. 지은 막대의 단추 자식을 찾아 끄고 까닭을 단다(꺼져도 툴팁은
-        // 선다). 닫기 단추는 툴팁만 바꾼다 — 접근 이름은 info_bar가 close_tooltip으로 따로 단 그대로 남는다.
+        // 지은 막대의 단추 자식을 찾아 끄고 까닭을 단다(꺼져도 툴팁은 선다). 앞 판 luil 정보 막대에는 단추를 끄거나 동작 툴팁을
+        // 다는 칸이 없었다 — luil 7695e7d에 동작 단추의 `info_bar_config::action_enabled`·`action_tooltip`이 생겼다(닫기 단추를
+        // 끄는 칸은 아직 없다). 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다. 닫기 단추는 툴팁만 바꾼다 — 접근 이름은 info_bar가 close_tooltip으로 따로 단 그대로 남는다.
         // 끈 단추는 커서를 화살표로 둔다 — luil은 손 모양을 단추를 지을 때 정하고 끌 때 바꾸지 않는데, 툴팁·커서·액션이 있으면 꺼져도 포인터를 받는다.
         for (const std::unique_ptr<luil::ui_element>& child : bar->children())
         {
@@ -882,8 +883,10 @@ namespace wsc {
         popup.scale = scale;
         const luil::ui_element* anchor { nullptr };
         const luil::rect_f client { tree.root() != nullptr ? tree.root()->bounds() : luil::rect_f {} };
-        // 앵커 아래에 메뉴 줄이 몇 개 드는가다. luil 메뉴 popup에는 높이 상한과 흘림이 없고, 넘치는 popup은 host가 작업 영역
-        // 안으로 밀어 올려 앵커와 제목 줄을 덮는다(field_popup.cpp place_field_popup). 그래서 항목 수를 자리에 맞춰 줄인다.
+        // 앵커 아래에 메뉴 줄이 몇 개 드는가다. 높이 상한을 주지 않은 메뉴 popup이 넘치면 host가 작업 영역 안으로 밀어 올려
+        // 앵커와 제목 줄을 덮는다(field_popup.cpp place_field_popup). 그래서 항목 수를 자리에 맞춰 줄인다.
+        //  - luil 7695e7d에 메뉴의 높이 상한과 흘림(`menu_config::maximum_height`·`scroll_offset`, `menu_popup_config::fit_to_limit`)이
+        //    생겼다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다.
         const auto rows_below = [&client, scale](const luil::ui_element& field) -> std::size_t
         {
             const float factor { scale > 0.0f ? scale : 1.0f };

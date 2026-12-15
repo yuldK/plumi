@@ -423,6 +423,8 @@ namespace wsc {
         // 크기 지도는 그 다시 스캔 동안 꺼지거나 없어서 그 자리에서 청할 수 없다. 새 스캔·스캔 취소가 지운다.
         std::u8string focus_after_scan_ {};
         // 분할 손잡이의 두 번 누르기를 가른다. luil 손잡이는 끌기 대상이라 누름이 클릭(두 번 누르기)이 되지 않고 끝(finish)만 온다.
+        //  - luil 7695e7d에 손잡이가 두 번 누르기를 가르는 `split_handle_config::reset`이 생겼다. 앱은 아직 쓰지 않는다 — 시안·결정이
+        //    먼저다.
         //  - panel_moved_: 이번 누름에서 폭이 움직인 양의 합이다(논리 픽셀). 몇 px 안쪽이면 누르기로 센다.
         //  - last_panel_click_: 앞선 누르기의 끝 시각이다.
         float panel_moved_ { 0.0f };

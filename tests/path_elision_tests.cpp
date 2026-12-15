@@ -13,7 +13,9 @@
 #include "luil/ui/draw_primitives.h"
 #include "luil/ui/ui_tree.h"
 
-// luil의 화면 밖 그리기는 공개 API에 없다. snapshot_tests.cpp처럼 비공개 `draw_frame`과 글꼴 등록을 읽는다(앱 시험만 쓴다).
+// 앞 판 luil의 화면 밖 그리기는 공개 API에 없었다. snapshot_tests.cpp처럼 비공개 `draw_frame`과 글꼴 등록을 읽는다(앱 시험만 쓴다).
+//  - luil 7695e7d에 공개 `render_frame`(luil/app/frame_render.h)이 생겼으나 코드 글꼴을 정하는 `set_configured_fonts`는 여전히
+//    비공개다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다.
 #include "host/font_registry.h"
 #include "host/frame_state.h"
 

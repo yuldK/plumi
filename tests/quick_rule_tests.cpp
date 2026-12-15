@@ -165,7 +165,7 @@ namespace wsc {
         }
 
         // 선택 묶음 칸 위의 포인터다. 칸 가운데의 hit가 그 칸인지 먼저 보고, 켜진 칸은 손 모양·꺼진 칸은 화살표인지 본다.
-        //  - luil은 칸을 지을 때 손 모양을 걸고, 묶음의 set_enabled는 묶음 자신만 끈다. 앱이 칸까지 끄지 않으면 꺼진 묶음의 칸이 손 모양이다.
+        //  - luil은 칸을 지을 때 손 모양을 건다. 묶음의 set_enabled는 배치에서 칸까지 끄지만 커서는 바꾸지 않아, 앱이 화살표로 두지 않으면 꺼진 묶음의 칸이 손 모양이다.
         void check_cell_pointer(const luil::ui_frame& frame, const std::u8string_view group, const std::u8string_view value, const bool enabled)
         {
             const luil::ui_element* const cell { choice_cell(frame, group, value) };

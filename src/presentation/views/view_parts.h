@@ -63,9 +63,9 @@ namespace wsc {
     //  - luil은 지을 때 건 커서를 끌 때 바꾸지 않는데, 툴팁·커서·액션이 있으면 꺼져도 포인터를 받는다. 손 모양이 남으면 누를 수 있는 것처럼 보인다.
     [[nodiscard]] luil::ui_cursor button_cursor(bool enabled) noexcept;
 
-    // 선택 묶음(choice_group)을 통째로 끈다. 묶음과 그 칸을 모두 끄고 칸의 커서를 화살표로 둔다.
-    //  - luil 묶음의 set_enabled는 묶음 자신만 끈다. 칸은 지을 때 손 모양을 받아 켜진 채로 남고, 기본 hit_test가 그 칸을 집는다.
-    //    그러면 포인터가 손 모양이고 hover 바탕과 글자색도 켜진 모양이다. 칸을 끄면 luil이 흐린 글자·hover 없음으로 그린다.
+    // 선택 묶음(choice_group)을 통째로 끈다. 묶음을 끄고 칸의 커서를 화살표로 둔다.
+    //  - luil 묶음의 set_enabled는 배치에서 칸까지 끈다(흐린 글자·hover 없음). 칸은 지을 때 받은 손 모양을 그대로 두고 기본
+    //    hit_test가 그 칸을 집으므로, 커서를 바꾸지 않으면 꺼진 칸 위의 포인터가 손 모양이다.
     //  - 선택 묶음이 아닌 요소는 건드리지 않고, 칸(choice)이 아닌 자식도 건드리지 않는다.
     void disable_choice_group(luil::ui_element& group);
 
@@ -180,8 +180,9 @@ namespace wsc {
     // 아이콘 도구 단추다(26×26, 글리프 14). 메뉴 막대 줄 오른쪽과 표 머리 막대(거르기·보호 행 숨기기)가 쓴다.
     //
     // luil `button_element`를 쓰지 않는 까닭: 켜고 끄는 단추("오른쪽 패널")는 켜졌는지를 보조 기술에 알려야 한다
-    // (UIA Toggle). `button_element`는 `active`를 바탕색으로만 그리고 접근 정보에 `checked`를 싣지 않는다
-    // (luil/ui/button_element.h `button_config::active`). 그래서 같은 모양으로 그리고 `checked`를 싣는 단추를 둔다.
+    // (UIA Toggle). 앞 판 `button_element`는 `active`를 바탕색으로만 그리고 접근 정보에 `checked`를 싣지 않았다. 그래서 같은
+    // 모양으로 그리고 `checked`를 싣는 단추를 둔다. (luil 7695e7d에 켜짐을 싣는 `button_config::toggle`이 생겼다. 앱은 아직
+    // 쓰지 않는다 — 시안·결정이 먼저다.)
     //  - pressed가 있으면 켜고 끄는 단추다(눌린 바탕 + accent 글리프). accent는 켜고 끄지 않는 단추의 글리프만 accent로
     //    그린다(거르는 중인 거르기 단추).
     class tool_button final : public luil::ui_element
@@ -352,10 +353,13 @@ namespace wsc {
         bool background_ { true };
     };
 
-    // 고정폭 글 한 줄의 어림 폭이다(ASCII 0.6em, 그 밖 1em, 논리 픽셀). measure_context::text_width는 UI 글꼴만 잰다.
+    // 고정폭 글 한 줄의 어림 폭이다(ASCII 0.6em, 그 밖 1em, 논리 픽셀). 앞 판 measure_context::text_width는 UI 글꼴만 쟀다.
+    //  - luil 7695e7d에 글꼴 면(code)으로 재는 `measure_context::text_width(text, size, style, face)`가 생겼다. 앱은 아직 쓰지
+    //    않는다 — 시안·결정이 먼저다.
     [[nodiscard]] float mono_text_width(std::u8string_view text, float size) noexcept;
 
-    // 고정폭 글 한 줄이다(패턴·경로). label_element는 글꼴 면(code)을 고를 수 없어 이것으로 그린다.
+    // 고정폭 글 한 줄이다(패턴·경로). 앞 판 label_element는 글꼴 면(code)을 고를 수 없어 이것으로 그린다.
+    //  - luil 7695e7d에 `label_config::face`가 생겼다. 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다.
     class mono_text final : public luil::ui_element
     {
     public:
