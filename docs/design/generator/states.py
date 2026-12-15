@@ -79,7 +79,8 @@ def toast(glyph, tone, text, action='', tip=''):
 
 def wrapped_toast(glyph, tone, lines, action='', tip=''):
     """여러 줄 알림이다(luil `toast_config::max_lines`). 높이는 위아래 10 + 줄 19 × 줄 수이고 한 줄이면 40이다.
-    줄은 luil이 바꾸는 자리(공백·하이픈 뒤 따위. 경로 구분자 \\ 앞뒤에서는 바꾸지 않는다)에서 미리 나눠 <br>로 고정한다."""
+    줄은 luil이 바꾸는 자리(공백·하이픈 뒤 따위. 폴더 이름과 붙은 경로 구분자 \\ 앞뒤에서는 바꾸지 않고, 드라이브 글자의 :와
+    첫 \\ 사이에서는 바꿀 수 있다. 바꿀 자리가 없는 긴 이름은 글자 사이에서 바꾼다)에서 미리 나눠 <br>로 고정한다."""
     button = f'<button class="qb" title="{tip}">{action}</button>' if action else ''
     height = max(40, 19 * len(lines) + 20)
     return f'<div class="sto" role="status" style="height:{height}px">{ci(glyph, 14, tone)}<span class="stt" style="line-height:19px">{"<br>".join(lines)}</span>{button}</div>'

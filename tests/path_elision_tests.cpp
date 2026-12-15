@@ -1117,6 +1117,8 @@ namespace wsc {
     {
         // 셋째 줄이다. 예외 칸 자신은 근거("EX-1 예외 폴더 · 상대 경로 = <경로>"), 그 안쪽 칸은 "상위 <경로>의 판정을 따릅니다"다.
         // 끝 이름만 다른 둘(끝이 보인다)과 첫 글자만 다른 하나(앞이 보인다)를 견준다.
+        //  - "앞이 보인다"는 이 시험 글꼴(한글이 .notdef 폭)에서다. 가운데 줄임은 앞뒤를 글자 수로 반씩 나누므로, 앱 글꼴에서는 넓은
+        //    한글 머리 글("EX-1 예외 폴더 · …")이 앞 몫을 써 경로의 앞이 보이지 않을 수 있다. 끝 이름은 앱 글꼴에서도 보인다.
         const std::u8string first { u8"a-long-parent-folder-name-that-pushes-the-path-past-the-hint" };
         const std::u8string changed { u8"b" + first.substr(1) };
         const std::optional<drawn_region> inner_a { draw_tooltip_note(first, u8"leaf-a", true) };
@@ -1127,8 +1129,11 @@ namespace wsc {
         const std::optional<drawn_region> kept_a { draw_tooltip_note(first, u8"leaf-a", false) };
         check_tail_drawn(kept_a, draw_tooltip_note(first, u8"leaf-b", false));
         check_pixels(kept_a, draw_tooltip_note(changed, u8"leaf-a", false), true);
-        // 기본으로 고르지 않는 산출물 조건은 근거 뒤에 " — 기본으로 고르지 않습니다"가 붙는다. 그 꼬리를 남기고도 근거 끝의 폴더
-        // 이름이 첫 글자부터 보인다(첫 글자만 다른 두 이름). 줄 전체를 가운데 줄이면 꼬리가 뒤 몫을 거의 다 써 이름의 앞이 잘렸다.
+        // 기본으로 고르지 않는 산출물 조건은 근거 뒤에 " — 기본으로 고르지 않습니다"가 붙는다. 그 꼬리를 남기고 근거만 줄여 끝의
+        // 폴더 이름이 보인다. 줄 전체를 가운데 줄이면 꼬리가 뒤 몫을 다 써 이름이 하나도 남지 않았다.
+        //  - 이름이 첫 글자부터 보이는 것(첫 글자만 다른 두 이름이 갈린다)은 이 시험 글꼴(한글이 .notdef 폭)에서다. 앱 글꼴에서는
+        //    가운데 줄임이 앞뒤를 글자 수로 반씩 나눠 넓은 한글 규칙 이름 글이 앞 몫을 다 쓰고, 뒤에는 끝 몇 글자만 남아 이름의 앞이
+        //    잘린다("US-1 산출…out-x64"). design.md 크기 지도 툴팁의 [ ] 항목이다.
         //  - 근거의 앞 몫은 규칙 이름 글("US-1 산출물 조건 · …")이 쓰므로 패턴의 앞은 어느 쪽이든 보이지 않는다(보지 않는다).
         check_tail_drawn(draw_tooltip_note(first, u8"a-out-x64", false, true), draw_tooltip_note(first, u8"b-out-x64", false, true));
     }
