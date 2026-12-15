@@ -1517,12 +1517,13 @@ namespace wsc {
                 else
                 {
                     // 범위는 경로다. 문장 뒤에 이어 감싸면 끝 폴더 이름이 셋째 줄 밖으로 밀려 잘렸다. 문장 아래 제 줄에 두고 가운데를
-                    // 줄인다(make_path_hint). 묶음 높이는 예전 글 상자(54)와 같고, 문장은 두 줄까지 맞춤 높이라 범위 줄이 바로 아래 선다.
+                    // 줄인다(make_path_hint).
+                    //  - 묶음은 맞춤 높이다(문장 줄 수 × 줄 높이 + 범위 줄). 높이를 고정하면 좁은 열이나 큰 글자 크기에서 문장이 두 줄이 될 때
+                    //    문장 상자만 줄고, 라벨은 줄을 상자로 자르지 않아 둘째 줄이 범위 줄 위에 그려진다. 남는 자리는 아래 flexible gap이 받는다.
                     auto block { make_column(u8"rules-preview-message-block", 0.0f) };
-                    block->add(std::move(label), { .fit = true, .shrink = true });
+                    block->add_fit(std::move(label));
                     block->add(make_path_hint(u8"rules-preview-scope", u8"범위:", scope, 12.0f), 18.0f);
-                    block->add_flexible_gap();
-                    column->add(std::move(block), 54.0f);
+                    column->add_fit(std::move(block));
                 }
                 column->add_flexible_gap();
             }

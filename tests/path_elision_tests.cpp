@@ -29,6 +29,7 @@
 #include "luil/theme/ui_style.h"
 #include "luil/ui/accessibility.h"
 #include "luil/ui/draw_primitives.h"
+#include "luil/ui/font_scale.h"
 #include "luil/ui/selection_model.h"
 #include "luil/ui/text_block.h"
 #include "luil/ui/ui_interaction.h"
@@ -54,6 +55,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <process.h>
@@ -72,6 +74,8 @@
 //  - 글꼴은 이 실행이 이미 쓰는 것이다(배치가 잰 것과 같다). 전역 글꼴 목록·대체 글꼴을 바꾸면 뒤 test의 재기가 달라진다.
 //    그래서 글자 폭이 앱과 다르다. 한글 대체 글꼴이 없어 머리글은 .notdef 폭이고, 고정폭 글도 UI 글꼴로 그린다.
 //    앱 글꼴에서 경로 자리에 몇 글자가 남는지(긴 머리글의 잠긴 안내 등)는 이 test가 아니라 실제 앱 화면으로 본다.
+//    규칙 미리 보기의 두 줄 문장 test만 그 test 안에서 앱과 같은 글자 대체(`scoped_registry_font_fallback`)와 글자 크기 표를 세우고
+//    끝에 되돌린다 — 문장이 두 줄이 되는 것은 한글 폭이 앱과 같을 때다.
 //  - 알림은 줄이지 않고 줄을 바꿔 끝을 남긴다(세 줄까지, 높이는 줄 수만큼). 같은 견주기로 끝 이름이 그려졌는지 보고, 두 줄에
 //    드는 경로를 써서 세 줄 상한의 끝 줄임이 견주기를 헛돌게 하지 않는다.
 //  - 행 툴팁(사이드바·최근 목록의 행, 표의 이름 칸·묶음 이름)은 시안의 전체 글이다. 툴팁이 누름을 가로채지 않는지는 실제 입력
@@ -182,6 +186,25 @@ namespace wsc {
         {
             driver.handle(luil::app_message { metrics_intent { value.width * value.scale, value.height * value.scale, value.scale } });
         }
+
+        // 이 수명 동안 시스템 글자 크기를 키운다(1sp가 factor dp — Windows의 텍스트 크기 150%면 1.5). 사라지면 표를 비워 기본으로
+        // 되돌린다. 다른 test의 재기가 달라지지 않게 test 안에서만 쓴다.
+        class text_scale_scope
+        {
+        public:
+            explicit text_scale_scope(const float factor)
+            {
+                static_cast<void>(luil::set_system_font_sizes({ 0.0f, factor }));
+            }
+
+            text_scale_scope(const text_scale_scope&) = delete;
+            text_scale_scope& operator=(const text_scale_scope&) = delete;
+
+            ~text_scale_scope()
+            {
+                static_cast<void>(luil::set_system_font_sizes({}));
+            }
+        };
 
         // owner가 같은 첫 요소다(종류와 상관없이). 고치기 전에는 글 한 줄, 고친 뒤에는 머리글과 경로를 담은 줄이다.
         [[nodiscard]] const luil::ui_element* find_owner(const luil::ui_element& element, const std::u8string_view owner)
@@ -1292,6 +1315,76 @@ namespace wsc {
             if (at < scopes[0].size() && at < scopes[1].size())
                 check_tail_drawn(scopes[0][at], scopes[1][at]);
         }
+    }
+
+    WSC_TEST("fix: 글자 크기를 키워 규칙 미리 보기의 문장이 두 줄이 되어도 범위 줄은 문장 아래에 선다")
+    {
+        // 조건 US-1이 다른 작업 영역에 묶였다. 미리 보기는 "이 작업 영역에는 쓰이지 않습니다"와 그 아래 범위 줄을 보인다.
+        //  - 앱과 같은 글자 대체(한글은 맑은 고딕)와 시스템 글자 크기 표를 이 test 안에서만 세운다. 대체가 없으면 한글이 .notdef 폭이라
+        //    문장이 짧아져 좁은 열에서도 한 줄이다 — 두 줄 문장을 만들지 못한다.
+        //  - 라벨은 줄을 상자로 자르지 않는다. 그래서 문장 상자가 아니라 문장이 바란 줄들의 아래 끝을 범위 줄 위 끝과 견준다.
+        const elision_scratch folder { L"wsc-fix-preview-scope-text-scale" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        {
+            saved_settings settings {};
+            user_artifact_rule rule {};
+            rule.id = u8"US-1";
+            rule.kind = user_match_kind::folder_name;
+            rule.pattern = u8"out";
+            rule.workspace = u8"D:\\projects\\clients\\northwind\\another-workspace";
+            settings.user_rules.rules = { rule };
+            WSC_CHECK(save_settings(options.settings_path, settings, nullptr));
+        }
+        cleaner_driver driver { options };
+        set_window(driver, window_cases[0]);
+        WSC_CHECK(open_and_wait(driver, workspace, open_mode::workspace));
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, u8"US-1" } });
+        WSC_CHECK(settle(driver, [](const app_state& state)
+            {
+                if (state.rules.has_value() == false || state.rules->preview == nullptr || state.rules->preview_revision != state.rules->draft_revision)
+                    return false;
+                const auto found { state.rules->preview->items.find(u8"US-1") };
+                return found != state.rules->preview->items.end() && found->second.out_of_scope;
+            }
+        ));
+        bool wrapped { false };
+        {
+            const luil::scoped_registry_font_fallback fallback {};
+            for (const float text_scale : { 1.0f, 1.5f, 2.0f })
+            {
+                const text_scale_scope sizes { text_scale };
+                for (const window_case value : { window_case { 1280.0f, 800.0f, 1.0f }, window_case { 960.0f, 600.0f, 1.0f } })
+                {
+                    set_window(driver, value);
+                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                    const luil::ui_element* const message { frame != nullptr ? find_owner(*frame, u8"rules-preview-message") : nullptr };
+                    const luil::ui_element* const scope { frame != nullptr ? find_owner(*frame, u8"rules-preview-scope") : nullptr };
+                    WSC_CHECK(message != nullptr && scope != nullptr);
+                    if (message == nullptr || scope == nullptr)
+                        continue;
+                    const luil::measure_context measure { .scale = value.scale };
+                    const luil::rect_f box { message->bounds() };
+                    const std::optional<luil::size_f> wanted { message->preferred_size(measure, box.width / value.scale) };
+                    const std::optional<luil::size_f> one_line { message->preferred_size(measure, std::numeric_limits<float>::infinity()) };
+                    WSC_CHECK(wanted.has_value() && one_line.has_value());
+                    if (wanted.has_value() == false || one_line.has_value() == false)
+                        continue;
+                    const float bottom { box.y + wanted->height * value.scale };
+                    std::printf("  preview %.0fx%.0f text %.1f: message box %.1f wanted %.1f (one line %.1f), bottom %.1f, scope top %.1f\n"
+                        , value.width, value.height, text_scale, box.height, wanted->height * value.scale, one_line->height * value.scale, bottom, scope->bounds().y
+                    );
+                    wrapped = wrapped || wanted->height > one_line->height + 0.5f;
+                    WSC_CHECK(bottom <= scope->bounds().y + 0.5f);
+                }
+            }
+        }
+        // 두 줄 문장이 한 번도 나오지 않으면 견주기가 헛돈다.
+        WSC_CHECK(wrapped);
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+        driver.stop_workers();
     }
 
     WSC_TEST("presentation: a toast with a long path wraps to at most three lines and a short toast stays one line high")
