@@ -1,6 +1,5 @@
 #include "presentation/cleaner_driver.h"
 
-#include "presentation/app_style.h"
 #include "presentation/commands.h"
 #include "presentation/element_kinds.h"
 #include "presentation/path_text.h"
@@ -67,6 +66,13 @@ namespace wsc {
         [[nodiscard]] bool node_exists(const scan_result& result, const std::u8string& key)
         {
             return key.empty() || find_node_by_relative_path(result, key) != no_node;
+        }
+
+        // 표를 그 자리로 흘린다(논리 픽셀). 행 수만큼의 높이 안으로 자른다.
+        void scroll_table_to(app_state& state, const float offset)
+        {
+            const float limit { state.row_items != nullptr ? static_cast<float>(state.row_items->size()) * table_row_height : 0.0f };
+            state.table_scroll = std::clamp(offset, 0.0f, limit);
         }
 
         // 설정 파일을 읽은 결과가 사용자 규칙·예외 없이 시작하는 까닭인가. 파일이 없으면(처음 실행) 까닭이 아니다.
@@ -1187,6 +1193,9 @@ namespace wsc {
         }
         if (const auto* const open_menu { message.get<open_node_menu_intent>() }; open_menu != nullptr)
         {
+            // 키로 연 표 행 메뉴가 가려진 행을 가리키면 먼저 그 행이 보이게 흘린다. 흘리기를 따로 내던 때와 같은 차례다.
+            if (open_menu->table_scroll.has_value())
+                scroll_table_to(state_, *open_menu->table_scroll);
             if (state_.stage != app_stage::main || state_.modal != modal_kind::none || state_.result == nullptr || node_exists(*state_.result, open_menu->key) == false)
                 return;
             // "작업 영역 밖" 묶음 머리는 노드가 아니다(빈 키가 루트로 읽힌다). 메뉴가 루트 자리에 서서 앞서 고른 다른 행에
@@ -1237,8 +1246,7 @@ namespace wsc {
         }
         if (const auto* const scroll_to { message.get<table_scroll_to_intent>() }; scroll_to != nullptr)
         {
-            const float limit { state_.row_items != nullptr ? static_cast<float>(state_.row_items->size()) * table_row_height : 0.0f };
-            state_.table_scroll = std::clamp(scroll_to->offset, 0.0f, limit);
+            scroll_table_to(state_, scroll_to->offset);
             return;
         }
         if (const auto* const scroll { message.get<result_scroll_intent>() }; scroll != nullptr)
@@ -4538,8 +4546,6 @@ namespace wsc {
         for (luil::ui_popup& popup : build_quick_rule_popups(state_, *frame->tree, scale, { 0.0f, 0.0f, width, height }))
             frame->popups.push_back(std::move(popup));
         frame->appearance = luil::appearance_settings { .theme = to_theme_preference(effective_theme(state_)) };
-        // 라이트 테마 입력 칸 테두리만 짙게 한 스타일이다(app_style.h). 한 번 지은 같은 포인터를 싣는다.
-        frame->style = app_ui_style();
         // 판정 근거·현재 경로는 열이 맞아야 읽힌다. 한글은 luil이 UI 글꼴로 메운다.
         frame->fonts.code_family = u8"Consolas";
         frame->file_dialog = state_.file_dialog;

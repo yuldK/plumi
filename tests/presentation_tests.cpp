@@ -2488,7 +2488,7 @@ namespace wsc {
         WSC_CHECK(capped.size() == 2 && capped[0].text + capped[1].text == long_line[0].text);
     }
 
-    WSC_TEST("fix: 라이트 테마 입력 칸 테두리만 흰 표면·창 바탕 위 3:1을 넘고, 다크·고대비와 다른 색·입력 칸 아닌 테는 그대로다")
+    WSC_TEST("fix: 라이트 테마 입력 칸 테두리는 luil 내장값이 흰 표면·창 바탕 위 3:1을 넘고, 입력 칸 아닌 테는 시안의 옅은 색 그대로다")
     {
         // WCAG 대비다. 반투명 테두리는 그 칸이 놓이는 바탕에 겹친 색으로 잰다.
         const auto channel = [](const luil::ui_color color, const unsigned shift) { return static_cast<float>((color >> shift) & 0xffU); };
@@ -2509,45 +2509,30 @@ namespace wsc {
         };
 
         const luil::ui_style& builtin { luil::default_ui_style() };
-        const luil::ui_style& style { *app_ui_style() };
         const luil::accent_definition accent { luil::accent_for(luil::default_accent_id) };
-        const luil::ui_color_palette light { luil::color_palette_for(style, luil::color_theme::light, accent) };
-        const luil::ui_color_palette before { luil::color_palette_for(builtin, luil::color_theme::light, accent) };
+        const luil::ui_color_palette light { luil::color_palette_for(builtin, luil::color_theme::light, accent) };
 
-        // 찾기 칸(표면)·규칙 칸(창 바탕)이 서는 두 바탕 모두에서 3:1을 넘는다. 내장값은 그 아래였다(약 2.1:1).
+        // 찾기 칸(표면)·규칙 칸(창 바탕)이 서는 두 바탕 모두에서 3:1을 넘는다. luil 12.6 앞의 내장값(#1f1f1f59)은 약 2.1:1이었다.
         const float on_surface { contrast(light.input_border, light.surface_background) };
         const float on_window { contrast(light.input_border, light.window_background) };
-        std::printf("    light input border: %.2f on surface, %.2f on window (builtin %.2f, %.2f)\n"
-            , static_cast<double>(on_surface), static_cast<double>(on_window)
-            , static_cast<double>(contrast(before.input_border, before.surface_background)), static_cast<double>(contrast(before.input_border, before.window_background))
-        );
+        std::printf("    light input border: %.2f on surface, %.2f on window\n", static_cast<double>(on_surface), static_cast<double>(on_window));
         WSC_CHECK(on_surface >= 3.0f);
         WSC_CHECK(on_window >= 3.0f);
-        WSC_CHECK(contrast(before.input_border, before.surface_background) < 3.0f);
-        // 색은 같고 알파만 올랐다. 꺼진 체크 상자 고리(control_border)보다는 옅다(ui_theme.h의 약속).
-        WSC_CHECK((light.input_border & 0x00ffffffU) == (before.input_border & 0x00ffffffU));
-        WSC_CHECK((light.input_border >> 24U) == light_input_border_alpha);
+        // 꺼진 체크 상자 고리(control_border)보다는 옅다(ui_theme.h의 약속).
         WSC_CHECK((light.input_border >> 24U) < (light.control_border >> 24U));
 
-        // 바뀐 것은 라이트의 input_border 하나다.
-        luil::neutral_color_palette rest { style.light };
-        rest.input_border = builtin.light.input_border;
-        WSC_CHECK(rest == builtin.light);
-        WSC_CHECK(style.dark == builtin.dark);
-        WSC_CHECK(style.tones == builtin.tones);
-        WSC_CHECK(style.metrics == builtin.metrics);
-        luil::ui_color_palette others { light };
-        others.input_border = before.input_border;
-        WSC_CHECK(others == before);
-        WSC_CHECK(luil::color_palette_for(style, luil::color_theme::dark, accent) == luil::color_palette_for(builtin, luil::color_theme::dark, accent));
-        WSC_CHECK(luil::color_palette_for(style, luil::color_theme::high_contrast, accent) == luil::color_palette_for(builtin, luil::color_theme::high_contrast, accent));
+        // 입력 칸이 아닌 앱 그리기(크기 지도 작업 영역 테·끌어 놓기 점선·사이드바 막대 바탕)는 라이트에서 시안의 #1f1f1f59다.
+        //  - 입력 칸 테두리보다 옅어 누를 수 있는 칸처럼 보이지 않는다. 팔레트가 무엇이든 그 값이다.
+        WSC_CHECK(quiet_border(light, luil::color_theme::light) == 0x591f1f1fU);
+        WSC_CHECK((quiet_border(light, luil::color_theme::light) >> 24U) < (light.input_border >> 24U));
+        // 다크·고대비는 팔레트의 입력 칸 테두리다. 내장값과 겹치지 않는 값을 실어 그 칸을 읽는지 본다.
+        luil::ui_color_palette probe { light };
+        probe.input_border = 0x2a123456U;
+        WSC_CHECK(quiet_border(probe, luil::color_theme::dark) == 0x2a123456U);
+        WSC_CHECK(quiet_border(probe, luil::color_theme::high_contrast) == 0x2a123456U);
+        WSC_CHECK(quiet_border(probe, luil::color_theme::light) == 0x591f1f1fU);
 
-        // 입력 칸이 아닌 앱 그리기(크기 지도 작업 영역 테·끌어 놓기 점선·사이드바 막대 바탕)는 옛 색 그대로다.
-        WSC_CHECK(quiet_border(light, luil::color_theme::light) == before.input_border);
-        const luil::ui_color_palette dark { luil::color_palette_for(style, luil::color_theme::dark, accent) };
-        WSC_CHECK(quiet_border(dark, luil::color_theme::dark) == dark.input_border);
-
-        // 앱은 frame마다 이 스타일을 싣는다(창과 화면 밖 PNG가 같은 값을 그린다).
+        // 앱은 frame에 스타일을 싣지 않아 luil 내장 스타일로 그린다(창과 화면 밖 PNG가 같은 값을 그린다).
         const scratch_folder folder { L"wsc-fix-input-border" };
         cleaner_options options {};
         options.settings_path = (folder.path() / L"settings.json").native();
@@ -2555,7 +2540,7 @@ namespace wsc {
         cleaner_driver driver { options };
         driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
         const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
-        WSC_CHECK(frame != nullptr && frame->style == app_ui_style());
+        WSC_CHECK(frame != nullptr && frame->style == nullptr);
         driver.stop_workers();
     }
 }

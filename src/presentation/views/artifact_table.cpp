@@ -114,22 +114,73 @@ namespace wsc {
             return nullptr;
         }
 
-        // 표 본문의 키보드 우클릭 메뉴(Shift+F10)를 다는 겉이다.
-        //  - luil은 Shift+F10에 초점(표 목록)의 조상에서만 우클릭 동작을 찾는데, 목록은 행에만 우클릭을 달아 키보드로는 닿지
-        //    않았다(도움말 단축키 탭은 표에서 행 메뉴가 열린다고 약속한다). 목록 자리는 배치에서야 알므로 배치가 끝난 뒤 목록
-        //    자신에 동작을 단다(크기 지도의 칸 메뉴와 같은 길).
-        //  - 목록의 hit_test는 목록 자신을 답하지 않으므로(virtual_list_element) 포인터 우클릭은 전처럼 행이 받고, 행 아래 빈
-        //    자리 우클릭은 아무 일도 없다.
-        //  - 대상은 커서 행, 없으면 첫 보이는 행이다. 그 행이 흘러 보이지 않으면 보이게 흘린 뒤 그 행 가운데에 연다. 어느 행인지는
-        //    키를 누를 때 찾는다 — frame마다 행 수만큼 훑지 않는다.
+        // 표 본문의 키보드 우클릭 메뉴(Shift+F10·메뉴 키)가 행과 자리를 고르는 데 드는 값이다.
+        //  - 목록 창의 자리는 배치에서야 알므로 겉(table_menu_key_host)이 배치 뒤에 채운다. 행 메뉴 factory와 목록 자신의 우클릭이
+        //    함께 읽는다. tree는 배치가 끝난 뒤 바뀌지 않으므로 읽는 쪽은 채워진 값만 본다.
+        struct table_menu_key_source
+        {
+            std::shared_ptr<const std::vector<luil::virtual_list_item>> items {};
+            // 커서 행 키다. 비면 키를 누를 때 맨 위에 온전히 보이는 행을 찾는다.
+            std::u8string cursor {};
+            float scroll { 0.0f };
+            // 목록 창의 자리(물리 픽셀)와 배율이다. 배치 전에는 arranged가 거짓이다.
+            luil::rect_f view {};
+            float scale { 1.0f };
+            bool arranged { false };
+        };
+
+        // 키로 여는 표 행 메뉴다. 대상은 커서 행이고, 없으면(행이 아닌 곳을 골랐거나 찾기로 가려졌다) 맨 위에 온전히 보이는 행이다.
+        //  - 그 행이 흘러 가려졌으면 보이게 흘릴 자리를 함께 싣고, 메뉴는 흘린 뒤의 그 행 가운데에 선다.
+        //  - 어느 행인지는 키를 누를 때 찾는다 — frame마다 행 수만큼 훑지 않는다.
+        [[nodiscard]] std::optional<open_node_menu_intent> table_key_menu(const table_menu_key_source& source)
+        {
+            if (source.arranged == false || source.items == nullptr || source.items->empty())
+                return std::nullopt;
+            const std::vector<luil::virtual_list_item>& items { *source.items };
+            const std::size_t count { items.size() };
+            const float scale { source.scale > 0.0f ? source.scale : 1.0f };
+            const float viewport { source.view.height / scale };
+            const float limit { std::max(0.0f, static_cast<float>(count) * row_height - viewport) };
+            float top_offset { std::clamp(source.scroll, 0.0f, limit) };
+            std::size_t index { count };
+            if (source.cursor.empty() == false)
+            {
+                const auto found { std::ranges::find_if(items, [&source](const luil::virtual_list_item& item) { return item.key == source.cursor; }) };
+                if (found != items.end())
+                    index = static_cast<std::size_t>(found - items.begin());
+            }
+            if (index >= count)
+                index = std::min(count - 1, static_cast<std::size_t>(std::ceil(top_offset / row_height - 0.01f)));
+            const float row_top { static_cast<float>(index) * row_height };
+            std::optional<float> reveal {};
+            if (row_top < top_offset || row_top + row_height > top_offset + viewport)
+            {
+                top_offset = row_top < top_offset ? row_top : std::max(0.0f, row_top + row_height - viewport);
+                reveal = top_offset;
+            }
+            const std::u8string& key { items[index].key };
+            const std::optional<std::u8string> workspace { group_of_row_key(key) };
+            return open_node_menu_intent {
+                .key = workspace.value_or(key)
+                , .x = source.view.x + source.view.width / 2.0f
+                , .y = source.view.y + (row_top - top_offset + row_height / 2.0f) * scale
+                , .row = key
+                , .table_scroll = reveal
+            };
+        }
+
+        // 표 본문의 키보드 우클릭 메뉴가 읽는 목록 창 자리를 채우고, 목록 자신에도 같은 메뉴를 다는 겉이다.
+        //  - luil은 Shift+F10·메뉴 키에 목록의 커서 행 메뉴를 부른다(문맥의 origin이 keyboard_context_menu). 행 메뉴 factory는
+        //    그 길에서 luil이 고른 행 대신 table_key_menu를 쓴다 — luil은 커서가 없으면 첫 행을 고르고, 가려진 행이면 흘리지
+        //    않고 목록 창 가운데를 준다(virtual_list_element.h keyboard_context_menu_target).
+        //  - 목록 자신의 우클릭은 보조 기술의 ShowContextMenu가 목록 자리에 오는 길이다. 목록의 hit_test는 목록 자신을 답하지
+        //    않으므로(virtual_list_element) 포인터 우클릭은 전처럼 행이 받고, 행 아래 빈 자리 우클릭은 아무 일도 없다.
         class table_menu_key_host final : public luil::ui_element
         {
         public:
-            table_menu_key_host(std::unique_ptr<luil::ui_element> content, std::shared_ptr<const std::vector<luil::virtual_list_item>> items, std::u8string cursor, const float scroll)
+            table_menu_key_host(std::unique_ptr<luil::ui_element> content, std::shared_ptr<table_menu_key_source> source)
                 : ui_element({ kind_layout, u8"artifact-table-host" })
-                , items_ { std::move(items) }
-                , cursor_ { std::move(cursor) }
-                , scroll_ { scroll }
+                , source_ { std::move(source) }
             {
                 add_child(std::move(content));
             }
@@ -140,39 +191,18 @@ namespace wsc {
                 luil::ui_element& content { *children().front() };
                 content.arrange(context.for_child(context.slot));
                 luil::ui_element* const list { find_element(content, { luil::ui_element_kind::virtual_list, std::u8string { table_owner } }) };
-                if (list == nullptr || items_ == nullptr || items_->empty())
+                if (list == nullptr || source_->items == nullptr || source_->items->empty())
                     return;
-                const float scale { context.scale > 0.0f ? context.scale : 1.0f };
+                source_->view = list->bounds();
+                source_->scale = context.scale > 0.0f ? context.scale : 1.0f;
+                source_->arranged = true;
                 list->set_action(luil::ui_trigger::right_click
-                    , [items = items_, cursor = cursor_, scroll = scroll_, view = list->bounds(), scale](const luil::ui_action_context&) -> std::vector<luil::input_action>
+                    , [source = std::shared_ptr<const table_menu_key_source> { source_ }](const luil::ui_action_context&) -> std::vector<luil::input_action>
                     {
-                        const std::size_t count { items->size() };
-                        const float viewport { view.height / scale };
-                        const float limit { std::max(0.0f, static_cast<float>(count) * row_height - viewport) };
-                        float top_offset { std::clamp(scroll, 0.0f, limit) };
-                        std::size_t index { count };
-                        if (cursor.empty() == false)
-                        {
-                            const auto found { std::ranges::find_if(*items, [&cursor](const luil::virtual_list_item& item) { return item.key == cursor; }) };
-                            if (found != items->end())
-                                index = static_cast<std::size_t>(found - items->begin());
-                        }
-                        // 커서가 없으면(행이 아닌 곳을 골랐거나 찾기로 가려졌다) 맨 위에 온전히 보이는 행이다.
-                        if (index >= count)
-                            index = std::min(count - 1, static_cast<std::size_t>(std::ceil(top_offset / row_height - 0.01f)));
-                        const float row_top { static_cast<float>(index) * row_height };
-                        std::vector<luil::input_action> actions {};
-                        if (row_top < top_offset || row_top + row_height > top_offset + viewport)
-                        {
-                            top_offset = row_top < top_offset ? row_top : std::max(0.0f, row_top + row_height - viewport);
-                            actions.push_back(luil::make_app_action(table_scroll_to_intent { top_offset }));
-                        }
-                        const std::u8string& key { (*items)[index].key };
-                        const float x { view.x + view.width / 2.0f };
-                        const float y { view.y + (row_top - top_offset + row_height / 2.0f) * scale };
-                        const std::optional<std::u8string> workspace { group_of_row_key(key) };
-                        actions.push_back(luil::make_app_action(open_node_menu_intent { workspace.value_or(key), x, y, key }));
-                        return actions;
+                        std::optional<open_node_menu_intent> menu { table_key_menu(*source) };
+                        if (menu.has_value() == false)
+                            return {};
+                        return { luil::make_app_action(std::move(*menu)) };
                     }
                 );
             }
@@ -183,9 +213,7 @@ namespace wsc {
             }
 
         private:
-            std::shared_ptr<const std::vector<luil::virtual_list_item>> items_ {};
-            std::u8string cursor_ {};
-            float scroll_ { 0.0f };
+            std::shared_ptr<table_menu_key_source> source_ {};
         };
 
         // 묶음 행 하나의 값이다(build_artifact_table이 보이는 행에서 센다).
@@ -873,8 +901,21 @@ namespace wsc {
         // activate(Space·Enter)를 두지 않는다. 두면 표가 두 키를 삼켜 하나의 메시지로 만든다 — 명령 표의 Space(체크)와
         // Enter(확대)가 갈리지 않는다(luil virtual_list_config::activate).
         body.double_click = [](const std::u8string& key) { return luil::make_app_action(table_double_click_intent { key }); };
-        body.context_menu = [](const std::u8string& key, const luil::ui_action_context& context)
+        // 키보드 우클릭 메뉴가 읽는 값이다. 커서 행은 하나만 골랐으면 그 행이고, 고른 것이 없으면 키를 누를 때 첫 보이는 행을 찾는다.
+        auto menu_key { std::make_shared<table_menu_key_source>() };
+        menu_key->items = state.row_items;
+        menu_key->cursor = state.table_selection.cursor;
+        if (menu_key->cursor.empty() && state.table_selection.keys.size() == 1)
+            menu_key->cursor = state.table_selection.keys.front();
+        menu_key->scroll = state.table_scroll;
+        body.context_menu = [menu_key](const std::u8string& key, const luil::ui_action_context& context)
         {
+            // 키(Shift+F10·메뉴 키)로 열었으면 앱의 커서 행 규칙을 따른다(table_key_menu). 포인터·보조 기술은 그 행 그 자리다.
+            if (context.origin == luil::action_origin::keyboard_context_menu)
+            {
+                if (std::optional<open_node_menu_intent> menu { table_key_menu(*menu_key) }; menu.has_value())
+                    return luil::make_app_action(std::move(*menu));
+            }
             const std::optional<std::u8string> workspace { group_of_row_key(key) };
             return luil::make_app_action(open_node_menu_intent { workspace.value_or(key), context.x, context.y, key });
         };
@@ -1007,11 +1048,7 @@ namespace wsc {
             }
             );
         }
-        // 커서 행이다. 하나만 골랐으면 그 행이고, 고른 것이 없으면 키를 누를 때 첫 보이는 행을 찾는다.
-        std::u8string cursor { state.table_selection.cursor };
-        if (cursor.empty() && state.table_selection.keys.size() == 1)
-            cursor = state.table_selection.keys.front();
-        return std::make_unique<table_menu_key_host>(std::move(layer), state.row_items, std::move(cursor), state.table_scroll);
+        return std::make_unique<table_menu_key_host>(std::move(layer), std::move(menu_key));
     }
 
     std::optional<luil::ui_popup> build_filter_menu(const app_state& state, const luil::ui_tree& tree, const float scale)

@@ -316,6 +316,9 @@ namespace wsc {
         float y { 0.0f };
         // 표 행에서 열었으면 그 표 행 키다(묶음 행은 "|"+작업 영역). 고른 여러 행 가운데 하나면 선택을 둔 채 여러 행 메뉴를 연다.
         std::u8string row {};
+        // 키로 연 표 행 메뉴가 흘러 가려진 행을 가리키면 먼저 표를 이 자리로 흘린다(논리 픽셀, `table_scroll_to_intent`와 같다).
+        // x·y는 흘린 뒤의 그 행 자리다. luil 행 메뉴 factory는 동작을 하나만 돌려주므로 흘리기를 따로 내지 못한다.
+        std::optional<float> table_scroll {};
     };
 
     struct close_node_menu_intent
