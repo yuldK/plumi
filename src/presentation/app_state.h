@@ -594,6 +594,10 @@ namespace wsc {
         bool from_table { false };
         // 메뉴가 붙는 표 행 키다(키·보조 기술로 연 표 메뉴, `open_node_menu_intent::on_row`). 비면 x·y에 선다.
         std::u8string anchor_row {};
+        // 연 뒤 첫 배치에서 그 행이 목록 창 안에 온전히 서게 흘림을 다시 잰다(driver `make_frame`, 한 번만).
+        //  - 메뉴를 열며 그 행을 고르면 상세 카드 높이가 바뀌어 목록 창이 줄거나 는다. 연 frame의 창 높이로 잰 흘림은 그 뒤에
+        //    맞지 않는다 — 루트를 고른 채 아래쪽 행에 열면 행이 줄어든 창 아래로 빠졌다.
+        bool reveal_pending { false };
     };
 
     // 경로 막대에서 연 메뉴의 종류다(design.md 우클릭 메뉴 "경로 막대").

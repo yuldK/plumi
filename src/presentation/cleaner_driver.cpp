@@ -1220,6 +1220,7 @@ namespace wsc {
                 , open_menu->y
                 , open_menu->row.empty() == false
                 , open_menu->on_row ? open_menu->row : std::u8string {}
+                , open_menu->on_row
             };
             state_.path_menu.reset();
             state_.menu_bar = {};
@@ -4466,13 +4467,13 @@ namespace wsc {
         const float body_height { std::max(0.0f, height - top) };
         const luil::rect_f body_slot { 0.0f, top, width, body_height };
         std::unique_ptr<luil::ui_element> body {};
+        std::shared_ptr<const treemap_model> treemap {};
         if (state_.stage == app_stage::welcome)
         {
             body = build_welcome_view(state_, width / scale, body_height / scale, std::chrono::system_clock::now());
         }
         else
         {
-            std::shared_ptr<const treemap_model> treemap {};
             if (state_.stage == app_stage::main && state_.result != nullptr)
             {
                 const luil::size_f area { treemap_area_size(state_, width / scale, body_height / scale, scale) };
@@ -4480,9 +4481,21 @@ namespace wsc {
                 const treemap_measure measure { state_.settings.basis == size_basis::logical ? treemap_measure::logical : treemap_measure::allocated };
                 treemap = treemap_.get(state_.result, state_.classes, state_.zoom, area.width, area.height, measure);
             }
-            body = build_workspace_view(state_, width / scale, body_height / scale, scale, std::move(treemap));
+            body = build_workspace_view(state_, width / scale, body_height / scale, scale, treemap);
         }
         body->arrange({ body_slot, scale });
+        // 키·보조 기술로 연 표 메뉴는 그 행을 고른 뒤의 배치에서 행이 목록 창 안에 서야 한다. 고르면 상세 카드 높이가 바뀌어
+        // 목록 창이 달라지므로, 연 frame에서 잰 흘림을 이 배치의 창 높이로 한 번 다시 재고 어긋났으면 본문을 다시 짓는다.
+        if (state_.menu.has_value() && state_.menu->reveal_pending && state_.stage == app_stage::main)
+        {
+            state_.menu->reveal_pending = false;
+            if (const std::optional<float> reveal { table_row_reveal_scroll(state_, *body, scale, state_.menu->anchor_row) }; reveal.has_value())
+            {
+                scroll_table_to(state_, *reveal);
+                body = build_workspace_view(state_, width / scale, body_height / scale, scale, treemap);
+                body->arrange({ body_slot, scale });
+            }
+        }
         root->add(std::move(body));
 
         // 모달의 뒤 덮개는 caption 아래 전부다 — 메뉴 막대 줄도 덮어 꺼진 모양으로 보인다(design.md 대화상자 공통 "뒤 덮개").

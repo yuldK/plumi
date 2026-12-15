@@ -14,7 +14,9 @@ namespace wsc {
         // 메뉴가 설 자리다(창의 물리 픽셀). 표 행에 붙은 메뉴는 이 frame에 배치된 그 행이 목록 창에 보이는 부분의 가운데다.
         //  - 키를 누른 frame에서 잰 자리(state.menu의 x·y)는 메뉴를 열며 그 행을 고른 뒤 상세 카드가 바뀌어 표가 움직이면 그 행
         //    밖이다. 그래서 popup을 지을 때마다 다시 잰다.
-        //  - 그 행이 tree에 없거나 목록 창 밖이면 잰 자리로 연다.
+        //  - 그 행이 tree에 없으면 잰 자리로 연다.
+        //  - 그 행이 목록 창 밖이면(driver가 흘림을 다시 재므로 드물다) 목록 창 안에서 그 행에 가장 가까운 끝에 선다. 잰 자리는
+        //    고른 뒤 다른 행 위일 수 있다.
         [[nodiscard]] std::pair<float, float> node_menu_point(const node_menu_state& menu, const luil::ui_tree& tree)
         {
             if (menu.anchor_row.empty())
@@ -30,7 +32,11 @@ namespace wsc {
             const float right { std::min(box.x + box.width, view.x + view.width) };
             const float bottom { std::min(box.y + box.height, view.y + view.height) };
             if (right <= left || bottom <= top)
-                return { menu.x, menu.y };
+            {
+                const float x { std::clamp(box.x + box.width / 2.0f, view.x, view.x + view.width) };
+                const float y { std::clamp(box.y + box.height / 2.0f, view.y, view.y + view.height) };
+                return { x, y };
+            }
             return { (left + right) / 2.0f, (top + bottom) / 2.0f };
         }
     }

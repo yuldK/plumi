@@ -79,6 +79,13 @@ namespace wsc {
     // 표다. width는 패널 폭(논리 픽셀)이고 이름 열이 남는 폭을 가진다. 보일 행이 없으면 build_artifact_empty다.
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_artifact_table(const app_state& state, float width);
 
+    // 표 행(row)을 배치가 끝난 본문(body)의 목록 창 안에 온전히 들이는 흘림이다(논리 픽셀, 가까운 끝에 붙인다).
+    //  - 키·보조 기술로 연 표 메뉴는 그 행을 고르며 상세 카드가 바뀌어 목록 창 높이가 달라진다. driver가 고른 뒤의 첫 배치에서
+    //    이것으로 흘림을 다시 잰다(`node_menu_state::reveal_pending`).
+    //  - 이미 온전히 보이거나, 행·목록이 없거나, 목록 창 높이가 0이면 비어 있다. 행의 자리는 지어진 행 상자가 아니라
+    //    순번 × 행 높이다 — 창 밖의 행은 지어지지 않았을 수 있다.
+    [[nodiscard]] std::optional<float> table_row_reveal_scroll(const app_state& state, const luil::ui_element& body, float scale, std::u8string_view row);
+
     // 머리 줄 분류 거르기 단추의 메뉴다(분류 강조 하위 메뉴와 같은 항목 + 보호 행 숨기기). 단추 아래에 뜬다.
     [[nodiscard]] std::optional<luil::ui_popup> build_filter_menu(const app_state& state, const luil::ui_tree& tree, float scale);
     // 표 머리글 우클릭 메뉴다(열 보이기 · 열 폭 처음으로).

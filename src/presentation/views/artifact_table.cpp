@@ -20,6 +20,7 @@
 #include "luil/ui/scroll_area_element.h"
 #include "luil/ui/table_element.h"
 #include "luil/ui/text_block.h"
+#include "luil/ui/virtual_list_element.h"
 
 #include "include/core/SkFont.h"
 #include "include/core/SkPaint.h"
@@ -114,6 +115,18 @@ namespace wsc {
             return nullptr;
         }
 
+        [[nodiscard]] const luil::ui_element* find_element(const luil::ui_element& element, const luil::ui_element_id& id)
+        {
+            if (element.id() == id)
+                return &element;
+            for (const std::unique_ptr<luil::ui_element>& child : element.children())
+            {
+                if (const luil::ui_element* const found { find_element(*child, id) }; found != nullptr)
+                    return found;
+            }
+            return nullptr;
+        }
+
         // 표 본문의 키보드·보조 기술 우클릭 메뉴(Shift+F10·메뉴 키·ShowContextMenu)가 행과 자리를 고르는 데 드는 값이다.
         //  - 목록 창의 자리는 배치에서야 알므로 겉(table_menu_key_host)이 배치 뒤에 채운다. 행 메뉴 factory와 목록 자신의 우클릭이
         //    함께 읽는다. tree는 배치가 끝난 뒤 바뀌지 않으므로 읽는 쪽은 채워진 값만 본다.
@@ -145,6 +158,8 @@ namespace wsc {
         // 표 행 하나(index)의 메뉴다. 메뉴는 그 행 가운데에 선다.
         //  - 그 행이 목록 창 안에 온전히 없으면 보이게 흘릴 자리를 함께 싣는다. x·y는 흘린 뒤의 그 행 자리다.
         //  - 메뉴는 x·y가 아니라 그 행에 붙는다(on_row). 메뉴를 열며 그 행을 고르면 상세 카드가 바뀌어 표가 움직이기 때문이다.
+        //  - 이 흘림은 연 frame의 목록 창 높이로 잰 것이다. 고른 뒤 창이 줄면 driver가 첫 배치에서 다시 잰다
+        //    (`table_row_reveal_scroll`).
         [[nodiscard]] open_node_menu_intent table_row_menu(const table_menu_key_source& source, const std::size_t index)
         {
             const float scale { source.scale > 0.0f ? source.scale : 1.0f };
@@ -1107,6 +1122,28 @@ namespace wsc {
             );
         }
         return std::make_unique<table_menu_key_host>(std::move(layer), std::move(menu_key));
+    }
+
+    std::optional<float> table_row_reveal_scroll(const app_state& state, const luil::ui_element& body, const float scale, const std::u8string_view row)
+    {
+        if (state.row_items == nullptr || row.empty())
+            return std::nullopt;
+        const luil::ui_element* const list { find_element(body, { luil::ui_element_kind::virtual_list, std::u8string { table_owner } }) };
+        if (list == nullptr)
+            return std::nullopt;
+        const std::vector<luil::virtual_list_item>& items { *state.row_items };
+        const auto found { std::ranges::find_if(items, [row](const luil::virtual_list_item& item) { return item.key == row; }) };
+        const float viewport { list->bounds().height / (scale > 0.0f ? scale : 1.0f) };
+        if (found == items.end() || viewport <= 0.0f)
+            return std::nullopt;
+        // 표가 실제로 선 흘림이다. driver는 행 수만큼의 높이로만 자르므로 창이 갈 수 있는 끝을 넘을 수 있다(table_top_offset과 같다).
+        const float limit { std::max(0.0f, static_cast<float>(items.size()) * row_height - viewport) };
+        const float top { std::clamp(state.table_scroll, 0.0f, limit) };
+        const float begin { static_cast<float>(found - items.begin()) * row_height };
+        const float next { luil::virtual_list_reveal_offset(begin, row_height, top, viewport, luil::virtual_list_reveal::nearest) };
+        if (std::abs(next - top) < 0.5f)
+            return std::nullopt;
+        return next;
     }
 
     std::optional<luil::ui_popup> build_filter_menu(const app_state& state, const luil::ui_tree& tree, const float scale)

@@ -1918,6 +1918,132 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("fix: 루트를 고른 채 아래쪽 행에 연 표 메뉴도 고른 뒤 줄어든 목록 창 안의 그 행 위에 선다(배율 1·1.5·2)")
+    {
+        // 루트(빈 키)를 고르면 상세 카드가 작업 영역 요약이라 낮다. 메뉴를 열며 행을 고르면 카드가 높아져 목록 창이 줄어든다.
+        // 연 frame의 창 높이로 잰 흘림과 자리는 고른 뒤의 배치에서 그 행을 창 아래로 밀어낸다(C1).
+        const access_scratch folder { L"wsc-fix-table-menu-shrink" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        for (int index { 0 }; index < 40; ++index)
+            put_file(root / (L"m" + std::to_wstring(index)) / L"__pycache__" / L"z.pyc", std::string(1000 + index, 'z'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        cleaner_driver driver { options };
+        set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(open_and_wait(driver, root));
+        const luil::ui_element_id table { luil::ui_element_kind::virtual_list, u8"artifacts" };
+        const auto press_on_table = [&driver, &table]()
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            cleaner_policy policy {};
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            static_cast<void>(controller.process(luil::access_focus_event { table, {}, {} }));
+            luil::key_pressed_event event {};
+            event.key = luil::key_code::f10;
+            event.shift = true;
+            deliver(driver, controller.process(event));
+        };
+        const auto show_context_menu = [&driver](const luil::ui_element& element) -> bool
+        {
+            const std::optional<std::vector<luil::input_action>> actions { luil::plan_access_request(element, { .command = luil::access_command::show_context_menu }) };
+            if (actions.has_value() == false || actions->empty())
+                return false;
+            deliver(driver, *actions);
+            return true;
+        };
+        const auto show_on_row = [&driver, &show_context_menu](const std::u8string& key) -> bool
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const row { frame->tree->find(luil::virtual_list_row_id(u8"artifacts", key)) };
+            return row != nullptr && show_context_menu(*row);
+        };
+        const auto show_on_probe = [&driver, &table, &show_context_menu](const std::size_t index) -> bool
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const list { frame->tree->find(table) };
+            const luil::access_item_model* const model { list != nullptr ? list->access_items() : nullptr };
+            if (model == nullptr || frame->tree->find(model->access_item_id(index)) != nullptr)
+                return false;
+            const std::unique_ptr<luil::ui_element> probe { model->access_item_probe(index) };
+            return probe != nullptr && show_context_menu(*probe);
+        };
+        // 연 뒤의 frame에서 그 행이 목록 창 안에 온전히 보이고 메뉴 자리가 그 행 상자 안인가.
+        const auto menu_on_row = [&driver, &table](const char* label, const std::u8string& key, const float scale) -> bool
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const list { frame->tree->find(table) };
+            const luil::ui_element* const row { frame->tree->find(luil::virtual_list_row_id(u8"artifacts", key)) };
+            const auto popup { std::ranges::find_if(frame->popups, [](const luil::ui_popup& item) { return item.id == u8"node-menu"; }) };
+            if (list == nullptr || row == nullptr || popup == frame->popups.end())
+            {
+                std::printf("  %s @%.1f: list %d row %d popup %d\n", label, scale, list != nullptr, row != nullptr, popup != frame->popups.end());
+                return false;
+            }
+            const luil::rect_f view { list->bounds() };
+            const luil::rect_f box { row->bounds() };
+            const float x { popup->x * scale };
+            const float y { popup->y * scale };
+            std::printf("  %s @%.1f: menu (%.1f, %.1f) row [%.1f, %.1f] view [%.1f, %.1f] scroll %.1f\n", label, scale, x, y, box.y, box.y + box.height, view.y, view.y + view.height, driver.state().table_scroll);
+            const bool shown { box.y >= view.y - 0.5f && box.y + box.height <= view.y + view.height + 0.5f };
+            return shown && box.contains(x, y);
+        };
+        const auto rows { driver.state().row_items };
+        WSC_CHECK(rows != nullptr && rows->size() >= 40);
+        if (rows == nullptr || rows->size() < 40)
+        {
+            driver.stop_workers();
+            return;
+        }
+
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            set_window(driver, 1280.0f * scale, 800.0f * scale, scale);
+
+            // (가) 보조 기술이 지어지지 않은 아래쪽 행(rows[35])에 ShowContextMenu를 부른다.
+            {
+                driver.handle(luil::app_message { select_node_intent { std::u8string {} } });
+                driver.handle(luil::app_message { table_scroll_to_intent { 0.0f } });
+                WSC_CHECK(show_on_probe(35));
+                WSC_CHECK(driver.state().menu.has_value() && driver.state().menu->key == (*rows)[35].key);
+                WSC_CHECK(menu_on_row("probe 35", (*rows)[35].key, scale));
+                driver.handle(luil::app_message { close_node_menu_intent {} });
+            }
+
+            // (나) 고르기 전 창에 온전히 보이던 마지막 행에 보조 기술이 ShowContextMenu를 부른다. 흘릴 자리가 없던 행도
+            //     고른 뒤 줄어든 창 아래로 빠지지 않는다.
+            {
+                driver.handle(luil::app_message { select_node_intent { std::u8string {} } });
+                driver.handle(luil::app_message { table_scroll_to_intent { 0.0f } });
+                std::size_t index { 0 };
+                {
+                    const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                    const luil::ui_element* const list { frame->tree->find(table) };
+                    WSC_CHECK(list != nullptr);
+                    if (list != nullptr)
+                        index = static_cast<std::size_t>(std::floor(list->bounds().height / scale / 24.0f)) - 1;
+                }
+                WSC_CHECK(show_on_row((*rows)[index].key));
+                WSC_CHECK(menu_on_row("last shown", (*rows)[index].key, scale));
+                driver.handle(luil::app_message { close_node_menu_intent {} });
+            }
+
+            // (다) 커서 없이 끝까지 흘린 표에서 Shift+F10을 친다. 맨 위에 온전히 보이던 행이 고른 뒤에도 창 안에 있다.
+            {
+                driver.handle(luil::app_message { select_node_intent { std::u8string {} } });
+                driver.handle(luil::app_message { table_scroll_to_intent { 100000.0f } });
+                press_on_table();
+                WSC_CHECK(driver.state().menu.has_value());
+                if (driver.state().menu.has_value())
+                    WSC_CHECK(menu_on_row("end no cursor", driver.state().menu->anchor_row, scale));
+                driver.handle(luil::app_message { close_node_menu_intent {} });
+            }
+        }
+        driver.stop_workers();
+    }
+
     WSC_TEST("fix: 묶음 표의 묶음 행과 경로 막대 조각에서도 Shift+F10이 그 자리의 메뉴를 연다")
     {
         const access_scratch folder { L"wsc-fix-group-menu-key" };
