@@ -683,6 +683,7 @@ namespace wsc {
         {
             config.action_label = notice.action_label;
             config.action = luil::make_message_action(notice_action_intent { notice.key });
+            config.action_tooltip = notice.action_tooltip;
         }
         config.close_tooltip = notice.close_tooltip.empty() ? std::u8string { u8"닫기" } : notice.close_tooltip;
         return config;
@@ -691,24 +692,20 @@ namespace wsc {
     std::unique_ptr<luil::ui_element> make_notice_bar(const workspace_notice& notice)
     {
         auto bar { std::make_unique<luil::info_bar_element>(make_notice_config(notice)) };
-        if (notice.action_blocked.empty() && notice.action_tooltip.empty() && notice.close_blocked.empty())
+        if (notice.action_blocked.empty() && notice.close_blocked.empty())
             return bar;
-        // 지은 막대의 단추 자식을 찾아 끄고 까닭을 단다(꺼져도 툴팁은 선다). 앞 판 luil 정보 막대에는 단추를 끄거나 동작 툴팁을
-        // 다는 칸이 없었다 — luil 7695e7d에 동작 단추의 `info_bar_config::action_enabled`·`action_tooltip`이 생겼다(닫기 단추를
-        // 끄는 칸은 아직 없다). 앱은 아직 쓰지 않는다 — 시안·결정이 먼저다. 닫기 단추는 툴팁만 바꾼다 — 접근 이름은 info_bar가 close_tooltip으로 따로 단 그대로 남는다.
-        // 끈 단추는 커서를 화살표로 둔다 — luil은 손 모양을 단추를 지을 때 정하고 끌 때 바꾸지 않는데, 툴팁·커서·액션이 있으면 꺼져도 포인터를 받는다.
+        // 지은 막대의 단추 자식을 찾아 끄고 까닭을 툴팁으로 단다(꺼져도 툴팁은 선다. 무엇을 하는지 말하는 동작 툴팁보다 앞선다).
+        // 닫기 단추는 툴팁만 바꾼다 — 접근 이름은 info_bar가 close_tooltip으로 따로 단 그대로 남는다.
+        //  - 끈 단추는 커서를 화살표로 둔다 — luil은 손 모양을 단추를 지을 때 정하고 끌 때 바꾸지 않는데, 툴팁·커서·액션이 있으면
+        //    꺼져도 포인터를 받는다. `info_bar_config::action_enabled`로 꺼도 그대로라 커서를 되돌리려면 단추를 찾아야 하고, 닫기
+        //    단추를 끄는 칸은 없다(luil 7695e7d). 그래서 끄는 일은 두 단추 모두 여기서 한다.
         for (const std::unique_ptr<luil::ui_element>& child : bar->children())
         {
-            if (child->id().kind == luil::ui_element_kind::info_bar_action)
+            if (child->id().kind == luil::ui_element_kind::info_bar_action && notice.action_blocked.empty() == false)
             {
-                if (notice.action_blocked.empty() == false)
-                {
-                    child->set_enabled(false);
-                    child->set_tooltip(notice.action_blocked);
-                    child->set_cursor(luil::ui_cursor::arrow);
-                }
-                else if (notice.action_tooltip.empty() == false)
-                    child->set_tooltip(notice.action_tooltip);
+                child->set_enabled(false);
+                child->set_tooltip(notice.action_blocked);
+                child->set_cursor(luil::ui_cursor::arrow);
             }
             else if (child->id().kind == luil::ui_element_kind::info_bar_close && notice.close_blocked.empty() == false)
             {

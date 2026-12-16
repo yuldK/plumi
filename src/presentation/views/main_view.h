@@ -68,8 +68,8 @@ namespace wsc {
     inline constexpr std::u8string_view settings_close_cancel_key { u8"cancel" };
     inline constexpr std::u8string_view settings_close_accept_key { u8"close" };
 
-    // 막대 요소다. action_blocked·close_blocked가 있으면 그 단추를 끄고 까닭을 툴팁으로 달고, action_tooltip이 있으면 동작 단추에
-    // 단다(info_bar_config에 그 칸들이 없다).
+    // 막대 요소다. action_blocked·close_blocked가 있으면 그 단추를 끄고 까닭을 툴팁으로 단다(동작 단추의 보통 툴팁은
+    // make_notice_config가 단다).
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_notice_bar(const workspace_notice& notice);
 
     // 패널 폭을 범위와 창 폭에 맞춰 다듬는다. driver가 끌기를 받을 때와 그릴 때 같은 규칙을 쓴다.

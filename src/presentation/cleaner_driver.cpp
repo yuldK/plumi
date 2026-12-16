@@ -210,6 +210,7 @@ namespace wsc {
                     , .message = u8"폴더 " + format_count(count) + u8"개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다."
                     , .action_label = listed ? std::u8string { u8"목록 보기" } : std::u8string {}
                     , .action = listed ? notice_action::show_unreadable : notice_action::none
+                    , .action_tooltip = listed ? std::u8string { u8"열지 못한 폴더와 이유를 봅니다" } : std::u8string {}
                 });
             }
             // 이동식·네트워크 드라이브다. 휴지통 단추가 왜 꺼졌는지 요약 막대의 툴팁보다 먼저 말한다(design.md S6).

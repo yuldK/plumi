@@ -19,6 +19,8 @@
 #include "infrastructure/win32/workspace_scanner.h"
 
 #include "luil/theme/ui_style.h"
+#include "luil/ui/accessibility.h"
+#include "luil/ui/info_bar_element.h"
 #include "luil/ui/message_box.h"
 #include "luil/ui/modal_host_element.h"
 #include "luil/ui/scroll_area_element.h"
@@ -46,6 +48,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -642,14 +645,22 @@ namespace wsc {
         WSC_CHECK(denied != nullptr && denied->severity == luil::ui_severity::warning && denied->title == u8"일부 폴더를 열지 못했습니다");
         WSC_CHECK(denied != nullptr && has_text(denied->message, u8"폴더 2개"));
         WSC_CHECK(denied != nullptr && denied->action == notice_action::show_unreadable && denied->action_label == u8"목록 보기");
+        WSC_CHECK(denied != nullptr && denied->action_tooltip == u8"열지 못한 폴더와 이유를 봅니다");
         WSC_CHECK(driver.state().result != nullptr && driver.state().result->failures.size() == 2);
 
-        // 막대 셋이 화면에 서고 [목록 보기] 단추가 있다.
+        // 막대 셋이 화면에 서고 [목록 보기] 단추가 있다. 단추의 툴팁은 보조 기술에 도움말로 읽히고 이름은 단추 글 그대로다.
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             WSC_CHECK(frame->tree->find({ luil::ui_element_kind::info_bar, u8"notice-not-cmake" }) != nullptr);
             WSC_CHECK(frame->tree->find({ luil::ui_element_kind::info_bar, u8"notice-not-fixed-drive" }) != nullptr);
-            WSC_CHECK(frame->tree->find({ luil::ui_element_kind::info_bar_action, u8"notice-access-denied" }) != nullptr);
+            const luil::ui_element* const list { frame->tree->find({ luil::ui_element_kind::info_bar_action, u8"notice-access-denied" }) };
+            WSC_CHECK(list != nullptr && list->enabled());
+            if (list != nullptr)
+            {
+                const luil::access_info info { luil::access_info_of(*list) };
+                WSC_CHECK(list->tooltip() == u8"열지 못한 폴더와 이유를 봅니다");
+                WSC_CHECK(info.name == u8"목록 보기" && info.help == u8"열지 못한 폴더와 이유를 봅니다");
+            }
         }
 
         // [목록 보기]: 열지 못한 폴더와 까닭, 경로 복사.
@@ -695,6 +706,54 @@ namespace wsc {
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.result != nullptr; }));
         WSC_CHECK(notice_of(driver.state(), u8"not-cmake") != nullptr);
         driver.stop_workers();
+    }
+
+    WSC_TEST("states: 정보 막대의 동작 툴팁은 luil 설정 칸으로 가고, 막은 단추는 꺼진 채 까닭을 툴팁으로 단다")
+    {
+        workspace_notice notice {};
+        notice.key = u8"t";
+        notice.title = u8"막대";
+        notice.message = u8"본문";
+        notice.action = notice_action::show_unreadable;
+        notice.action_label = u8"목록 보기";
+        notice.action_tooltip = u8"무엇을 하는 단추인가";
+        notice.close_tooltip = u8"막대 닫기";
+        const auto arranged = [](const workspace_notice& value)
+        {
+            return luil::make_arranged_tree(make_notice_bar(value), { 0.0f, 0.0f, 900.0f, 80.0f }, 1.0f);
+        };
+        const luil::ui_element_id action_id { luil::ui_element_kind::info_bar_action, u8"notice-t" };
+        const luil::ui_element_id close_id { luil::ui_element_kind::info_bar_close, u8"notice-t" };
+        WSC_CHECK(make_notice_config(notice).action_tooltip == u8"무엇을 하는 단추인가");
+        {
+            const luil::ui_tree tree { arranged(notice) };
+            const luil::ui_element* const action { tree.find(action_id) };
+            const luil::ui_element* const close { tree.find(close_id) };
+            WSC_CHECK(action != nullptr && action->enabled() && action->tooltip() == u8"무엇을 하는 단추인가");
+            WSC_CHECK(close != nullptr && close->enabled() && close->tooltip() == u8"막대 닫기");
+        }
+        // 막힌 단추다. 무엇을 하는지보다 왜 못 쓰는지가 먼저다. 닫기 단추의 이름은 그대로다.
+        notice.action_blocked = u8"지금은 안 되는 까닭";
+        notice.close_blocked = u8"못 닫는 까닭";
+        {
+            const luil::ui_tree tree { arranged(notice) };
+            for (const auto& [id, reason, name] : { std::tuple { action_id, notice.action_blocked, std::u8string_view { u8"목록 보기" } }, std::tuple { close_id, notice.close_blocked, std::u8string_view { u8"막대 닫기" } } })
+            {
+                const luil::ui_element* const button { tree.find(id) };
+                WSC_CHECK(button != nullptr && button->enabled() == false && button->tooltip() == reason);
+                if (button == nullptr)
+                    continue;
+                WSC_CHECK(luil::access_info_of(*button).name == name);
+                const luil::rect_f box { button->bounds() };
+                WSC_CHECK(tree.cursor_at(box.x + box.width / 2.0f, box.y + box.height / 2.0f, {}) == luil::ui_cursor::arrow);
+            }
+        }
+        // 동작이 없는 막대에는 단추도 툴팁도 없다.
+        notice = {};
+        notice.key = u8"t";
+        notice.title = u8"막대";
+        WSC_CHECK(make_notice_config(notice).action_tooltip.empty());
+        WSC_CHECK(arranged(notice).find(action_id) == nullptr);
     }
 
     WSC_TEST("states: the drive gauge reads off the UI thread and shows free space, usage, the 90% line and an access name")

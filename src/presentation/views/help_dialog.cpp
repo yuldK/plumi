@@ -242,16 +242,17 @@ namespace wsc {
             return u8"shortcuts";
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_tabs(const help_tab tab)
+        // 툴팁은 그 탭을 여는 명령의 이름과 단축키다(명령 표의 글이라 키를 바꾸면 함께 바뀐다). 탭의 접근 이름은 label 그대로다.
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_tabs(const app_state& state, const help_tab tab)
         {
             luil::tab_bar_config config {};
             config.owner = u8"help-tabs";
             config.tab_width = tab_width;
             config.middle_click_close = false;
             config.items = {
-                luil::tab_item { .key = u8"shortcuts", .label = u8"단축키", .icon = luil::codicons::icon_keyboard }
-                , luil::tab_item { .key = u8"judgment", .label = u8"판정 방식", .icon = luil::codicons::icon_checklist }
-                , luil::tab_item { .key = u8"about", .label = u8"정보", .icon = luil::codicons::icon_info }
+                luil::tab_item { .key = u8"shortcuts", .label = u8"단축키", .icon = luil::codicons::icon_keyboard, .tooltip = command_tooltip_text(state, command_ids::shortcuts) }
+                , luil::tab_item { .key = u8"judgment", .label = u8"판정 방식", .icon = luil::codicons::icon_checklist, .tooltip = command_tooltip_text(state, command_ids::judgment) }
+                , luil::tab_item { .key = u8"about", .label = u8"정보", .icon = luil::codicons::icon_info, .tooltip = command_tooltip_text(state, command_ids::about) }
             };
             config.selected = tab_key(tab);
             config.select = [](const std::u8string& key)
@@ -878,7 +879,7 @@ namespace wsc {
         caption.close_tooltip = u8"닫기";
         const float caption_height { luil::dialog_caption_element::height_for(caption) };
         outer->add(std::make_unique<luil::dialog_caption_element>(std::move(caption)), caption_height);
-        outer->add(make_tabs(help.tab), tabs_height + 1.0f);
+        outer->add(make_tabs(state, help.tab), tabs_height + 1.0f);
 
         const float body_height { std::max(0.0f, config.content_height - caption_height - tabs_height - 1.0f - footer_height) };
         switch (help.tab)

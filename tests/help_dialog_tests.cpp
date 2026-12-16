@@ -359,6 +359,33 @@ namespace wsc {
             WSC_CHECK(frame->tree->find({ kind_label, u8"help-keys-count" }) != nullptr);
         }
 
+        // 탭 툴팁은 여는 명령의 이름과 단축키다(시안 세 보드의 탭 줄). 보조 기술에는 도움말로 읽히고 이름은 탭 글 그대로다.
+        {
+            struct tab_tip
+            {
+                std::u8string_view key;
+                std::u8string_view label;
+                std::u8string_view tooltip;
+            };
+            constexpr tab_tip tips[] {
+                { u8"shortcuts", u8"단축키", u8"단축키 (F1)" }
+                , { u8"judgment", u8"판정 방식", u8"판정 방식" }
+                , { u8"about", u8"정보", u8"Workspace Cleaner 정보" }
+            };
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            for (const tab_tip& item : tips)
+            {
+                const luil::ui_element* const tab { frame->tree->find({ luil::ui_element_kind::tab, std::u8string { item.key } }) };
+                WSC_CHECK(tab != nullptr);
+                if (tab == nullptr)
+                    continue;
+                const luil::access_info info { luil::access_info_of(*tab) };
+                WSC_CHECK(tab->tooltip() == item.tooltip);
+                WSC_CHECK(info.name == item.label);
+                WSC_CHECK(info.help == item.tooltip);
+            }
+        }
+
         // 닫기 단추로 닫고, 다시 열면 찾기 글이 비어 있다.
         WSC_CHECK(click(driver, { kind_button, u8"help-close" }));
         WSC_CHECK(driver.state().modal == modal_kind::none && driver.state().help.has_value() == false);
