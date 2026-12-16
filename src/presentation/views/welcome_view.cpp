@@ -6,6 +6,7 @@
 #include "presentation/help_content.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
+#include "presentation/ui/app_icon.h"
 #include "presentation/views/main_view.h"
 #include "presentation/views/view_parts.h"
 #include "presentation/workspace_groups.h"
@@ -41,7 +42,7 @@ namespace wsc {
         constexpr float top_margin { 44.0f };
         constexpr float bottom_margin { 24.0f };
         constexpr float header_height { 40.0f };
-        constexpr float icon_tile_size { 40.0f };
+        constexpr float app_icon_size { 40.0f };
         constexpr float actions_gap { 24.0f };
         constexpr float action_height { 40.0f };
         constexpr float action_maximum_width { 300.0f };
@@ -470,22 +471,10 @@ namespace wsc {
             }
         };
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_icon_tile()
-        {
-            luil::panel_config config {};
-            config.background = [](const luil::ui_color_palette& palette) { return luil::with_alpha(palette.accent, 0.18f); };
-            config.corner_radius = 4.0f;
-            auto tile { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"welcome-icon" }, std::move(config)) };
-            tile->set_content(std::make_unique<glyph_mark>(u8"welcome-icon-glyph", luil::codicons::icon_root_folder, 20.0f
-                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
-            ));
-            return tile;
-        }
-
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_header()
         {
             auto row { make_row(u8"welcome-header", 12.0f) };
-            row->add(make_icon_tile(), { .length = icon_tile_size, .cross_length = icon_tile_size });
+            row->add(make_app_icon(u8"welcome-icon"), { .length = app_icon_size, .cross_length = app_icon_size });
             auto names { make_column(u8"welcome-names", 0.0f) };
             names->add(make_label(u8"welcome-title", u8"Workspace Cleaner", 18.0f, luil::label_color_role::primary, luil::font_weight::bold), 24.0f);
             names->add(make_label(u8"welcome-description", u8"C++ 빌드 산출물을 찾아 휴지통으로 정리합니다", 12.0f, luil::label_color_role::dim), 16.0f);

@@ -47,6 +47,8 @@ ctest --preset vs2026-tests-debug         # 또는 vs2026-tests-release
 
 결과물은 `build/<프리셋 이름>/` 아래에 생기고 앱은 `workspace-cleaner.exe`입니다. 소스 스타일(CRLF·UTF-8 무 BOM 등)은 `scripts\check_source_style.ps1`로 검사합니다.
 
+앱 화면에는 [SVG 원본](assets/workspace-cleaner.svg)을, Windows에는 [여러 크기를 담은 ICO](assets/workspace-cleaner.ico)를 사용합니다. 두 파일 모두 실행 파일에 포함됩니다. SVG를 수정했다면 Node.js와 `sharp`가 있는 환경에서 `node scripts/generate_app_icon.js`를 실행해 ICO도 갱신하세요. 일반 빌드에는 Node.js가 필요 없습니다.
+
 ## 실행
 
 ```text

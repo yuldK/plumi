@@ -5,6 +5,8 @@
 #include "presentation/commands.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
+#include "presentation/ui/app_icon.h"
+#include "presentation/views/app_caption.h"
 
 #include "luil/text/fonts.h"
 #include "luil/ui/draw_primitives.h"
@@ -311,6 +313,28 @@ namespace wsc {
             std::ofstream stream { path, std::ios::binary };
             stream.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
             return stream.good();
+        }
+    }
+
+    WSC_TEST("presentation: the embedded app icon fits the caption's system menu slot at each scale")
+    {
+        WSC_CHECK(app_icon().valid());
+        WSC_CHECK(app_icon().width() == app_icon().height());
+        const luil::caption_config caption { make_app_caption(nullptr) };
+        WSC_CHECK(caption.application_icon == 0);
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            const auto icon { make_caption_icon(caption, scale) };
+            WSC_CHECK(icon != nullptr);
+            if (icon == nullptr)
+                continue;
+            const luil::rect_f box { icon->bounds() };
+            WSC_CHECK(box.width > 0.0f && box.width == box.height);
+            WSC_CHECK(box.x >= 0.0f && box.y >= 0.0f);
+            WSC_CHECK(2.0f * box.x + box.width == static_cast<float>(caption.metrics.application_icon_slot_width) * scale);
+            WSC_CHECK(2.0f * box.y + box.height == static_cast<float>(caption.metrics.height) * scale);
+            WSC_CHECK(box.x + box.width <= static_cast<float>(caption.metrics.title_left_padding) * scale);
+            WSC_CHECK(icon->hit_opaque() == false);
         }
     }
 

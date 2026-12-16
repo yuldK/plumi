@@ -4,9 +4,11 @@ set(wsc_manifest_template "${wsc_resource_directory}/workspace_cleaner.manifest.
 set(wsc_manifest_file "${WSC_GENERATED_DIRECTORY}/workspace_cleaner.manifest")
 set(wsc_resource_ids_file "${wsc_resource_directory}/resource_ids.h")
 set(wsc_resource_template "${wsc_resource_directory}/workspace_cleaner.rc.in")
+set(wsc_app_icon "${PROJECT_SOURCE_DIR}/assets/workspace-cleaner.ico")
 
 file(TO_CMAKE_PATH "${wsc_manifest_file}" WSC_MANIFEST_PATH)
 file(TO_CMAKE_PATH "${wsc_resource_ids_file}" WSC_RESOURCE_IDS_PATH)
+file(TO_CMAKE_PATH "${wsc_app_icon}" WSC_APP_ICON_PATH)
 configure_file(
     "${wsc_manifest_template}"
     "${wsc_manifest_file}"
@@ -19,7 +21,21 @@ set_source_files_properties(
     "${WSC_GENERATED_RESOURCE}"
     PROPERTIES
         GENERATED TRUE
-        OBJECT_DEPENDS "${wsc_manifest_file};${wsc_resource_ids_file}")
+        OBJECT_DEPENDS "${wsc_manifest_file};${wsc_resource_ids_file};${wsc_app_icon}")
+
+# Windows 셸은 ICO를 읽고, 앱과 화면 테스트는 같은 SVG 원본을 라이브러리에서 읽는다.
+set(wsc_icon_svg "${PROJECT_SOURCE_DIR}/assets/workspace-cleaner.svg")
+set(wsc_icon_source "${WSC_GENERATED_DIRECTORY}/app_icon_svg.cpp")
+set(wsc_embed_script "${WSC_THIRD_PARTY_DIRECTORY}/luil/cmake/embed_binary.cmake")
+add_custom_command(
+    OUTPUT "${wsc_icon_source}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DINPUT_FILE=${wsc_icon_svg}"
+        "-DOUTPUT_FILE=${wsc_icon_source}"
+        -DSYMBOL=wsc_app_icon_svg
+        -P "${wsc_embed_script}"
+    DEPENDS "${wsc_icon_svg}" "${wsc_embed_script}"
+    VERBATIM)
 
 # 앱 코드 전체가 하나의 static library다. 계층(domain → application → infrastructure → presentation → platform)은
 # 디렉터리 구조로 지키고 target 경계로는 나누지 않는다. 필터가 곧 source 목록이다 (wsc_add_source_filter).
@@ -151,8 +167,11 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/welcome_view.cpp
     presentation/views/welcome_view.h)
 
-# 직접 그리는 큰 요소다. 칸 수천 개를 요소 하나가 그린다.
+# 앱 그림과 칸 수천 개를 직접 그리는 크기 지도다.
 wsc_add_source_filter(wsc_lib_files "presentation/ui"
+    "${wsc_icon_source}"
+    presentation/ui/app_icon.cpp
+    presentation/ui/app_icon.h
     presentation/ui/treemap_element.cpp
     presentation/ui/treemap_element.h)
 

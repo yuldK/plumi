@@ -7,7 +7,10 @@
 
 #include "luil/ui/caption_element.h"
 
+#include <memory>
+
 namespace wsc {
     // state가 nullptr이면 시작 전(작업 영역 없음)의 값이다.
     [[nodiscard]] luil::caption_config make_app_caption(const app_state* state);
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_caption_icon(const luil::caption_config& caption, float scale);
 }

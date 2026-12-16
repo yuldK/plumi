@@ -64,6 +64,8 @@ set(LUIL_BUILD_TESTS OFF)
 set(LUIL_BUILD_EXAMPLES OFF)
 set(LUIL_BUILD_TOOLING OFF)
 set(LUIL_ENABLE_WEBVIEW OFF)
+# 제목 표시줄과 시작 화면, 도움말의 앱 아이콘을 화면 배율에 맞춰 그린다.
+set(LUIL_ENABLE_SVG ON)
 add_subdirectory(third_party/luil SYSTEM)
 # luil의 고지·resource 함수는 호출 scope의 세 변수를 읽는다. 하위 디렉터리 변수는 부모로 올라오지 않아 다시 정한다.
 set(LUIL_SOURCE_DIRECTORY "${WSC_THIRD_PARTY_DIRECTORY}/luil/src")

@@ -5,6 +5,7 @@
 #include "presentation/commands.h"
 #include "presentation/help_content.h"
 #include "presentation/intents.h"
+#include "presentation/ui/app_icon.h"
 #include "presentation/views/settings_dialog.h"
 #include "presentation/views/view_parts.h"
 
@@ -754,14 +755,7 @@ namespace wsc {
             const float column_width { std::min(about_width, std::max(0.0f, width - 40.0f)) };
             auto column { make_column(u8"help-about-column", 0.0f) };
 
-            // 머리: 글리프 타일 + 이름 · 판 · 설명.
-            luil::panel_config tile {};
-            tile.background = [](const luil::ui_color_palette& palette) { return luil::with_alpha(palette.accent, 0.16f); };
-            tile.corner_radius = 6.0f;
-            auto logo { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"help-about-logo" }, std::move(tile)) };
-            logo->set_content(std::make_unique<glyph_mark>(u8"help-about-logo-glyph", luil::codicons::icon_root_folder, 28.0f
-                , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
-            ));
+            // 앱 아이콘 옆에 이름과 판, 설명을 둔다.
             auto names { make_column(u8"help-about-names", 0.0f) };
             names->add(make_label(u8"help-about-name", u8"Workspace Cleaner", 20.0f, luil::label_color_role::primary, luil::font_weight::semibold), 28.0f);
             const std::u8string version { version_text.begin(), version_text.end() };
@@ -774,7 +768,7 @@ namespace wsc {
             names->add(std::make_unique<access_leaf>(luil::ui_element_id { kind_layout, u8"help-about-version" }, luil::access_role::static_text, u8"판 " + version + u8", luil, Skia", std::move(version_row)), 20.0f);
             names->add(make_label(u8"help-about-description", u8"C++ 작업 영역의 빌드 산출물을 찾아 휴지통으로 정리합니다", 12.0f, luil::label_color_role::dim), 20.0f);
             auto hero { make_top_row(u8"help-about-hero", logo_gap) };
-            hero->add(std::move(logo), { .length = logo_size, .cross_length = logo_size });
+            hero->add(make_app_icon(u8"help-about-logo"), { .length = logo_size, .cross_length = logo_size });
             hero->add(std::move(names), { .weight = 1.0f, .cross_length = 68.0f });
             column->add(std::move(hero), 68.0f);
             column->add_gap(principle_gap);

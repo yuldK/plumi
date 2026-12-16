@@ -4512,6 +4512,7 @@ namespace wsc {
         auto caption { std::make_unique<luil::caption_element>(caption_config) };
         caption->arrange({ { 0.0f, 0.0f, width, caption_height }, scale });
         root->add(std::move(caption));
+        root->add(make_caption_icon(caption_config, scale));
 
         // 메뉴 막대 줄은 caption 바로 아래다. 본문 높이는 이 줄을 뺀 것이라 트리맵 배치 캐시도 같은 높이를 본다.
         const float bar_height { menu_bar_row_height * scale };
