@@ -6,6 +6,9 @@
     <clipPath id="wc-bust">
       <circle cx="500" cy="492" r="414"/>
     </clipPath>
+    <clipPath id="wc-portrait-edge">
+      <circle cx="495" cy="480" r="434"/>
+    </clipPath>
     <path id="wc-glint" d="M0-60C5-19 12-10 45 0 12 9 5 19 0 60-5 19-12 9-45 0-12-10-5-19 0-60Z"/>
     <g id="wc-eyelet">
       <path d="M0-9Q11-2 0 8-11-2 0-9Z"/>
@@ -13,42 +16,40 @@
       <circle cx="12" r="3"/>
     </g>
     <g id="wc-feather">
-      <path fill="#9EA9BC" d="M4 0C19-25 44-41 67-43L58-34C71-45 99-50 115-47L97-38
-        Q126-49 160-42L139-33C173-42 216-20 236-8
-        Q208-11 171 13L184-5C161 15 137 30 109 31L125 17
-        Q106 36 69 36L80 25C50 40 15 18 4 0Z"/>
-      <path fill="#FEFEFF" d="M10 0Q30-28 53-33L43-20C64-34 85-42 100-42L83-30
-        Q112-45 143-39L118-27C159-39 194-26 222-12Q184-12 158 11L174-8
-        C152 9 141 20 119 23L134 9Q100 31 82 29L91 16Q43 37 10 0Z"/>
-      <path fill="#E0E5EF" d="M10 0C82-4 127-35 211-12Q181-9 158 11L174-8
-        C152 9 141 20 119 23L134 9Q100 31 82 29L91 16Q46 37 10 0Z"/>
-      <path fill="#FAFBFF" d="M35 0Q59 23 85 21 65 16 47-3ZM85-10Q111 8 129 4 113 4 98-12Z"/>
-      <path fill="#929EB2" d="M-23 6C24-1 107-38 205-15 103-29 49 4-23 14Z"/>
+      <path fill="#A5AFBF" d="M0 0C16-15 32-18 49-17L41-12C57-19 79-17 94-11L84-10
+        Q100-11 125 1C104 0 87 15 61 17L70 10C41 22 21 13 0 0Z"/>
+      <path fill="#FFF" d="M7 0Q21-11 39-13L28-6Q49-18 82-12L69-9Q95-10 114 0
+        Q90 3 70 13L79 6Q45 23 7 0Z"/>
+      <path fill="#E0E5EE" d="M7 0Q60-8 109 0Q88 4 70 13L79 6Q45 23 7 0Z"/>
+      <path fill="#99A5B6" d="M0-1Q44-9 106-1 56-5 0 2Z"/>
     </g>
     <g id="wc-feather-arc">
-      <use xlink:href="#wc-feather" transform="rotate(-151 500 500) translate(500 950) rotate(-4) scale(.72 .69)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-128 500 500) translate(500 955) rotate(-5) scale(.99 .77)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-104 500 500) translate(500 955) rotate(-5) scale(1.07 .88)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-78 500 500) translate(500 949) rotate(-5) scale(1.12 .99)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-52 500 500) translate(500 943) rotate(-6) scale(1.14 1.12)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-26 500 500) translate(500 941) rotate(-5) scale(1.11 1.09)"/>
-      <use xlink:href="#wc-feather" transform="translate(500 938) rotate(-5) scale(1.09 1.05)"/>
-      <path fill="#99A3B5" d="M537 927Q484 936 436 984 488 949 537 936Z"/>
+      <path fill="#A5B0C1" d="M449 981Q474 965 500 954.6A454.6 454.6 0 0 0 655.5 72.8L656.4 70.2A457.4 457.4 0 0 1 500 957.4Q476 966 449 981Z"/>
+      <use xlink:href="#wc-feather" transform="rotate(-2 500 500) translate(500 956) rotate(2) scale(.84)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-19 500 500) translate(500 956) rotate(2) scale(.94)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-36 500 500) translate(500 956) rotate(2) scale(.99)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-53 500 500) translate(500 956) rotate(2) scale(1.02)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-70 500 500) translate(500 956) rotate(2) scale(1)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-87 500 500) translate(500 956) rotate(2) scale(.99)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-104 500 500) translate(500 956) rotate(2) scale(.96)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-121 500 500) translate(500 956) rotate(2) scale(.94)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-138 500 500) translate(500 956) rotate(2) scale(.91)"/>
+      <use xlink:href="#wc-feather" transform="rotate(-155 500 500) translate(500 956) rotate(2) scale(.82)"/>
     </g>
   </defs>
 
-  <g id="wc-portrait" transform="translate(95 123) scale(.81)">
-    <g id="wc-ponytail" transform="translate(735 254) scale(.85 .88) translate(-735 -249)">
-      <path fill="#B8754E" d="M729 242C753 89 875 63 936 161 997 259 940 354 933 418
+  <g id="wc-portrait" transform="translate(15 30) scale(.98)" clip-path="url(#wc-portrait-edge)">
+    <g id="wc-ponytail" transform="translate(722 257) scale(.875 .965) translate(-735 -249)">
+      <path fill="#B8754E" d="M729 242C731 174 755 111 817 153 933 166 975 258 933 418
         928 466 944 494 975 505 942 509 916 490 904 457
         908 538 857 631 759 649 799 624 813 594 818 560
         789 590 753 606 709 591 798 575 790 466 828 375 862 301 812 221 729 242Z"/>
       <path fill="#985339" d="M747 225C822 188 887 253 868 338 845 432 809 492 813 526
         797 572 757 601 709 591 798 575 790 466 828 375 862 301 814 228 754 240Z"/>
-      <path fill="#D79460" d="M745 204C786 85 885 80 936 161 995 255 937 352 929 406
+      <path fill="#D79460" d="M745 204C758 146 784 138 826 154 951 188 965 267 929 406
         914 362 931 322 923 256 922 307 898 372 859 420
         865 389 898 327 885 263 873 202 815 155 745 204Z"/>
-      <path fill="#F1B67A" d="M774 173C821 102 910 120 937 206L920 189 934 222
+      <path fill="#F1B67A" d="M774 182C827 130 910 134 937 206L920 189 934 222
         Q923 211 906 205 882 161 839 150L854 162Q811 145 774 173Z"/>
       <path fill="#D79460" d="M852 390C849 466 826 547 761 576 817 535 811 466 852 390Z
         M887 390C877 458 903 554 805 617 857 551 843 452 887 390Z"/>
@@ -180,7 +181,7 @@
       </g>
     </g>
 
-    <g id="wc-hair-ribbon" transform="translate(735 249) scale(.9) translate(-754 -370)">
+    <g id="wc-hair-ribbon" transform="translate(720 256) scale(.825) translate(-754 -370)">
       <path fill="#FFDA44" d="M740 353C798 298 854 296 879 309 891 317 882 340 870 356
         853 379 871 405 850 414 829 424 774 401 744 381Z"/>
       <path fill="#FFF4A2" d="M774 352C815 324 840 319 878 318L869 339Q838 332 774 352Z"/>
@@ -230,14 +231,14 @@
       <path fill="#1B1E2B" d="M279 764C291 799 333 829 372 905 363 851 317 791 279 764Z"/>
     </g>
 
-    <g id="wc-duster" transform="translate(193 554) rotate(-15)">
+    <g id="wc-duster" transform="translate(205 554) rotate(-11)">
       <g id="wc-handle">
         <path fill="#8C543E" d="M-17-4H17Q12 97 16 153H-16Q-12 97-17-4Z"/>
         <path fill="#C98755" d="M-15 20H6L7 143H-13Z"/>
         <path fill="#F1BE7D" d="M-11 33H-5L-7 176H-12Z"/>
         <path fill="#A36F3E" d="M-35-3H35L20 37Q0 47-20 37Z"/>
       </g>
-      <g id="wc-feathers" transform="scale(.73 .94)">
+      <g id="wc-feathers" transform="scale(.60 .75)">
         <path fill="#747986" d="M-22 1C-87-4-133-84-124-153L-99-207 3-300 125-175
           C149-100 109-12 26 1Z"/>
         <path fill="#9499A5" d="M-80-196C-137-302-21-430 41-383 61-368 59-326 47-297
@@ -310,8 +311,8 @@
     </g>
 
     <g id="wc-polish" fill="#D6A451">
-      <use xlink:href="#wc-glint" transform="translate(249 116) scale(1.12)"/>
-      <use xlink:href="#wc-glint" transform="translate(168 156) scale(.49)"/>
+      <use xlink:href="#wc-glint" transform="translate(260 169) scale(.9)"/>
+      <use xlink:href="#wc-glint" transform="translate(186 211) scale(.42)"/>
     </g>
   </g>
 
