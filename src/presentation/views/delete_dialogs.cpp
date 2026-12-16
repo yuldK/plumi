@@ -104,7 +104,7 @@ namespace wsc {
             return [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.primary_foreground; };
         }
 
-        // 계획 표의 경로 칸이다. 길면 가운데를 줄여 지울 폴더 이름(끝)을 남기고, 툴팁이 전체 경로다.
+        // 계획 표의 경로 칸이다. 길면 가운데를 줄여 지울 폴더 이름(끝)을 남기고, 툴팁이 줄이지 않은 경로(연 폴더 기준 상대 경로)다.
         //  - 끝을 줄이면 같은 부모 아래의 여러 폴더가 모두 같은 "C:\…\부모…"로 보여 무엇을 지우는지 가릴 수 없었다.
         [[nodiscard]] std::unique_ptr<luil::ui_element> path_cell(std::u8string owner, const std::u8string& path)
         {
