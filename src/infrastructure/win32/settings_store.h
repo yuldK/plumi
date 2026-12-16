@@ -49,4 +49,23 @@ namespace wsc {
     // JSON 문자열과 오간다. 사용자 규칙·예외가 일부 깨졌으면 읽은 항목과 경고 표시를 돌려주면서 error에도 까닭을 적는다.
     [[nodiscard]] std::string settings_to_json(const saved_settings& settings);
     [[nodiscard]] std::optional<saved_settings> settings_from_json(std::string_view json, std::u8string* error = nullptr);
+
+    // 한 창이 마지막으로 읽거나 저장한 보호 설정이다. 다른 창에서 예외를 추가한 뒤 이 창의 최근 목록 저장이
+    // 그 예외를 지우거나 예전 판정으로 정리를 시작하지 않게 한다. 화면 위치만 달라진 것은 충돌로 보지 않는다.
+    class settings_session
+    {
+    public:
+        [[nodiscard]] settings_load_result load(const std::wstring& path);
+        [[nodiscard]] bool save(const std::wstring& path, const saved_settings& settings, std::u8string* error = nullptr);
+        [[nodiscard]] bool protection_current(const std::wstring& path, std::u8string* error) const;
+
+    private:
+        void remember(const saved_settings& settings, bool exists);
+
+        user_rule_set rules_ {};
+        std::optional<std::u8string> warning_ {};
+        bool check_medium_ { false };
+        bool check_redownload_ { false };
+        bool exists_ { false };
+    };
 }

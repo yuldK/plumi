@@ -388,7 +388,7 @@ namespace wsc {
             const std::string text {
                 R"({"version": 7, "future": {"nested": [1, 2, 3]}, "theme": "light", "another": null,)"
                 R"( "window": {"valid": true, "x": 10, "dpi": 144},)"
-                R"( "user_rules": {"rules": [{"id": "US-9", "pattern": "gen", "color": "red"}], "extra": true}})"
+                R"( "user_rules": {"rules": [{"id": "US-9", "enabled":true, "kind":"folder_name", "workspace":"", "pattern": "gen", "color": "red"}], "extra": true}})"
             };
             std::u8string error {};
             const std::optional<saved_settings> parsed { settings_from_json(text, &error) };
@@ -508,8 +508,9 @@ namespace wsc {
             const std::filesystem::path backup { folder.path() / L"settings.json.bad.1" };
             const std::string text {
                 R"({"theme":"dark","user_rules":{"exclusions":[{"pattern":"missing id"},)"
-                R"({"id":"EX-1","pattern":"keep","kind":"folder_name"},{"id":"EX-1","pattern":"duplicate"}],)"
-                R"("rules":[{"id":"US-1","pattern":"gen"}],"disabled_rules":["OT-01",3]}})"
+                R"({"id":"EX-1","pattern":"keep","kind":"folder_name","enabled":true,"workspace":""},)"
+                R"({"id":"EX-1","pattern":"duplicate","kind":"folder_name","enabled":true,"workspace":""}],)"
+                R"("rules":[{"id":"US-1","pattern":"gen","kind":"folder_name","enabled":true,"workspace":""}],"disabled_rules":["OT-01",3]}})"
             };
             write_bytes(previous, "old");
             write_bytes(path, text);
@@ -529,6 +530,107 @@ namespace wsc {
             WSC_CHECK(again.found && again.ok && !again.damaged);
             WSC_CHECK(again.moved_to.empty());
             check_same(first.settings, again.settings);
+        }
+
+        WSC_TEST("settings: ambiguous or incomplete matches cannot become active during recovery")
+        {
+            for (const std::string_view rule : {
+                R"({"id":"US-1","pattern":"a","enabled":true,"workspace":"","default_checked":true})"
+                , R"({"id":"US-1","pattern":"a","kind":"folder_name","workspace":"","default_checked":true})"
+                , R"({"id":"US-1","pattern":"a","kind":"folder_name","enabled":true,"default_checked":true})"
+                , R"({"id":"US-1","pattern":"a","kind":"folder_name","enabled":true,"workspace":"C:\\ws","workspace":""})"
+                , R"({"id":"US-1","pattern":"a","kind":"folder_name","enabled":false,"enabled":true,"workspace":""})"
+                , R"({"id":"US-1","pattern":"a","\u0070attern":"*","kind":"folder_name","enabled":true,"workspace":""})"
+                , R"({"id":"US-1","pattern":"a","kind":"file_name","kind":"folder_name","enabled":true,"workspace":""})"
+                , R"({"id":"US-1","pattern":"a","kind":"folder_name","enabled":true,"workspace":"","default_checked":false,"default_checked":true})"
+                , R"({"id":"US-1","pattern":"a","kind":"folder_name","enabled":true,"workspace":"","cost":"bogus"})"
+                , R"({"id":"US-1","pattern":"a","kind":"folder_name","enabled":true,"workspace":42})"
+            })
+            {
+                const std::string text {
+                    std::string { R"({"user_rules":{"rules":[)" } + std::string { rule }
+                    + R"(],"exclusions":[{"id":"EX-1","kind":"folder_name","enabled":true,"pattern":"keep","workspace":""}]}})"
+                };
+                const auto parsed { settings_from_json(text) };
+                WSC_CHECK(parsed && parsed->unreviewed_bad_file.has_value());
+                WSC_CHECK(parsed && parsed->user_rules.rules.empty());
+                WSC_CHECK(parsed && parsed->user_rules.exclusions.size() == 1);
+            }
+        }
+
+        WSC_TEST("settings: recovering again keeps the warning and both originals")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            const std::filesystem::path first { folder.path() / L"settings.json.bad" };
+            const std::string text { R"({"unreviewed_bad_file":"settings.json.bad","user_rules":{"rules":false}})" };
+            write_bytes(first, "pending");
+            write_bytes(path, text);
+            const settings_load_result recovered { load_settings(path.native()) };
+            WSC_CHECK(recovered.ok && recovered.damaged);
+            WSC_CHECK(read_bytes(first) == "pending");
+            WSC_CHECK(read_bytes(folder.path() / L"settings.json.bad.1") == text);
+            WSC_CHECK(recovered.settings.unreviewed_bad_file == u8"");
+            WSC_CHECK(load_settings(path.native()).settings.unreviewed_bad_file == u8"");
+        }
+
+        WSC_TEST("settings: if the recovered file cannot replace the original, saving stays blocked")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            const std::string text { R"({"user_rules":{"rules":false}})" };
+            write_bytes(path, text);
+            // 읽기·복사는 되지만 바꿔 끼울 수 없는 상태다.
+            const HANDLE locked { CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+            WSC_CHECK(locked != INVALID_HANDLE_VALUE);
+            if (locked == INVALID_HANDLE_VALUE)
+                return;
+            const settings_load_result blocked { load_settings(path.native()) };
+            CloseHandle(locked);
+            WSC_CHECK(!blocked.ok && blocked.damaged && blocked.moved_to.empty());
+            WSC_CHECK(read_bytes(path) == text);
+            WSC_CHECK(read_bytes(folder.path() / L"settings.json.bad") == text);
+            const settings_load_result retried { load_settings(path.native()) };
+            WSC_CHECK(retried.ok && retried.settings.unreviewed_bad_file.has_value());
+        }
+
+        WSC_TEST("settings: invalid in-memory rule data never overwrites saved exclusions")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            saved_settings settings { full_settings() };
+            WSC_CHECK(save_settings(path.native(), settings));
+            const std::string original { read_bytes(path) };
+            settings.user_rules.rules.front().pattern.push_back(static_cast<char8_t>(0xff));
+            WSC_CHECK(!save_settings(path.native(), settings));
+            settings.user_rules.rules.front().pattern.clear();
+            WSC_CHECK(!save_settings(path.native(), settings));
+            settings.user_rules.rules.front().pattern = u8"out";
+            settings.user_rules.rules.front().grade = static_cast<confidence>(200);
+            WSC_CHECK(!save_settings(path.native(), settings));
+            WSC_CHECK(read_bytes(path) == original);
+        }
+
+        WSC_TEST("settings: a stale window cannot erase a new warning or silently repair a damaged file")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            settings_session first {};
+            settings_session other {};
+            saved_settings before { first.load(path.native()).settings };
+            before.user_rules.exclusions.push_back({ .id = u8"EX-1", .pattern = u8"dir", .workspace = u8"C:\\other", .locked_base = u8"C:\\ws" });
+            WSC_CHECK(first.save(path.native(), before));
+            WSC_CHECK(first.protection_current(path.native(), nullptr));
+            saved_settings next { other.load(path.native()).settings };
+            next.unreviewed_bad_file = u8"settings.json.bad";
+            WSC_CHECK(other.save(path.native(), next));
+            WSC_CHECK(!first.save(path.native(), before));
+            WSC_CHECK(load_settings(path.native()).settings.unreviewed_bad_file == next.unreviewed_bad_file);
+            write_bytes(path, "{");
+            WSC_CHECK(!other.protection_current(path.native(), nullptr));
+            WSC_CHECK(!other.save(path.native(), next));
+            WSC_CHECK(read_bytes(path) == "{");
+            WSC_CHECK(!std::filesystem::exists(folder.path() / L"settings.json.bad"));
         }
 
         WSC_TEST("settings: a writer in progress is a read failure and never triggers recovery")
@@ -650,8 +752,8 @@ namespace wsc {
         {
             const std::string text {
                 "{ \"version\": 1, \"user_rules\": { \"exclusions\": ["
-                "{ \"id\": \"EX-1\", \"kind\": \"folder_name\", \"pattern\": \".vs\", \"workspace\": \"C:\\\\ws\", \"locked_base\": \"relative\\\\path\" },"
-                "{ \"id\": \"EX-2\", \"kind\": \"folder_name\", \"pattern\": \"out\", \"workspace\": \"C:\\\\other\", \"locked_base\": \"C:\\\\ws\" }"
+                "{ \"id\": \"EX-1\", \"enabled\": true, \"kind\": \"folder_name\", \"pattern\": \".vs\", \"workspace\": \"C:\\\\ws\", \"locked_base\": \"relative\\\\path\" },"
+                "{ \"id\": \"EX-2\", \"enabled\": true, \"kind\": \"folder_name\", \"pattern\": \"out\", \"workspace\": \"C:\\\\other\", \"locked_base\": \"C:\\\\ws\" }"
                 "] } }"
             };
             const std::optional<saved_settings> parsed { settings_from_json(text) };

@@ -13,7 +13,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <limits>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
@@ -35,6 +37,47 @@ namespace wsc {
 
         // 깨진 설정을 옮길 이름의 끝 번호다(.bad, .bad.1 … .bad.99). 모두 차 있으면 옮기지 않는다.
         constexpr int bad_backup_limit { 99 };
+
+        // 같은 세션에서 같은 설정을 쓰는 창끼리 비교와 교체 사이에 끼어들지 못하게 한다.
+        // 다른 창이 작업 중이면 UI 스레드를 오래 붙잡지 않고 기존의 재시도 동작으로 보낸다.
+        class settings_lock
+        {
+        public:
+            explicit settings_lock(const std::wstring& path)
+            {
+                std::wstring key { std::filesystem::path { path }.lexically_normal().native() };
+                CharUpperBuffW(key.data(), static_cast<DWORD>(key.size()));
+                const std::wstring name { L"Local\\WorkspaceCleaner.Settings." + std::to_wstring(std::hash<std::wstring> {}(key)) };
+                mutex_ = CreateMutexW(nullptr, FALSE, name.c_str());
+                if (mutex_ != nullptr)
+                {
+                    const DWORD status { WaitForSingleObject(mutex_, 100) };
+                    acquired_ = status == WAIT_OBJECT_0 || status == WAIT_ABANDONED;
+                }
+            }
+
+            settings_lock(const settings_lock&) = delete;
+            settings_lock& operator=(const settings_lock&) = delete;
+
+            ~settings_lock()
+            {
+                if (acquired_)
+                    ReleaseMutex(mutex_);
+                if (mutex_ != nullptr)
+                    CloseHandle(mutex_);
+            }
+
+            [[nodiscard]] bool acquired() const noexcept
+            {
+                return acquired_;
+            }
+
+        private:
+            HANDLE mutex_ { nullptr };
+            bool acquired_ { false };
+        };
+
+        constexpr std::u8string_view settings_busy_text { u8"설정 파일을 사용 중입니다. 잠시 뒤 다시 시도하세요." };
 
         template <typename value_type>
         struct enum_name
@@ -432,10 +475,13 @@ namespace wsc {
         template<typename rule_type>
         [[nodiscard]] bool read_match(const json& object, rule_type& target)
         {
-            // 종류나 범위를 기본값으로 바꾸면 예외는 좁아지고, 산출물 조건은 모든 작업 영역으로 넓어질 수 있다.
+            // 첫 저장 형식부터 켜고 끔·종류를 항상 썼다. 빠진 키에 기본값을 주면 꺼 둔 조건이 다시 켜지거나
+            // 파일 이름을 보던 조건이 같은 이름의 폴더까지 지울 수 있다.
             return read_string(object, "id", target.id)
                 && target.id.find_first_not_of(u8" \t\r\n") != std::u8string::npos
+                && member(object, "enabled") != nullptr
                 && read_bool(object, "enabled", target.enabled)
+                && member(object, "kind") != nullptr
                 && read_enum(object, "kind", match_kind_names, target.kind)
                 && read_string(object, "pattern", target.pattern)
                 && target.pattern.find_first_not_of(u8" \t\r\n") != std::u8string::npos
@@ -470,19 +516,20 @@ namespace wsc {
                     exclusion.locked_base.clear();
                 if (!exclusion.locked_base.empty())
                     exclusion.workspace = exclusion.locked_base;
-                else if (!read_workspace(item, "workspace", exclusion.workspace))
+                else if (member(item, "workspace") == nullptr || !read_workspace(item, "workspace", exclusion.workspace))
                     return false;
                 if (!ids.insert(exclusion.id).second)
                     return false;
-                read_string(item, "note", exclusion.note);
+                const bool valid_note { read_string(item, "note", exclusion.note) };
                 target.exclusions.push_back(std::move(exclusion));
-                return valid_lock;
+                return valid_lock && valid_note;
             });
 
             const bool rules = read_list(*value, "rules", [&](const json& item)
             {
                 user_artifact_rule rule {};
                 if (!read_match(item, rule)
+                    || member(item, "workspace") == nullptr
                     || !read_workspace(item, "workspace", rule.workspace)
                     || !read_enum(item, "category", category_names, rule.category)
                     || !read_enum(item, "grade", confidence_names, rule.grade)
@@ -490,9 +537,9 @@ namespace wsc {
                     || !read_bool(item, "default_checked", rule.default_checked)
                     || !ids.insert(rule.id).second)
                     return false;
-                read_string(item, "name", rule.name);
+                const bool valid_name { read_string(item, "name", rule.name) };
                 target.rules.push_back(std::move(rule));
-                return true;
+                return valid_name;
             });
 
             const bool disabled = read_list(*value, "disabled_rules", [&](const json& item)
@@ -690,17 +737,32 @@ namespace wsc {
             return std::nullopt;
         }
 
-        // 같은 객체에 exclusions가 두 번 있으면 파서가 앞 목록을 덮어쓴다. 해석이 끝난 뒤에는 중복을 알 수 없다.
-        std::vector<std::set<std::string>> keys {};
+        // 파서는 중복 키의 마지막 값을 택한다. 경고만 남기면 예컨대 workspace가 두 번 적힌 조건이
+        // 경고를 닫은 뒤 모든 작업 영역에서 켜질 수 있다. 중복된 값은 읽을 수 없는 값으로 돌려놓는다.
+        std::vector<std::map<std::string, bool>> keys {};
         bool duplicate_key { false };
-        const auto check_keys = [&](int, const json::parse_event_t event, const json& value)
+        const auto check_keys = [&](int, const json::parse_event_t event, json& value)
         {
             if (event == json::parse_event_t::object_start)
                 keys.emplace_back();
             else if (event == json::parse_event_t::object_end)
+            {
+                for (const auto& [name, duplicate] : keys.back())
+                {
+                    if (duplicate)
+                        value[name] = nullptr;
+                }
                 keys.pop_back();
-            else if (event == json::parse_event_t::key && !keys.back().insert(value.get_ref<const std::string&>()).second)
-                duplicate_key = true;
+            }
+            else if (event == json::parse_event_t::key)
+            {
+                const auto [key, first] { keys.back().try_emplace(value.get_ref<const std::string&>(), false) };
+                if (!first)
+                {
+                    key->second = true;
+                    duplicate_key = true;
+                }
+            }
             return true;
         };
         json document {};
@@ -724,7 +786,8 @@ namespace wsc {
         saved_settings settings { from_json(document) };
         if (!read_user_rules(document, settings.user_rules) || duplicate_key)
         {
-            settings.unreviewed_bad_file = std::u8string {};
+            if (!settings.unreviewed_bad_file)
+                settings.unreviewed_bad_file = std::u8string {};
             set_error(error, duplicate_key ? u8"설정 파일에 중복된 키가 있습니다." : u8"사용자 규칙·예외를 모두 읽지 못했습니다.");
         }
         return settings;
@@ -785,7 +848,11 @@ namespace wsc {
                 // 둘 중 하나라도 실패하면 원래 자리에 원본이 남아 그 실행의 저장을 막는다.
                 if (CopyFileW(path.c_str(), backup.c_str(), TRUE) != FALSE)
                 {
-                    recovered->unreviewed_bad_file = to_utf8(std::filesystem::path { backup }.filename().native());
+                    // 앞선 경고를 닫기 전에 복구가 또 필요했다. 어느 한 파일만 골라 보이면 다른 원본을 놓친다.
+                    if (recovered->unreviewed_bad_file && !recovered->unreviewed_bad_file->empty())
+                        recovered->unreviewed_bad_file = std::u8string {};
+                    else
+                        recovered->unreviewed_bad_file = to_utf8(std::filesystem::path { backup }.filename().native());
                     if (!save_settings(path, *recovered, &result.error))
                         return result;
                     result.settings = std::move(*recovered);
@@ -810,6 +877,8 @@ namespace wsc {
 
     bool save_settings(const std::wstring& path, const saved_settings& settings, std::u8string* const error)
     {
+        if (error != nullptr)
+            error->clear();
         if (path.empty())
         {
             set_error(error, u8"설정 파일 경로가 정해지지 않았습니다.");
@@ -832,7 +901,16 @@ namespace wsc {
         std::string text {};
         try
         {
-            text = settings_to_json(settings);
+            // 다음 실행에서 곧바로 복구가 필요해지거나 다른 패턴으로 바뀔 설정은 원본 위에 쓰지 않는다.
+            const json document = to_json(settings);
+            user_rule_set validated {};
+            if (!read_user_rules(document, validated) || validated.rules != settings.user_rules.rules)
+            {
+                set_error(error, u8"잘못된 규칙이나 예외가 있어 설정을 저장하지 못했습니다.");
+                return false;
+            }
+            text = document.dump(4);
+            text.push_back('\n');
         }
         catch (const json::exception& exception)
         {
@@ -854,6 +932,74 @@ namespace wsc {
             set_error(error, u8"설정 파일을 쓰지 못했습니다: " + written.error);
             return false;
         }
+        return true;
+    }
+
+    void settings_session::remember(const saved_settings& settings, const bool exists)
+    {
+        rules_ = settings.user_rules;
+        // 읽을 때는 잠긴 기준 폴더가 저장된 workspace보다 앞선다. 바로 앞에서 쓴 파일과도 같은 기준으로 견준다.
+        for (user_exclusion& exclusion : rules_.exclusions)
+        {
+            if (exclusion.locked_base.empty() == false)
+                exclusion.workspace = exclusion.locked_base;
+        }
+        warning_ = settings.unreviewed_bad_file;
+        check_medium_ = settings.check_medium_by_default;
+        check_redownload_ = settings.check_redownload_by_default;
+        exists_ = exists;
+    }
+
+    settings_load_result settings_session::load(const std::wstring& path)
+    {
+        // 읽기 도중 깨진 파일을 따로 보관하고 복구본을 쓸 수도 있다.
+        const settings_lock lock { path };
+        if (lock.acquired() == false)
+            return { .found = true, .ok = false, .error = std::u8string { settings_busy_text } };
+        settings_load_result result { load_settings(path) };
+        if (result.ok || result.moved_to.empty() == false)
+            remember(result.settings, result.ok && result.found);
+        return result;
+    }
+
+    bool settings_session::protection_current(const std::wstring& path, std::u8string* const error) const
+    {
+        // 비교 때문에 복구·이름 변경이 일어나면 안 된다. 원본을 읽기만 한다.
+        std::string contents {};
+        std::u8string reason {};
+        const read_status status { read_file(path, contents, reason) };
+        if (status == read_status::not_found && exists_ == false)
+            return true;
+        if (status == read_status::failed)
+        {
+            set_error(error, std::move(reason));
+            return false;
+        }
+        if (status == read_status::ok)
+        {
+            const auto current { settings_from_json(contents, &reason) };
+            if (current && reason.empty()
+                && current->user_rules == rules_
+                && current->unreviewed_bad_file == warning_
+                && current->check_medium_by_default == check_medium_
+                && current->check_redownload_by_default == check_redownload_)
+                return true;
+        }
+        set_error(error, u8"설정 파일이 변경되었습니다. 앱을 다시 열어 규칙과 예외를 확인하세요.");
+        return false;
+    }
+
+    bool settings_session::save(const std::wstring& path, const saved_settings& settings, std::u8string* const error)
+    {
+        const settings_lock lock { path };
+        if (lock.acquired() == false)
+        {
+            set_error(error, std::u8string { settings_busy_text });
+            return false;
+        }
+        if (protection_current(path, error) == false || save_settings(path, settings, error) == false)
+            return false;
+        remember(settings, true);
         return true;
     }
 }
