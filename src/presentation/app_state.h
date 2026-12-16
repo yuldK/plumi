@@ -637,6 +637,7 @@ namespace wsc {
         bool rescanned { false };
         // 다시 스캔하면 풀릴 수 있는 까닭(rescan_resolves)으로 건너뛴 항목 수다. 0이 아니면 결과 카드가 "다시 스캔" 단추를 보인다.
         std::size_t rescan_resolvable_count { 0 };
+        bool protection_unverified { false };
         // 정리 직후에는 결과를 보여 주되, 기존 산출물 표를 접어 둔 설정은 바꾸지 않는다.
         bool panel_visible { true };
     };

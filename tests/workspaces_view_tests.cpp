@@ -1287,7 +1287,7 @@ namespace wsc {
         gate.release(0);
         driver.handle(luil::app_message { request_delete_intent {} });
         WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
-        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::recycle } });
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.modal == modal_kind::none && state.delete_result.has_value() && state.stage == app_stage::scanning; }));
         WSC_CHECK(settle_found(driver, 1));
         for (const float scale : { 1.0f, 1.5f, 2.0f })

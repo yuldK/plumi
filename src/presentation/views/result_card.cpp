@@ -113,19 +113,39 @@ namespace wsc {
     workspace_notice make_result_notice(const delete_result_view& result)
     {
         const std::size_t total { result.outcomes.rows().size() };
-        const std::size_t not_moved { total - std::min(total, result.moved_count + result.permanent_count) };
         workspace_notice notice {};
         notice.key = std::u8string { result_notice_key };
-        notice.severity = not_moved == 0 && result.permanent_count == 0 ? luil::ui_severity::success : luil::ui_severity::warning;
-        notice.title = format_bytes(result.moved_bytes) + u8"를 휴지통으로 옮겼습니다";
-        // 실패와 취소·건너뜀은 따로 말한다. 취소한 항목을 "실패"라 하면 사용자가 잠금·권한을 찾아 헤맨다.
-        if (result.failed_count > 0)
-            notice.title += u8" — " + format_count(total) + u8"개 중 " + format_count(result.failed_count) + u8"개는 실패했습니다";
-        if (result.skipped_count > 0)
-            notice.title += (result.failed_count > 0 ? u8", " : u8" — ") + format_count(result.skipped_count) + u8"개는 옮기지 않았습니다(취소·건너뜀)";
-        notice.message = u8"휴지통을 비우기 전까지 디스크 공간은 확보되지 않습니다.";
+        notice.severity = total > 0 && result.moved_count == total ? luil::ui_severity::success : luil::ui_severity::warning;
+        // 빈 폴더도 옮길 수 있다. 바이트 수가 아닌 실제 결과로 성공과 취소·실패를 가른다.
+        if (result.moved_count > 0)
+        {
+            notice.title = format_count(result.moved_count) + u8"개(" + format_bytes(result.moved_bytes) + u8")를 휴지통으로 옮겼습니다";
+            notice.message = u8"휴지통을 비워야 이동한 항목의 디스크 공간이 확보됩니다.";
+        }
+        else if (result.permanent_count == 0)
+        {
+            notice.title = total == 0 ? u8"정리 결과를 확인할 수 없습니다" : u8"휴지통으로 옮긴 항목이 없습니다";
+            notice.message = u8"정리 결과와 원래 경로를 확인하세요.";
+        }
         if (result.permanent_count > 0)
-            notice.message = u8"영구 삭제로 처리된 항목 " + format_count(result.permanent_count) + u8"개는 휴지통에서 되살릴 수 없습니다. " + notice.message;
+        {
+            if (notice.title.empty() == false)
+                notice.title += u8" · ";
+            notice.title += u8"영구 삭제 " + format_count(result.permanent_count) + u8"개";
+            notice.message = u8"영구 삭제된 항목은 휴지통에서 되살릴 수 없습니다.";
+        }
+        if (result.failed_count > 0)
+            notice.title += u8" · 실패 " + format_count(result.failed_count) + u8"개";
+        if (result.skipped_count > 0)
+            notice.title += u8" · 취소·건너뜀 " + format_count(result.skipped_count) + u8"개";
+        if (result.protection_unverified)
+        {
+            if (result.permanent_count == 0)
+                notice.message.clear();
+            else
+                notice.message += u8" ";
+            notice.message += u8"보호 설정을 확인할 수 없어 중단했습니다. 앱을 다시 열어 규칙과 예외를 확인하세요.";
+        }
         return notice;
     }
 
@@ -162,7 +182,10 @@ namespace wsc {
         title->add_flexible_gap();
         column->add(std::move(title), title_height);
         // 작업 영역 경로는 가운데를 줄여 작업 영역 이름(끝)을 남긴다(make_path_hint, 시작 화면·규칙 범위 안내와 같은 모양).
-        column->add(make_path_hint(u8"result-subtitle", result.workspace_path.empty() ? u8"휴지통으로 이동" : u8"휴지통으로 이동 ·", result.workspace_path), subtitle_height);
+        std::u8string prefix { result.moved_count > 0 && result.moved_count == result.outcomes.rows().size() ? u8"휴지통으로 이동" : u8"작업 영역" };
+        if (result.workspace_path.empty() == false)
+            prefix += u8" ·";
+        column->add(make_path_hint(u8"result-subtitle", std::move(prefix), result.workspace_path), subtitle_height);
         column->add_gap(8.0f);
 
         auto header { make_row(u8"result-header", 6.0f) };

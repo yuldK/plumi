@@ -1224,7 +1224,7 @@ namespace wsc {
             WSC_CHECK(driver.state().checked.empty() == false);
             WSC_CHECK(click(driver, { kind_button, u8"summary-trash" }));
             WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::recycle } });
             WSC_CHECK(driver.state().modal == modal_kind::deleting);
         };
         // 결과 요약(정보 막대)이 경고 역할로 서서 live region으로 읽힌다.
@@ -1355,7 +1355,7 @@ namespace wsc {
         {
             WSC_CHECK(click(driver, { kind_button, u8"summary-trash" }));
             WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::recycle } });
             WSC_CHECK(settle(driver, [](const app_state& state) { return state.modal == modal_kind::none && state.delete_result.has_value(); }));
             WSC_CHECK(driver.state().checked.contains(moved) == false);
         };

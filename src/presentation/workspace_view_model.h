@@ -157,8 +157,7 @@ namespace wsc {
         , const std::set<std::u8string>& suspects
     );
 
-    // 전부 옮겼거나 재검증에서 건너뛴 체크 행의 키다. 재검증 실패가 하나라도 있으면 다음 스캔에서
-    // 사용자가 확인하지 않은 내용이 그 행에 들 수 있어 체크를 푼다. 단순 실패·취소는 다시 시도할 수 있게 둔다.
+    // 한 단위라도 옮겼거나 재검증에서 건너뛴 행은 체크를 푼다. 실패·취소만 있는 행은 다시 시도할 수 있게 둔다.
     //  - 항목은 그 노드나 가장 가까운 조상의 체크 행에 속한다.
     [[nodiscard]] std::vector<std::u8string> cleared_check_keys(
         const scan_result& result

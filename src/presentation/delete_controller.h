@@ -39,7 +39,14 @@ namespace wsc {
 
         // 계획과 그 계획을 지은 스캔을 함께 넘긴다. 앞선 실행이 있으면 멈추고 기다린다. 새 generation을 돌려준다.
         // log_directory가 있으면 옮기기 직전에 계획 줄, 끝난 뒤 결과 줄을 남긴다(infrastructure/win32/delete_log.h).
-        std::uint64_t start(std::shared_ptr<const delete_plan> plan, std::shared_ptr<const scan_result> scan, std::wstring log_directory = {}, open_mode mode = open_mode::workspace, const user_rule_set& rules = {});
+        std::uint64_t start(
+            std::shared_ptr<const delete_plan> plan
+            , std::shared_ptr<const scan_result> scan
+            , std::wstring log_directory = {}
+            , open_mode mode = open_mode::workspace
+            , const user_rule_set& rules = {}
+            , delete_protection_check check_protection = {}
+        );
 
         // 남은 항목을 취소한다. 기다리지 않는다.
         void cancel() noexcept;

@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <shellapi.h>
+#include <sherrors.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <knownfolders.h>
@@ -24,8 +25,12 @@ namespace wsc {
     namespace {
         using Microsoft::WRL::ComPtr;
 
-        // sherrors.h의 COPYENGINE_E_USER_CANCELLED다. 그 헤더를 끌어오지 않으려고 값만 둔다.
-        constexpr HRESULT copy_engine_user_cancelled { static_cast<HRESULT>(0x80270000L) };
+        [[nodiscard]] bool user_cancelled(const HRESULT result) noexcept
+        {
+            return result == HRESULT_FROM_WIN32(ERROR_CANCELLED)
+                || result == COPYENGINE_E_USER_CANCELLED
+            ;
+        }
 
         class handle_owner
         {
@@ -128,8 +133,7 @@ namespace wsc {
                 return u8"다른 프로그램이 사용 중인 파일이 있어 옮기지 못했습니다.";
             if (hresult == E_ACCESSDENIED)
                 return u8"권한이 없어 옮기지 못했습니다.";
-            if (hresult == HRESULT_FROM_WIN32(ERROR_CANCELLED)
-                || hresult == copy_engine_user_cancelled)
+            if (user_cancelled(hresult))
                 return u8"사용자가 취소했습니다.";
             if (hresult == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
                 || hresult == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)
@@ -403,8 +407,9 @@ namespace wsc {
                 return S_OK;
             }
 
-            IFACEMETHODIMP FinishOperations(HRESULT) override
+            IFACEMETHODIMP FinishOperations(const HRESULT result) override
             {
+                stop_reason_ = shell_stop_reason(stop_reason_, result);
                 return S_OK;
             }
 
@@ -446,6 +451,8 @@ namespace wsc {
             IFACEMETHODIMP PostDeleteItem(DWORD, IShellItem* item, const HRESULT delete_result, IShellItem* newly_created) override
             {
                 ++calls_;
+                // 먼저 실패한 자식이 있거나 나중에 부모의 일반 오류가 와도 작업 전체의 취소를 잃지 않는다.
+                stop_reason_ = shell_stop_reason(stop_reason_, delete_result);
                 if (is_target(item))
                 {
                     top_seen_ = true;
@@ -497,6 +504,11 @@ namespace wsc {
                 return calls_;
             }
 
+            [[nodiscard]] HRESULT stop_reason() const noexcept
+            {
+                return stop_reason_;
+            }
+
             // 최상위 결과가 있으면 그것을, 없으면 마지막 호출을 쓴다. 자식 실패는 성공을 이긴다.
             [[nodiscard]] HRESULT result() const noexcept
             {
@@ -539,6 +551,7 @@ namespace wsc {
             HRESULT last_result_ { S_OK };
             bool last_recycled_ { false };
             HRESULT first_child_failure_ { S_OK };
+            HRESULT stop_reason_ { S_OK };
         };
 
         struct sink_release
@@ -555,6 +568,25 @@ namespace wsc {
             report.hresult = static_cast<std::int32_t>(hresult);
             report.win32_error = win32_error_of(hresult);
             report.message = with_code(text, hresult);
+        }
+
+        [[nodiscard]] std::u8string check_protection_error(const delete_protection_check& check)
+        {
+            if (!check)
+                return {};
+            std::u8string error {};
+            try
+            {
+                if (check(error))
+                    return {};
+                if (error.empty() == false)
+                    return error;
+            }
+            catch (...)
+            {
+                // 확인 자체에 실패해도 이 항목과 남은 항목은 모두 보호한다.
+            }
+            return u8"보호 설정을 확인하지 못했습니다. 앱을 다시 열어 확인하세요.";
         }
 
         void set_skipped(
@@ -771,6 +803,19 @@ namespace wsc {
             hresult = operation->PerformOperations();
             BOOL aborted { FALSE };
             const HRESULT aborted_result { operation->GetAnyOperationsAborted(&aborted) };
+            // 중단은 개별 항목의 실패와 따로 보고된다. 권한 오류 같은 개별 사유를 먼저 반환하면
+            // 중단 플래그나 FinishOperations에서만 온 신호를 잃고 다음 항목으로 넘어간다.
+            const HRESULT operation_stop { shell_stop_reason(sink->stop_reason(), hresult) };
+            const HRESULT reason { shell_stop_reason(operation_stop, aborted_result, aborted != FALSE) };
+            if (FAILED(reason))
+            {
+                const HRESULT detail { FAILED(hresult) ? hresult : sink->result() };
+                set_failure(report, reason, FAILED(detail) && detail != reason
+                    ? hint_for(detail)
+                    : u8"Windows에서 작업이 중단되었습니다."
+                );
+                return;
+            }
             if (FAILED(hresult))
             {
                 set_failure(report, hresult, hint_for(hresult));
@@ -779,12 +824,6 @@ namespace wsc {
             if (FAILED(aborted_result))
             {
                 set_failure(report, aborted_result, u8"셸 작업의 중단 여부를 확인하지 못했습니다. 원래 경로와 휴지통을 확인하세요.");
-                return;
-            }
-            if (aborted != FALSE)
-            {
-                const HRESULT reason { FAILED(sink->result()) ? sink->result() : HRESULT_FROM_WIN32(ERROR_CANCELLED) };
-                set_failure(report, reason, u8"작업이 중단되었습니다(사용자 취소 또는 오류).");
                 return;
             }
             if (sink->calls() == 0)
@@ -1108,25 +1147,43 @@ namespace wsc {
         }
     }
 
+    std::int32_t shell_stop_reason(const std::int32_t previous, const std::int32_t result, const bool aborted) noexcept
+    {
+        if (user_cancelled(result))
+            return result;
+        if (user_cancelled(previous) || previous == E_ABORT || previous == COPYENGINE_E_CANCELLED)
+            return previous;
+        if (result == E_ABORT || result == COPYENGINE_E_CANCELLED)
+            return result;
+        return aborted ? E_ABORT : S_OK;
+    }
+
     bool revalidate_delete_item(delete_report_item& report, const scan_result& scan, const std::stop_token stop, const user_rule_set& rules)
     {
         const marker_checks checks { rules };
         return revalidate(report, scan, stop, checks);
     }
 
-    std::vector<delete_report_item> recycle_items(
+    std::vector<delete_report_item> process_delete_items(
         const std::vector<delete_item>& items
         , const scan_result& scan
         , delete_progress& progress
         , const std::stop_token stop
         , const user_rule_set& rules
+        , const std::function<void(delete_report_item&)>& move_one
+        , const delete_protection_check& check_protection
     )
     {
+        // 같은 캐시를 참조하는 분할 단위가 하나라도 남았으면, 마지막에 캐시만 옮겨 다음 판정의 근거까지
+        // 잃지 않게 한다. 순서가 어긋난 계획에서도 아직 처리하지 않은 단위가 있으면 캐시를 남긴다.
+        std::unordered_map<node_index, std::size_t> remaining {};
         std::vector<delete_report_item> reports {};
         reports.reserve(items.size());
         for (const delete_item& item : items)
         {
             delete_report_item report {};
+            if (item.marker_node != no_node && item.marker_node != item.node)
+                ++remaining[item.marker_node];
             report.item = item;
             reports.push_back(std::move(report));
         }
@@ -1135,30 +1192,91 @@ namespace wsc {
             return reports;
 
         const marker_checks checks { rules };
-        const com_apartment apartment {};
-        const bool com_ready { SUCCEEDED(apartment.result()) };
-
-        for (std::size_t index { 0 }; index < reports.size(); ++index)
+        bool aborted { false };
+        std::u8string protection_error {};
+        for (delete_report_item& report : reports)
         {
-            delete_report_item& report { reports[index] };
+            if (protection_error.empty() == false)
+            {
+                set_skipped(report, delete_skip_reason::protection_unverified, protection_error);
+                progress.complete_one();
+                continue;
+            }
+            if (aborted)
+            {
+                report.outcome = delete_outcome::cancelled;
+                report.message = u8"앞선 셸 작업이 중단되어 실행하지 않았습니다.";
+                continue;
+            }
             if (cancelled(report, stop))
                 continue;
 
             try
             {
-                if (!com_ready)
-                    set_failure(report, apartment.result(), u8"이 스레드에서 COM(STA)을 초기화하지 못했습니다. 전용 스레드에서 실행해야 합니다.");
-                else if (revalidate(report, scan, stop, checks))
-                    recycle_one(report, report.item.path, stop);
+                if (revalidate(report, scan, stop, checks))
+                {
+                    if (remaining.contains(report.item.node))
+                        set_failure(report, E_FAIL, u8"정리하지 못한 항목이 있어 CMakeCache.txt를 남겼습니다.");
+                    else
+                    {
+                        // 긴 하위 트리 검증 중에도 다른 창이 예외를 추가할 수 있다. 한 번이라도 대조에 실패하면
+                        // 그 뒤 설정이 돌아와도 이 계획을 재개하지 않는다.
+                        protection_error = check_protection_error(check_protection);
+                        if (protection_error.empty() == false)
+                        {
+                            set_skipped(report, delete_skip_reason::protection_unverified, protection_error);
+                            progress.complete_one();
+                            continue;
+                        }
+                        if (cancelled(report, stop))
+                            continue;
+                        move_one(report);
+                    }
+                }
             }
             catch (...)
             {
                 // 한 항목의 오류가 앞에서 이미 끝낸 항목들의 결과를 통째로 덮지 않게 한다.
                 set_failure(report, E_UNEXPECTED, u8"이 항목을 처리하다 예기치 않은 오류가 발생했습니다. 실제 경로와 휴지통을 확인하세요.");
             }
+            if (report.outcome == delete_outcome::recycled || report.outcome == delete_outcome::permanent_fallback)
+            {
+                const auto pending { remaining.find(report.item.marker_node) };
+                if (pending != remaining.end() && --pending->second == 0)
+                    remaining.erase(pending);
+            }
+            // 셸은 항목마다 별도의 IFileOperation이다. 취소를 다음 호출까지 전파하지 않으면 사용자가
+            // 영구 삭제 경고에서 취소한 직후에도 다음 항목을 옮기게 된다.
+            if (report.outcome == delete_outcome::failed && user_cancelled(report.hresult))
+            {
+                report.outcome = delete_outcome::cancelled;
+                report.message = u8"Windows에서 작업을 취소했습니다.";
+            }
+            aborted = report.outcome == delete_outcome::cancelled
+                || (report.outcome == delete_outcome::failed && shell_stop_reason(S_OK, report.hresult) != S_OK)
+            ;
             if (report.outcome != delete_outcome::cancelled)
                 progress.complete_one();
         }
         return reports;
+    }
+
+    std::vector<delete_report_item> recycle_items(
+        const std::vector<delete_item>& items
+        , const scan_result& scan
+        , delete_progress& progress
+        , const std::stop_token stop
+        , const user_rule_set& rules
+        , const delete_protection_check& check_protection
+    )
+    {
+        const com_apartment apartment {};
+        return process_delete_items(items, scan, progress, stop, rules, [&](delete_report_item& report)
+        {
+            if (FAILED(apartment.result()))
+                set_failure(report, apartment.result(), u8"이 스레드에서 COM(STA)을 초기화하지 못했습니다. 전용 스레드에서 실행해야 합니다.");
+            else
+                recycle_one(report, report.item.path, stop);
+        }, check_protection);
     }
 }

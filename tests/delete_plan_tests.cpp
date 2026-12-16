@@ -5,9 +5,11 @@
 #include "domain/delete_plan.h"
 #include "domain/user_rules.h"
 #include "infrastructure/win32/recycle_bin.h"
+#include "infrastructure/win32/settings_store.h"
 #include "infrastructure/win32/workspace_scanner.h"
 
 #include <windows.h>
+#include <sherrors.h>
 
 #include <cstddef>
 #include <filesystem>
@@ -539,6 +541,7 @@ WSC_TEST("delete_plan: 건너뛴 까닭의 이름은 왕복하고, 다시 스캔
         , delete_skip_reason::other
         , delete_skip_reason::file_changed
         , delete_skip_reason::workspace_changed
+        , delete_skip_reason::protection_unverified
     };
     for (const delete_skip_reason value : all)
     {
@@ -560,6 +563,7 @@ WSC_TEST("delete_plan: 건너뛴 까닭의 이름은 왕복하고, 다시 스캔
     WSC_CHECK(!rescan_resolves(delete_skip_reason::outside_workspace));
     WSC_CHECK(rescan_resolves(delete_skip_reason::file_changed));
     WSC_CHECK(rescan_resolves(delete_skip_reason::workspace_changed));
+    WSC_CHECK(!rescan_resolves(delete_skip_reason::protection_unverified));
     WSC_CHECK(!rescan_resolves(delete_skip_reason::other));
     WSC_CHECK(!rescan_resolves(delete_skip_reason::none));
 }
@@ -755,5 +759,142 @@ WSC_TEST("recycle: 셸에 보내지 않고 깊은 곳의 새 항목·Git·링크
     }
 
     for (const fs::path& path : { object, nested, sub, marker, build, root })
+        fs::remove(path);
+}
+
+WSC_TEST("recycle: 분할 단위의 실패·건너뜀 때 마커를 남기고 셸의 취소를 다음 항목에도 적용한다")
+{
+    using namespace wsc;
+    namespace fs = std::filesystem;
+
+    // 실제 셸을 부르는 함수는 쓰지 않는다. 재검증을 지난 단위의 이동 결과만 아래 콜백에서 돌려준다.
+    const fs::path root { fs::temp_directory_path() / (L"wsc-batch-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64())) };
+    const bool created { fs::create_directory(root) };
+    WSC_CHECK(created);
+    if (!created)
+        return;
+
+    const fs::path build { root / L"build" };
+    const fs::path marker { build / L"CMakeCache.txt" };
+    const fs::path a { build / L"a.obj" };
+    const fs::path b { build / L"b.obj" };
+    const fs::path keep { build / L".keep" };
+    const fs::path independent { root / L"d.obj" };
+    fs::create_directory(build);
+    for (const fs::path& path : { marker, a, b, independent })
+        std::ofstream { path } << "test";
+
+    scan_progress progress {};
+    const scan_result scan { scan_workspace({ .root_path = root.wstring() }, progress, {}) };
+    const node_index first { find_node_by_relative_path(scan, u8"build\\a.obj") };
+    const node_index second { find_node_by_relative_path(scan, u8"build\\b.obj") };
+    const node_index cache { find_node_by_relative_path(scan, u8"build\\CMakeCache.txt") };
+    const node_index other { find_node_by_relative_path(scan, u8"d.obj") };
+    verdict tree { make_verdict(find_node_by_relative_path(scan, u8"build"), u8"CM-01", confidence::certain) };
+    tree.expected_marker = u8"build\\CMakeCache.txt";
+    tree.unit = delete_unit_kind::split;
+    tree.split_units = { cache, first, second };
+    classification classes {};
+    classes.verdicts = { tree, make_verdict(other, u8"US-1", confidence::high) };
+    const delete_plan plan { make_delete_plan(scan, classes, { 0, 1 }) };
+    WSC_CHECK_EQ(std::size_t { 4 }, plan.items.size());
+    if (plan.items.size() == 4)
+    {
+        delete_progress completed {};
+        std::vector<node_index> calls {};
+        const auto run = [&](const HRESULT code, const bool add_marker = false)
+        {
+            calls.clear();
+            user_rule_set rules {};
+            rules.exclusions.push_back({ .id = u8"EX-1", .kind = user_match_kind::contains_file, .pattern = u8".kee?" });
+            return process_delete_items(plan.items, scan, completed, {}, rules, [&](delete_report_item& report)
+            {
+                calls.push_back(report.item.node);
+                if (report.item.node == first && add_marker)
+                    std::ofstream { keep } << "new";
+                if (report.item.node == first && FAILED(code))
+                {
+                    report.outcome = delete_outcome::failed;
+                    report.hresult = code;
+                }
+                else
+                    report.outcome = delete_outcome::recycled;
+            });
+        };
+
+        const auto success { run(S_OK) };
+        WSC_CHECK((calls == std::vector<node_index> { first, second, cache, other }));
+        WSC_CHECK(success.size() == 4 && success[2].outcome == delete_outcome::recycled);
+        WSC_CHECK_EQ(std::uint32_t { 4 }, completed.completed());
+
+        const auto failed { run(E_ACCESSDENIED) };
+        WSC_CHECK((calls == std::vector<node_index> { first, second, other }));
+        WSC_CHECK(failed.size() == 4 && failed[2].outcome == delete_outcome::failed && !failed[2].message.empty());
+        WSC_CHECK_EQ(std::uint32_t { 4 }, completed.completed());
+
+        for (const HRESULT code : { HRESULT_FROM_WIN32(ERROR_CANCELLED), COPYENGINE_E_USER_CANCELLED })
+        {
+            const auto cancelled { run(code) };
+            WSC_CHECK(calls.size() == 1 && calls.front() == first);
+            for (const auto& report : cancelled)
+                WSC_CHECK(report.outcome == delete_outcome::cancelled);
+            WSC_CHECK_EQ(std::uint32_t { 0 }, completed.completed());
+        }
+
+        // 선행 권한 오류가 있어도 GetAnyOperationsAborted 플래그나 FinishOperations에만 온 중단을 따른다.
+        const auto denied { shell_stop_reason(S_OK, E_ACCESSDENIED) };
+        WSC_CHECK(denied == S_OK);
+        for (const auto reason : {
+            shell_stop_reason(denied, S_OK, true)
+            , shell_stop_reason(denied, E_ABORT)
+            , shell_stop_reason(denied, COPYENGINE_E_CANCELLED)
+        })
+        {
+            const auto aborted { run(shell_stop_reason(reason, E_ACCESSDENIED)) };
+            WSC_CHECK(calls.size() == 1 && calls.front() == first);
+            WSC_CHECK(aborted.size() == 4 && aborted[0].outcome == delete_outcome::failed && aborted[3].outcome == delete_outcome::cancelled);
+        }
+        WSC_CHECK(shell_stop_reason(E_ABORT, COPYENGINE_E_USER_CANCELLED) == COPYENGINE_E_USER_CANCELLED);
+        WSC_CHECK(shell_stop_reason(COPYENGINE_E_USER_CANCELLED, E_ABORT) == COPYENGINE_E_USER_CANCELLED);
+
+        // 첫 셸 작업이 끝날 때 다른 창에서 예외를 추가한다. 다음 단위와 캐시, 다른 그룹까지 멈춘다.
+        const fs::path settings { root / L"settings.json" };
+        settings_session window {};
+        WSC_CHECK(!window.load(settings.native()).found);
+        WSC_CHECK(window.save(settings.native(), {}));
+        calls.clear();
+        const auto move_and_exclude = [&](delete_report_item& report)
+        {
+            calls.push_back(report.item.node);
+            report.outcome = delete_outcome::recycled;
+            settings_session other_window {};
+            auto next { other_window.load(settings.native()).settings };
+            next.user_rules.exclusions.push_back({ .id = u8"EX-1", .pattern = u8"build" });
+            WSC_CHECK(other_window.save(settings.native(), next));
+        };
+        const auto guarded { process_delete_items(plan.items, scan, completed, {}, {}, move_and_exclude, window.make_protection_check(settings.native())) };
+        WSC_CHECK(calls.size() == 1 && calls.front() == first);
+        WSC_CHECK(guarded.size() == 4 && guarded.front().outcome == delete_outcome::recycled);
+        for (std::size_t index { 1 }; index < guarded.size(); ++index)
+        {
+            WSC_CHECK(guarded[index].outcome == delete_outcome::skipped_revalidation);
+            WSC_CHECK(guarded[index].skip_reason == delete_skip_reason::protection_unverified);
+            WSC_CHECK(!guarded[index].message.empty());
+        }
+        WSC_CHECK_EQ(std::uint32_t { 4 }, completed.completed());
+        fs::remove(settings);
+
+        // 같은 실행에서 첫 항목 뒤에 나타난 와일드카드 예외도 다음 항목에서 잡아야 한다.
+        const auto changed { run(S_OK, true) };
+        WSC_CHECK((calls == std::vector<node_index> { first, other }));
+        WSC_CHECK(changed.size() == 4 && changed[1].skip_reason == delete_skip_reason::new_child);
+        fs::remove(keep);
+        fs::remove(a);
+        const auto missing { run(S_OK) };
+        WSC_CHECK((calls == std::vector<node_index> { second, other }));
+        WSC_CHECK(missing.size() == 4 && missing[0].skip_reason == delete_skip_reason::missing && missing[2].outcome == delete_outcome::failed);
+    }
+
+    for (const fs::path& path : { a, b, marker, independent, build, root })
         fs::remove(path);
 }

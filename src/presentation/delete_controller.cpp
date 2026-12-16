@@ -40,7 +40,14 @@ namespace wsc {
         stop();
     }
 
-    std::uint64_t delete_controller::start(std::shared_ptr<const delete_plan> plan, std::shared_ptr<const scan_result> scan, std::wstring log_directory, const open_mode mode, const user_rule_set& rules)
+    std::uint64_t delete_controller::start(
+        std::shared_ptr<const delete_plan> plan
+        , std::shared_ptr<const scan_result> scan
+        , std::wstring log_directory
+        , const open_mode mode
+        , const user_rule_set& rules
+        , delete_protection_check check_protection
+    )
     {
         stop();
         ++generation_;
@@ -48,7 +55,9 @@ namespace wsc {
         progress_->set_total(plan != nullptr ? static_cast<std::uint32_t>(plan->items.size()) : 0);
 
         const std::uint64_t generation { generation_ };
-        worker_ = std::jthread { [post = post_, mover = mover_, progress = progress_, generation, mode, rules, plan = std::move(plan), scan = std::move(scan), logs = std::move(log_directory)](const std::stop_token stop)
+        worker_ = std::jthread { [post = post_, mover = mover_, progress = progress_, generation, mode, rules
+            , plan = std::move(plan), scan = std::move(scan), logs = std::move(log_directory)
+            , check_protection = std::move(check_protection)](const std::stop_token stop)
             {
                 delete_finished_intent finished {};
                 finished.generation = generation;
@@ -81,7 +90,7 @@ namespace wsc {
                     {
                         finished.report = std::make_shared<const std::vector<delete_report_item>>(mover != nullptr
                             ? mover(plan->items, scan->root_path, *progress, stop)
-                            : recycle_items(plan->items, *scan, *progress, stop, rules)
+                            : recycle_items(plan->items, *scan, *progress, stop, rules, check_protection)
                         );
                     }
                     catch (const std::exception&)

@@ -447,6 +447,8 @@ namespace wsc {
             return detail.empty() ? std::u8string { u8"파일이 바뀜" } : u8"파일이 바뀜(" + std::u8string { detail } + u8")";
         case delete_skip_reason::workspace_changed:
             return u8"작업 영역 폴더가 바뀜";
+        case delete_skip_reason::protection_unverified:
+            return u8"보호 설정 확인 실패";
         case delete_skip_reason::other:
             break;
         }
@@ -467,6 +469,8 @@ namespace wsc {
             row.outcome = entry.outcome;
             row.message = entry.message;
             row.skip_reason = entry.skip_reason;
+            if (entry.skip_reason == delete_skip_reason::protection_unverified)
+                view.protection_unverified = true;
             row.skip_detail = to_utf8(entry.skip_detail);
             if (entry.outcome == delete_outcome::skipped_revalidation
                 && rescan_resolves(entry.skip_reason))
@@ -526,8 +530,8 @@ namespace wsc {
         luil::modal_host_config config {};
         config.owner = u8"confirm-delete";
         config.name = u8"휴지통으로 이동";
-        config.outside = luil::make_message_action(confirm_delete_intent { std::u8string { cancel_delete_key } });
-        config.dismiss = luil::make_message_action(confirm_delete_intent { std::u8string { cancel_delete_key } });
+        config.outside = luil::make_message_action(confirm_delete_intent { state, confirm_action::cancel });
+        config.dismiss = luil::make_message_action(confirm_delete_intent { state, confirm_action::cancel });
         config.focus_entry = { kind_button, std::u8string { cancel_owner } };
         config.focus_return = dialog_focus_return(state, { kind_button, u8"summary-trash" });
         config.surface = dialog_surface();
@@ -574,7 +578,7 @@ namespace wsc {
             acknowledge.owner = u8"confirm-acknowledge";
             acknowledge.label = u8"목록을 확인했습니다";
             acknowledge.checked = confirm.acknowledged;
-            acknowledge.toggle = luil::make_message_action(toggle_confirm_acknowledged_intent {});
+            acknowledge.toggle = luil::make_message_action(confirm_delete_intent { state, confirm_action::toggle_acknowledged });
             head.push_back({ std::make_unique<luil::check_element>(std::move(acknowledge)), luil::check_row_height });
         }
         head.push_back({ make_label(u8"confirm-summary"
@@ -601,21 +605,21 @@ namespace wsc {
         check.owner = u8"confirm-rescan";
         check.label = u8"끝나면 다시 스캔";
         check.checked = confirm.rescan_after;
-        check.toggle = luil::make_message_action(toggle_rescan_after_intent {});
+        check.toggle = luil::make_message_action(confirm_delete_intent { state, confirm_action::toggle_rescan });
         tail.push_back({ std::make_unique<luil::check_element>(std::move(check)), luil::check_row_height });
 
         auto buttons { make_row(u8"confirm-buttons", 8.0f) };
         buttons->add_flexible_gap();
         // "취소"가 기본 단추다(design.md S3). Enter가 되돌릴 수 없는 동작으로 가지 않게 한다.
         buttons->add_fit(make_text_button(std::u8string { cancel_owner }, u8"취소", luil::text_button_visual::normal, 0
-            , luil::make_message_action(confirm_delete_intent { std::u8string { cancel_delete_key } })
+            , luil::make_message_action(confirm_delete_intent { state, confirm_action::cancel })
             , true
             , true
         ));
         // 실행 단추는 요약 막대의 "휴지통으로 이동…"과 이름이 거의 같다. owner를 따로 지어 자동화가 헷갈리지 않게 한다.
         // 수동 파일 의심 묶음이 있으면 "목록을 확인했습니다"를 켜야 켜진다(driver도 같은 값으로 한 번 더 막는다).
         buttons->add_fit(make_text_button(u8"confirm-recycle", u8"휴지통으로 이동", luil::text_button_visual::danger, luil::codicons::icon_trash
-            , luil::make_message_action(confirm_delete_intent { std::u8string { confirm_delete_key } })
+            , luil::make_message_action(confirm_delete_intent { state, confirm_action::recycle })
             , confirm.can_confirm()
         ));
         tail.push_back({ std::move(buttons), buttons_height });

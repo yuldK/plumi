@@ -1305,18 +1305,6 @@ namespace wsc {
             confirm_delete(*confirm);
             return;
         }
-        if (message.get<toggle_rescan_after_intent>() != nullptr)
-        {
-            if (state_.confirm.has_value())
-                state_.confirm->rescan_after = state_.confirm->rescan_after == false;
-            return;
-        }
-        if (message.get<toggle_confirm_acknowledged_intent>() != nullptr)
-        {
-            if (state_.confirm.has_value() && state_.confirm->needs_acknowledge())
-                state_.confirm->acknowledged = state_.confirm->acknowledged == false;
-            return;
-        }
         if (message.get<cancel_delete_intent>() != nullptr)
         {
             if (state_.modal != modal_kind::deleting || delete_generation_ == 0)
@@ -3314,15 +3302,28 @@ namespace wsc {
 
     void cleaner_driver::confirm_delete(const confirm_delete_intent& confirm)
     {
-        if (state_.modal != modal_kind::confirm_delete || state_.confirm.has_value() == false)
+        if (state_.modal != modal_kind::confirm_delete || state_.confirm.has_value() == false
+            || state_.confirm->plan == nullptr || confirm.plan.lock() != state_.confirm->plan)
             return;
-        if (confirm.key != confirm_delete_key)
+        switch (confirm.action)
         {
+        case confirm_action::cancel:
             state_.confirm.reset();
             state_.modal = modal_kind::none;
             return;
+        case confirm_action::toggle_rescan:
+            state_.confirm->rescan_after = state_.confirm->rescan_after == false;
+            return;
+        case confirm_action::toggle_acknowledged:
+            if (state_.confirm->needs_acknowledge())
+                state_.confirm->acknowledged = state_.confirm->acknowledged == false;
+            return;
+        case confirm_action::recycle:
+            break;
+        default:
+            return;
         }
-        // 수동 파일 의심 묶음이 있으면 "목록을 확인했습니다"가 켜져야 한다. 단추가 꺼져 있어도 UIA Invoke·키로 intent가 바로 올 수 있다.
+        // 단추가 꺼져 있어도 UIA Invoke·키로 요청이 바로 올 수 있다.
         if (state_.confirm->can_confirm() == false)
             return;
         // 계획을 지은 뒤 판정이 바뀌었거나 다시 판정을 기다리거나 판정이 낡았다. 그 계획은 새 규칙·예외를 모른다 — 실행하지 않고 닫는다.
@@ -3355,7 +3356,12 @@ namespace wsc {
             , .cancel_requested = false
         };
         state_.modal = modal_kind::deleting;
-        delete_generation_ = deleter_.start(std::move(plan), state_.result, delete_log_directory(options_.settings_path), state_.mode, state_.settings.user_rules);
+        delete_protection_check check_protection {};
+        if (options_.settings_path.empty() == false && settings_write_blocked_ == false)
+            check_protection = settings_file_.make_protection_check(options_.settings_path);
+        delete_generation_ = deleter_.start(std::move(plan), state_.result, delete_log_directory(options_.settings_path)
+            , state_.mode, state_.settings.user_rules, std::move(check_protection)
+        );
     }
 
     void cleaner_driver::close_stale_confirm()
@@ -3401,7 +3407,7 @@ namespace wsc {
         request_drive_space();
         if (rescan_after_delete_ && closed_.load() == false)
         {
-            // 옮긴 항목은 다시 스캔하면 사라져 체크도 함께 빠진다. 남은(실패·취소) 항목의 체크는 그대로 둔다.
+            // 옮긴 항목은 다시 스캔하면 사라져 체크도 함께 빠진다. 모든 단위가 실패·취소된 행만 체크를 유지한다.
             carry_ = check_carry::keep_keys;
             carried_checked_ = state_.checked;
             carried_manual_ = state_.manual_checks;

@@ -732,44 +732,31 @@ namespace wsc {
         , const std::vector<delete_report_item>& report
     )
     {
-        struct row_outcome
-        {
-            const std::u8string* key { nullptr };
-            bool moved { false };
-            bool left { false };
-            bool changed { false };
-        };
-        std::unordered_map<node_index, row_outcome> by_node {};
+        std::unordered_map<node_index, const std::u8string*> by_node {};
         for (const artifact_row& row : rows)
         {
             if (row.node != no_node && checked.contains(row.key))
-                by_node.emplace(row.node, row_outcome { .key = &row.key });
+                by_node.emplace(row.node, &row.key);
         }
+        std::vector<std::u8string> keys {};
         for (const delete_report_item& entry : report)
         {
-            row_outcome* owner { nullptr };
+            // 분할 정리가 일부만 성공해도 이전 계획의 경로와 합계는 이미 틀렸다. 나머지만 실패한
+            // 상태에서 같은 이름으로 새로 생긴 항목을 재시도 대상으로 삼지 않는다.
+            if (entry.outcome == delete_outcome::failed || entry.outcome == delete_outcome::cancelled)
+                continue;
             for (node_index cursor { entry.item.node }; cursor != no_node && cursor < result.nodes.size(); cursor = result.nodes[cursor].parent)
             {
                 if (const auto found { by_node.find(cursor) }; found != by_node.end())
                 {
-                    owner = &found->second;
+                    if (found->second != nullptr)
+                    {
+                        keys.push_back(*found->second);
+                        found->second = nullptr;
+                    }
                     break;
                 }
             }
-            if (owner == nullptr)
-                continue;
-            if (entry.outcome == delete_outcome::recycled || entry.outcome == delete_outcome::permanent_fallback)
-                owner->moved = true;
-            else if (entry.outcome == delete_outcome::skipped_revalidation)
-                owner->changed = true;
-            else
-                owner->left = true;
-        }
-        std::vector<std::u8string> keys {};
-        for (const auto& [node, outcome] : by_node)
-        {
-            if (outcome.changed || (outcome.moved && outcome.left == false))
-                keys.push_back(*outcome.key);
         }
         std::ranges::sort(keys);
         return keys;

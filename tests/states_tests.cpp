@@ -1640,11 +1640,11 @@ namespace wsc {
                     WSC_CHECK(find_owner(*frame, u8"confirm-acknowledge") != nullptr);
                 }
                 // 꺼진 단추라도 intent가 바로 오면 driver가 막는다.
-                driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+                driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::recycle } });
                 WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
-                driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
+                driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::toggle_acknowledged } });
                 WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->can_confirm());
-                driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+                driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
                 WSC_CHECK(driver.state().modal == modal_kind::none);
             }
 
@@ -1736,7 +1736,7 @@ namespace wsc {
             WSC_CHECK(driver.state().modal == modal_kind::confirm_delete && driver.state().confirm.has_value());
             if (driver.state().confirm.has_value())
                 WSC_CHECK(driver.state().confirm->settings_missing && driver.state().confirm->can_confirm() == false);
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
             WSC_CHECK(driver.state().modal == modal_kind::none);
 
             // 읽지 못한 실행은 [다시 읽기]를 그대로 받는다(아직 잠겨 있어 실패를 알린다).
@@ -1892,7 +1892,7 @@ namespace wsc {
         WSC_CHECK(driver.state().modal == modal_kind::confirm_delete && driver.state().confirm.has_value());
         if (driver.state().confirm.has_value())
             WSC_CHECK(driver.state().confirm->settings_missing == false);
-        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
         // 저장이 되살아났다: 이 실행에 연 곳이 최근 목록에 적히고 파일의 예외는 그대로 남는다.
         driver.stop_workers();
         const settings_load_result after { load_settings(path.native()) };
@@ -1953,7 +1953,7 @@ namespace wsc {
                 WSC_CHECK(inside(find_owner(*frame, u8"confirm-recycle"), width, height));
                 WSC_CHECK(inside(find_owner(*frame, u8"confirm-cancel"), width, height));
             }
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
             WSC_CHECK(driver.state().modal == modal_kind::none);
         }
         driver.stop_workers();
@@ -2268,7 +2268,7 @@ namespace wsc {
                 for (const confirm_row& row : driver.state().confirm->targets.rows())
                     WSC_CHECK(row.path.ends_with(u8".vs") == false);
             }
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
             WSC_CHECK(driver.state().modal == modal_kind::none);
             driver.stop_workers();
         }
@@ -2378,7 +2378,7 @@ namespace wsc {
                     probe.listed = probe.listed || row.path.ends_with(key);
             }
             if (driver.state().modal == modal_kind::confirm_delete)
-                driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+                driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
             return probe;
         }
     }
@@ -2425,7 +2425,7 @@ namespace wsc {
         run(driver, command_ids::recycle);
         WSC_CHECK(driver.state().modal == modal_kind::none);
         if (driver.state().modal == modal_kind::confirm_delete)
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
         // (나) 판정이 오면 그 폴더는 지켜져 체크에서 빠진다.
         jobs.hold_judge.store(false);
         WSC_CHECK(wait_classes(driver, before));
@@ -2595,7 +2595,7 @@ namespace wsc {
         run(driver, command_ids::recycle);
         WSC_CHECK(driver.state().modal == modal_kind::none);
         if (driver.state().modal == modal_kind::confirm_delete)
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
 
         // (다) 스캔을 풀어 주면 그 끝 결과를 받는 대로 다시 판정한다. 그 폴더는 지켜져 체크에서 빠지고, 다른 체크된 행으로는
         // 확인 창이 다시 선다(영영 막히지 않는다).
@@ -2874,7 +2874,7 @@ namespace wsc {
                     WSC_CHECK(bottom(acknowledge) <= summary->bounds().y + 0.5f);
                 }
             }
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
             WSC_CHECK(driver.state().modal == modal_kind::none);
         }
         driver.stop_workers();
@@ -3076,7 +3076,7 @@ namespace wsc {
                 WSC_CHECK(confirm.warnings.empty() == false && confirm.warnings.front() == carry_delete_reason);
                 WSC_CHECK(confirm.settings_missing && confirm.can_confirm() == false);
             }
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
             run(driver, command_ids::uncheck_all);
 
             // [설정 폴더 열기]는 옮긴 .bad를 고른다.

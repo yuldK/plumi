@@ -462,6 +462,8 @@ namespace wsc {
             return "file_changed";
         case delete_skip_reason::workspace_changed:
             return "workspace_changed";
+        case delete_skip_reason::protection_unverified:
+            return "protection_unverified";
         case delete_skip_reason::other:
             return "other";
         }
@@ -482,6 +484,7 @@ namespace wsc {
             , delete_skip_reason::new_child
             , delete_skip_reason::file_changed
             , delete_skip_reason::workspace_changed
+            , delete_skip_reason::protection_unverified
         };
         for (const delete_skip_reason value : known)
         {

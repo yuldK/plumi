@@ -1977,7 +1977,7 @@ namespace wsc {
         driver.stop_workers();
     }
 
-    WSC_TEST("fix: 휴지통으로 옮긴 행은 체크에서 빠지고, 나눠 지운 행도 재검증에 실패하면 다시 검토한다")
+    WSC_TEST("fix: 분할 정리에서 실패·취소만 있으면 체크를 유지하고 일부 이동 또는 재검증 실패가 있으면 다시 검토한다")
     {
         const selection_scratch folder { L"wsc-fix-moved-keys" };
         const std::filesystem::path root { folder.path() / L"ws" };
@@ -2007,16 +2007,19 @@ namespace wsc {
         report.push_back({ .item = { .node = vs->node }, .outcome = delete_outcome::recycled });
         // a\__pycache__는 안의 항목으로 나눠 지웠고 모두 옮겨졌다(하나는 영구 삭제로).
         report.push_back({ .item = { .node = child_of(pa->node) }, .outcome = delete_outcome::permanent_fallback });
-        // b\__pycache__는 나눠 지우다 하나가 실패했다 — 체크를 남긴다.
-        report.push_back({ .item = { .node = child_of(pb->node) }, .outcome = delete_outcome::recycled });
+        // b\__pycache__는 실패와 취소뿐이다.
+        report.push_back({ .item = { .node = child_of(pb->node) }, .outcome = delete_outcome::cancelled });
         report.push_back({ .item = { .node = pb->node }, .outcome = delete_outcome::failed });
         // 체크하지 않은 행의 항목은 보지 않는다.
         report.push_back({ .item = { .node = 0 }, .outcome = delete_outcome::recycled });
         const std::vector<std::u8string> moved { cleared_check_keys(result, *state.rows, checked, report) };
         WSC_CHECK((moved == std::vector<std::u8string> { u8".vs", u8"a\\__pycache__" }));
-        // 한 단위라도 다시 확인할 수 없으면 다른 단위의 성공·실패와 무관하게 행 전체를 다시 검토한다.
-        report.push_back({ .item = { .node = pb->node }, .outcome = delete_outcome::skipped_revalidation });
-        WSC_CHECK_EQ(checked.size(), cleared_check_keys(result, *state.rows, checked, report).size());
+        // 나머지가 실패했어도 첫 단위가 옮겨졌거나 바뀌었으면 앞선 체크는 유효하지 않다.
+        for (const auto outcome : { delete_outcome::recycled, delete_outcome::permanent_fallback, delete_outcome::skipped_revalidation })
+        {
+            report[2].outcome = outcome;
+            WSC_CHECK_EQ(checked.size(), cleared_check_keys(result, *state.rows, checked, report).size());
+        }
         driver.stop_workers();
     }
 

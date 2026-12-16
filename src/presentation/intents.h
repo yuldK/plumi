@@ -27,11 +27,6 @@
 #include <vector>
 
 namespace wsc {
-    // 확인 대화상자에서 휴지통으로 실제로 보내는 단추의 key다. 대화상자를 여는 요약 막대 단추("휴지통으로 이동…")와
-    // owner가 겹치지 않게 따로 짓는다 — UI 자동화가 이름이 아니라 owner로 고르기 때문이다.
-    inline constexpr std::u8string_view confirm_delete_key { u8"recycle" };
-    inline constexpr std::u8string_view cancel_delete_key { u8"cancel" };
-
     // 창 크기·배율이 정해졌거나 바뀌었다 (물리 픽셀).
     struct metrics_intent
     {
@@ -234,20 +229,26 @@ namespace wsc {
     {
     };
 
-    // 확인 대화상자가 닫혔다. key는 눌린 단추다(`confirm_delete_key`면 실행, 그 밖은 취소).
+    enum class confirm_action : std::uint8_t
+    {
+        cancel,
+        toggle_rescan,
+        toggle_acknowledged,
+        recycle,
+    };
+
+    // 단추 이름은 다시 열어도 같다. 메시지는 그 화면에 표시한 계획에만 적용한다.
     struct confirm_delete_intent
     {
-        std::u8string key {};
-    };
+        confirm_delete_intent(const app_state& state, const confirm_action choice)
+            : action { choice }
+        {
+            if (state.confirm.has_value())
+                plan = state.confirm->plan;
+        }
 
-    // 확인 대화상자의 "끝나면 다시 스캔" 칸이다.
-    struct toggle_rescan_after_intent
-    {
-    };
-
-    // 확인 대화상자의 "목록을 확인했습니다" 칸이다(수동 파일 의심 묶음이 있을 때만 선다).
-    struct toggle_confirm_acknowledged_intent
-    {
+        confirm_action action { confirm_action::cancel };
+        std::weak_ptr<const delete_plan> plan {};
     };
 
     // S4 "남은 항목 취소".

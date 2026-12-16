@@ -11,11 +11,15 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace wsc {
+    // 항목을 옮기기 직전에 저장된 보호 설정을 대조한다. 실패하면 사유를 쓰고 남은 작업을 막는다.
+    using delete_protection_check = std::function<bool(std::u8string&)>;
+
     struct delete_item
     {
         // 절대 경로다(`\\?\` 접두 없이). 셸에 그대로 넘긴다.
@@ -88,6 +92,8 @@ namespace wsc {
         file_changed,
         // 경로는 같지만 스캔한 작업 영역과 다른 폴더다.
         workspace_changed,
+        // 저장된 규칙·예외 등이 달라졌거나 일치하는지 확인할 수 없다.
+        protection_unverified,
     };
 
     // 로그에 쓰는 ASCII 이름이다("missing", "new_child" …). none은 빈 값이다.

@@ -1546,7 +1546,7 @@ namespace wsc {
                 const bool warned { state.confirm->warnings.empty() == false && state.confirm->warnings.front().find(u8"다른 작업 영역 1곳") != std::u8string::npos };
                 WSC_CHECK(warned == hidden_rows);
             }
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
             WSC_CHECK(state.modal == modal_kind::none);
         };
 
@@ -2339,6 +2339,36 @@ namespace wsc {
         WSC_CHECK(button_enabled(build_confirm_dialog(state, 1280.0f, 760.0f), u8"confirm-recycle", 1280.0f, 760.0f) == std::optional<bool> { true });
     }
 
+    WSC_TEST("presentation: the result notice distinguishes cancellation, permanent deletion and successful empty folders")
+    {
+        const app_state state { suspect_state() };
+        const auto summarize = [&state](const std::vector<delete_report_item>& report)
+        {
+            return make_result_notice(make_result_view(*state.result, report, {}));
+        };
+        const delete_report_item cancelled { .outcome = delete_outcome::cancelled };
+        const delete_report_item failed { .outcome = delete_outcome::failed };
+        const delete_report_item permanent { .outcome = delete_outcome::permanent_fallback };
+        const delete_report_item moved { .outcome = delete_outcome::recycled };
+        const workspace_notice none { summarize({ cancelled, failed }) };
+        WSC_CHECK(none.severity == luil::ui_severity::warning);
+        WSC_CHECK(none.title.find(u8"옮겼습니다") == std::u8string::npos);
+        WSC_CHECK(none.title.find(u8"실패 1개") != std::u8string::npos);
+        WSC_CHECK(none.title.find(u8"취소·건너뜀 1개") != std::u8string::npos);
+        WSC_CHECK(none.message.find(u8"비워") == std::u8string::npos);
+        WSC_CHECK(summarize({}).severity == luil::ui_severity::warning);
+        const workspace_notice lost { summarize({ permanent }) };
+        WSC_CHECK(lost.title == u8"영구 삭제 1개" && lost.severity == luil::ui_severity::warning);
+        WSC_CHECK(lost.message.find(u8"되살릴 수 없습니다") != std::u8string::npos);
+        const delete_report_item stopped { .outcome = delete_outcome::skipped_revalidation, .skip_reason = delete_skip_reason::protection_unverified };
+        const workspace_notice changed { summarize({ moved, stopped }) };
+        WSC_CHECK(changed.message.find(u8"보호 설정") != std::u8string::npos && changed.severity == luil::ui_severity::warning);
+        const workspace_notice mixed { summarize({ moved, permanent }) };
+        WSC_CHECK(mixed.title.find(u8"영구 삭제 1개") != std::u8string::npos && mixed.severity == luil::ui_severity::warning);
+        const workspace_notice success { summarize({ moved }) };
+        WSC_CHECK(success.title.find(u8"휴지통으로 옮겼습니다") != std::u8string::npos && success.severity == luil::ui_severity::success);
+    }
+
     WSC_TEST("presentation: the result card names the skip reason and offers a rescan only for reasons a rescan resolves")
     {
         app_state state { suspect_state() };
@@ -2440,13 +2470,58 @@ namespace wsc {
             const luil::ui_element* const cell { bottom->tree->find(last) };
             WSC_CHECK(cell != nullptr && cell->tooltip() == u8"1\\__pycache__");
             WSC_CHECK(first->tree->find(last) == nullptr);
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::recycle } });
             WSC_CHECK(state.modal == modal_kind::confirm_delete);
-            driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::toggle_acknowledged } });
             WSC_CHECK(state.confirm.has_value() && state.confirm->can_confirm());
-            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+            driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
         }
         driver.stop_workers();
+    }
+
+    WSC_TEST("driver: 앞선 확인 창에서 늦게 온 입력은 새 계획의 선택과 실행에 영향을 주지 않는다")
+    {
+        const scratch_folder folder { L"wsc-late-confirm" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        write_file(workspace / L"CMakeLists.txt", "project(ws)");
+        write_file(workspace / L".vs" / L"Browse.VC.db", "v");
+        write_file(workspace / L"tmp" / L"__pycache__" / L"test.pyc", "py");
+        bool moved { false };
+        cleaner_options options {};
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.mover = [&moved](const auto&, const auto&, delete_progress&, std::stop_token)
+        {
+            moved = true;
+            return std::vector<delete_report_item> {};
+        };
+        cleaner_driver driver { options };
+        const app_state& state { driver.state() };
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
+        WSC_CHECK(pump_until(driver, [](const app_state& value) { return value.stage == app_stage::main; }));
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::panel } } });
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(state.confirm.has_value() && state.confirm->hidden_count == 2);
+        const confirm_delete_intent acknowledge { state, confirm_action::toggle_acknowledged };
+        const confirm_delete_intent rescan { state, confirm_action::toggle_rescan };
+        const confirm_delete_intent cancel { state, confirm_action::cancel };
+        driver.handle(luil::app_message { acknowledge });
+        WSC_CHECK(state.confirm.has_value() && state.confirm->can_confirm());
+        const confirm_delete_intent previous { state, confirm_action::recycle };
+        driver.handle(luil::app_message { cancel });
+        driver.handle(luil::app_message { toggle_check_intent { u8".vs" } });
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(state.confirm.has_value() && state.confirm->hidden_count == 1);
+        driver.handle(luil::app_message { acknowledge });
+        driver.handle(luil::app_message { rescan });
+        driver.handle(luil::app_message { cancel });
+        WSC_CHECK(state.confirm.has_value() && state.confirm->rescan_after && !state.confirm->can_confirm());
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::toggle_acknowledged } });
+        driver.handle(luil::app_message { previous });
+        WSC_CHECK(state.confirm.has_value() && state.confirm->can_confirm());
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::cancel } });
+        WSC_CHECK(state.modal == modal_kind::none);
+        driver.stop_workers();
+        WSC_CHECK(moved == false);
     }
 
     WSC_TEST("presentation: 재검증한 행이 부모에 흡수되거나 하위 후보로 나뉘어도 같은 스캔에서는 체크할 수 없다")
@@ -2496,7 +2571,7 @@ namespace wsc {
 
         next.user_rules.exclusions.push_back({ .id = u8"EX-1", .kind = user_match_kind::folder_name, .pattern = u8".vs" });
         WSC_CHECK(other.save(options.settings_path, next));
-        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::recycle } });
         WSC_CHECK(driver.state().modal == modal_kind::none && driver.state().confirm.has_value() == false);
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::panel } } });
         WSC_CHECK(driver.state().settings_save_error.empty() == false);
@@ -2583,8 +2658,8 @@ namespace wsc {
         driver.handle(luil::app_message { request_delete_intent {} });
         WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->rescan_after);
         WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->hidden_count == 1 && !driver.state().confirm->can_confirm());
-        driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
-        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::toggle_acknowledged } });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::recycle } });
         WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.delete_result.has_value(); }));
         WSC_CHECK(driver.state().delete_result.has_value() && driver.state().delete_result->rescanned == false);
         WSC_CHECK(driver.state().checked.empty());
@@ -2657,15 +2732,15 @@ namespace wsc {
         driver.handle(luil::app_message { request_delete_intent {} });
         WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
         WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->suspects.rows().size() == 1);
-        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::recycle } });
         WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
         WSC_CHECK(driver.state().confirm.has_value());
-        driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::toggle_acknowledged } });
         WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->can_confirm());
-        driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::toggle_acknowledged } });
         WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->can_confirm() == false);
         // 테스트는 실제로 지우지 않는다(임시 폴더는 scratchpad 밖일 수 있다). 취소로 닫는다.
-        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+        driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
         WSC_CHECK(driver.state().modal == modal_kind::none);
 
         // 다시 스캔: 체크해 둔 행에 의심이 새로 서면 그 체크는 되살리지 않는다. 전부터 의심이던 행(gen)의 손 체크는 남는다.
