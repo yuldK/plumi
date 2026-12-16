@@ -97,5 +97,5 @@ namespace wsc {
     [[nodiscard]] float help_column_height(const std::vector<help_key_group>& groups, const std::vector<std::size_t>& column) noexcept;
 
     // 안전 원칙 한 줄이다. 시작 화면 아래 줄과 도움말 ▸ 정보가 같은 글을 쓴다.
-    inline constexpr std::u8string_view help_principle_text { u8"근거로 판정하고, 지우기 직전에 다시 확인하고, 지우지 않고 휴지통으로 옮깁니다." };
+    inline constexpr std::u8string_view help_principle_text { u8"선택한 항목을 다시 검사한 뒤 Windows에 휴지통 이동을 요청합니다." };
 }

@@ -641,7 +641,7 @@ namespace wsc {
                 make_safety_item(u8"help-judgment-safety-suspect", luil::codicons::icon_warning
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
                     , u8"손으로 쓴 파일이 의심되면 새로 체크하지 않습니다"
-                    , u8"후보 바로 아래(산출물 조건·설치 위치는 그 안 전체)에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 등급을 낮추고 처음에 체크하지 않습니다. 기본 규칙의 확실(C)은 마커로 확인한 것이라 등급도 처음 체크도 그대로 두고 근거에만 적습니다. 모두 체크 · 체크 반전 · 분류별 체크 같은 묶음 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다."
+                    , u8"후보 바로 아래(산출물 조건·설치 위치·Debug·Release는 그 안 전체)에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 등급을 낮추고 처음에 체크하지 않습니다. 기본 규칙의 확실(C)은 마커로 확인한 것이라 등급도 처음 체크도 그대로 두고 근거에만 적습니다. 모두 체크 · 체크 반전 · 분류별 체크 같은 묶음 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다."
                     , width, item_height
                 )
             };
@@ -650,7 +650,7 @@ namespace wsc {
             auto verify {
                 make_safety_item(u8"help-judgment-safety-verify", luil::codicons::icon_verified, secondary_color()
                     , u8"지우기 직전에 다시 확인합니다"
-                    , u8"경로 · 종류 · 마커가 그대로인지, 링크로 바뀌거나 새 .git이 생기지 않았는지 봅니다. 산출물 조건과 짐작 판정은 새 항목이 생겼는지도 봅니다. 달라진 항목은 건너뛰고 결과에 까닭을 적습니다."
+                    , u8"작업 영역과 마커를 다시 확인하고, 옮길 폴더 안을 끝까지 살핍니다. 새 항목·링크·.git이 생겼거나 파일 크기나 수정 시각이 바뀌면 건너뛰고 결과에 까닭을 적습니다."
                     , width, item_height
                 )
             };
@@ -658,8 +658,8 @@ namespace wsc {
             safety.gap(safety_gap);
             auto recycle {
                 make_safety_item(u8"help-judgment-safety-recycle", luil::codicons::icon_trash, secondary_color()
-                    , u8"지우지 않고 휴지통으로 옮깁니다"
-                    , u8"고정 드라이브에서만 옮기고, 옮긴 항목은 휴지통에서 되살릴 수 있습니다. 디스크 공간은 휴지통을 비워야 비워집니다. 휴지통에 넣지 못하는 항목(용량 초과 등)은 Windows가 영구 삭제할지 먼저 묻고, 그렇게 지운 항목은 결과에 따로 적습니다. 설정 파일이 있으면 옮길 때마다 계획과 결과를 로그에 남깁니다."
+                    , u8"휴지통 용량을 넘으면 영구 삭제될 수 있습니다"
+                    , u8"고정 드라이브에서만 옮깁니다. 검색이나 필터로 숨은 체크도 함께 옮기므로 확인 창에서 전체 목록을 살펴보세요. 휴지통을 비워야 그만큼 공간이 생깁니다. 영구 삭제된 항목은 결과에 따로 표시하며, 설정 파일이 있으면 계획과 결과를 로그에 남깁니다."
                     , width, item_height
                 )
             };
