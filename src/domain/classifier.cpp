@@ -100,6 +100,21 @@ namespace wsc {
             return true;
         }
 
+        // .git 안을 따로 열면 노드 이름만으로는 경계를 볼 수 없다. 연 경로의 각 조각도 검사한다.
+        [[nodiscard]] bool inside_git_metadata(std::wstring_view path) noexcept
+        {
+            while (!path.empty())
+            {
+                const std::size_t end { path.find_first_of(L"\\/") };
+                if (equal_folded(path.substr(0, end), L".git"))
+                    return true;
+                if (end == std::wstring_view::npos)
+                    break;
+                path.remove_prefix(end + 1);
+            }
+            return false;
+        }
+
         [[nodiscard]] char8_t fold_ascii(const char8_t value) noexcept
         {
             if (value >= u8'A'
@@ -273,23 +288,26 @@ namespace wsc {
             });
         }
 
-        // 프로젝트 정의 파일(research PR-08)과 사용자 설정 파일(PR-06) 중 빌드 출력에 섞이지 않는 이름이다. 산출물 조건이
-        // 이 파일 자신을 후보로 잡지 않고, 조건·설치 위치 후보 안에서 보이면 수동 파일 의심을 건다(spec 8.3-3).
-        //  - *.cmake·*.props·*.targets는 설치 위치(lib/cmake)와 패키지에도 늘 있어 넣지 않는다.
-        [[nodiscard]] bool is_project_or_settings_file(const std::u8string_view name) noexcept
+        // 프로젝트 정의 파일(PR-08)과 사용자 설정 파일(PR-06)은 넓은 파일 조건에도 후보가 되지 않는다.
+        // 설치 위치 하위(lib/cmake 등)의 패키지 스크립트는 흔한 설치물이므로 수동 파일 검사에서만 뺀다.
+        [[nodiscard]] bool is_project_or_settings_file(const std::u8string_view name, const bool check_build_scripts = true) noexcept
         {
             constexpr std::u8string_view exact[] {
                 u8"CMakeLists.txt", u8"CMakePresets.json", u8"CMakeUserPresets.json", u8"vcpkg.json"
                 , u8"vcpkg-configuration.json", u8"tasks.vs.json", u8"launch.vs.json", u8".env"
             };
             constexpr std::u8string_view extensions[] {
-                u8".sln", u8".slnx", u8".vcxproj", u8".vcxproj.filters", u8".user", u8".suo"
+                u8".sln", u8".slnx", u8".vcxproj", u8".vcxproj.filters", u8".user", u8".suo", u8".rsuser", u8".local.json"
+            };
+            constexpr std::u8string_view scripts[] {
+                u8".cmake", u8".props", u8".targets"
             };
             return std::any_of(std::begin(exact), std::end(exact), [&](const std::u8string_view item)
                 {
                     return equals_ascii_nocase(name, item);
                 })
                 || has_extension(name, extensions)
+                || (check_build_scripts && has_extension(name, scripts))
                 || starts_with_ascii_nocase(name, u8"conanfile.")
                 || starts_with_ascii_nocase(name, u8"CMakeLists.txt.user")
                 ;
@@ -405,6 +423,8 @@ namespace wsc {
             bool below_anchor_only { false };
             // 지금 판정 범위가 범위 작업 영역의 하위 폴더다. 상대 경로 앞에 붙일 "범위 작업 영역 → 판정 루트" 경로다.
             std::u8string prefix {};
+            // 절대 경로는 와일드카드 없이 비교한다. 노드마다 UTF-16으로 풀지 않도록 한 번만 바꾼다.
+            std::wstring absolute_pattern {};
             // 판정 루트나 그 조상이 이미 이 예외에 맞는다. 범위 안 모든 노드가 보호다.
             bool covers_scope { false };
         };
@@ -449,12 +469,20 @@ namespace wsc {
                 classification output {};
                 output.mode = options_.mode;
                 const std::size_t node_count { result_.nodes.size() };
+                if (node_count == 0 || cancel_.stop_requested())
+                    return output;
                 output.node_classes.assign(node_count, display_class::other);
                 output.node_verdicts.assign(node_count, -1);
-                if (node_count == 0)
+                if (inside_git_metadata(result_.root_path))
+                {
+                    add_git_metadata_verdict(0);
+                    finish(output);
                     return output;
+                }
 
                 compute_subtree_has_cmake_cache();
+                if (cancel_.stop_requested())
+                    return {};
 
                 if (options_.mode == open_mode::workspace)
                 {
@@ -464,14 +492,16 @@ namespace wsc {
                 else
                 {
                     // 연 폴더 자신은 작업 영역이 아니다. 작업 영역 밖은 예외·.git·링크 같은 보호만 세우고 후보는 내지 않는다.
-                    std::vector<node_index> skipped {};
+                    std::unordered_set<node_index> skipped {};
                     walk_outside_workspaces(output.workspaces, skipped);
                     for (const discovered_workspace& workspace : output.workspaces)
                     {
+                        if (cancel_.stop_requested())
+                            return {};
                         if (workspace.kind == workspace_kind::cmake)
                             output.root_is_cmake_project = true;
                         // 예외가 작업 영역 루트를 통째로 덮었으면 안쪽은 이미 보호다. 판정하면 보호 안에 후보가 생긴다.
-                        if (std::find(skipped.begin(), skipped.end(), workspace.node) != skipped.end())
+                        if (skipped.contains(workspace.node))
                             continue;
                         if (classify_workspace(workspace.node))
                             output.in_source_build = true;
@@ -488,7 +518,12 @@ namespace wsc {
                     );
                 }
 
+                // 후보를 만드는 중 멈추면 덜 채운 판정이 있다. 소스 보호나 정렬에서는 완성된 판정만 쓴다.
+                if (cancel_.stop_requested())
+                    return {};
                 protect_source_roots();
+                if (cancel_.stop_requested())
+                    return {};
                 finish(output);
                 return output;
             }
@@ -499,7 +534,9 @@ namespace wsc {
             [[nodiscard]] std::vector<node_index> collect_matches(const bool exclusion)
             {
                 std::vector<node_index> found {};
-                if (result_.nodes.empty())
+                if (cancel_.stop_requested()
+                    || result_.nodes.empty()
+                    || inside_git_metadata(result_.root_path))
                     return found;
 
                 if (options_.mode == open_mode::workspace)
@@ -511,7 +548,7 @@ namespace wsc {
                 {
                     // 판정과 같은 길로 작업 영역을 찾는다. 이 걸음이 세우는 보호 판정(drafts_)은 쓰지 않고 버린다.
                     std::vector<discovered_workspace> workspaces {};
-                    std::vector<node_index> skipped {};
+                    std::unordered_set<node_index> skipped {};
                     walk_outside_workspaces(workspaces, skipped);
                     if (exclusion)
                     {
@@ -524,10 +561,14 @@ namespace wsc {
                     }
                     for (const discovered_workspace& workspace : workspaces)
                     {
+                        if (cancel_.stop_requested())
+                            return {};
                         begin_scope(workspace.node);
                         collect_scope_matches(workspace.node, {}, exclusion, found);
                     }
                 }
+                if (cancel_.stop_requested())
+                    return {};
                 std::sort(found.begin(), found.end());
                 found.erase(std::unique(found.begin(), found.end()), found.end());
                 return found;
@@ -547,7 +588,7 @@ namespace wsc {
                 for (std::uint32_t position { top.child_count }; position > 0; --position)
                     pending.push_back(result_.child(top, position - 1));
 
-                while (!pending.empty() && cancelled() == false)
+                while (!pending.empty() && !cancel_.stop_requested())
                 {
                     const node_index index { pending.back() };
                     pending.pop_back();
@@ -579,6 +620,7 @@ namespace wsc {
                 if (node_at(root).has(node_flag::has_cmake_cache))
                 {
                     in_source = true;
+                    note_inner_source_root(root);
                     verdict value { make_verdict(root, rule_of(u8"CM-04")) };
                     value.unit = delete_unit_kind::none;
                     value.evidence.push_back(u8"작업 영역 루트에 CMakeCache.txt가 있습니다(인소스 빌드)");
@@ -587,11 +629,13 @@ namespace wsc {
                     drafts_.push_back({ std::move(value), true });
                 }
                 collect_install_targets();
+                if (cancel_.stop_requested())
+                    return in_source;
                 push_children(root, no_node, false);
 
                 while (!stack_.empty())
                 {
-                    if (cancelled())
+                    if (cancel_.stop_requested())
                     {
                         stack_.clear();
                         break;
@@ -619,9 +663,17 @@ namespace wsc {
                         continue;
                     active_exclusion entry {};
                     entry.item = &item;
-                    if (scope_anchor(item.workspace, true, entry.anchor)
-                        || nested_exclusion_scope(item, entry))
-                        active_exclusions_.push_back(std::move(entry));
+                    if (!scope_anchor(item.workspace, true, entry.anchor)
+                        && !nested_exclusion_scope(item, entry))
+                        continue;
+                    if (item.kind == user_match_kind::relative_path
+                        && looks_absolute(item.pattern))
+                    {
+                        entry.absolute_pattern = utf8_to_wide(as_chars(item.pattern));
+                        // 예외 자신이나 그 아래를 따로 열면 그 경로가 방문할 자식 목록에 없다.
+                        entry.covers_scope = is_path_under(scope_path_, entry.absolute_pattern);
+                    }
+                    active_exclusions_.push_back(std::move(entry));
                 }
                 for (const user_artifact_rule& item : rules.rules)
                 {
@@ -742,7 +794,7 @@ namespace wsc {
 
             // 폴더 열기(S8)에서 작업 영역을 찾으며 그 밖의 노드를 판정한다. 찾은 작업 영역 안으로는 내려가지 않는다
             // (그 안의 중첩 저장소는 그 작업 영역의 경계로 남는다). 작업 영역 밖에는 후보를 내지 않는다.
-            void walk_outside_workspaces(std::vector<discovered_workspace>& workspaces, std::vector<node_index>& skipped)
+            void walk_outside_workspaces(std::vector<discovered_workspace>& workspaces, std::unordered_set<node_index>& skipped)
             {
                 begin_scope(0);
                 std::vector<node_index> pending {};
@@ -750,7 +802,7 @@ namespace wsc {
                 for (std::uint32_t position { root.child_count }; position > 0; --position)
                     pending.push_back(result_.child(root, position - 1));
 
-                while (!pending.empty() && cancelled() == false)
+                while (!pending.empty() && !cancel_.stop_requested())
                 {
                     const node_index index { pending.back() };
                     pending.pop_back();
@@ -768,7 +820,7 @@ namespace wsc {
                     {
                         add_exclusion_verdict(index, *item);
                         if (workspace)
-                            skipped.push_back(index);
+                            skipped.insert(index);
                         continue;
                     }
                     if (name_is(index, u8".git"))
@@ -915,7 +967,8 @@ namespace wsc {
 
             [[nodiscard]] std::optional<std::string> read_text(const std::wstring& path) const
             {
-                if (!read_file_)
+                // 마커 읽기는 디스크를 기다릴 수 있어 다음 묶음까지 미루지 않고 매번 멈춤을 본다.
+                if (!read_file_ || cancel_.stop_requested())
                     return std::nullopt;
                 return read_file_(path);
             }
@@ -930,6 +983,8 @@ namespace wsc {
                 std::vector<node_index> pending { 0 };
                 while (!pending.empty())
                 {
+                    if (cancel_.stop_requested())
+                        return;
                     const node_index current { pending.back() };
                     pending.pop_back();
                     order.push_back(current);
@@ -944,6 +999,8 @@ namespace wsc {
 
                 for (auto iterator { order.rbegin() }; iterator != order.rend(); ++iterator)
                 {
+                    if (cancel_.stop_requested())
+                        return;
                     const scan_node& current { node_at(*iterator) };
                     if (current.is_directory()
                         && current.has(node_flag::has_cmake_cache))
@@ -975,13 +1032,19 @@ namespace wsc {
                     ;
             }
 
-            // FetchContent가 받은 `_deps/<name>-src`는 git 클론이라 `.git`을 갖지만 빌드 트리의 일부다(research 3.4 PR-02 예외).
+            // FetchContent 클론의 .git은 폴더다. 이름만 같은 worktree·서브모듈(.git 파일)은 이 예외를 받지 않는다.
             [[nodiscard]] bool is_fetchcontent_clone(const node_index index) const noexcept
             {
                 const node_index parent { parent_of(index) };
-                return parent != no_node
-                    && name_is(parent, u8"_deps")
-                    && ends_with_ascii_nocase(name_of(index), u8"-src")
+                if (parent == no_node
+                    || !node_at(index).has(node_flag::has_git_marker)
+                    || !name_is(parent, u8"_deps")
+                    || !ends_with_ascii_nocase(name_of(index), u8"-src"))
+                    return false;
+                const node_index git { find_child(index, u8".git") };
+                return git != no_node
+                    && node_at(git).is_directory()
+                    && !node_at(git).has(node_flag::reparse_point | node_flag::cloud_placeholder | node_flag::access_denied)
                     ;
             }
 
@@ -1079,7 +1142,7 @@ namespace wsc {
             [[nodiscard]] bool has_vs_user_settings_below(const node_index index) const
             {
                 std::vector<node_index> pending { index };
-                while (!pending.empty())
+                while (!pending.empty() && !cancel_.stop_requested())
                 {
                     const node_index current { pending.back() };
                     pending.pop_back();
@@ -1172,10 +1235,9 @@ namespace wsc {
                         return entry.item;
                     const bool path_kind { item.kind == user_match_kind::relative_path };
                     // 절대 경로로 적은 예외는 상대 경로로 맞으면 안 되므로 경로가 같은지만 본다(와일드카드는 쓰지 않는다).
-                    if (path_kind
-                        && looks_absolute(item.pattern))
+                    if (!entry.absolute_pattern.empty())
                     {
-                        if (same_path(absolute_path(index), utf8_to_wide(as_chars(item.pattern))))
+                        if (same_path(absolute_path(index), entry.absolute_pattern))
                             return entry.item;
                         continue;
                     }
@@ -1200,16 +1262,20 @@ namespace wsc {
             }
 
             // 범위가 빈 예외의 상대 경로는 "작업 영역 루트 기준"이다. 작업 영역들의 상위 폴더를 한 작업 영역으로 열면 판정 루트가
-            // 달라져 예외가 맞지 않았다. 판정 루트와 노드 사이의 작업 영역 루트(바로 아래 .git·CMakeLists.txt)를 기준으로도
-            // 맞춰 본다. 넓게 맞아도 보호가 늘 뿐이다. 플래그만 보아 노드마다 조상 수만큼만 든다.
+            // 달라져 예외가 맞지 않았다. 폴더 열기와 같은 표지(.git·CMakeLists.txt·솔루션)를 기준으로도 맞춘다.
+            // 솔루션을 찾느라 형제를 거듭 훑지 않도록 범위 없는 상대 경로 예외를 쓸 때만 결과를 기억한다.
             [[nodiscard]] bool matches_from_inner_workspace(const user_exclusion& item, const node_index anchor, const node_index index) const
             {
                 if (!item.workspace.empty())
                     return false;
+                if (inner_workspaces_.empty())
+                    inner_workspaces_.assign(result_.nodes.size(), -1);
                 for (node_index current { parent_of(index) }; current != no_node && current != anchor && current != 0; current = parent_of(current))
                 {
-                    const scan_node& value { node_at(current) };
-                    if ((value.has(node_flag::has_git_marker) || value.has(node_flag::has_cmake_lists))
+                    std::int8_t& workspace { inner_workspaces_[current] };
+                    if (workspace < 0)
+                        workspace = is_workspace_root(current) ? 1 : 0;
+                    if (workspace != 0
                         && user_pattern_matches(item.kind, item.pattern, current, index))
                         return true;
                 }
@@ -1415,7 +1481,8 @@ namespace wsc {
                 const node_index marker { find_child(index, u8".git") };
                 std::u8string kind { u8"중첩 git 저장소" };
                 if (marker != no_node
-                    && !node_at(marker).is_directory())
+                    && !node_at(marker).is_directory()
+                    && !node_at(marker).has(node_flag::reparse_point | node_flag::cloud_placeholder))
                 {
                     // worktree·서브모듈의 .git 파일은 `gitdir: …/.git/worktrees/<이름>` 또는 `…/.git/modules/<이름>`이다.
                     const std::optional<std::string> content { read_text(absolute_path(marker)) };
@@ -1440,6 +1507,11 @@ namespace wsc {
                 const auto found { cache_texts_.find(tree) };
                 if (found != cache_texts_.end())
                     return found->second;
+                // 스캐너가 내용을 읽지 않은 링크와 클라우드 파일을 분류 단계에서 다시 열지 않는다.
+                const node_index marker { find_child(tree, u8"CMakeCache.txt") };
+                if (marker != no_node
+                    && node_at(marker).has(node_flag::reparse_point | node_flag::cloud_placeholder))
+                    return cache_texts_.emplace(tree, std::nullopt).first->second;
                 return cache_texts_.emplace(tree, read_text(absolute_path(tree) + L"\\CMakeCache.txt")).first->second;
             }
 
@@ -1459,28 +1531,38 @@ namespace wsc {
                 const scan_node& current { node_at(index) };
                 verdict value { make_verdict(index, rule_of(u8"CM-01")) };
                 value.expected_marker = marker_path(index);
+                const bool has_files { current.has(node_flag::has_cmake_files) };
+                value.evidence.push_back(has_files ? u8"CMakeCache.txt + CMakeFiles/" : u8"CMakeCache.txt만 있습니다(CMakeFiles/ 없음)");
 
-                if (!current.has(node_flag::has_cmake_files))
-                {
-                    value.grade = confidence::medium;
-                    value.evidence.push_back(u8"CMakeCache.txt만 있습니다(CMakeFiles/ 없음)");
-                    return emit_tree(std::move(value), boundary, false);
-                }
-                value.evidence.push_back(u8"CMakeCache.txt + CMakeFiles/");
-
+                // CMakeFiles/를 먼저 치웠거나 캐시를 옮겨도 소스 보호가 사라지면 안 된다. 캐시 위치보다 먼저 확인한다.
                 const std::wstring directory { absolute_path(index) };
                 const std::optional<std::string>& content { cache_text(index) };
-                if (!content)
-                {
-                    value.grade = confidence::medium;
-                    value.evidence.push_back(u8"CMakeCache.txt를 읽지 못해 위치·소스 루트를 확인하지 못했습니다");
-                    return emit_tree(std::move(value), boundary, false);
-                }
-
-                const cmake_cache cache { parse_cmake_cache(*content) };
+                const cmake_cache cache { content ? parse_cmake_cache(*content) : cmake_cache {} };
                 const std::optional<std::string_view> home { cache.find("CMAKE_HOME_DIRECTORY") };
                 const std::optional<std::string_view> cache_directory { cache.find("CMAKE_CACHEFILE_DIR") };
                 append_cache_evidence(cache, value);
+                const std::wstring home_path { utf8_to_wide(home.value_or("")) };
+                const node_index source { note_source_root(index, home_path) };
+                if (current.has(node_flag::has_cmake_lists)
+                    || is_path_under(home_path, directory))
+                {
+                    value = rebase(std::move(value), rule_of(u8"CM-04"));
+                    value.unit = delete_unit_kind::none;
+                    value.evidence.push_back(current.has(node_flag::has_cmake_lists)
+                        ? u8"CMakeCache.txt와 CMakeLists.txt가 함께 있습니다 — 소스가 들어 있어 폴더를 지우지 않습니다"
+                        : u8"소스 루트가 이 폴더(또는 그 아래)입니다 — 폴더를 지우면 소스가 사라집니다"
+                    );
+                    drafts_.push_back({ std::move(value), true });
+                    return tree_outcome::in_source;
+                }
+
+                if (!has_files || !content)
+                {
+                    value.grade = confidence::medium;
+                    if (!content)
+                        value.evidence.push_back(u8"CMakeCache.txt를 읽지 못해 위치·소스 루트를 확인하지 못했습니다");
+                    return emit_tree(std::move(value), boundary, false);
+                }
 
                 if (!cache_directory
                     || !same_path(utf8_to_wide(*cache_directory), directory))
@@ -1501,34 +1583,9 @@ namespace wsc {
                     return emit_tree(std::move(value), boundary, false);
                 }
 
-                const std::wstring home_path { utf8_to_wide(*home) };
-                // 소스 루트가 이 폴더이거나 그 아래면 폴더를 지우는 순간 소스가 사라진다(CM-04).
-                if (is_path_under(home_path, directory))
-                {
-                    // 소스가 이 폴더 아래의 하위 폴더면 그 폴더도 PR-07로 지킨다(안쪽 판정은 계속되므로).
-                    const node_index inner_source { find_by_absolute_path(home_path) };
-                    if (inner_source != no_node
-                        && inner_source != index
-                        && node_at(inner_source).is_directory())
-                        source_roots_.push_back({ inner_source, index });
-                    value = rebase(std::move(value), rule_of(u8"CM-04"));
-                    value.unit = delete_unit_kind::none;
-                    value.evidence.push_back(u8"소스 루트가 이 폴더(또는 그 아래)입니다 — 폴더를 지우면 소스가 사라집니다");
-                    drafts_.push_back({ std::move(value), true });
-                    return tree_outcome::in_source;
-                }
-
                 // 폴더 열기에서는 각 작업 영역을 그것만 연 것처럼 본다. 이웃 작업 영역의 소스를 가리키면 작업 영역 밖이다.
                 if (is_path_under(home_path, scope_path_))
                 {
-                    const node_index source { find_by_absolute_path(home_path) };
-                    // 소스 루트는 CMakeLists.txt가 있든 없든 절대 대상이 아니다(spec 8.3-3, PR-07). 판정이 다 모인 뒤
-                    // protect_source_roots가 그 폴더와 그것을 품은 후보를 고친다.
-                    if (source != no_node
-                        && source != scope_root_
-                        && node_at(source).is_directory())
-                        source_roots_.push_back({ source, index });
-
                     if (source == no_node
                         || !node_at(source).is_directory())
                     {
@@ -1582,6 +1639,8 @@ namespace wsc {
                 std::vector<node_index> pending { scope_root_ };
                 while (!pending.empty())
                 {
+                    if (cancel_.stop_requested())
+                        return;
                     const node_index current { pending.back() };
                     pending.pop_back();
                     const scan_node& value { node_at(current) };
@@ -1609,6 +1668,8 @@ namespace wsc {
 
                 for (const found_prefix& found : prefixes)
                 {
+                    if (cancel_.stop_requested())
+                        return;
                     const scan_node& value { node_at(found.node) };
                     if (!value.is_directory()
                         || value.has(node_flag::reparse_point)
@@ -1671,7 +1732,7 @@ namespace wsc {
             [[nodiscard]] bool subtree_has_cmake_lists(const node_index index) const
             {
                 std::vector<node_index> pending { index };
-                while (!pending.empty())
+                while (!pending.empty() && !cancel_.stop_requested())
                 {
                     const node_index current { pending.back() };
                     pending.pop_back();
@@ -1781,10 +1842,15 @@ namespace wsc {
                 std::vector<node_index> excluded {};
                 std::vector<std::u8string> absorbed {};
                 std::size_t absorbed_total { 0 };
-                // 최상위보다 깊은 곳의 손으로 쓴 것 같은 파일·폴더다. 이름·위치로만 잡는 후보(산출물 조건, CM-07)는 "*" 같은
-                // 넓은 패턴이나 잘못된 설치 위치로 소스 폴더를 통째로 잡을 수 있는데, 최상위만 보면 `libs\foo\CMakeLists.txt`
-                // 같은 배치를 놓친다(실측). 흡수한 기본 규칙 하위(빌드 트리의 CompilerId .cpp, _deps 소스)는 보지 않는다.
-                const bool deep_check { user != nullptr || value.rule_id == u8"CM-07" };
+                // Debug·Release와 이름만 맞는 빌드 폴더에도 사람이 쓴 소스가 들어갈 수 있다.
+                // 설치 위치(CM-07)에 흔한 헤더·문서와 생성된 빌드 트리·다운로드 안의 소스는 예외다.
+                const bool check_headers {
+                    user != nullptr
+                    || value.rule_id == u8"VS-07"
+                    || value.rule_id == u8"VS-08"
+                    || value.rule_id == u8"CM-06"
+                };
+                const bool deep_check { check_headers || value.rule_id == u8"CM-07" };
                 std::vector<node_index> suspicious {};
                 const std::size_t source_mark { source_roots_.size() };
 
@@ -1792,6 +1858,7 @@ namespace wsc {
                 {
                     node_index node { no_node };
                     bool absorbed_above { false };
+                    bool generated { false };
                 };
                 std::vector<walk_entry> pending {};
                 const scan_node& top { node_at(index) };
@@ -1800,6 +1867,8 @@ namespace wsc {
 
                 while (!pending.empty())
                 {
+                    if (cancel_.stop_requested())
+                        return;
                     const walk_entry entry { pending.back() };
                     pending.pop_back();
                     const node_index child { entry.node };
@@ -1824,14 +1893,14 @@ namespace wsc {
                     if (!current.is_directory())
                     {
                         if (deep_check
-                            && !entry.absorbed_above
+                            && !entry.generated
                             && current.parent != index
-                            && looks_hand_managed_file(current.name, user != nullptr))
+                            && looks_hand_managed_file(current.name, check_headers))
                             suspicious.push_back(child);
                         continue;
                     }
 
-                    const bool clone { is_build_tree && is_fetchcontent_clone(child) };
+                    const bool clone { is_build_tree && value.grade == confidence::certain && is_fetchcontent_clone(child) };
                     if (current.has(node_flag::has_git_marker)
                         && !clone)
                     {
@@ -1853,29 +1922,35 @@ namespace wsc {
                         && current.has(node_flag::has_cmake_cache))
                         note_inner_source_root(child);
 
-                    bool absorbed_here { entry.absorbed_above };
-                    if (!entry.absorbed_above)
+                    // 근거 목록에서는 바깥 후보만 세지만, 그 안의 재다운로드 비용과 수동 파일 의심까지 숨기면 안 된다.
+                    const artifact_rule* const rule { match_absorbed(child, is_build_tree) };
+                    const bool download { rule != nullptr && rule->cost == regen_cost::r2_redownload };
+                    if (download)
+                        value.contains_redownload = true;
+                    if (rule != nullptr && !entry.absorbed_above)
                     {
-                        if (const artifact_rule* const rule { match_absorbed(child, is_build_tree) }; rule != nullptr)
-                        {
-                            absorbed_here = true;
-                            ++absorbed_total;
-                            if (rule->cost == regen_cost::r2_redownload)
-                                value.contains_redownload = true;
-                            if (absorbed.size() < absorbed_evidence_limit)
-                                absorbed.push_back(u8"포함: " + relative_path(index, child) + u8" (" + std::u8string { rule->id } + u8")");
-                        }
+                        ++absorbed_total;
+                        if (absorbed.size() < absorbed_evidence_limit)
+                            absorbed.push_back(u8"포함: " + relative_path(index, child) + u8" (" + std::u8string { rule->id } + u8")");
                     }
+                    const bool generated {
+                        entry.generated
+                        || download
+                        || (current.has(node_flag::has_cmake_cache)
+                            && current.has(node_flag::has_cmake_files)
+                            && !current.has(node_flag::has_cmake_lists))
+                    };
+
                     // 스캐너가 파일 노드를 남기지 않았을 때를 위해 폴더의 플래그와 설정 폴더 이름도 본다.
                     if (deep_check
-                        && !absorbed_here
-                        && looks_hand_managed_folder(child, user != nullptr))
+                        && !generated
+                        && looks_hand_managed_folder(child, check_headers))
                         suspicious.push_back(child);
                     if (clone)
                         absorbed.push_back(u8"FetchContent 클론(.git 포함): " + relative_path(index, child));
 
                     for (std::uint32_t position { current.child_count }; position > 0; --position)
-                        pending.push_back({ result_.child(current, position - 1), absorbed_here });
+                        pending.push_back({ result_.child(current, position - 1), entry.absorbed_above || rule != nullptr, generated });
                 }
 
                 for (std::u8string& line : absorbed)
@@ -1911,9 +1986,12 @@ namespace wsc {
 
                 bool handwritten { false };
                 if (value.rule_id != u8"OT-08")
-                    handwritten = apply_handwritten_check(value, is_build_tree, user != nullptr);
+                    handwritten = apply_handwritten_check(value, is_build_tree);
                 if (apply_deep_handwritten_check(value, suspicious, user != nullptr))
                     handwritten = true;
+                // 최상위와 하위에서 모두 찾아도 한 번만 내린다.
+                if (handwritten)
+                    value.grade = user != nullptr ? stronger(value.grade, confidence::medium) : demote_once(value.grade);
                 // 다른 저장소 강등보다 먼저 정한다. 그 강등은 수동 파일 때문이 아니므로 표시 여부를 바꾸지 않는다(artifact_model.h).
                 value.handwritten_suspect = handwritten
                     && (user != nullptr || value.grade != confidence::certain)
@@ -1932,8 +2010,20 @@ namespace wsc {
                 drafts_[slot] = { std::move(value), false };
             }
 
-            // 후보가 흡수한 빌드 트리가 가리키는 소스 루트를 PR-07로 기록한다. 인소스 트리면 그 트리 자신이 소스다.
-            // 소스 루트가 후보 안이면 후보를 나누고, 후보 밖이면 그 폴더가 다른 후보가 되지 못하게 한다(protect_source_roots).
+            // 소스 루트는 CMakeLists.txt가 없더라도 보호한다. 후보를 모두 모은 뒤 protect_source_roots가 조상도 나눈다.
+            node_index note_source_root(const node_index tree, const std::wstring_view home_path)
+            {
+                if (!is_path_under(home_path, scope_path_))
+                    return no_node;
+                const node_index source { find_by_absolute_path(home_path) };
+                if (source != no_node
+                    && source != scope_root_
+                    && node_at(source).is_directory())
+                    source_roots_.push_back({ source, tree });
+                return source;
+            }
+
+            // 직접 판정하지 않는 작업 영역 루트와 다른 후보에 흡수된 빌드 트리도 소스 보호의 근거다.
             void note_inner_source_root(const node_index tree)
             {
                 const std::optional<std::string>& content { cache_text(tree) };
@@ -1945,15 +2035,7 @@ namespace wsc {
                     || home->empty())
                     return;
 
-                const std::wstring home_path { utf8_to_wide(*home) };
-                if (!is_path_under(home_path, scope_path_))
-                    return;
-                const node_index source { find_by_absolute_path(home_path) };
-                if (source == no_node
-                    || source == scope_root_
-                    || !node_at(source).is_directory())
-                    return;
-                source_roots_.push_back({ source, tree });
+                note_source_root(tree, utf8_to_wide(*home));
             }
 
             // 사용자 조건의 기본 체크는 조건에 적힌 값이 기준이다. 다른 저장소 소속, R2는 내장 규칙과 같게 막는다.
@@ -2072,42 +2154,14 @@ namespace wsc {
 
             // 후보 최상위에 손으로 쓴 것 같은 파일이 있으면 사람이 만든 폴더일 수 있다.
             // 빌드 트리에서는 생성기가 .slnx·.vcxproj를 늘 만들므로 그 확장자는 빼고 본다.
-            // 의심이 들면 근거를 붙이고 등급을 낮춘 뒤 true를 돌려준다. 내장 후보는 한 단계 강등이고, 사용자 후보는 마커로 확인한
-            // 것이 아니어서 C도 지키지 않고 검토(M)까지 내린다.
-            bool apply_handwritten_check(verdict& value, const bool is_build_tree, const bool user) const
+            bool apply_handwritten_check(verdict& value, const bool is_build_tree) const
             {
-                constexpr std::u8string_view common_extensions[] {
-                    u8".cpp", u8".h", u8".hpp", u8".c", u8".md", u8".ps1", u8".py"
-                };
-                constexpr std::u8string_view project_extensions[] {
-                    u8".sln", u8".slnx", u8".vcxproj"
-                };
-
-                const auto looks_handwritten {
-                    [&](const std::u8string_view name)
-                    {
-                        bool matched { false };
-                        for (const std::u8string_view extension : common_extensions)
-                            matched = matched || ends_with_ascii_nocase(name, extension);
-                        if (!is_build_tree)
-                        {
-                            for (const std::u8string_view extension : project_extensions)
-                                matched = matched || ends_with_ascii_nocase(name, extension);
-                            matched = matched
-                                || equals_ascii_nocase(name, u8"CMakeLists.txt")
-                                || is_project_or_settings_file(name)
-                                ;
-                        }
-                        return matched;
-                    }
-                };
-
                 std::vector<std::u8string_view> names {};
                 bool has_files { false };
                 const scan_node& top { node_at(value.node) };
                 // 파일 후보(사용자 조건의 *.pdb 같은 것)는 자기 이름을 본다.
                 if (!top.is_directory()
-                    && looks_handwritten(top.name))
+                    && looks_hand_managed_file(top.name, true, !is_build_tree))
                     names.push_back(top.name);
                 for_each_child(value.node, [&](const node_index child)
                 {
@@ -2115,7 +2169,7 @@ namespace wsc {
                     if (current.is_directory())
                         return;
                     has_files = true;
-                    if (looks_handwritten(current.name))
+                    if (looks_hand_managed_file(current.name, true, !is_build_tree))
                         names.push_back(current.name);
                 });
 
@@ -2147,28 +2201,31 @@ namespace wsc {
                 for (std::size_t position { 0 }; position < names.size() && value.handwritten_names.size() < handwritten_name_limit; ++position)
                     value.handwritten_names.push_back(std::u8string { names[position] });
                 value.evidence.push_back(std::move(line));
-                value.grade = user ? stronger(value.grade, confidence::medium) : demote_once(value.grade);
                 return true;
             }
 
             // 손으로 관리하는 파일로 보이는지다. 산출물 조건은 소스·문서·스크립트까지 넓게 보고, 설치 위치(CM-07)는 설치물에도 늘
             // 있는 헤더·문서를 빼고 구현 소스와 프로젝트·설정 파일만 본다.
-            [[nodiscard]] static bool looks_hand_managed_file(const std::u8string_view name, const bool user) noexcept
+            [[nodiscard]] static bool looks_hand_managed_file(
+                const std::u8string_view name
+                , const bool check_headers
+                , const bool check_project = true
+            ) noexcept
             {
                 constexpr std::u8string_view sources[] {
                     u8".cpp", u8".c", u8".cc", u8".cxx", u8".ixx", u8".cppm"
                 };
                 constexpr std::u8string_view loose[] {
-                    u8".h", u8".hpp", u8".hxx", u8".inl", u8".md", u8".ps1", u8".py"
+                    u8".h", u8".hpp", u8".hh", u8".hxx", u8".inl", u8".ipp", u8".md", u8".ps1", u8".py"
                 };
-                return is_project_or_settings_file(name)
+                return (check_project && is_project_or_settings_file(name, check_headers))
                     || has_extension(name, sources)
-                    || (user && has_extension(name, loose))
+                    || (check_headers && has_extension(name, loose))
                     ;
             }
 
             // 폴더의 플래그는 파일 노드가 없을 때만 본다(있으면 파일 쪽에서 이름으로 잡혀 근거가 겹친다).
-            [[nodiscard]] bool looks_hand_managed_folder(const node_index index, const bool user) const
+            [[nodiscard]] bool looks_hand_managed_folder(const node_index index, const bool check_headers) const
             {
                 const scan_node& value { node_at(index) };
                 if (is_settings_folder_name(value.name))
@@ -2181,7 +2238,7 @@ namespace wsc {
                 return !has_files
                     && (value.has(node_flag::has_cmake_lists)
                         || value.has(node_flag::has_vs_user_settings)
-                        || (user && value.has(node_flag::has_handwritten_file)))
+                        || (check_headers && value.has(node_flag::has_handwritten_file)))
                     ;
             }
 
@@ -2196,7 +2253,7 @@ namespace wsc {
                 return false;
             }
 
-            // 후보 깊은 곳에서 찾은 손으로 관리하는 파일로 등급을 낮춘다. 최상위 검사(apply_handwritten_check)와 같은 등급 규칙이다.
+            // 후보 깊은 곳에서 찾은 손으로 관리하는 파일을 근거에 적는다.
             // 산출물 조건이 설정 폴더(.vscode 같은 것) 자신을 잡았을 때도 여기서 건다.
             bool apply_deep_handwritten_check(verdict& value, const std::vector<node_index>& suspicious, const bool user) const
             {
@@ -2230,7 +2287,6 @@ namespace wsc {
                 for (std::size_t position { 0 }; position < suspicious.size() && value.handwritten_names.size() < handwritten_name_limit; ++position)
                     value.handwritten_names.push_back(relative_path(value.node, suspicious[position]));
                 value.evidence.push_back(std::move(line));
-                value.grade = user ? stronger(value.grade, confidence::medium) : demote_once(value.grade);
                 return true;
             }
 
@@ -2297,6 +2353,8 @@ namespace wsc {
                     bool inside_candidate { false };
                     for (verdict_draft& draft : drafts_)
                     {
+                        if (cancel_.stop_requested())
+                            return;
                         verdict& value { draft.value };
                         if (value.node == source)
                         {
@@ -2365,6 +2423,12 @@ namespace wsc {
                     std::vector<node_index> pending { value.node };
                     while (!pending.empty())
                     {
+                        if (cancel_.stop_requested())
+                        {
+                            // 칠하는 중인 노드 색인은 아직 옮기지 않은 판정을 가리킨다.
+                            output = {};
+                            return;
+                        }
                         const node_index current { pending.back() };
                         pending.pop_back();
                         output.node_classes[current] = painted;
@@ -2383,22 +2447,14 @@ namespace wsc {
                     output.verdicts.push_back(std::move(drafts_[draft].value));
             }
 
-            // 멈춤 신호를 노드 몇천 개마다 본다. 원자 읽기라 싸지만 노드마다 볼 까닭은 없다.
-            [[nodiscard]] bool cancelled() const
-            {
-                if (cancel_.stop_possible() == false || (++cancel_tick_ & 0x3ff) != 0)
-                    return false;
-                return cancel_.stop_requested();
-            }
-
             const scan_result& result_;
             const classify_options& options_;
             const read_text_file& read_file_;
             std::stop_token cancel_ {};
-            mutable std::uint32_t cancel_tick_ { 0 };
             std::vector<verdict_draft> drafts_ {};
             std::vector<pending_visit> stack_ {};
             std::vector<std::uint8_t> subtree_has_cmake_cache_ {};
+            mutable std::vector<std::int8_t> inner_workspaces_ {};
             // (소스 루트 노드, 그것을 가리킨 빌드 트리 노드)다. 작업 영역 안에서 찾은 것만 든다.
             std::vector<std::pair<node_index, node_index>> source_roots_ {};
             // 지금 판정 중인 작업 영역 루트와 그 절대 경로다. workspace 방식이면 노드 0이다.

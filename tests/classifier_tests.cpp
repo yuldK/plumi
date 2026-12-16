@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <sstream>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <string_view>
@@ -276,6 +277,69 @@ namespace wsc {
             // P는 안쪽 판정을 막지 않는다.
             const verdict* const inner { find_verdict(output, nested_debug) };
             WSC_CHECK(inner != nullptr && inner->rule_id == u8"OT-09");
+        }
+
+        WSC_TEST("CM-04·PR-07: 불완전하거나 이동한 캐시도 인소스와 다른 후보 안의 소스를 지킨다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            tree.set_flags(0, node_flag::has_cmake_cache);
+            const node_index root_source { tree.directory(0, u8"ipch") };
+            const node_index missing_files { tree.directory(0, u8"partial", node_flag::has_cmake_cache) };
+            const node_index moved { tree.directory(0, u8"moved", cmake_tree_flags) };
+            const node_index moved_source { tree.directory(moved, u8"Debug", node_flag::has_msbuild_marker) };
+            const node_index unreadable { tree.directory(0, u8"unreadable", cmake_tree_flags | node_flag::has_cmake_lists) };
+            tree.file(unreadable, u8"CMakeLists.txt");
+            const node_index sibling { tree.directory(0, u8"Release", node_flag::has_msbuild_marker) };
+            tree.directory(0, u8"stale", cmake_tree_flags);
+            const scan_result result { tree.build() };
+
+            fake_files files {};
+            files.add(L"C:\\ws\\CMakeCache.txt", make_cache("C:/ws/ipch", "C:/ws"));
+            files.add(L"C:\\ws\\partial\\CMakeCache.txt", make_cache("C:/ws/partial", "C:/ws/partial"));
+            files.add(L"C:\\ws\\moved\\CMakeCache.txt", make_cache("C:/ws/moved/Debug", "D:/old"));
+            files.add(L"C:\\ws\\stale\\CMakeCache.txt", make_cache("C:/ws/Release", "D:/old"));
+            classify_options options {};
+            options.check_medium_by_default = true;
+            options.user_rules.disabled_rules.push_back(u8"CM-07");
+            const classification output { classify(result, options, files.reader()) };
+            check_invariants(result, output, options.user_rules);
+            for (const node_index index : { missing_files, moved, unreadable })
+            {
+                const verdict* const value { find_verdict(output, index) };
+                WSC_CHECK(value != nullptr && value->rule_id == u8"CM-04");
+            }
+            for (const node_index index : { root_source, moved_source, sibling })
+            {
+                const verdict* const value { find_verdict(output, index) };
+                WSC_CHECK(value != nullptr && value->rule_id == u8"PR-07");
+            }
+        }
+
+        WSC_TEST("마커가 링크나 클라우드 파일이면 설치 위치·트리·다른 저장소 판정에서 내용을 읽지 않는다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            const node_index build { tree.directory(0, u8"build", cmake_tree_flags) };
+            const node_index marker { tree.file(build, u8"CMakeCache.txt") };
+            const node_index repo { tree.directory(0, u8"sub") };
+            const node_index git { tree.file(repo, u8".git") };
+            for (const std::uint32_t flag : { node_flag::reparse_point, node_flag::cloud_placeholder })
+            {
+                scan_result result { tree.build() };
+                result.nodes[marker].flags |= flag;
+                result.nodes[git].flags |= flag;
+                std::size_t reads { 0 };
+                const classification output {
+                    classify(result, {}, [&](const std::wstring&) -> std::optional<std::string>
+                    {
+                        ++reads;
+                        return std::nullopt;
+                    })
+                };
+                check_invariants(result, output);
+                WSC_CHECK_EQ(std::size_t { 0 }, reads);
+                const verdict* const value { find_verdict(output, build) };
+                WSC_CHECK(value != nullptr && !value->default_checked && value->grade != confidence::certain);
+            }
         }
 
         WSC_TEST("CM-01: 소스 루트가 작업 영역 밖이면 H·기본 해제")
@@ -647,6 +711,116 @@ namespace wsc {
             const classification redownload { classify(result, classify_options { false, true }, files.reader()) };
             const verdict* const checked { find_verdict(redownload, tree_root) };
             WSC_CHECK(checked != nullptr && checked->default_checked);
+        }
+
+        WSC_TEST("PR-02: _deps 아래 -src라도 .git이 파일이거나 빌드 트리가 불확실하면 저장소 경계로 남긴다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index build { tree.directory(0, u8"out", cmake_tree_flags) };
+            tree.file(build, u8"app.obj");
+            const node_index deps { tree.directory(build, u8"_deps") };
+            const node_index worktree { tree.directory(deps, u8"lib-src") };
+            tree.file(worktree, u8".git");
+            tree.file(worktree, u8"local.cpp");
+            const node_index clone { tree.directory(deps, u8"other-src") };
+            tree.directory(clone, u8".git");
+            const scan_result result { tree.build() };
+            fake_files files {};
+            files.add(L"C:\\ws\\out\\CMakeCache.txt", make_cache("C:/ws", "C:/ws/out"));
+            files.add(L"C:\\ws\\out\\_deps\\lib-src\\.git", "gitdir: C:/ws/.git/worktrees/lib\n");
+            for (const bool verified : { false, true })
+            {
+                const classification output { classify(result, {}, verified ? files.reader() : read_text_file {}) };
+                check_invariants(result, output);
+                const verdict* const value { find_verdict(output, build) };
+                WSC_CHECK(value != nullptr && value->unit == delete_unit_kind::split);
+                WSC_CHECK(value != nullptr && contains(value->blockers, worktree));
+                WSC_CHECK(value != nullptr && contains(value->split_units, clone) == verified);
+                const verdict* const boundary { find_verdict(output, worktree) };
+                WSC_CHECK(boundary != nullptr && boundary->rule_id == u8"PR-02");
+            }
+        }
+
+        WSC_TEST("중첩 흡수: 산출물 조건이 빌드 트리를 품어도 R2는 확인하고 생성한 소스는 의심하지 않는다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index outer { tree.directory(0, u8"build") };
+            const node_index inner { tree.directory(outer, u8"vs", cmake_tree_flags) };
+            tree.file(tree.directory(inner, u8"CMakeFiles"), u8"CompilerId.cpp");
+            tree.file(tree.directory(inner, u8"_deps"), u8"code.cc");
+            const scan_result result { tree.build() };
+            fake_files files {};
+            files.add(L"C:\\ws\\build\\vs\\CMakeCache.txt", make_cache("C:/ws", "C:/ws/build/vs"));
+            classify_options options {};
+            options.user_rules.rules.push_back({ .id = u8"US-1", .pattern = u8"build", .default_checked = true });
+            for (const bool redownload : { false, true })
+            {
+                options.check_redownload_by_default = redownload;
+                const classification output { classify(result, options, files.reader()) };
+                check_invariants(result, output, options.user_rules);
+                const verdict* const value { find_verdict(output, outer) };
+                WSC_CHECK(value != nullptr && value->contains_redownload && !value->handwritten_suspect);
+                WSC_CHECK(value != nullptr && value->default_checked == redownload);
+            }
+        }
+
+        WSC_TEST("수동 파일 의심: 직접 체크되는 C++ 파일과 Debug·Release 아래 소스에 같은 기준을 쓴다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            std::vector<node_index> sources {};
+            for (const auto name : { u8"main.CC", u8"main.cxx", u8"api.ixx", u8"api.cppm", u8"defs.hxx", u8"defs.hh", u8"code.inl", u8"code.ipp" })
+                sources.push_back(tree.file(0, name));
+            const node_index debug { tree.directory(0, u8"Debug", node_flag::has_msbuild_marker) };
+            tree.file(tree.directory(debug, u8"sub"), u8"lib.cc");
+            const node_index release { tree.directory(0, u8"Release", node_flag::has_msbuild_marker) };
+            tree.file(release, u8"top.cxx");
+            tree.file(tree.directory(release, u8"sub"), u8"lib.hh");
+            const node_index outer { tree.directory(0, u8"artifacts") };
+            tree.file(tree.directory(outer, u8"Debug"), u8"nested.cc");
+            const scan_result result { tree.build() };
+            classify_options options {};
+            options.check_medium_by_default = true;
+            options.user_rules.rules.push_back({ .id = u8"US-1", .kind = user_match_kind::file_name, .pattern = u8"*", .default_checked = true });
+            options.user_rules.rules.push_back({ .id = u8"US-2", .pattern = u8"artifacts", .default_checked = true });
+            const classification output { classify(result, options, {}) };
+            check_invariants(result, output, options.user_rules);
+            sources.insert(sources.end(), { debug, release, outer });
+            for (const node_index index : sources)
+            {
+                const verdict* const value { find_verdict(output, index) };
+                WSC_CHECK(value != nullptr && value->handwritten_suspect && !value->default_checked);
+                WSC_CHECK(value != nullptr && value->grade == confidence::medium);
+            }
+        }
+
+        WSC_TEST("PR-06·PR-08: 파일 조건은 빌드 정의와 사용자 설정 파일을 잡지 않고 폴더 조건은 수동 파일을 알린다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            const node_index tools { tree.directory(0, u8"tools") };
+            const node_index project { tree.directory(tools, u8"project") };
+            constexpr std::u8string_view names[] {
+                u8"toolchain.CMAKE", u8"Directory.Build.props", u8"build.targets", u8"app.rsuser", u8"launch.LOCAL.json"
+            };
+
+            for (const auto name : names)
+                tree.file(project, name);
+            const node_index object { tree.file(project, u8"app.obj") };
+            const scan_result result { tree.build() };
+            classify_options options {};
+            options.user_rules.rules.push_back({ .id = u8"US-1", .kind = user_match_kind::file_name, .pattern = u8"*", .default_checked = true });
+            const classification direct { classify(result, options, {}) };
+            check_invariants(result, direct, options.user_rules);
+            WSC_CHECK_EQ(std::size_t { 1 }, direct.verdicts.size());
+            WSC_CHECK(find_verdict(direct, object) != nullptr && find_verdict(direct, object)->default_checked);
+
+            options.user_rules.rules.push_back({ .id = u8"US-2", .pattern = u8"tools", .default_checked = true });
+            const classification nested { classify(result, options, {}) };
+            check_invariants(result, nested, options.user_rules);
+            const verdict* const value { find_verdict(nested, tools) };
+            WSC_CHECK(value != nullptr && value->handwritten_suspect && !value->default_checked);
+            WSC_CHECK(value != nullptr && value->handwritten_names.size() == std::size(names));
         }
 
         WSC_TEST("수동 파일 의심: H는 한 단계 강등, 빌드 트리 C는 근거만")
@@ -1332,6 +1506,37 @@ namespace wsc {
             exclusion.kind = user_match_kind::folder_name;
             exclusion.pattern = u8"out";
             WSC_CHECK((user_exclusion_matches(result, exclusion, open_mode::folder_of_workspaces) == std::vector<node_index> { a_out, b_out, loose_out }));
+        }
+
+        WSC_TEST("취소: 설치 위치를 찾거나 큰 후보 안을 판정하던 중 멈추면 다음 마커를 읽지 않는다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            const node_index outer { tree.directory(0, u8"artifacts") };
+            for (const auto name : { u8"one", u8"two", u8"three" })
+                tree.file(tree.directory(outer, name, cmake_tree_flags), u8"CMakeCache.txt");
+            const scan_result result { tree.build() };
+            for (const bool install_enabled : { false, true })
+            {
+                classify_options options {};
+                options.user_rules.rules.push_back({ .id = u8"US-1", .pattern = u8"artifacts", .default_checked = true });
+                if (!install_enabled)
+                    options.user_rules.disabled_rules.push_back(u8"CM-07");
+                std::stop_source cancel {};
+                std::size_t reads { 0 };
+                const read_text_file reader {
+                    [&](const std::wstring&) -> std::optional<std::string>
+                    {
+                        ++reads;
+                        static_cast<void>(cancel.request_stop());
+                        return std::nullopt;
+                    }
+                };
+                const classification interrupted { classify(result, options, reader, cancel.get_token()) };
+                WSC_CHECK(interrupted.verdicts.empty());
+                WSC_CHECK(classify(result, options, reader, cancel.get_token()).verdicts.empty());
+                WSC_CHECK(user_rule_matches(result, options.user_rules.rules.front(), options.mode, cancel.get_token()).empty());
+                WSC_CHECK_EQ(std::size_t { 1 }, reads);
+            }
         }
 
         WSC_TEST("작업 스레드: 같은 const 스캔 결과를 여러 스레드가 함께 판정해도 결과가 같다")

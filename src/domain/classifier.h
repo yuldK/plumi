@@ -54,7 +54,7 @@ namespace wsc {
     //    스레드가 함께 넘겨도 된다. read_file은 부른 스레드에서 돈다 — 넘기는 쪽이 그 스레드에서 써도 되는 함수를 준다.
     //  - 아래 미리 보기·열기 방식 함수도 같은 조건이다.
     //  - cancel은 미리 보기처럼 버려질 수 있는 계산의 멈춤 신호다. 멈추라고 하면 폴더 몇천 개 안에서 걸음을 끊고 덜 된 판정을
-    //    돌려준다 — 부른 쪽은 그 값을 쓰지 않고 버린다. 스캔 뒤의 판정은 넘기지 않는다(늘 끝까지 간다).
+    //    돌려준다 — 스캔 뒤의 판정과 미리 보기 모두 멈춘 결과는 쓰지 않고 버린다.
     [[nodiscard]] classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file, std::stop_token cancel = {});
 
     // 노드 바로 아래에 .git(폴더나 파일)·CMakeLists.txt·*.sln·*.slnx가 있으면 작업 영역 루트다.

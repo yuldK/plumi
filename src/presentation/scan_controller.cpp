@@ -78,7 +78,7 @@ namespace wsc {
                         // 열기 방식·최근 기록·알림을 한 곳(finish_scan)에서 맞춘다.
                         classify_options effective { options };
                         effective.mode = effective_open_mode(*result, options.mode);
-                        auto classes { std::make_shared<classification>(classify(*result, effective, make_marker_file_reader())) };
+                        auto classes { std::make_shared<classification>(classify(*result, effective, make_marker_file_reader(), stop)) };
                         finished.cancelled = stop.stop_requested();
                         finished.result = std::move(result);
                         finished.classes = std::move(classes);
@@ -121,7 +121,7 @@ namespace wsc {
                     {
                         classify_options effective { options };
                         effective.mode = effective_open_mode(*result, options.mode);
-                        auto classes { std::make_shared<classification>(classify(*result, effective, make_marker_file_reader())) };
+                        auto classes { std::make_shared<classification>(classify(*result, effective, make_marker_file_reader(), stop)) };
                         finished.cancelled = stop.stop_requested();
                         finished.result = result;
                         finished.classes = std::move(classes);

@@ -385,6 +385,86 @@ namespace wsc {
             WSC_CHECK(find_verdict(output, tree.alpha_tools) == nullptr);
         }
 
+        WSC_TEST("workspaces: 솔루션만 있는 작업 영역의 상대 예외는 상위를 하나로 열어도 지킨다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            const node_index first { tree.directory(0, u8"first") };
+            tree.file(first, u8"app.sln");
+            const node_index second { tree.directory(0, u8"second") };
+            tree.file(second, u8"app.SLNX");
+            const node_index loose { tree.directory(0, u8"loose") };
+            tree.file(loose, u8"app.sln.bak");
+            std::vector<node_index> protected_files {};
+            for (const node_index project : { first, second, loose })
+            {
+                const node_index debug { tree.directory(project, u8"Debug", node_flag::has_msbuild_marker) };
+                tree.file(debug, u8"app.obj");
+                const node_index keep { tree.file(debug, u8"keep.dat") };
+                if (project != loose)
+                    protected_files.push_back(keep);
+            }
+            const scan_result result { tree.build() };
+            classify_options options {};
+            const user_exclusion item { .id = u8"EX-1", .pattern = u8"Debug\\keep.dat" };
+            options.user_rules.exclusions.push_back(item);
+            for (const open_mode mode : { open_mode::workspace, open_mode::folder_of_workspaces })
+            {
+                options.mode = mode;
+                const classification output { classify(result, options, {}) };
+                check_invariants(result, output, options.user_rules);
+                WSC_CHECK(user_exclusion_matches(result, item, mode) == protected_files);
+                for (const node_index keep : protected_files)
+                {
+                    const verdict* const file { find_verdict(output, keep) };
+                    const verdict* const parent { find_verdict(output, result.nodes[keep].parent) };
+                    WSC_CHECK(file != nullptr && file->rule_id == item.id);
+                    WSC_CHECK(parent != nullptr && parent->unit == delete_unit_kind::split && !contains(parent->split_units, keep));
+                }
+            }
+        }
+
+        WSC_TEST("workspaces: 절대 경로 예외 자신이나 그 아래를 열어도 예외가 풀리지 않는다")
+        {
+            for (const auto root : { L"C:\\ws\\keep", L"C:\\ws\\keep\\child", L"C:\\ws\\keeper" })
+            {
+                tree_builder tree { root };
+                const node_index debug { tree.directory(0, u8"Debug", node_flag::has_msbuild_marker) };
+                tree.file(debug, u8"file.obj");
+                const scan_result result { tree.build() };
+                for (const auto scope : { u8"", u8"C:\\ws" })
+                {
+                    classify_options options {};
+                    const user_exclusion item { .id = u8"EX-1", .pattern = u8"c:/WS/KEEP/", .workspace = scope };
+                    options.user_rules.exclusions.push_back(item);
+                    const classification output { classify(result, options, {}) };
+                    check_invariants(result, output, options.user_rules);
+                    const verdict* const value { find_verdict(output, debug) };
+                    const bool covered { !same_path(root, L"C:\\ws\\keeper") };
+                    WSC_CHECK(value != nullptr && (value->rule_id == item.id) == covered);
+                    WSC_CHECK(value != nullptr && value->default_checked != covered);
+                    WSC_CHECK(user_exclusion_matches(result, item, options.mode).empty() != covered);
+                }
+            }
+        }
+
+        WSC_TEST("workspaces: .git 안을 직접 열어도 후보와 산출물 조건 미리 보기가 없다")
+        {
+            for (const auto root : { L"C:\\ws\\.git", L"C:/ws/.GIT/objects", L"C:\\ws\\.github" })
+            {
+                tree_builder tree { root };
+                const node_index cache { tree.directory(0, u8"__pycache__") };
+                tree.file(cache, u8"test.pyc");
+                const scan_result result { tree.build() };
+                const user_artifact_rule rule { .id = u8"US-1", .pattern = u8"*" };
+                const classification output { classify(result, {}, {}) };
+                check_invariants(result, output);
+                const bool metadata { !same_path(root, L"C:\\ws\\.github") };
+                WSC_CHECK(user_rule_matches(result, rule, open_mode::workspace).empty() == metadata);
+                WSC_CHECK((output.node_classes[cache] == display_class::protected_) == metadata);
+                WSC_CHECK((find_verdict(output, cache) == nullptr) == metadata);
+            }
+        }
+
         WSC_TEST("workspaces: 소스 루트(PR-07)는 작업 영역별로 지키고 작업 영역 루트에는 판정을 두지 않는다")
         {
             tree_builder tree { L"C:\\ws" };
