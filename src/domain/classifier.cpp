@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <filesystem>
 #include <iterator>
 #include <numeric>
 #include <optional>
@@ -487,7 +488,7 @@ namespace wsc {
                     return output;
                 }
 
-                compute_subtree_has_cmake_cache();
+                collect_cache_markers();
                 if (cancel_.stop_requested())
                     return {};
 
@@ -528,7 +529,7 @@ namespace wsc {
                 // 후보를 만드는 중 멈추면 덜 채운 판정이 있다. 소스 보호나 정렬에서는 완성된 판정만 쓴다.
                 if (cancel_.stop_requested())
                     return {};
-                protect_source_roots();
+                protect_source_roots(output.workspaces);
                 if (cancel_.stop_requested())
                     return {};
                 finish(output);
@@ -570,6 +571,8 @@ namespace wsc {
                     {
                         if (cancel_.stop_requested())
                             return {};
+                        if (exclusion && skipped.contains(workspace.node))
+                            continue;
                         begin_scope(workspace.node);
                         collect_scope_matches(workspace.node, {}, exclusion, found);
                     }
@@ -605,7 +608,12 @@ namespace wsc {
                             : matching_user_rule(index) != nullptr
                     };
                     if (hit)
+                    {
                         found.push_back(index);
+                        // 예외는 안쪽까지 한 번에 보호한다. 산출물 조건만 안쪽의 맞춤을 따로 나눈다.
+                        if (exclusion)
+                            continue;
+                    }
 
                     const scan_node& current { node_at(index) };
                     if (!current.is_directory()
@@ -994,7 +1002,7 @@ namespace wsc {
 
             // 컨테이너 하위를 A로 두기 전에, 더 아래에 빌드 트리가 있는지 알아야 한다(`build\sub\vs2026` 같은 배치).
             // 노드마다 한 번만 세려고 전위 순서를 거꾸로 돌며 자식 → 부모로 올린다.
-            void compute_subtree_has_cmake_cache()
+            void collect_cache_markers()
             {
                 subtree_has_cmake_cache_.assign(result_.nodes.size(), 0);
                 std::vector<node_index> order {};
@@ -1010,6 +1018,12 @@ namespace wsc {
                     if (current != 0
                         && (name_is(current, u8".git") || node_at(current).has(node_flag::reparse_point)))
                         continue;
+                    // 확인된 트리 속이나 예외 안의 캐시는 따로 판정하지 않는다. 그 캐시도 다른 후보를 로컬 소스로 쓸 수 있다.
+                    if (node_at(current).has(node_flag::has_cmake_cache) && !is_unseen(current))
+                    {
+                        if (const auto& cache { cache_for(current) }; cache)
+                            note_cache_sources(current, *cache);
+                    }
                     for_each_child(current, [&](const node_index child)
                     {
                         pending.push_back(child);
@@ -1521,18 +1535,37 @@ namespace wsc {
                 drafts_.push_back({ std::move(value), false });
             }
 
-            // 같은 CMakeCache.txt를 설치 위치 찾기와 트리 판정이 두 번 읽지 않게 노드별로 한 번만 읽는다.
-            [[nodiscard]] const std::optional<std::string>& cache_text(const node_index tree)
+            static constexpr std::string_view evidence_keys[] {
+                "CMAKE_HOME_DIRECTORY"
+                , "CMAKE_CACHEFILE_DIR"
+                , "CMAKE_GENERATOR"
+                , "CMAKE_INSTALL_PREFIX"
+                , "FETCHCONTENT_BASE_DIR"
+                , "VCPKG_INSTALLED_DIR"
+            };
+
+            // 소스 보호·설치 위치·트리 판정이 같은 캐시를 쓴다. 한 번만 읽고 해석해 필요한 값만 남긴다.
+            [[nodiscard]] const std::optional<cmake_cache>& cache_for(const node_index tree)
             {
-                const auto found { cache_texts_.find(tree) };
-                if (found != cache_texts_.end())
-                    return found->second;
+                const auto [slot, inserted] { caches_.try_emplace(tree) };
+                if (!inserted)
+                    return slot->second;
                 // 스캐너가 내용을 읽지 않은 링크와 클라우드 파일을 분류 단계에서 다시 열지 않는다.
                 const node_index marker { find_child(tree, u8"CMakeCache.txt") };
                 if (marker != no_node
                     && node_at(marker).has(node_flag::reparse_point | node_flag::cloud_placeholder))
-                    return cache_texts_.emplace(tree, std::nullopt).first->second;
-                return cache_texts_.emplace(tree, read_text(absolute_path(tree) + L"\\CMakeCache.txt")).first->second;
+                    return slot->second;
+                if (const auto text { read_text(absolute_path(tree) + L"\\CMakeCache.txt") }; text)
+                {
+                    cmake_cache& cache { slot->second.emplace() };
+                    for (cmake_cache_entry& entry : parse_cmake_cache(*text).entries)
+                    {
+                        if (entry.key.starts_with("FETCHCONTENT_SOURCE_DIR_")
+                            || std::ranges::find(evidence_keys, entry.key) != std::end(evidence_keys))
+                            cache.entries.push_back(std::move(entry));
+                    }
+                }
+                return slot->second;
             }
 
             // 후보를 낸다. 맞은 규칙을 사용자가 껐으면 내지 않고 disabled를 돌려준다.
@@ -1556,9 +1589,9 @@ namespace wsc {
 
                 // CMakeFiles/를 먼저 치웠거나 캐시를 옮겨도 소스 보호가 사라지면 안 된다. 캐시 위치보다 먼저 확인한다.
                 const std::wstring directory { absolute_path(index) };
-                const std::optional<std::string>& content { cache_text(index) };
-                const cmake_cache cache { content ? parse_cmake_cache(*content) : cmake_cache {} };
-                note_local_dependencies(index, cache);
+                const auto& content { cache_for(index) };
+                const cmake_cache empty {};
+                const cmake_cache& cache { content ? *content : empty };
                 const std::optional<std::string_view> home { cache.find("CMAKE_HOME_DIRECTORY") };
                 const std::optional<std::string_view> cache_directory { cache.find("CMAKE_CACHEFILE_DIR") };
                 append_cache_evidence(cache, value);
@@ -1724,11 +1757,11 @@ namespace wsc {
             // 위치가 작업 영역 루트이거나 밖이거나 이 트리와 겹치면 nullopt다.
             [[nodiscard]] std::optional<std::u8string> read_install_prefix(const node_index tree, std::vector<std::wstring>& homes)
             {
-                const std::optional<std::string>& content { cache_text(tree) };
+                const auto& content { cache_for(tree) };
                 if (!content)
                     return std::nullopt;
 
-                const cmake_cache cache { parse_cmake_cache(*content) };
+                const cmake_cache& cache { *content };
                 const std::optional<std::string_view> home { cache.find("CMAKE_HOME_DIRECTORY") };
                 const std::optional<std::string_view> cache_directory { cache.find("CMAKE_CACHEFILE_DIR") };
                 const std::optional<std::string_view> prefix { cache.find("CMAKE_INSTALL_PREFIX") };
@@ -1788,16 +1821,7 @@ namespace wsc {
 
             static void append_cache_evidence(const cmake_cache& cache, verdict& value)
             {
-                constexpr std::string_view keys[] {
-                    "CMAKE_HOME_DIRECTORY"
-                    , "CMAKE_CACHEFILE_DIR"
-                    , "CMAKE_GENERATOR"
-                    , "CMAKE_INSTALL_PREFIX"
-                    , "FETCHCONTENT_BASE_DIR"
-                    , "VCPKG_INSTALLED_DIR"
-                };
-
-                for (const std::string_view key : keys)
+                for (const std::string_view key : evidence_keys)
                 {
                     const std::optional<std::string_view> found { cache.find(key) };
                     if (!found
@@ -1930,7 +1954,7 @@ namespace wsc {
                         continue;
                     }
 
-                    const bool clone { allow_clones && is_fetchcontent_clone(child, index) };
+                    const bool clone { allow_clones && is_fetchcontent_clone(child, index) && !local_dependencies_.contains(child) };
                     if (current.has(node_flag::has_git_marker)
                         && !clone)
                     {
@@ -2044,37 +2068,47 @@ namespace wsc {
             }
 
             // 소스 루트는 CMakeLists.txt가 없더라도 보호한다. 후보를 모두 모은 뒤 protect_source_roots가 조상도 나눈다.
-            node_index note_source_root(const node_index tree, const std::wstring_view home_path, const bool local_dependency = false)
+            node_index note_source_root(const node_index tree, const std::wstring_view home_path)
             {
                 if (!is_path_under(home_path, scope_path_))
                     return no_node;
                 const node_index source { find_by_absolute_path(home_path) };
                 if (source != no_node
+                    && source != 0
                     && source != scope_root_
                     && node_at(source).is_directory())
-                    source_roots_.push_back({ source, tree, local_dependency });
+                    source_roots_.push_back({ source, tree });
                 return source;
             }
 
             // FETCHCONTENT_SOURCE_DIR_<이름>은 다시 받을 수 있는 복제본 대신 쓰도록 지정한 로컬 소스다(CM-11).
-            void note_local_dependencies(const node_index tree, const cmake_cache& cache)
+            void note_cache_sources(const node_index tree, const cmake_cache& cache)
             {
                 for (const cmake_cache_entry& entry : cache.entries)
                 {
-                    if (entry.value.empty() || !entry.key.starts_with("FETCHCONTENT_SOURCE_DIR_"))
+                    const bool local { entry.key.starts_with("FETCHCONTENT_SOURCE_DIR_") };
+                    if (entry.value.empty() || (!local && entry.key != "CMAKE_HOME_DIRECTORY"))
                         continue;
-                    note_source_root(tree, utf8_to_wide(entry.value), true);
+                    const std::filesystem::path path { utf8_to_wide(entry.value) };
+                    if (!path.is_absolute())
+                        continue;
+                    const node_index source { find_by_absolute_path(path.lexically_normal().native()) };
+                    if (source == no_node || source == 0 || !node_at(source).is_directory())
+                        continue;
+                    if (!local)
+                        referenced_homes_.push_back({ source, tree });
+                    else if (local_dependencies_.insert(source).second)
+                        source_roots_.push_back({ source, tree, true });
                 }
             }
 
             // 흡수된 트리도 소스는 지킨다. 마커 둘만 남은 경우까지 생성물로 믿으면 수동 파일 검사가 빠진다.
             bool note_inner_source_root(const node_index tree)
             {
-                const std::optional<std::string>& content { cache_text(tree) };
+                const auto& content { cache_for(tree) };
                 if (!content)
                     return false;
-                const cmake_cache cache { parse_cmake_cache(*content) };
-                note_local_dependencies(tree, cache);
+                const cmake_cache& cache { *content };
                 const std::optional<std::string_view> home { cache.find("CMAKE_HOME_DIRECTORY") };
                 if (!home
                     || home->empty())
@@ -2394,13 +2428,19 @@ namespace wsc {
             // 판정할 때야 알 수 있고 트리보다 먼저 방문했을 수 있으므로, 판정이 다 모인 뒤 한 번에 고친다.
             // 실측: luil의 `build\video-benchmark`는 CMakeLists.txt와 손으로 쓴 소스를 둔 폴더이고 그 안의 `bin`이
             // 빌드 트리다. `bin`이 없어지면 컨테이너 하위 A 후보가 되어 통째로 지울 수 있게 된다.
-            void protect_source_roots()
+            void protect_source_roots(const std::vector<discovered_workspace>& workspaces)
             {
+                const std::size_t ordinary_count { source_roots_.size() };
+                source_roots_.insert(source_roots_.end(), referenced_homes_.begin(), referenced_homes_.end());
                 std::unordered_set<node_index> done {};
-                for (const auto& [source, tree, local_dependency] : source_roots_)
+                for (const discovered_workspace& workspace : workspaces)
+                    done.insert(workspace.node);
+                for (std::size_t position { 0 }; position < source_roots_.size(); ++position)
                 {
-                    if (!done.insert(source).second)
+                    const auto& [source, tree, local_dependency] { source_roots_[position] };
+                    if (done.contains(source))
                         continue;
+                    const bool external_reference { position >= ordinary_count };
 
                     const std::u8string reason {
                         u8"빌드 트리(" + relative_path(0, tree)
@@ -2415,6 +2455,10 @@ namespace wsc {
                         if (cancel_.stop_requested())
                             return;
                         verdict& value { draft.value };
+                        // 별도 판정하지 않은 캐시의 참조도 다른 후보에서 지킨다. 같은 빌드 트리에 흡수된
+                        // _deps의 하위 빌드와 소스는 바깥 트리의 기존 판정을 따른다.
+                        if (external_reference && (value.node == tree || is_strict_ancestor(value.node, tree)))
+                            continue;
                         if (value.node == source)
                         {
                             if (value.grade != confidence::protected_)
@@ -2445,6 +2489,9 @@ namespace wsc {
                         if (value.unit == delete_unit_kind::none)
                             value.default_checked = false;
                     }
+                    if (external_reference && !inside_candidate && !protected_already)
+                        continue;
+                    done.insert(source);
                     if (protected_already)
                         continue;
 
@@ -2515,6 +2562,8 @@ namespace wsc {
             std::vector<std::uint8_t> subtree_has_cmake_cache_ {};
             mutable std::vector<std::int8_t> inner_workspaces_ {};
             std::vector<source_reference> source_roots_ {};
+            std::vector<source_reference> referenced_homes_ {};
+            std::unordered_set<node_index> local_dependencies_ {};
             std::unordered_set<node_index> custom_fetchcontent_bases_ {};
             // 지금 판정 중인 작업 영역 루트와 그 절대 경로다. workspace 방식이면 노드 0이다.
             node_index scope_root_ { 0 };
@@ -2523,7 +2572,7 @@ namespace wsc {
             std::vector<active_rule> active_rules_ {};
             // 지금 작업 영역의 설치 위치 후보다(CM-07). 노드 → 그 위치를 가리킨 트리.
             std::unordered_map<node_index, install_target> install_targets_ {};
-            std::unordered_map<node_index, std::optional<std::string>> cache_texts_ {};
+            std::unordered_map<node_index, std::optional<cmake_cache>> caches_ {};
         };
     }
 

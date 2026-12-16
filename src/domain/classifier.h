@@ -83,7 +83,7 @@ namespace wsc {
     [[nodiscard]] std::vector<node_index> user_rule_matches(const scan_result& result, const user_artifact_rule& rule, open_mode mode, std::stop_token cancel = {});
 
     // 사용자 예외 하나가 맞는 노드다. 판정의 matching_exclusion(범위를 넓힌 맞춤·연 폴더 기준·절대 경로)을 그대로 탄다.
-    // 폴더 열기면 작업 영역 밖(연 폴더 기준)도 본다.
+    // 폴더 열기면 작업 영역 밖(연 폴더 기준)도 본다. 같은 예외가 이미 덮은 자손은 중복해 세지 않는다.
     [[nodiscard]] std::vector<node_index> user_exclusion_matches(const scan_result& result, const user_exclusion& exclusion, open_mode mode, std::stop_token cancel = {});
 
     // 산출물 조건 미리 보기의 묶음이다(design.md "v0.2 화면 명세 ▸ 산출물 조건 탭").

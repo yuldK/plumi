@@ -758,6 +758,7 @@ namespace wsc {
             const node_index repo { tree.directory(nested, u8"repo-src") };
             tree.directory(repo, u8".git");
             const node_index sibling { tree.directory(0, u8"Debug", node_flag::has_msbuild_marker) };
+            const node_index plain { tree.directory(0, u8"local") };
             const scan_result result { tree.build() };
 
             for (const bool custom_base : { false, true })
@@ -766,6 +767,7 @@ namespace wsc {
                 files.add(L"C:\\ws\\out\\CMakeCache.txt", make_cache("C:/ws", "C:/ws/out")
                     + "FETCHCONTENT_SOURCE_DIR_LIB:PATH=C:/ws/out/_deps/lib-src\n"
                     + "FETCHCONTENT_SOURCE_DIR_TOOL:PATH=C:/ws/Debug\n"
+                    + "FETCHCONTENT_SOURCE_DIR_PLAIN:PATH=C:/ws/local\n"
                     + (custom_base ? "FETCHCONTENT_BASE_DIR:PATH=C:/ws/downloads\n" : "FETCHCONTENT_BASE_DIR:PATH=C:/ws/out/_deps\n")
                 );
                 classify_options options {};
@@ -777,8 +779,34 @@ namespace wsc {
                 WSC_CHECK(value != nullptr && value->unit == delete_unit_kind::split);
                 WSC_CHECK(value != nullptr && contains(value->blockers, local) && contains(value->blockers, repo));
                 WSC_CHECK(value != nullptr && contains(value->split_units, clone) != custom_base);
+                WSC_CHECK(value != nullptr && value->contains_fetchcontent_clone != custom_base);
                 WSC_CHECK(output.node_classes[local] == display_class::protected_);
                 WSC_CHECK(output.node_classes[sibling] == display_class::protected_);
+                WSC_CHECK(output.node_classes[plain] == display_class::protected_);
+            }
+        }
+
+        WSC_TEST("CM-11: 예외나 확인된 빌드 트리 안쪽 캐시가 가리킨 로컬 소스도 지킨다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index out { tree.directory(0, u8"out", cmake_tree_flags) };
+            tree.directory(out, u8"inner", cmake_tree_flags);
+            const node_index local { tree.directory(0, u8"Debug", node_flag::has_msbuild_marker) };
+            const scan_result result { tree.build() };
+            fake_files files {};
+            files.add(L"C:\\ws\\out\\CMakeCache.txt", make_cache("C:/ws", "C:/ws/out"));
+            files.add(L"C:\\ws\\out\\inner\\CMakeCache.txt", make_cache("C:/ws", "C:/ws/out/inner")
+                + "FETCHCONTENT_SOURCE_DIR_LOCAL:PATH=C:/ws/Debug\n"
+            );
+            classify_options options {};
+            for (const bool excluded : { false, true })
+            {
+                if (excluded)
+                    options.user_rules.exclusions.push_back({ .id = u8"EX-1", .pattern = u8"out" });
+                const classification output { classify(result, options, files.reader()) };
+                check_invariants(result, output, options.user_rules);
+                WSC_CHECK(output.node_classes[local] == display_class::protected_);
             }
         }
 

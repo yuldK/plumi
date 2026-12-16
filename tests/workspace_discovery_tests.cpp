@@ -468,6 +468,35 @@ namespace wsc {
             }
         }
 
+        WSC_TEST("workspaces: 폴더 이름과 표지 예외로 보호한 작업 영역은 미리 보기에서 한 번만 센다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            const node_index alpha { tree.directory(0, u8"alpha", node_flag::has_cmake_lists) };
+            tree.file(alpha, u8".preserve");
+            const node_index first { tree.directory(alpha, u8"__pycache__") };
+            tree.file(first, u8"tool.pyc");
+            const node_index beta { tree.directory(0, u8"beta", node_flag::has_cmake_lists) };
+            const node_index second { tree.directory(beta, u8"__pycache__") };
+            tree.file(second, u8"tool.pyc");
+            const scan_result result { tree.build() };
+            for (const user_match_kind kind : { user_match_kind::folder_name, user_match_kind::contains_file })
+            {
+                const user_exclusion item { .id = u8"EX-1", .kind = kind, .pattern = kind == user_match_kind::folder_name ? u8"alpha" : u8".preserve" };
+                classify_options options {};
+                options.user_rules.exclusions.push_back(item);
+                for (const open_mode mode : { open_mode::workspace, open_mode::folder_of_workspaces })
+                {
+                    options.mode = mode;
+                    const classification output { classify(result, options, {}) };
+                    check_invariants(result, output, options.user_rules);
+                    WSC_CHECK(user_exclusion_matches(result, item, mode) == std::vector<node_index> { alpha });
+                    WSC_CHECK(output.node_classes[first] == display_class::protected_);
+                    const verdict* const other { find_verdict(output, second) };
+                    WSC_CHECK(other != nullptr && other->default_checked);
+                }
+            }
+        }
+
         WSC_TEST("workspaces: .git 안을 직접 열어도 후보와 산출물 조건 미리 보기가 없다")
         {
             for (const auto root : { L"C:\\ws\\.git", L"C:/ws/.GIT/objects", L"C:\\ws\\.github" })
@@ -483,6 +512,38 @@ namespace wsc {
                 WSC_CHECK(user_rule_matches(result, rule, open_mode::workspace).empty() == metadata);
                 WSC_CHECK((output.node_classes[cache] == display_class::protected_) == metadata);
                 WSC_CHECK((find_verdict(output, cache) == nullptr) == metadata);
+            }
+        }
+
+        WSC_TEST("workspaces: 이웃 작업 영역의 정리 후보가 빌드 소스나 로컬 의존성이면 지킨다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            const node_index lib { tree.directory(0, u8"lib", node_flag::has_cmake_lists) };
+            const node_index local { tree.directory(lib, u8"Debug", node_flag::has_msbuild_marker) };
+            const node_index home { tree.directory(lib, u8"Release", node_flag::has_msbuild_marker) };
+            const node_index other { tree.directory(lib, u8"__pycache__") };
+            tree.file(other, u8"tool.pyc");
+            const node_index app { tree.directory(0, u8"app", node_flag::has_cmake_lists) };
+            tree.directory(app, u8"out", cmake_tree_flags);
+            const scan_result result { tree.build() };
+            fake_files files {};
+            files.add(L"C:\\ws\\app\\out\\CMakeCache.txt", make_cache("C:/ws/lib/Release", "C:/ws/app/out")
+                + "FETCHCONTENT_SOURCE_DIR_LOCAL:PATH=C:/ws/app/../lib/Debug\n"
+                + "FETCHCONTENT_SOURCE_DIR_WHOLE:PATH=C:/ws/lib\n"
+            );
+            classify_options options { folder_options() };
+            options.user_rules.disabled_rules.push_back(u8"CM-07");
+            for (const bool excluded : { false, true })
+            {
+                if (excluded)
+                    options.user_rules.exclusions.push_back({ .id = u8"EX-1", .pattern = u8"out" });
+                const classification output { classify(result, options, files.reader()) };
+                check_invariants(result, output, options.user_rules);
+                WSC_CHECK(output.node_classes[local] == display_class::protected_);
+                WSC_CHECK(output.node_classes[home] == display_class::protected_);
+                WSC_CHECK(find_verdict(output, lib) == nullptr);
+                const verdict* const cache { find_verdict(output, other) };
+                WSC_CHECK(cache != nullptr && cache->default_checked);
             }
         }
 
