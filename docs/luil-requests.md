@@ -17,11 +17,11 @@
 
 # luil 범용 기능 요청 모음 — 남은 요청
 
-luil(Skia·Win32 C++20 UI 라이브러리)로 메뉴 막대, 표, 목록, 칸이 많은 시각화, 설정·확인 대화상자를 가진 일반적인 데스크톱 도구 앱을 만들 때 부딪히는 빈자리를 범용 기능으로 정리한 글의 다음 판이다. 앞 판(기준 `e79c480`, 요청 1~26)의 요청은 대부분 `7695e7d`까지 들어왔다. 이 판에는 아직 없거나 일부만 들어온 요청의 남은 몫과 새로 찾은 두 가지만 남겼다. 요청은 서로 독립이라 하나씩 따로 받아도 된다.
+luil(Skia·Win32 C++20 UI 라이브러리)로 메뉴 막대, 표, 목록, 칸이 많은 시각화, 설정·확인 대화상자를 가진 일반적인 데스크톱 도구 앱을 만들 때 부딪히는 빈자리를 범용 기능으로 정리한 글의 다음 판이다. 앞 판(기준 `e79c480`, 요청 1~26)의 요청은 대부분 `7695e7d`까지 들어왔다. 이 판에는 아직 없거나 일부만 들어온 요청의 남은 몫과 새로 찾은 세 가지만 남겼다. 요청은 서로 독립이라 하나씩 따로 받아도 된다.
 
 **읽는 법.**
 - 기준은 luil 커밋 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15)이고, 파일:줄은 모두 luil 저장소 기준 경로다.
-- 판단은 헤더·구현·문서를 읽은 것이다. 실행으로 확인한 것은 그 자리에 적었다(2.5의 재현 시험, 6.5의 측정, 6.6의 화면 측정, 6.7의 자동 시험, 8.1 4번의 화면 확인). "공개 이름이 없다"고 적은 것 가운데 `info_bar_config::close_enabled`, `win32::window_config`·`window_environment`의 입력 정책 칸, 공개 `set_configured_fonts`는 공개 헤더만 include한 번역 단위를 컴파일해 없음을 확인했고, `interaction_controller::move_focus_region`이 private이라는 것도 같은 방법으로 확인했다.
+- 판단은 헤더·구현·문서를 읽은 것이다. 실행으로 확인한 것은 그 자리에 적었다(2.5의 재현 시험, 6.5의 측정, 6.6의 화면 측정, 6.7의 자동 시험, 8.1 4번의 화면 확인, 29의 자동 시험). "공개 이름이 없다"고 적은 것 가운데 `info_bar_config::close_enabled`, `win32::window_config`·`window_environment`의 입력 정책 칸, 공개 `set_configured_fonts`는 공개 헤더만 include한 번역 단위를 컴파일해 없음을 확인했고, `interaction_controller::move_focus_region`이 private이라는 것도 같은 방법으로 확인했다.
 - 번호는 앞 판 번호를 그대로 쓴다. 다 들어온 요청은 이 판에서 뺐으므로 번호가 건너뛴다. 새 요청은 27부터다.
 - 새 칸의 기본값은 모두 지금 동작과 같게 잡았다. 기존 test와 raster가 그대로 통과해야 한다는 것이 모든 요청의 공통 기준이다. 새 칸 없이 동작을 더하거나 바꾸는 요청(2.3·2.5)은 바뀌는 범위를 그 절에 따로 적었다.
 - 제안 API의 이름·기본값은 luil의 기존 규약(`*_config` 구조체, 0·빈 값이 기존 동작)을 따라 쓴 초안이다. 색 선택자는 luil의 여러 칸이 쓰는 `std::function<ui_color(const ui_color_palette&)>`가 기준이지만, 설정을 literal로 두려고 함수 포인터를 쓰는 칸(배지·진행 막대 구간)은 그 결정을 따랐다. luil의 설계가 다르면 그쪽을 따른다.
@@ -48,6 +48,7 @@ luil(Skia·Win32 C++20 UI 라이브러리)로 메뉴 막대, 표, 목록, 칸이
 | 25 | 키 힌트: 수식 키 없는 키와 범위 키 | 낮음 | `ui_element::key_hints` |
 | 27 | 경로 줄임: 마지막 이름을 통째로 남기기 | 보통 | (새 요청) |
 | 28 | 문자열 툴팁의 줄 바꿈과 최대 폭 | 보통 | (새 요청) |
+| 29 | 읽기만 하는 커스텀 툴팁이 누름과 휠을 뒤 화면에 넘기기 | 보통 | (새 요청) |
 
 ---
 
@@ -614,6 +615,43 @@ struct ui_metrics
 
 **받아들일 기준.** 기본값(0)에서 raster가 그대로다(`\n`이 든 글과 창보다 넓은 글도). 최대 폭을 주면 긴 글이 여러 줄로 서고 상자 높이가 줄 수만큼 는다. 그때 `\n`이 줄을 바꾸고, 창보다 긴 글이 잘리지 않고 창 안에서 줄을 바꾼다. 배율 1·1.5·2에서 상자가 창 안에 든다. 자리 규칙(포인터 아래, 넘치면 위로)은 그대로다. 칸 툴팁·행 툴팁에도 같은 규칙이다.
 
+---
+
+## 요청 29. 읽기만 하는 커스텀 툴팁이 누름과 휠을 뒤 화면에 넘기기 (새 요청)
+
+**중요도: 보통.**
+
+**필요한 것.** 커스텀 툴팁(`set_tooltip_content`)의 내용이 읽기만 하는 글이면, 포인터가 떠 있는 상자 안에 있어도 누름·휠·이동이 상자가 없는 것처럼 뒤 화면에 가게 하는 선택.
+
+**흔한 쓰임.** 히트맵, 달력 격자, 타임라인, 간트 차트처럼 칸이 빽빽한 화면. 칸에 잠시 머물면 이름·값·분류를 여러 줄로 보인다. 상자는 멈춘 포인터 바로 아래에 서므로 포인터를 조금만 내려도 상자 안에 든다. 이때 사용자는 그 자리의 칸을 누르거나 휠로 확대하려 한다. Win32 툴팁 컨트롤은 같은 쓰임에 `TTF_TRANSPARENT`(툴팁이 받은 마우스 메시지를 부모 창에 넘긴다)를 둔다.
+
+**지금 luil에서 안 되는 점.**
+- 떠 있는 상자 안의 누름은 단추를 가리지 않고 상자의 것이다(`src/ui/ui_interaction.cpp:4417-4424`). 뗌에서는 내용 요소에 달린 그 단추의 액션만 실행한다(`:4441-4452`). 내용에 액션이 없으면 아무 일도 없고, 상자도 닫히지 않아 다시 눌러도 같다.
+- 휠도 상자가 갖는다. 흘릴 내용이 없어도 같다(`:4466-4475`).
+- 상자 안에서 움직이는 동안에는 hover도 원래 요소에 머문다(`:4400-4408`).
+- 자동 시험으로 쟀다. 칸이 빽빽한 화면의 같은 자리에서, 상자가 없을 때는 왼쪽·가운데·오른쪽 누름과 휠이 아래 칸의 액션을 하나씩 냈고, 상자가 뜬 뒤에는 넷 다 아무것도 내지 않았으며 상자는 열린 채였다.
+- 호출하는 쪽이 내용에 액션을 달아 일부를 메꿀 수는 있다(누른 자리와 상관없는 명령일 때). 그러나 내용은 뒤 화면의 어느 칸을 누른 것인지 알 수 없고, 휠은 내용에 액션을 달 길이 없으며, 내용 둘레의 여백(`padding`)에서는 누름이 그대로 버려진다(`src/ui/ui_tree.cpp:186`).
+- `set_tooltip_passthrough`는 툴팁을 단 칸의 누름을 그 아래 행에 넘기는 것이다(`docs/tooltip-design.md` "누름을 통과시키는 칸"). 떠 있는 상자에는 미치지 않는다. 문자열 툴팁은 누름을 받지 않지만 한 줄이다(요청 28).
+
+**luil 문서의 까닭에 대하여.** 문서는 툴팁 영역의 포인터·클릭·휠이 뒤 화면으로 새지 않는다고 정했다(`docs/tooltip-design.md` "Hover와 입력 수명"). 포인터를 상자로 옮겨 링크를 누르거나 긴 글을 흘려 읽는 툴팁에는 맞는 규칙이다. 누를 것도 흘릴 것도 없는 설명 상자에는 그 까닭이 없다.
+
+**제안 API(선택).**
+
+```cpp
+struct tooltip_config
+{
+    // ... 기존 필드
+    // 상자가 포인터를 받지 않는다. 누름·휠·이동은 상자가 없는 것처럼 뒤 화면의 것이다.
+    // 켜면 내용의 액션과 흘리기는 쓰이지 않는다.
+    bool pointer_passthrough { false };
+};
+```
+
+- 켜면 상자 안의 누름과 휠은 지금 상자 밖에서 할 때와 같다. 상자를 닫고 그 자리의 요소가 받는다.
+- 포인터가 상자와 겹친 원래 요소 위에서 움직이면 상자는 열린 채고, 다른 요소 위로 가면 닫히며 그 요소의 시계가 선다.
+
+**받아들일 기준.** 기본값에서 지금 그대로다(마크다운 링크와 긴 내용의 흘리기 포함). 켜면 상자 안의 왼쪽·가운데·오른쪽·뒤로·앞으로 누름, 두 번 누르기, 휠이 상자가 없을 때와 같은 요소의 같은 액션을 낸다. 여백에서도 같다. 커서 모양도 뒤 화면의 것이다. 배율 1·1.5·2에서 같다.
+
 <!-- LUIL-REQUEST-END -->
 
 ---
@@ -870,7 +908,7 @@ struct ui_metrics
 | 17.2 분할 손잡이 두 번 누르기 | `finish`에서 앱이 시각을 재어 두 번 누르기를 가른다(`panel_double_click_time`) | `cleaner_driver.cpp:57`(`panel_double_click_time`), `:3133-3150`(`finish_panel_resize`) |
 | 18 F6 | 정책 `on_key`가 `ui_tree::within`으로 지금 영역을 찾고 `focus_request`로 옮긴다 (여섯 번째) 영역 순환(`ui_element::set_focus_region`, `interaction_config::region_cycle_keys`)이 들어왔으나 Win32 창 앱이 키를 켤 길이 없어 그대로다(1부 18, `cleaner_driver.cpp:6290-6291`). | `cleaner_driver.cpp:190`(`next_focus_pane`), `:5459-5461` |
 | 19 긴 메뉴 | "…" 메뉴가 단추 아래에 다 들어가게 항목 수를 줄이고 맨 위에 "위 단계 N개…" 줄로 묶는다(고르면 묶은 조각들로 메뉴를 다시 연다) | `views/main_view.cpp:741-765`(`path_menu_kind::collapsed`), `:641-650`(`path_collapsed_more_key`) |
-| 20.1 대화상자 글리프 | 머리 글리프를 그릴 길이 없어 그리지 않는다. 앱 쪽에는 우회를 두지 않았다 (바뀜, `738af29`) 도움말·규칙·예외 관리·설정·빠른 지정의 머리에 `dialog_caption_config::glyph`·`glyph_color`로 시안의 글리프를 그린다(`views/view_parts.cpp`의 `set_caption_glyph`). | `views/app_caption.cpp:6-19`, `views/help_dialog.cpp:858`(`caption.close_tooltip`만 채움) |
+| 20.1 대화상자 글리프 | 머리 글리프를 그릴 길이 없어 그리지 않는다. 앱 쪽에는 우회를 두지 않았다 (바뀜, `738af29`) 도움말·규칙·예외 관리·설정·빠른 지정의 머리에 `dialog_caption_config::glyph`·`glyph_color`로 시안의 글리프를 그린다(`views/view_parts.cpp`의 `set_caption_glyph`). | `views/view_parts.cpp`(`set_caption_glyph`), 부르는 곳 `views/help_dialog.cpp`·`views/rules_dialog.cpp`·`views/settings_dialog.cpp`·`views/quick_rule_dialog.cpp` |
 | 20.2 코드 글꼴 | 코드 글꼴 글을 직접 그리는 `mono_text`를 만들고 폭은 글자 종류별로 어림한다(`mono_text_width`) | `views/view_parts.cpp:802-878`, `views/quick_rule_dialog.cpp:189,230`, `views/rules_dialog.cpp:1009` |
 | 20.3 선택 묶음 여백 | 앱 쪽 우회는 찾지 못했다(요청은 보고에서 온 것이고 앱 줄 근거가 없다) | — |
 | 20.4 탭 | 탭 한 칸의 폭(`tab_bar_config::tab_width`)을 상수로 정한다(규칙 쪽 176, 좁은 창 150, 도움말은 자기 상수). 배지는 오른쪽 끝에 붙는 대로 둔다 (여섯 번째) 내용 맞춤 폭(`tab_width_mode::fit_content`)과 배지 자리가 들어왔으나 배치 전에 막대 전체 폭을 물을 길이 없어 그대로다(1부 20.4). | `views/rules_dialog.cpp:52,55,733,745-753`, `views/help_dialog.cpp:238-245` |
@@ -888,6 +926,7 @@ struct ui_metrics
 | 25 키 목록 | 단축키 탭의 지역 키(표·크기 지도 키)를 손으로 적는다 (여섯 번째) `ui_element::key_hints`가 들어왔으나 수식 키 없는 키는 싣지 않아 그대로다(1부 25). | `help_content.cpp`(`.local(...)` 줄들, 예 `:266-267`) |
 | 26 초점 되돌리기 | 대화상자를 연 자리 뒤에 후보를 앞에서부터 보는 목록(`dialog_return`)을 앱이 만들어 닫히는 frame에서 직접 초점을 옮긴다. 대화상자 설정의 `focus_return`에는 첫 후보만 준다 | `cleaner_driver.cpp:309-350`(`make_dialog_return`, `dialog_return`), `:4049`, `views/delete_dialogs.cpp:445`, `views/settings_dialog.cpp:750` |
 | 26.1 사라진 초점 (이번 판 2) | 막대가 걷히면 그 단추에 있던 초점이 사라지므로(luil은 거두기만 한다) 걷는 길마다 앱이 후보 목록(`dialog-return`)으로 초점을 새로 청한다. 타이머·작업 결과로 걷히는 길에서 빠뜨리면 초점이 비는 것을 검토가 찾아(B3) 고쳤다 (여섯 번째) `focus_removal::nearest`가 들어왔으나 Win32 창 앱이 켤 길이 없어 그대로다(1부 18). | `cleaner_driver.cpp:1649-1655`(다시 읽기 성공 뒤), `:4310`(`dialog-return` 처리) |
+| 29 툴팁 상자의 누름 (마지막에 더함) | 여러 줄 툴팁의 글에 뒤로·앞으로 액션을 단다. 나머지 누름과 휠은 우회가 없다 — 상자 안에서는 크기 지도의 고르기·체크·우클릭 메뉴·휠 확대가 듣지 않는다(`docs/design.md` "크기 지도"). 요청이 들어오면 두 툴팁에 새 칸을 켜고 글의 액션을 걷는다 | `views/view_parts.cpp`(`set_side_button_commands`), `ui/treemap_element.cpp`(`make_tile_tooltip`), `views/summary_bar.cpp`(`drive_gauge`) |
 
 다음 요청은 앱 쪽에서 맞는 우회·근거를 찾지 못했다(앱이 아직 그 기능을 쓰지 않거나, 요청이 일반 지식에서 나온 것이다): 2.2 가운데 누름, 3의 `mixed`, 11 앱 정의 UI 명령·화면 남기기의 logic thread 게시, 12.1~12.4(글자 단추의 글 크기·최소 폭은 8.2의 칩 줄임과만 이어진다), 13.2, 16.3, 17.3, 4.7. 이들은 "쓰임이 흔하다"는 판단이 근거이고 앱 수요로는 확인하지 못했다.
 
@@ -934,7 +973,7 @@ struct ui_metrics
 luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitHub main)로 올린 뒤(앱 `9849230`) 앞 판 1부의 요청 72개(소항목을 하나씩 셈)를 그 판과 다시 대조했다. 앞 판 핀 `e79c480`은 역사가 다시 쓰여 `7695e7d`의 조상이 아니므로, 커밋 차이로 가르지 않고 `7695e7d`의 헤더·구현·문서·시험을 직접 읽었다. luil 파일:줄은 luil 저장소 기준 경로다. 앱 파일:줄은 `0361526` 기준이고(처음 `b0885b2`에서 적었고, 뒤 커밋이 밀어 어긋난 줄은 `aed7b40`·`0361526`에서 옮겼다. `0361526` 뒤 커밋이 민 줄은 옮기지 않았다), 2.4처럼 `views/`·`ui/`로 시작하거나 맨 파일 이름인 것은 `src/presentation/` 아래다. 이 대조 동안 luil은 읽기만 했다.
 
 - **판정 수.** 반영 54, 다른 길로 반영 6(2.6·4.10·6.2·6.4·12.4·16.3), 일부 10(2.3·2.4·2.5·6.6·9.2·17.1·18·23·25·26.1), 빠짐 2(6.5·6.7). 2.5는 다른 길로 반영에서 일부로 다시 고쳤다(아래 "조사 정정·보탬").
-- **새 1부로 간 것.** 일부·빠짐 12개는 남은 몫만 새 1부에 다시 썼다(17.1·18·26.1은 "Win32 창 앱이 `interaction_config`를 정할 길" 하나로 묶어 1부 18). 2.5는 처음 일부로 판정해 1부에 썼으나 뒤에 다른 길로 반영으로 고치고 1부에서 뺐다가, 포인터로 고른 메뉴 항목의 문맥에 명령을 시킨 자리가 실리지 않는 것을 임시 시험으로 보고 다시 일부로 고쳐 그 몫만 1부 2.5에 새로 썼다(아래 "조사 정정·보탬"). 반영·다른 길로 반영 가운데 받은 칸을 쓰려다 남는 몫이 드러난 4.9·8.1·8.3·12.4(13.3의 색 선택자 포함)·20.4도 새 요청 글로 남겼다. 새 요청 27(경로 줄임: 마지막 이름을 통째로 남기기, 27.1은 알림·정보 막대의 쓰임)과 28(문자열 툴팁의 줄 바꿈과 최대 폭)은 경로 표시 고침(`9dcd5e1`·`b0885b2`)에서 나왔다. 앱에 쓸 자리가 없는 것은 1부에 쓰지 않았다.
+- **새 1부로 간 것.** 일부·빠짐 12개는 남은 몫만 새 1부에 다시 썼다(17.1·18·26.1은 "Win32 창 앱이 `interaction_config`를 정할 길" 하나로 묶어 1부 18). 2.5는 처음 일부로 판정해 1부에 썼으나 뒤에 다른 길로 반영으로 고치고 1부에서 뺐다가, 포인터로 고른 메뉴 항목의 문맥에 명령을 시킨 자리가 실리지 않는 것을 임시 시험으로 보고 다시 일부로 고쳐 그 몫만 1부 2.5에 새로 썼다(아래 "조사 정정·보탬"). 반영·다른 길로 반영 가운데 받은 칸을 쓰려다 남는 몫이 드러난 4.9·8.1·8.3·12.4(13.3의 색 선택자 포함)·20.4도 새 요청 글로 남겼다. 새 요청 27(경로 줄임: 마지막 이름을 통째로 남기기, 27.1은 알림·정보 막대의 쓰임)과 28(문자열 툴팁의 줄 바꿈과 최대 폭)은 경로 표시 고침(`9dcd5e1`·`b0885b2`)에서 나왔다. 29(읽기만 하는 커스텀 툴팁이 누름과 휠을 뒤 화면에 넘기기)는 뒤에 마우스 뒤로·앞으로 단추의 검토(`1971adb`)에서 나왔다. 앱에 쓸 자리가 없는 것은 1부에 쓰지 않았다.
 - **판정 낱말.** "반영"은 요청한 쓰임이 공개 API나 기본 동작으로 들어온 것, "다른 길로 반영"은 요청과 다른 모양(다른 API, 주석으로 정한 규약, 인자로 받는 값)으로 같은 쓰임이 풀린 것, "일부"는 한 몫이 남은 것, "빠짐"은 들어온 것이 없는 것이다.
 - **앱에서 한 일의 낱말.** "씀"은 이번에 쓰기 시작했거나 우회를 걷은 것이다. "기본값으로 들어옴"은 앱 코드를 바꾸지 않고 판 올림으로 동작이 바뀐 것이다. "안 씀(시안·결정)"은 쓰면 화면이 바뀌어 시안과 결정이 먼저인 것이고, 앱 주석이나 design.md에 "앱은 아직 쓰지 않는다 — 시안·결정이 먼저다"로 적었다(`0c7b5cc`·`bf293af`·`8f46085`·`3c056e9`, 괄호 안이 그 자리). "안 씀(보류)"은 쓸 수 있으나 이번 범위 밖이거나 남은 몫이 있어 미룬 것이고, "다음에 쓸 후보"는 조사가 쓰기를 권한 것이다. "안 씀(쓸 자리 없음)"은 앱에 그 쓰임이 없는 것이다.
 - **확인 방법의 낱말.** "컴파일"은 공개 이름의 컴파일 탐침, "음성 컴파일"은 없다고 판정한 이름이 컴파일 오류가 나는지 본 것, "시험"은 앱 시험(괄호 안의 재현은 고치기 전 실패, 변이는 고친 줄을 걷었을 때 실패), "읽음"은 소스·문서를 읽은 것, "계산"은 손으로 셈한 것이다. "앱"은 실제 앱을 띄워 본 확인이다. 대개 UI Automation으로 읽고 조작했다(다른 작업의 앱 확인 결과를 옮겼다. 별도 데스크톱, 배율 1, 표시한 곳은 배율 2). 창을 화면 캡처해 픽셀을 읽은 확인(6.6)도 이 낱말로 적고 그 배율을 괄호에 적었다. 괄호 안이 본 것이다. 자세한 것은 표 아래에 있다.
@@ -944,7 +983,7 @@ luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitH
 | 1 아이콘 토글·컨텍스트 메뉴 | 반영 | `button_config::toggle`, `access_command::show_context_menu`, `key_code::context_menu` (`9768429d`) | 씀: 메뉴 키가 키보드 메뉴로 가므로 도움말 줄을 고치고 메뉴 키·ShowContextMenu 시험을 더함(`e8aaa2c`). 토글은 안 씀(시안·결정, `views/view_parts.h:189-191`) | 컴파일·시험(변이)·앱(ShowContextMenu가 표 행 메뉴를 연다 — 2.6 행) |
 | 2.1 Enter·Space 가르기 | 반영 | `action_origin`(`keyboard_enter`·`keyboard_space`·`keyboard`·`assistive_technology`·`keyboard_context_menu`), `ui_action_context::origin`, `virtual_list_config::activate_with`, `virtual_list_pick_factory` (`9b37fbbd`·`7d12d30f`·`836cb5b5`) | 씀: 표의 행 메뉴가 `origin`으로 키보드 메뉴를 가른다(`9849230`, `views/artifact_table.cpp:934`). `activate_with`는 안 씀(시안·결정, `views/artifact_table.cpp:921-922`) | 컴파일·시험(변이) |
 | 2.2 목록 행 가운데 누름 | 반영 | `virtual_list_config::middle_click` (`9b37fbbd`) | 안 씀(쓸 자리 없음): 표에 가운데 누름 설계가 없다. 크기 지도는 자기 요소의 `ui_trigger::middle_click`을 이미 쓴다(`ui/treemap_element.cpp:265`) | 컴파일 |
-| 2.3 뒤로·앞으로 단추 | 일부 → 1부 2.3 | 마우스 `pointer_button::back`·`forward`, `ui_trigger::back_click`·`forward_click` (`cd822255`·`b39a1773`). 키보드의 브라우저 키는 "아직 옮기지 않는다"(`docs/concepts/interaction.md:13`) — 이름 없이 플랫폼 대역 값으로 정책에 오고 `back_click`·`forward_click`으로 가지 않는다(`src/win32/surface_input.cpp:238-244`) | 씀: 작업 영역 틀과 메뉴 막대 줄에 두 액션을 단다(`46b876d`, `views/view_parts.cpp`의 `set_side_button_commands`) | 컴파일·읽음·시험 |
+| 2.3 뒤로·앞으로 단추 | 일부 → 1부 2.3 | 마우스 `pointer_button::back`·`forward`, `ui_trigger::back_click`·`forward_click` (`cd822255`·`b39a1773`). 키보드의 브라우저 키는 "아직 옮기지 않는다"(`docs/concepts/interaction.md:13`) — 이름 없이 플랫폼 대역 값으로 정책에 오고 `back_click`·`forward_click`으로 가지 않는다(`src/win32/surface_input.cpp:238-244`) | 씀: 작업 영역 틀과 메뉴 막대 줄(`46b876d`, `views/view_parts.cpp`의 `set_side_button_commands`), 여러 줄 툴팁의 글(`1971adb`)에 두 액션을 단다 | 컴파일·읽음·시험·앱(띄운 앱의 창에 `WM_XBUTTON*` 메시지를 보내 크기 지도·표·메뉴 막대 줄·요약 막대에서 뒤로·앞으로 가는 것, 끌면 취소되는 것, 대화상자 위에서 아무 일 없는 것을 봄. 배율 1·1.5. 진짜 마우스로 누르지는 않았고, 툴팁 상자 안의 누름은 시험으로만 봄) |
 | 2.4 요소 안 칸별 hover·툴팁·접근성 | 일부 → 1부 2.4 | `ui_element::set_regions`·`region_at`, `ui_region`(`key`·`bounds`·`tooltip`), `interaction_snapshot::hovered_region` (`9ab27cc5`·`4e7b779a`·`56b8889e`). 보조 기술의 칸 항목은 아직 없다(`docs/region-hover-design.md:23`) | 안 씀(보류): 접근성 몫이 없어 칸 요소(`tile_element`)를 걷을 수 없다 | 컴파일·읽음 |
 | 2.5 명령을 시킨 자리 | 일부 → 1부 2.5 | `ui_action_context::focused`·`focused_surface`, `ui_element::preserves_pointer_focus` (`9b37fbbd`·`7d12d30f`). 메뉴의 끝 항목은 `select(key)` 뒤 같은 문맥으로 `after_select`를 부르고, 그 문맥의 `element`가 고른 항목(`{menu_item, key}`)이다(`src/ui/menu_element.cpp:33`·`:46-59`). 요청한 짝(`menu_select_context`)은 없다. 메뉴 popup 항목에는 누름의 초점 보존이 없어 포인터로 고르면 `focused`가 빈 id다(`src/ui/menu_element.cpp:41`, `src/ui/ui_interaction.cpp:1529-1565`) | 안 씀(시안·결정): 메뉴 막대에서 키로 고른 명령은 `after_select` 문맥으로 초점을 돌려줄 수 있다. 포인터로 고른 명령은 메뉴 popup 도우미가 지은 그대로는 자리를 알 수 없다(popup 뿌리를 다시 지어 초점 보존을 걸면 메울 수 있으나 도우미의 일을 되풀이한다. 코드로 읽음, 1부 2.5). 명령 찾기는 앱이 열 때 검색 칸에 초점을 주므로 연 자리를 열 때 기억해야 한다(앱 주석 `intents.h`의 `run_command_intent::origin`, `docs/design.md` 도움말의 "열릴 때 초점", `3c056e9`에서 고치고 이번에 포인터 경로를 갈라 다시 고침) | 컴파일·음성 컴파일·읽음·시험(임시: popup 항목을 포인터로 눌러 `focused`가 빈 id임을 봄, 결과를 적고 걷음) |
 | 2.6 컨텍스트 메뉴 키의 지금 칸 | 다른 길로 반영 | `context_menu_target`, `ui_element::keyboard_context_menu_target`, `action_origin::keyboard_context_menu` (`6d7d11d5`). 가상 목록은 커서 행의 행 메뉴로 먼저 보낸다 | 씀: 표의 Shift+F10·메뉴 키를 새 길로 받고 가려진 행은 흘려 보인다(`9849230`, `views/artifact_table.cpp:931-937`). 목록 자신의 우클릭(`table_menu_key_host`)은 보조 기술의 ShowContextMenu 자리로 남는다(`e8aaa2c`). 크기 지도의 칸 겨냥 우회는 그대로 | 컴파일·시험(변이)·앱(1440×900. 창 밖에 지어진 표 행에 ShowContextMenu를 보내자 표가 60 흘러 그 행이 들어와 골라지고 메뉴가 그 행 세로 가운데에 섰다. 화면 안 행은 흘리지 않고 그 행 가운데에 섰다. 지어지지 않은 행과 루트를 고른 채 아래쪽 행에 여는 경우는 앱으로 보지 않았다) |
@@ -975,7 +1014,7 @@ luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitH
 | 8.3 조각 앞 글리프 | 반영(남은 몫 → 1부 8.1·8.3) | `breadcrumb_segment::glyph`·`access_name` (`e963e55d`) | 안 씀(보류): 글리프 크기와 조각 툴팁이 없다 | 컴파일 |
 | 8.4 지금 자리 칩 | 반영 | `breadcrumb_config::current_background` (`e963e55d`) | 안 씀(쓸 자리 없음): 칩을 쓰지 않는다 | 컴파일 |
 | 9 정보 막대 한 줄 배치 | 반영 | `info_bar_layout`(`stacked`·`inline_text`), `info_bar_config::layout`·`minimum_height` (`0ecac141`) | 안 씀(보류): 지금 시안이 위아래 배치다 | 컴파일 |
-| 9.1 동작 단추 끄기 | 반영 | `info_bar_config::action_enabled`·`action_tooltip` (`69e4c95d`) | 씀: 켜진 동작 단추의 툴팁을 `action_tooltip`으로(`168c6c0`). `action_enabled`는 안 씀 — 꺼도 손 모양 커서가 남아(1부 6.7) 찾아 끄는 우회가 그대로 필요하다 | 컴파일·시험 |
+| 9.1 동작 단추 끄기 | 반영 | `info_bar_config::action_enabled`·`action_tooltip` (`69e4c95d`) | 씀: 켜진 동작 단추의 툴팁을 `action_tooltip`으로(`168c6c0`). `action_enabled`는 안 씀 — 꺼도 손 모양 커서가 남아(1부 6.7) 찾아 끄는 우회가 그대로 필요하다 | 컴파일·시험·앱(막대 [목록 보기]의 접근 도움말. 배율 1·1.5. 툴팁이 뜬 모습은 보지 않음) |
 | 9.2 닫기 단추 끄기 | 일부 → 1부 9.2 | `info_bar_config::close_access_name`만 (`b9c24984`). 닫기 단추를 끄는 칸은 없다 | 우회 그대로 | 컴파일·음성 컴파일·읽음 |
 | 10 글자 그리기 품질 정책 | 반영 | `text_render_policy`, `set_text_render_policy` (`5b1334b3`·`881b7990`) | 안 씀(쓸 자리 없음): 회색조 요구가 없다 | 컴파일 |
 | 11 logic thread의 UI 명령 | 반영 | `app_host::post_app_ui_command`·`post_capture_command`, `capture_command` (`53610a43`) | 안 씀(쓸 자리 없음) | 컴파일 |
@@ -991,7 +1030,7 @@ luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitH
 | 14 caption | 반영 | `caption_config::application_icon_color`·`subtitle`, `caption_ui_metrics::app_button_width` (`f98ad076`) | 안 씀(보류, 다음에 쓸 후보 — 아이콘 색) | 컴파일 |
 | 15.1 툴팁이 누름을 넘김 | 반영 | `ui_element::set_tooltip_passthrough` (`6a904620`) | 씀(`581a7b1`): 표 이름 칸(줄이지 않은 이름), 묶음 행의 이름·개수 라벨, 보호 행 자물쇠(`views/artifact_table.cpp:315-316`·`:385`·`:492-496`). 규칙 칸은 시안에 툴팁이 없어 달지 않는다 | 컴파일·시험(재현·변이)·앱(표 이름 칸의 도움말이 줄이지 않은 상대 경로이고 꼬리가 없다. 깊은 경로에서 칸 글이 가운데 줄어도 도움말은 전체다. 묶음 제목의 도움말은 작업 영역 이름) |
 | 15.2 목록·표 행 툴팁 | 반영 | `virtual_list_item::tooltip` (`6a904620`) | 씀: 규칙·예외 목록 행(`9dcd5e1`, `views/rules_dialog.cpp:824`), 사이드바 작업 영역·"전체" 행과 시작 화면 최근 행(`581a7b1`, `views/workspace_sidebar.cpp:571`·`:576`, `views/welcome_view.cpp:792`) | 컴파일·시험(재현)·앱(작업 영역 행의 도움말 "<경로> — CMake 작업 영역 · 후보 2개", "전체" 행 "<연 폴더> — 모든 작업 영역의 후보를 함께 봅니다", 최근 행 "<경로> 열기", 빼기 단추 "목록에서 빼기 (Delete)") |
-| 15.3 탭·동작 단추·링크 툴팁 | 반영 | `tab_item::tooltip`, `info_bar_config::action_tooltip`, `toast_config::action_tooltip`, `markdown_config::link_tooltip` (`bf21aa56`) | 씀: 도움말 탭 셋과 막대 [목록 보기]의 툴팁(`168c6c0`). `toast_config::action_tooltip`(13.1 행)과 `markdown_config::link_tooltip`은 안 씀(시안·결정, `views/help_dialog.cpp:176-177`) | 컴파일·시험 |
+| 15.3 탭·동작 단추·링크 툴팁 | 반영 | `tab_item::tooltip`, `info_bar_config::action_tooltip`, `toast_config::action_tooltip`, `markdown_config::link_tooltip` (`bf21aa56`) | 씀: 도움말 탭 셋과 막대 [목록 보기]의 툴팁(`168c6c0`). `toast_config::action_tooltip`(13.1 행)과 `markdown_config::link_tooltip`은 안 씀(시안·결정, `views/help_dialog.cpp:176-177`) | 컴파일·시험·앱(도움말 탭 셋의 접근 도움말. 배율 1·1.5. 툴팁이 뜬 모습은 보지 않음) |
 | 16.1 접근 이름 앞세우기 | 반영 | `ui_element::explicit_access_name`, `dialog_caption_config::close_access_name`, `info_bar_config::close_access_name` (`b9c24984`) | 씀: 드롭다운 placeholder를 걷고 `set_access_name`(`50a43de`, `views/settings_dialog.cpp:560`, `views/quick_rule_dialog.cpp:298-299`). 대화상자 닫기의 `close_access_name`은 안 씀(시안·결정, `docs/design.md:436`) | 컴파일·시험(재현·변이) |
 | 16.2 구조 요소 역할 | 반영 | `ui_element::set_access_role` (`b9c24984`) | 안 씀(시안·결정, `views/view_parts.h:84-85`) | 컴파일 |
 | 16.3 머리글·손잡이 UIA 동작 | 다른 길로 반영 | `access_sort`, `access_info::sort`, `table_config::resize_column_to` (`bcebd6c4`) | 안 씀(보류, 다음에 쓸 후보 — 열 폭 값 쓰기) | 컴파일 |
@@ -1001,7 +1040,7 @@ luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitH
 | 17.3 키 한 칸 | 반영 | `split_handle_config::key_step`·`key_page_step` (`c524c9ac`) | 안 씀(쓸 자리 없음): 기본 간격으로 충분하다 | 컴파일 |
 | 18 F6 영역 순환 | 일부 → 1부 18 | `ui_element::set_focus_region`, `ui_tree::next_focus_region`, `interaction_config::region_cycle_keys` (`311f5d74`·`6718d6f9`). `interaction_controller::move_focus_region`은 private이고 Win32 창 앱은 키를 켤 길이 없다 | 안 씀(보류): Win32 창 앱이 키를 켤 길이 없다(앱 주석 `cleaner_driver.cpp:6290-6291`) | 컴파일·음성 컴파일·읽음 |
 | 19 긴 메뉴 | 반영 | `menu_config::maximum_height`·`scroll_offset`, `menu_popup_config::fit_to_limit` (`a62c9d1f`·`13a67ba6`·`e67bda85`·`6f0f998e`) | 안 씀(시안·결정, `views/main_view.cpp:888-889`) | 컴파일 |
-| 20.1 대화상자 머리 글리프 | 반영 | `dialog_caption_config::glyph`·`glyph_color` (`4a652cb9`) | 씀: 도움말·규칙·예외 관리·설정·빠른 지정의 머리(`738af29`, `views/view_parts.cpp`의 `set_caption_glyph`) | 컴파일·시험 |
+| 20.1 대화상자 머리 글리프 | 반영 | `dialog_caption_config::glyph`·`glyph_color` (`4a652cb9`) | 씀: 도움말·규칙·예외 관리·설정·빠른 지정의 머리(`738af29`, `views/view_parts.cpp`의 `set_caption_glyph`) | 컴파일·시험·앱(다섯 대화상자의 머리에 글리프가 서고 열지 못한 폴더 목록에는 없음. 어두운 테마 배율 1, 산출물로 지정을 뺀 넷은 밝은 테마 배율 1.5도 봄) |
 | 20.2 코드 글꼴과 폭 | 반영 | `label_config::face`, `text_input_config::face`, 글꼴 종류를 받는 `measure_context::text_width` (`6ac114c6`·`b14f1bc0`) | 안 씀(시안·결정, `views/view_parts.h:363-368`, `docs/design.md:725`) | 컴파일 |
 | 20.3 선택 묶음 칸 여백 | 반영 | `choice_group_config::segment_padding` (`4a652cb9`) | 안 씀(시안·결정, `docs/design.md:723`) | 컴파일 |
 | 20.4 탭 내용 맞춤 폭·배지 자리 | 반영(남은 몫 → 1부 20.4) | `tab_width_mode`, `tab_badge_placement`, `tab_bar_config::width_mode`·`max_tab_width`·`badge_placement` (`99ea335f`·`d7947250`) | 안 씀(보류): 배치 전에 막대 전체 폭을 물을 길이 없다 | 컴파일 |
@@ -1069,9 +1108,10 @@ luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitH
 | 커밋 | 요청 | 한 일 | 확인 |
 | --- | --- | --- | --- |
 | `d67a4ab` | 2.3 | 시안이 먼저다. 듣는 자리와 듣지 않는 자리(제목 막대·알림 위·대화상자)를 design.md에 정하고, 도움말 단축키 보드 둘의 뒤로·앞으로 줄에 마우스 단추를, 설정을 읽지 못한 실행 보드(`SettingsTrouble`)의 작은 대화상자 머리 둘에 글리프를 더함 | 고치지 않은 생성기가 보드 22장을 그대로 다시 냄, 고친 뒤 바뀐 보드는 셋 |
-| `46b876d` | 2.3 | 마우스 X1·X2가 메뉴 막대 줄과 작업 영역 화면 어디서나 뒤로·앞으로 명령을 냄. 도움말 단축키 탭의 두 줄에 마우스 단추를 보임 | 단추를 달기 전 새 시험 단언 10건, 도움말 줄을 고치기 전 6건 실패, 360개 0 실패. 열린 메뉴가 있을 때는 luil 코드(`src/win32/window_surface.cpp:704-721`)로만 읽음 |
+| `46b876d` | 2.3 | 마우스 X1·X2가 메뉴 막대 줄과 작업 영역 화면 어디서나 뒤로·앞으로 명령을 냄. 도움말 단축키 탭의 두 줄에 마우스 단추를 보임 | 단추를 달기 전 새 시험 단언 10건, 도움말 줄을 고치기 전 6건 실패, 360개 0 실패. 열린 메뉴가 있을 때는 luil 코드(`src/win32/window_surface.cpp:704-721`)로 읽고, 뒤에 띄운 앱의 창에 `WM_XBUTTON*` 메시지를 보내 확인(보기 메뉴·경로 꺾쇠 메뉴·표 행 메뉴·크기 지도 칸 메뉴·명령 찾기 밖을 누르면 닫고 감, 경로 꺾쇠 메뉴·표 행 메뉴·명령 찾기 위에서는 아무 일 없음) |
 | `168c6c0` | 9.1·15.3 | 도움말 탭 셋의 툴팁, 막대 [목록 보기]의 툴팁 | 툴팁을 달기 전 새 단언 10건 실패, 361개 0 실패 |
 | `738af29` | 20.1 | 도움말·규칙·예외 관리·설정·빠른 지정 둘의 머리 글리프. 열지 못한 폴더 목록은 시안대로 없음 | 넣기 전 새 시험 단언 20건 실패(그린 픽셀을 손으로 지은 머리와 견줌), 362개 0 실패 |
+| `1971adb` | 2.3·29 | 떠 있는 여러 줄 툴팁 상자(크기 지도 칸·드라이브 게이지) 안에 포인터가 들면 X1·X2가 먹히던 것을, 상자의 글(`tooltip_lines`)에도 두 액션을 달아 고침. 나머지 누름과 휠, 글 둘레의 여백은 luil이 삼킨 채라 1부 29로 적음 | 고치기 전 새 시험 단언 7건 실패, 363개 0 실패(Release도 같음). 왼쪽·가운데·오른쪽 누름과 휠은 커밋하지 않은 임시 시험으로 잼: 상자가 없으면 넷 다 액션 하나, 뜨면 넷 다 0 |
 
 ### 확인 방법의 자세한 내용
 
@@ -1084,6 +1124,7 @@ luil 서브모듈을 `7695e7d8f0d2382a7dfadcda8a60ff56d44fdfc9`(2026-12-15, GitH
 - **(앱 확인 뒤) 1부 다시 검사.** 1부에 2.5를 다시 넣고 6.5에 `7695e7d` 값을 더한 뒤, 같은 범위를 위 앱 낱말 목록에 이번 커밋 해시와 앱 화면 낱말 몇(최근 행·최근 목록·고정됨)을 더해 찾았고 걸린 것이 없었다. "앱"(13곳)은 모두 일반 뜻이다. 코드 블록 밖의 luil 파일:줄 인용(범위의 두 끝을 따로 세어 193개)이 모두 luil 원문에 있다(없는 파일·파일 끝을 넘는 줄·앞 파일 없는 `:줄` 0). 2.5에 새로 적은 인용(`include/luil/ui/ui_element.h:148-149`, `docs/concepts/interaction.md:30`, `src/ui/menu_bar_element.cpp:46`·`:208`, `src/ui/combo_box_element.cpp:15-19`·`:184`, `src/ui/menu_element.cpp:41`·`:51-59`, `src/host/menu_popup.cpp:14-58`, `src/ui/ui_interaction.cpp:1529-1565`)은 열어 내용을 보았다.
 - **(마지막 검토 뒤) 1부 다시 검사.** 1부 "읽는 법"에 6.6의 화면 측정을 더하고 2.5 "지금 luil에서 안 되는 점"에 호출하는 쪽 우회와 그 비용을 한 줄 더한 뒤, 같은 범위를 위 앱 낱말 목록에 앱 화면 낱말 몇(삭제 확인·묶음 머리·처음 체크)과 앱 파일 이름(`intents.h`·`path_cell`)과 최근 앱 커밋 해시 400개를 더해 찾았다. 걸린 것은 앞 검사에서 본 luil 시험 파일 이름(`tests/region_hover_tests.cpp` 등)·luil 설계 문서 이름의 꼬리 `design.md`·일반 뜻의 "미리 보기"뿐이다. "앱"(13곳)은 모두 일반 뜻이다. 새로 적은 인용(`src/ui/ui_interaction.cpp:1531`, `include/luil/ui/menu_element.h:148-149`, `include/luil/ui/ui_element.h:1374`, `include/luil/ui/ui_tree.h:342-343`, `src/host/menu_popup.cpp:55-56`)은 열어 내용을 보았다. 새 요청이 없어 1부 목차와 이 절의 판정 수는 그대로다.
 - **(꺾쇠 요청 뒤) 1부 다시 검사.** 1부 8.1에 4번을 더한 뒤 같은 범위를 앞의 앱 낱말 목록에 앱 화면 낱말 몇(못 연 폴더·열지 못한 폴더·기본 규칙·자물쇠·짐작·까닭)과 앱 시험 파일 이름과 최근 앱 커밋 해시 400개를 더해 찾았다. 걸린 것은 일반 뜻의 "까닭"·"짐작"과 4.9의 예("자물쇠를 두는 파일 목록")뿐이다. 새로 적은 인용(`src/ui/breadcrumb_element.cpp:202-213`·`:293`·`:297`, `src/ui/button_element.cpp:119`, `src/ui/draw_primitives.cpp:693-701`, `src/ui/ui_element.cpp:39-42`)은 열어 내용을 보았다. 새 요청 번호가 없어 1부 목차의 줄 수와 이 절의 판정 수는 그대로다.
+- **(요청 29 뒤) 1부 다시 검사.** 1부에 29를 더하고 목차·머리말·읽는 법을 맞춘 뒤, 같은 범위를 앞의 앱 낱말 목록에 앱 화면 낱말 몇(드라이브 게이지·확대 기록·목록 보기)과 앱 심볼 몇(`set_side_button_commands`·`tooltip_lines`)과 최근 앱 커밋 해시 600개를 더해 찾았다. 걸린 것은 앞 검사에서 본 일반 뜻의 "후보"·"자물쇠"·"짐작" 하나씩뿐이다. 29에 적은 인용(`src/ui/ui_interaction.cpp:4400-4408`·`:4417-4424`·`:4441-4452`·`:4466-4475`, `src/ui/ui_tree.cpp:186`, `docs/tooltip-design.md`의 두 절)은 열어 내용을 보았다. 1부 목차는 17줄이 됐다. 29는 앞 판에 없던 요청이라 이 절의 판정 수는 그대로다.
 
 ### 조사 정정·보탬
 
