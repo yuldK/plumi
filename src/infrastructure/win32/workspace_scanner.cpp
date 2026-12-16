@@ -113,12 +113,12 @@ namespace wsc {
                 return {};
 
             const int text_length { static_cast<int>(text.size()) };
-            const int size { WideCharToMultiByte(CP_UTF8, 0, text.data(), text_length, nullptr, 0, nullptr, nullptr) };
+            const int size { WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), text_length, nullptr, 0, nullptr, nullptr) };
             if (size <= 0)
                 return {};
 
             std::u8string result(static_cast<std::size_t>(size), u8'\0');
-            WideCharToMultiByte(CP_UTF8, 0, text.data(), text_length, reinterpret_cast<char*>(result.data()), size, nullptr, nullptr);
+            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), text_length, reinterpret_cast<char*>(result.data()), size, nullptr, nullptr);
             return result;
         }
 
@@ -385,6 +385,13 @@ namespace wsc {
                 scan_node node {};
                 node.parent = task.node;
                 node.name = to_utf8(name);
+                // 변환할 수 없는 이름을 U+FFFD로 바꾸면 실제 이름에 U+FFFD가 있는 이웃을 가리킬 수 있다.
+                // 해당 노드를 만들지 않고 이 폴더도 통째 정리하지 못하게 한다.
+                if (node.name.empty())
+                {
+                    mark_directory_failed(state, task.node, scan_failure_kind::enumeration_cut, ERROR_NO_UNICODE_TRANSLATION);
+                    continue;
+                }
                 node.attributes = attributes;
                 node.newest_write_time = to_ticks(data.ftLastWriteTime);
                 if (directory)

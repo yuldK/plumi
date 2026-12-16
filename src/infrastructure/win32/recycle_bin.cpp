@@ -207,7 +207,7 @@ namespace wsc {
 
         [[nodiscard]] bool has_bad_component(const std::wstring_view path)
         {
-            if (path.find(L'/') != std::wstring_view::npos)
+            if (path.find(L'/') != std::wstring_view::npos || path.find(L'\0') != std::wstring_view::npos)
                 return true;
 
             std::size_t start { 0 };
@@ -697,7 +697,10 @@ namespace wsc {
                         return skip(delete_skip_reason::other, u8"하위에 클라우드 전용 항목이 있어 지우지 않습니다.");
 
                     // 대소문자를 구별하는 폴더에서도 새 파일을 기존 파일로 오인하지 않도록 원래 표기대로 비교한다.
-                    const auto found { children.find(to_utf8(name)) };
+                    const std::u8string text { to_utf8(name) };
+                    if (text.empty())
+                        return skip(delete_skip_reason::other, u8"하위 항목의 이름을 대조하지 못했습니다.");
+                    const auto found { children.find(text) };
                     // 스캔 때부터 있던 FetchContent 클론의 .git은 분류기가 빌드 트리 안에 허용한다.
                     if (equals_ignore_case(name, L".git")
                         && (index == report.item.node || found == children.end() || !directory.has(node_flag::has_git_marker)))
@@ -723,7 +726,7 @@ namespace wsc {
             return true;
         }
 
-        void recycle_one(delete_report_item& report, const std::wstring& path)
+        void recycle_one(delete_report_item& report, const std::wstring& path, const std::stop_token& stop)
         {
             ComPtr<IFileOperation> operation {};
             HRESULT hresult { CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&operation)) };
@@ -762,6 +765,9 @@ namespace wsc {
                 return;
             }
 
+            // 셸 개체를 만들고 항목을 등록하는 사이에도 멈춤 요청이 올 수 있다. 실행 전이면 아직 취소할 수 있다.
+            if (cancelled(report, stop))
+                return;
             hresult = operation->PerformOperations();
             BOOL aborted { FALSE };
             const HRESULT aborted_result { operation->GetAnyOperationsAborted(&aborted) };
@@ -822,8 +828,9 @@ namespace wsc {
         // 떨어질 수 있다. 마운트된 폴더도 있으므로 드라이브 문자가 아니라 실제 경로의 볼륨으로 묻는다.
         [[nodiscard]] bool is_fixed_volume(const std::wstring& final_root)
         {
-            std::wstring volume(final_root.size() + 2, L'\0');
-            if (!GetVolumePathNameW(final_root.c_str(), volume.data(), static_cast<DWORD>(volume.size())))
+            const std::wstring extended { to_extended(final_root) };
+            std::wstring volume(extended.size() + 2, L'\0');
+            if (!GetVolumePathNameW(extended.c_str(), volume.data(), static_cast<DWORD>(volume.size())))
                 return false;
             volume.resize(std::wcslen(volume.c_str()));
             return GetDriveTypeW(volume.c_str()) == DRIVE_FIXED;
@@ -833,7 +840,6 @@ namespace wsc {
         {
             std::wstring workspace {};
             std::u8string_view pattern {};
-            std::wstring literal {};
         };
 
         struct marker_checks
@@ -842,66 +848,43 @@ namespace wsc {
             {
                 for (const user_exclusion& item : rules.exclusions)
                 {
-                    if (!item.enabled || item.kind != user_match_kind::contains_file || item.pattern.empty())
-                        continue;
-                    // 한 이름에 맞추는 조건이므로 구분자나 대체 데이터 스트림이 든 경로를 직접 조회하지 않는다.
-                    if (item.pattern.find_first_of(u8"\\/:") != std::u8string::npos
-                        || item.pattern == u8"." || item.pattern == u8"..")
-                        continue;
-                    exclusion_marker marker {};
-                    marker.workspace = std::filesystem::path { item.workspace }.wstring();
-                    marker.pattern = item.pattern;
-                    if (item.pattern.find_first_of(u8"*?") == std::u8string::npos)
-                        marker.literal = std::filesystem::path { item.pattern }.wstring();
-                    active.push_back(std::move(marker));
+                    if (item.enabled && item.kind == user_match_kind::contains_file && !item.pattern.empty())
+                        active.push_back({ std::filesystem::path { item.workspace }.wstring(), item.pattern });
                 }
             }
 
             std::vector<exclusion_marker> active {};
-            // 같은 폴더에서 수천 개를 나눠 옮겨도 와일드카드 때문에 매번 형제를 전부 열거하지 않는다.
-            std::unordered_map<node_index, std::wstring> wildcard_matches {};
         };
 
         [[nodiscard]] bool check_exclusions(
-            delete_report_item& report, marker_checks& checks, const node_index parent
+            delete_report_item& report, const marker_checks& checks
             , const std::wstring& path, const std::stop_token& stop
         )
         {
-            const auto blocked = [&](const std::wstring_view name)
+            std::vector<std::u8string_view> patterns {};
+            for (const exclusion_marker& rule : checks.active)
             {
-                set_skipped(report, delete_skip_reason::new_child, u8"상위 폴더에 사용자 예외와 맞는 항목이 있습니다. 다시 스캔하세요."
-                    , ERROR_SUCCESS, path + L"\\" + std::wstring { name }
-                );
-                return false;
-            };
+                if (cancelled(report, stop))
+                    return false;
+                // 범위가 없으면 연 폴더 자체도 지킨다. 범위를 지정했으면 분류기처럼 그 폴더 아래에서만 맞춘다.
+                const bool in_scope {
+                    rule.workspace.empty()
+                    || (is_path_under(path, rule.workspace) && !same_path(path, rule.workspace))
+                };
+
+                if (in_scope)
+                    patterns.push_back(rule.pattern);
+            }
+            if (patterns.empty())
+                return true;
+
             const auto unreadable = [&](const DWORD error)
             {
                 set_skipped(report, delete_skip_reason::other, u8"상위 폴더에서 사용자 예외를 확인하지 못했습니다.", error, path);
                 return false;
             };
-
-            std::vector<std::u8string_view> wildcards {};
-            for (const exclusion_marker& rule : checks.active)
-            {
-                // 분류기와 같이 범위 폴더 자신은 빼고 그 아래에서만 맞춘다. 범위 아래를 따로 열면 연 폴더도 포함한다.
-                if (rule.workspace.empty() ? parent == 0 : !is_path_under(path, rule.workspace) || same_path(path, rule.workspace))
-                    continue;
-                if (rule.literal.empty())
-                {
-                    wildcards.push_back(rule.pattern);
-                    continue;
-                }
-                const std::wstring marker { to_extended(path) + L"\\" + rule.literal };
-                if (GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES)
-                    return blocked(rule.literal);
-                if (const DWORD error { GetLastError() }; error != ERROR_FILE_NOT_FOUND)
-                    return unreadable(error);
-            }
-            if (wildcards.empty())
-                return true;
-            if (const auto cached { checks.wildcard_matches.find(parent) }; cached != checks.wildcard_matches.end())
-                return cached->second.empty() || blocked(cached->second);
-
+            // 형제 단위를 옮기는 사이에 표지가 생길 수 있어 앞선 결과를 기억하지 않는다. Windows의 짧은 이름과
+            // 대소문자·와일드카드 규칙이 분류기와 다르므로 실제 이름을 한 번 열거하며 적용할 예외를 모두 검사한다.
             const std::wstring pattern { to_extended(path) + L"\\*" };
             WIN32_FIND_DATAW data {};
             const find_owner find {
@@ -921,24 +904,27 @@ namespace wsc {
                 if (name == L"." || name == L"..")
                     continue;
                 const std::u8string text { to_utf8(name) };
-                for (const std::u8string_view glob : wildcards)
+                if (text.empty())
+                    return unreadable(ERROR_NO_UNICODE_TRANSLATION);
+                for (const std::u8string_view glob : patterns)
                 {
                     if (match_wildcard(glob, text, false))
                     {
-                        checks.wildcard_matches.emplace(parent, name);
-                        return blocked(name);
+                        set_skipped(report, delete_skip_reason::new_child, u8"상위 폴더에 사용자 예외와 맞는 항목이 있습니다. 다시 스캔하세요."
+                            , ERROR_SUCCESS, path + L"\\" + std::wstring { name }
+                        );
+                        return false;
                     }
                 }
             } while (FindNextFileW(find.get(), &data));
 
             if (const DWORD error { GetLastError() }; error != ERROR_NO_MORE_FILES)
                 return unreadable(error);
-            checks.wildcard_matches.try_emplace(parent);
             return true;
         }
 
         // 분할된 빌드 트리의 조상에 저장소가 생기면 그 자식만 따로 보아서는 알 수 없다.
-        [[nodiscard]] bool check_ancestors(delete_report_item& report, const scan_result& scan, const std::stop_token& stop, marker_checks& checks)
+        [[nodiscard]] bool check_ancestors(delete_report_item& report, const scan_result& scan, const std::stop_token& stop, const marker_checks& checks)
         {
             std::wstring path { report.item.path };
             node_index current { scan.nodes[report.item.node].parent };
@@ -947,7 +933,13 @@ namespace wsc {
                 if (cancelled(report, stop))
                     return false;
 
-                path.resize(path.rfind(L'\\'));
+                const std::size_t slash { path.rfind(L'\\') };
+                if (slash == std::wstring::npos || current >= scan.nodes.size())
+                {
+                    set_skipped(report, delete_skip_reason::other, u8"스캔한 상위 경로를 확인하지 못했습니다.");
+                    return false;
+                }
+                path.resize(slash);
                 const scan_node& parent { scan.nodes[current] };
                 if (!parent.has(node_flag::has_git_marker))
                 {
@@ -964,7 +956,7 @@ namespace wsc {
                         return false;
                     }
                 }
-                if (!checks.active.empty() && !check_exclusions(report, checks, current, path, stop))
+                if (!checks.active.empty() && !check_exclusions(report, checks, path, stop))
                     return false;
                 current = parent.parent;
             }
@@ -1002,7 +994,7 @@ namespace wsc {
             return true;
         }
 
-        [[nodiscard]] bool revalidate(delete_report_item& report, const scan_result& scan, const std::stop_token stop, marker_checks& checks)
+        [[nodiscard]] bool revalidate(delete_report_item& report, const scan_result& scan, const std::stop_token stop, const marker_checks& checks)
         {
             if (cancelled(report, stop))
                 return false;
@@ -1118,7 +1110,7 @@ namespace wsc {
 
     bool revalidate_delete_item(delete_report_item& report, const scan_result& scan, const std::stop_token stop, const user_rule_set& rules)
     {
-        marker_checks checks { rules };
+        const marker_checks checks { rules };
         return revalidate(report, scan, stop, checks);
     }
 
@@ -1142,7 +1134,7 @@ namespace wsc {
         if (items.empty())
             return reports;
 
-        marker_checks checks { rules };
+        const marker_checks checks { rules };
         const com_apartment apartment {};
         const bool com_ready { SUCCEEDED(apartment.result()) };
 
@@ -1157,7 +1149,7 @@ namespace wsc {
                 if (!com_ready)
                     set_failure(report, apartment.result(), u8"이 스레드에서 COM(STA)을 초기화하지 못했습니다. 전용 스레드에서 실행해야 합니다.");
                 else if (revalidate(report, scan, stop, checks))
-                    recycle_one(report, report.item.path);
+                    recycle_one(report, report.item.path, stop);
             }
             catch (...)
             {

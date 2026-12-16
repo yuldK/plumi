@@ -90,6 +90,8 @@ namespace wsc {
         regen_cost cost { regen_cost::r1_rebuild };
         // 하위에 다시 받아야 하는 폴더(_deps, vcpkg_installed)가 있다.
         bool contains_redownload { false };
+        // 확인된 빌드 트리의 FetchContent 복제본이다. 로컬 변경 여부는 확인할 수 없다.
+        bool contains_fetchcontent_clone { false };
         // 사람이 읽는 근거다. 예: "CMakeCache.txt + CMakeFiles/", "CMAKE_HOME_DIRECTORY = S:/Lusain/cyella".
         std::vector<std::u8string> evidence {};
         delete_unit_kind unit { delete_unit_kind::whole };

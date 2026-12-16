@@ -443,6 +443,13 @@ namespace wsc {
             std::size_t tree_count { 0 };
         };
 
+        struct source_reference
+        {
+            node_index source { no_node };
+            node_index tree { no_node };
+            bool local_dependency { false };
+        };
+
         enum class tree_outcome : std::uint8_t
         {
             // 후보를 냈다. 안쪽은 후보가 흡수했다.
@@ -673,6 +680,18 @@ namespace wsc {
                         // 예외 자신이나 그 아래를 따로 열면 그 경로가 방문할 자식 목록에 없다.
                         entry.covers_scope = is_path_under(scope_path_, entry.absolute_pattern);
                     }
+                    else if (item.workspace.empty() && item.kind == user_match_kind::folder_name)
+                    {
+                        // 같은 이름 모두를 예외로 둔 뒤 그 폴더나 자손을 직접 열면 이전 조상은 스캔에 없다.
+                        std::wstring_view path { comparable_view(scope_path_) };
+                        if (path.size() >= 2 && path[1] == L':')
+                            path.remove_prefix(2);
+                        std::wstring normalized { path };
+                        std::replace(normalized.begin(), normalized.end(), L'/', L'\\');
+                        entry.covers_scope = prefix_matches(item, wide_to_utf8(normalized));
+                    }
+                    else if (item.workspace.empty() && item.kind == user_match_kind::contains_file)
+                        entry.covers_scope = prefix_matches(item, {});
                     active_exclusions_.push_back(std::move(entry));
                 }
                 for (const user_artifact_rule& item : rules.rules)
@@ -1033,10 +1052,11 @@ namespace wsc {
             }
 
             // FetchContent 클론의 .git은 폴더다. 이름만 같은 worktree·서브모듈(.git 파일)은 이 예외를 받지 않는다.
-            [[nodiscard]] bool is_fetchcontent_clone(const node_index index) const noexcept
+            [[nodiscard]] bool is_fetchcontent_clone(const node_index index, const node_index tree) const noexcept
             {
                 const node_index parent { parent_of(index) };
                 if (parent == no_node
+                    || parent_of(parent) != tree
                     || !node_at(index).has(node_flag::has_git_marker)
                     || !name_is(parent, u8"_deps")
                     || !ends_with_ascii_nocase(name_of(index), u8"-src"))
@@ -1538,6 +1558,7 @@ namespace wsc {
                 const std::wstring directory { absolute_path(index) };
                 const std::optional<std::string>& content { cache_text(index) };
                 const cmake_cache cache { content ? parse_cmake_cache(*content) : cmake_cache {} };
+                note_local_dependencies(index, cache);
                 const std::optional<std::string_view> home { cache.find("CMAKE_HOME_DIRECTORY") };
                 const std::optional<std::string_view> cache_directory { cache.find("CMAKE_CACHEFILE_DIR") };
                 append_cache_evidence(cache, value);
@@ -1598,7 +1619,13 @@ namespace wsc {
                         value.evidence.push_back(u8"소스 루트에 CMakeLists.txt가 없습니다(고아)");
                     }
                     else
+                    {
                         value.evidence.push_back(u8"소스 루트와 캐시 위치가 일치합니다");
+                        // 다른 경로를 쓰는 프로젝트에서 이름만 같은 _deps를 재다운로드 가능한 클론으로 오판하지 않는다.
+                        const auto base { cache.find("FETCHCONTENT_BASE_DIR") };
+                        if (base && !same_path(utf8_to_wide(*base), directory + L"\\_deps"))
+                            custom_fetchcontent_bases_.insert(index);
+                    }
                     return emit_tree(std::move(value), boundary, false);
                 }
 
@@ -1829,6 +1856,8 @@ namespace wsc {
                 // 사용자 조건은 분류를 build_tree로 골라도 CMake 마커로 확인한 트리가 아니다. FetchContent 클론의 .git 예외와
                 // 느슨한 수동 파일 검사는 마커로 확인한 트리에만 준다.
                 const bool is_build_tree { user == nullptr && value.category == artifact_category::build_tree };
+                const bool confirmed_tree { is_build_tree && value.grade == confidence::certain };
+                const bool allow_clones { confirmed_tree && !custom_fetchcontent_bases_.contains(index) };
                 // 바깥 후보가 먼저 칠해지고 안쪽 경계·링크가 그 위를 덧칠하도록 자리를 먼저 잡는다.
                 const std::size_t slot { drafts_.size() };
                 drafts_.push_back({});
@@ -1849,6 +1878,7 @@ namespace wsc {
                     || value.rule_id == u8"VS-07"
                     || value.rule_id == u8"VS-08"
                     || value.rule_id == u8"CM-06"
+                    || (is_build_tree && !confirmed_tree)
                 };
                 const bool deep_check { check_headers || value.rule_id == u8"CM-07" };
                 std::vector<node_index> suspicious {};
@@ -1900,7 +1930,7 @@ namespace wsc {
                         continue;
                     }
 
-                    const bool clone { is_build_tree && value.grade == confidence::certain && is_fetchcontent_clone(child) };
+                    const bool clone { allow_clones && is_fetchcontent_clone(child, index) };
                     if (current.has(node_flag::has_git_marker)
                         && !clone)
                     {
@@ -1918,9 +1948,11 @@ namespace wsc {
                     // 기록해 두어야 소스(PR-07)를 품은 채 통째로 지우지 않는다(build\bench\bin 같은 배치). 흡수한 트리는 따로
                     // 판정되지 않으므로 소스 루트가 후보 밖에 있어도 여기서 기록한다(build 조건이 build\gen을 흡수하고 그
                     // 소스 tools\gen을 다른 조건이 잡는 배치, 실측). 확인한 빌드 트리 후보 안의 트리(_deps\*-build)는 그 트리가 맡는다.
-                    if (!is_build_tree
-                        && current.has(node_flag::has_cmake_cache))
-                        note_inner_source_root(child);
+                    const bool confirmed_inner {
+                        !confirmed_tree
+                        && current.has(node_flag::has_cmake_cache)
+                        && note_inner_source_root(child)
+                    };
 
                     // 근거 목록에서는 바깥 후보만 세지만, 그 안의 재다운로드 비용과 수동 파일 의심까지 숨기면 안 된다.
                     const artifact_rule* const rule { match_absorbed(child, is_build_tree) };
@@ -1935,10 +1967,8 @@ namespace wsc {
                     }
                     const bool generated {
                         entry.generated
-                        || download
-                        || (current.has(node_flag::has_cmake_cache)
-                            && current.has(node_flag::has_cmake_files)
-                            && !current.has(node_flag::has_cmake_lists))
+                        || confirmed_inner
+                        || (download && rule->id == u8"OT-08")
                     };
 
                     // 스캐너가 파일 노드를 남기지 않았을 때를 위해 폴더의 플래그와 설정 폴더 이름도 본다.
@@ -1947,7 +1977,10 @@ namespace wsc {
                         && looks_hand_managed_folder(child, check_headers))
                         suspicious.push_back(child);
                     if (clone)
+                    {
+                        value.contains_fetchcontent_clone = true;
                         absorbed.push_back(u8"FetchContent 클론(.git 포함): " + relative_path(index, child));
+                    }
 
                     for (std::uint32_t position { current.child_count }; position > 0; --position)
                         pending.push_back({ result_.child(current, position - 1), entry.absorbed_above || rule != nullptr, generated });
@@ -1975,7 +2008,7 @@ namespace wsc {
                 {
                     for (std::size_t position { source_mark }; position < source_roots_.size(); ++position)
                     {
-                        const node_index source { source_roots_[position].first };
+                        const node_index source { source_roots_[position].source };
                         if (source != index
                             && is_strict_ancestor(index, source)
                             && (node == source || is_strict_ancestor(source, node)))
@@ -2011,7 +2044,7 @@ namespace wsc {
             }
 
             // 소스 루트는 CMakeLists.txt가 없더라도 보호한다. 후보를 모두 모은 뒤 protect_source_roots가 조상도 나눈다.
-            node_index note_source_root(const node_index tree, const std::wstring_view home_path)
+            node_index note_source_root(const node_index tree, const std::wstring_view home_path, const bool local_dependency = false)
             {
                 if (!is_path_under(home_path, scope_path_))
                     return no_node;
@@ -2019,23 +2052,44 @@ namespace wsc {
                 if (source != no_node
                     && source != scope_root_
                     && node_at(source).is_directory())
-                    source_roots_.push_back({ source, tree });
+                    source_roots_.push_back({ source, tree, local_dependency });
                 return source;
             }
 
-            // 직접 판정하지 않는 작업 영역 루트와 다른 후보에 흡수된 빌드 트리도 소스 보호의 근거다.
-            void note_inner_source_root(const node_index tree)
+            // FETCHCONTENT_SOURCE_DIR_<이름>은 다시 받을 수 있는 복제본 대신 쓰도록 지정한 로컬 소스다(CM-11).
+            void note_local_dependencies(const node_index tree, const cmake_cache& cache)
+            {
+                for (const cmake_cache_entry& entry : cache.entries)
+                {
+                    if (entry.value.empty() || !entry.key.starts_with("FETCHCONTENT_SOURCE_DIR_"))
+                        continue;
+                    note_source_root(tree, utf8_to_wide(entry.value), true);
+                }
+            }
+
+            // 흡수된 트리도 소스는 지킨다. 마커 둘만 남은 경우까지 생성물로 믿으면 수동 파일 검사가 빠진다.
+            bool note_inner_source_root(const node_index tree)
             {
                 const std::optional<std::string>& content { cache_text(tree) };
                 if (!content)
-                    return;
+                    return false;
                 const cmake_cache cache { parse_cmake_cache(*content) };
+                note_local_dependencies(tree, cache);
                 const std::optional<std::string_view> home { cache.find("CMAKE_HOME_DIRECTORY") };
                 if (!home
                     || home->empty())
-                    return;
+                    return false;
 
-                note_source_root(tree, utf8_to_wide(*home));
+                const std::wstring home_path { utf8_to_wide(*home) };
+                const node_index source { note_source_root(tree, home_path) };
+                const std::wstring directory { utf8_to_wide(cache.find("CMAKE_CACHEFILE_DIR").value_or("")) };
+                return source != no_node
+                    && node_at(source).has(node_flag::has_cmake_lists)
+                    && node_at(tree).has(node_flag::has_cmake_files)
+                    && !node_at(tree).has(node_flag::has_cmake_lists)
+                    && same_path(directory, absolute_path(tree))
+                    && !is_path_under(home_path, directory)
+                    ;
             }
 
             // 사용자 조건의 기본 체크는 조건에 적힌 값이 기준이다. 다른 저장소 소속, R2는 내장 규칙과 같게 막는다.
@@ -2343,12 +2397,17 @@ namespace wsc {
             void protect_source_roots()
             {
                 std::unordered_set<node_index> done {};
-                for (const auto& [source, tree] : source_roots_)
+                for (const auto& [source, tree, local_dependency] : source_roots_)
                 {
                     if (!done.insert(source).second)
                         continue;
 
-                    const std::u8string reason { u8"빌드 트리(" + relative_path(0, tree) + u8")의 소스 루트(CMAKE_HOME_DIRECTORY)입니다 — 지우지 않습니다" };
+                    const std::u8string reason {
+                        u8"빌드 트리(" + relative_path(0, tree)
+                        + (local_dependency
+                            ? u8")에 직접 지정한 로컬 소스(FETCHCONTENT_SOURCE_DIR)입니다 — 지우지 않습니다"
+                            : u8")의 소스 루트(CMAKE_HOME_DIRECTORY)입니다 — 지우지 않습니다")
+                    };
                     bool protected_already { false };
                     bool inside_candidate { false };
                     for (verdict_draft& draft : drafts_)
@@ -2455,8 +2514,8 @@ namespace wsc {
             std::vector<pending_visit> stack_ {};
             std::vector<std::uint8_t> subtree_has_cmake_cache_ {};
             mutable std::vector<std::int8_t> inner_workspaces_ {};
-            // (소스 루트 노드, 그것을 가리킨 빌드 트리 노드)다. 작업 영역 안에서 찾은 것만 든다.
-            std::vector<std::pair<node_index, node_index>> source_roots_ {};
+            std::vector<source_reference> source_roots_ {};
+            std::unordered_set<node_index> custom_fetchcontent_bases_ {};
             // 지금 판정 중인 작업 영역 루트와 그 절대 경로다. workspace 방식이면 노드 0이다.
             node_index scope_root_ { 0 };
             std::wstring scope_path_ {};

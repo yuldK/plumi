@@ -447,6 +447,27 @@ namespace wsc {
             }
         }
 
+        WSC_TEST("workspaces: 모든 작업 영역에 둔 폴더 이름과 표지 예외는 따로 열 때도 지킨다")
+        {
+            for (const auto root : { L"C:\\ws\\Keep", L"C:/ws/KEEP/src", L"C:\\ws\\other" })
+            {
+                tree_builder tree { root };
+                const node_index cache { tree.directory(0, u8"__pycache__") };
+                tree.file(cache, u8"tool.pyc");
+                tree.file(0, u8".preserve");
+                const scan_result result { tree.build() };
+                classify_options options {};
+                options.user_rules.exclusions.push_back({ .id = u8"EX-1", .kind = user_match_kind::folder_name, .pattern = u8"keep" });
+                options.user_rules.exclusions.push_back({ .id = u8"EX-2", .kind = user_match_kind::contains_file, .pattern = u8".preserve" });
+                const classification output { classify(result, options, {}) };
+                check_invariants(result, output, options.user_rules);
+                const verdict* const value { find_verdict(output, cache) };
+                const bool other { same_path(root, L"C:\\ws\\other") };
+                WSC_CHECK(value != nullptr && value->rule_id == (other ? u8"EX-2" : u8"EX-1"));
+                WSC_CHECK(user_exclusion_matches(result, options.user_rules.exclusions.front(), options.mode).empty() == other);
+            }
+        }
+
         WSC_TEST("workspaces: .git 안을 직접 열어도 후보와 산출물 조건 미리 보기가 없다")
         {
             for (const auto root : { L"C:\\ws\\.git", L"C:/ws/.GIT/objects", L"C:\\ws\\.github" })

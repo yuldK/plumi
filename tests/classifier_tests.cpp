@@ -742,6 +742,72 @@ namespace wsc {
             }
         }
 
+        WSC_TEST("CM-11: 직접 지정한 로컬 소스와 빌드 트리 아래 이름만 닮은 저장소는 다운로드 대상에서 뺀다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index build { tree.directory(0, u8"out", cmake_tree_flags) };
+            tree.file(build, u8"app.obj");
+            const node_index deps { tree.directory(build, u8"_deps") };
+            const node_index local { tree.directory(deps, u8"lib-src") };
+            tree.directory(local, u8".git");
+            tree.file(local, u8"local.cpp");
+            const node_index clone { tree.directory(deps, u8"other-src") };
+            tree.directory(clone, u8".git");
+            const node_index nested { tree.directory(tree.directory(build, u8"manual"), u8"_deps") };
+            const node_index repo { tree.directory(nested, u8"repo-src") };
+            tree.directory(repo, u8".git");
+            const node_index sibling { tree.directory(0, u8"Debug", node_flag::has_msbuild_marker) };
+            const scan_result result { tree.build() };
+
+            for (const bool custom_base : { false, true })
+            {
+                fake_files files {};
+                files.add(L"C:\\ws\\out\\CMakeCache.txt", make_cache("C:/ws", "C:/ws/out")
+                    + "FETCHCONTENT_SOURCE_DIR_LIB:PATH=C:/ws/out/_deps/lib-src\n"
+                    + "FETCHCONTENT_SOURCE_DIR_TOOL:PATH=C:/ws/Debug\n"
+                    + (custom_base ? "FETCHCONTENT_BASE_DIR:PATH=C:/ws/downloads\n" : "FETCHCONTENT_BASE_DIR:PATH=C:/ws/out/_deps\n")
+                );
+                classify_options options {};
+                options.check_redownload_by_default = true;
+                options.user_rules.disabled_rules.push_back(u8"CM-07");
+                const classification output { classify(result, options, files.reader()) };
+                check_invariants(result, output);
+                const verdict* const value { find_verdict(output, build) };
+                WSC_CHECK(value != nullptr && value->unit == delete_unit_kind::split);
+                WSC_CHECK(value != nullptr && contains(value->blockers, local) && contains(value->blockers, repo));
+                WSC_CHECK(value != nullptr && contains(value->split_units, clone) != custom_base);
+                WSC_CHECK(output.node_classes[local] == display_class::protected_);
+                WSC_CHECK(output.node_classes[sibling] == display_class::protected_);
+            }
+        }
+
+        WSC_TEST("수동 파일 의심: 캐시가 깨졌거나 위치가 다른 트리와 이름만 _deps인 폴더는 생성물로 믿지 않는다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            tree.set_flags(0, node_flag::has_cmake_lists);
+            const node_index outer { tree.directory(0, u8"artifacts") };
+            const node_index stale { tree.directory(outer, u8"old", cmake_tree_flags) };
+            tree.file(stale, u8"local.cpp");
+            tree.file(tree.directory(outer, u8"_deps"), u8"manual.cc");
+            const node_index broken { tree.directory(0, u8"broken", cmake_tree_flags) };
+            tree.file(tree.directory(broken, u8"src"), u8"tool.cxx");
+            const scan_result result { tree.build() };
+            fake_files files {};
+            files.add(L"C:\\ws\\artifacts\\old\\CMakeCache.txt", make_cache("C:/ws", "C:/old"));
+            classify_options options {};
+            options.check_medium_by_default = true;
+            options.check_redownload_by_default = true;
+            options.user_rules.rules.push_back({ .id = u8"US-1", .pattern = u8"artifacts", .default_checked = true });
+            const classification output { classify(result, options, files.reader()) };
+            check_invariants(result, output, options.user_rules);
+            const verdict* const folder { find_verdict(output, outer) };
+            WSC_CHECK(folder != nullptr && folder->handwritten_suspect && !folder->default_checked);
+            WSC_CHECK(folder != nullptr && has_evidence(*folder, u8"old\\local.cpp") && has_evidence(*folder, u8"_deps\\manual.cc"));
+            const verdict* const incomplete { find_verdict(output, broken) };
+            WSC_CHECK(incomplete != nullptr && incomplete->handwritten_suspect && !incomplete->default_checked);
+        }
+
         WSC_TEST("중첩 흡수: 산출물 조건이 빌드 트리를 품어도 R2는 확인하고 생성한 소스는 의심하지 않는다")
         {
             tree_builder tree { L"C:\\ws" };

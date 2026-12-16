@@ -651,6 +651,11 @@ WSC_TEST("recycle: 셸에 보내지 않고 깊은 곳의 새 항목·Git·링크
         std::ofstream { build / L".git" } << "gitdir";
         check(split, delete_skip_reason::git_appeared);
         check(file, delete_skip_reason::git_appeared);
+        // 스캔 때 이미 알던 중첩 저장소의 산출물은 경계 아래에서 따로 정리할 수 있다.
+        scan.nodes[tree].flags |= node_flag::has_git_marker;
+        check(split, delete_skip_reason::none);
+        check(file, delete_skip_reason::none);
+        scan.nodes[tree].flags &= ~node_flag::has_git_marker;
         fs::remove(build / L".git");
 
         // split의 형제 표지가 상위 폴더를 새로 보호한다. 범위가 그 폴더 자신이거나 다른 곳이면 적용하지 않는다.
@@ -661,13 +666,13 @@ WSC_TEST("recycle: 셸에 보내지 않고 깊은 곳의 새 항목·Git·링크
         marker_rule.kind = user_match_kind::contains_file;
         marker_rule.pattern = u8".keep";
         rules.exclusions.push_back(marker_rule);
-        const auto allowed = [&]
+        const auto allowed = [&](const fs::path& expected = {})
         {
             delete_report_item report {};
             report.item = split.items.front();
             const bool passed { revalidate_delete_item(report, scan, {}, rules) };
             if (!passed)
-                WSC_CHECK(report.skip_reason == delete_skip_reason::new_child && report.skip_detail == keep.wstring());
+                WSC_CHECK(report.skip_reason == delete_skip_reason::new_child && report.skip_detail == (expected.empty() ? keep : expected).wstring());
             return passed;
         };
         WSC_CHECK(!allowed());
@@ -683,6 +688,42 @@ WSC_TEST("recycle: 셸에 보내지 않고 깊은 곳의 새 항목·Git·링크
         WSC_CHECK(!allowed());
         fs::remove(keep);
         WSC_CHECK(allowed());
+
+        // '?'는 UTF-16 두 단위를 쓰는 글자도 하나로 센다. 파일뿐 아니라 새로 생긴 폴더 역시 예외 표지다.
+        const fs::path unicode_marker { build / L".K\U0001F4C1Ep" };
+        fs::create_directory(unicode_marker);
+        WSC_CHECK(!allowed(unicode_marker));
+        rules.exclusions.front().pattern = u8".k\U0001F4C1ep";
+        WSC_CHECK(!allowed(unicode_marker));
+        rules.exclusions.front().pattern = u8"*.";
+        WSC_CHECK(allowed());
+        rules.exclusions.front().pattern = u8"*.*";
+        fs::remove(unicode_marker);
+        WSC_CHECK(!allowed(marker));
+        const fs::path top_marker { root / L".KEEP" };
+        rules.exclusions.front().pattern = u8".keep";
+        std::ofstream { top_marker } << "keep";
+        WSC_CHECK(allowed());
+        rules.exclusions.front().workspace.clear();
+        WSC_CHECK(!allowed(top_marker));
+        fs::remove(top_marker);
+        WSC_CHECK(allowed());
+
+        // 대응하는 짝이 없는 UTF-16을 실제 U+FFFD 글자로 바꾸면 엉뚱한 이름이 정리 대상이 된다.
+        // 이런 이름을 허용하는 파일 시스템에서만 검증한다.
+        const std::wstring malformed { nested.wstring() + L"\\broken-" + static_cast<wchar_t>(0xD800) };
+        const HANDLE bad { CreateFileW(malformed.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr) };
+        if (bad != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(bad);
+            check(whole, delete_skip_reason::other);
+            scan_progress another {};
+            const scan_result invalid { scan_workspace({ .root_path = root.wstring() }, another, {}) };
+            const node_index folder { find_node_by_relative_path(invalid, u8"build\\obj\\nested") };
+            WSC_CHECK(folder != no_node && invalid.nodes[folder].has(node_flag::access_denied));
+            WSC_CHECK(find_node_by_relative_path(invalid, u8"build\\obj\\nested\\broken-\uFFFD") == no_node);
+            WSC_CHECK(DeleteFileW(malformed.c_str()) != FALSE);
+        }
 
         // 개발자 모드나 심볼릭 링크 만들기 권한이 있는 PC에서는 링크도 확인한다.
         if (CreateSymbolicLinkW(link.c_str(), root.c_str(), SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE))
