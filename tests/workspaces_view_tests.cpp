@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -35,6 +36,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // 폴더 열기(여러 작업 영역) 화면의 test다: 사이드바 수치·정렬·찾기, 고르기·확대·전체, 묶음 표와 묶음 체크, 규칙의
@@ -455,6 +457,81 @@ namespace wsc {
             WSC_CHECK(clear_shown(owner) == false);
         }
         driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 정렬 값이 같은 작업 영역 묶음은 이름, 그다음 작업 영역 키 오름차순으로 선다")
+    {
+        // e87bd48이 더한 묶음 정렬의 동률 기준이다(design.md 산출물 표 정렬). 후보 합계가 모두 같고, 둘은 이름까지 같다(다른
+        // 폴더의 같은 이름). 행은 기대 차례와 다른 차례로 넣는다 — 묶음 정렬은 안정 정렬이라 동률 기준이 없으면 묶음이 처음
+        // 들어온 차례에 선다.
+        app_state state {};
+        auto overview { std::make_shared<workspace_overview>() };
+        for (const auto& [key, name] : std::initializer_list<std::pair<std::u8string_view, std::u8string_view>> {
+            { u8"c\\zed", u8"zed" }
+            , { u8"b\\app", u8"app" }
+            , { u8"d\\base", u8"base" }
+            , { u8"a\\app", u8"app" }
+        })
+        {
+            workspace_summary summary {};
+            summary.key = key;
+            summary.name = name;
+            overview->workspaces.push_back(std::move(summary));
+        }
+        state.overview = overview;
+        std::vector<artifact_row> rows {};
+        for (const workspace_summary& summary : overview->workspaces)
+        {
+            artifact_row row {};
+            row.key = summary.key + u8"\\obj";
+            row.label = row.key;
+            row.bytes = 500;
+            row.checkable = true;
+            row.workspace = summary.key;
+            row.workspace_label = u8"obj";
+            rows.push_back(std::move(row));
+        }
+        std::vector<const artifact_row*> sorted {};
+        for (const artifact_row& row : rows)
+            sorted.push_back(&row);
+        const auto group_keys = [&state, &sorted]()
+        {
+            std::vector<std::u8string> keys {};
+            for (const luil::virtual_list_item& item : group_visible_items(state, sorted))
+            {
+                if (item.depth == 0)
+                    keys.push_back(item.key);
+            }
+            return keys;
+        };
+        const std::vector<std::u8string> by_name_then_key {
+            group_row_key(u8"a\\app")
+            , group_row_key(u8"b\\app")
+            , group_row_key(u8"d\\base")
+            , group_row_key(u8"c\\zed")
+        };
+        // 합계 열은 모두 같아 두 방향 모두 (이름, 키) 오름차순이다.
+        for (const std::u8string_view column : { u8"size", u8"grade" })
+        {
+            state.settings.sort_column = std::u8string { column };
+            for (const bool descending : { true, false })
+            {
+                state.settings.sort_descending = descending;
+                WSC_CHECK(group_keys() == by_name_then_key);
+            }
+        }
+        // 이름 열은 방향을 따르되, 이름이 같은 두 묶음은 어느 방향에서도 키 오름차순이다.
+        state.settings.sort_column = u8"name";
+        state.settings.sort_descending = false;
+        WSC_CHECK(group_keys() == by_name_then_key);
+        state.settings.sort_descending = true;
+        const std::vector<std::u8string> by_name_descending {
+            group_row_key(u8"c\\zed")
+            , group_row_key(u8"d\\base")
+            , group_row_key(u8"a\\app")
+            , group_row_key(u8"b\\app")
+        };
+        WSC_CHECK(group_keys() == by_name_descending);
     }
 
     WSC_TEST("workspaces view: 묶음 체크는 의심 행을 건너뛰고 알리며 되돌릴 수 있다")
