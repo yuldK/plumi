@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="1024" height="1024" viewBox="0 0 1000 1000" role="img" aria-labelledby="wc-title wc-desc">
   <title id="wc-title">Workspace Cleaner</title>
-  <desc id="wc-desc">노란 리본으로 밝은 갈색 머리를 높이 묶은 젊은 여성의 왼쪽 옆모습. 포니테일이 어깨 뒤로 길게 늘어진다. 검은 원피스에 흰 레이스 앞치마와 노란 목 리본을 착용하고 흰 장갑을 낀 손으로 흰색과 회색이 어우러진 깃털 먼지털이를 들고 있다. 흰 깃털이 초상을 둥글게 감싼다.</desc>
+  <desc id="wc-desc">노란 리본으로 밝은 갈색 머리를 높이 묶은 젊은 여성의 왼쪽 옆모습. 포니테일이 어깨 뒤로 길게 늘어진다. 검은 원피스에 흰 레이스 앞치마와 노란 목 리본을 착용하고 흰 장갑을 낀 손으로 흰색과 회색이 어우러진 깃털 먼지털이를 들고 있다. 월계수 잎 모양의 흰 깃털이 초상을 둥글게 감싼다.</desc>
   <defs>
     <clipPath id="wc-bust">
       <circle cx="500" cy="492" r="414"/>
@@ -15,26 +15,31 @@
       <circle cx="-12" r="3"/>
       <circle cx="12" r="3"/>
     </g>
-    <g id="wc-feather">
-      <path fill="#A5AFBF" d="M0 0C16-15 32-18 49-17L41-12C57-19 79-17 94-11L84-10
-        Q100-11 125 1C104 0 87 15 61 17L70 10C41 22 21 13 0 0Z"/>
-      <path fill="#FFF" d="M7 0Q21-11 39-13L28-6Q49-18 82-12L69-9Q95-10 114 0
-        Q90 3 70 13L79 6Q45 23 7 0Z"/>
-      <path fill="#E0E5EE" d="M7 0Q60-8 109 0Q88 4 70 13L79 6Q45 23 7 0Z"/>
-      <path fill="#99A5B6" d="M0-1Q44-9 106-1 56-5 0 2Z"/>
+    <g id="wc-leaf-pair">
+      <path fill="#9CA9BB" d="M0 0C28-11 63 0 85 21 55 28 24 21 0 0Z"/>
+      <path fill="#FCFDFF" d="M6 1C33-6 59 2 79 20Q36 26 6 1Z"/>
+      <path fill="#CAD2DF" d="M7 2Q34 5 72 18 36 10 7 2Z"/>
+      <path fill="#A6B0C2" d="M24-1C37-20 66-34 94-33 76-11 51-3 24-1Z"/>
+      <path fill="#ECF0F6" d="M30-4C45-20 66-28 87-30Q64-9 30-4Z"/>
     </g>
     <g id="wc-feather-arc">
-      <path fill="#A5B0C1" d="M449 981Q474 965 500 954.6A454.6 454.6 0 0 0 655.5 72.8L656.4 70.2A457.4 457.4 0 0 1 500 957.4Q476 966 449 981Z"/>
-      <use xlink:href="#wc-feather" transform="rotate(-2 500 500) translate(500 956) rotate(2) scale(.84)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-19 500 500) translate(500 956) rotate(2) scale(.94)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-36 500 500) translate(500 956) rotate(2) scale(.99)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-53 500 500) translate(500 956) rotate(2) scale(1.02)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-70 500 500) translate(500 956) rotate(2) scale(1)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-87 500 500) translate(500 956) rotate(2) scale(.99)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-104 500 500) translate(500 956) rotate(2) scale(.96)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-121 500 500) translate(500 956) rotate(2) scale(.94)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-138 500 500) translate(500 956) rotate(2) scale(.91)"/>
-      <use xlink:href="#wc-feather" transform="rotate(-155 500 500) translate(500 956) rotate(2) scale(.82)"/>
+      <path fill="#A2AEBF" d="M447 983Q473 962 500 957.4A457.4 457.4 0 0 0 658 70.7L659 67.7A460.6 460.6 0 0 1 500 960.6Q472 968 447 983Z"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-2.4 500 500) translate(500 959) scale(.79)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-14.8 500 500) translate(500 959) scale(.88)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-27.2 500 500) translate(500 959) scale(.94)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-39.6 500 500) translate(500 959) scale(.98)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-52 500 500) translate(500 959)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-64.4 500 500) translate(500 959) scale(1.01)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-76.8 500 500) translate(500 959)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-89.2 500 500) translate(500 959) scale(.99)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-101.6 500 500) translate(500 959) scale(.97)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-114 500 500) translate(500 959) scale(.95)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-126.4 500 500) translate(500 959) scale(.93)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-138.8 500 500) translate(500 959) scale(.9)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-151.2 500 500) translate(500 959) scale(.81)"/>
+      <path fill="#9CA9BB" d="M662 71Q616 74 573 46 627 37 662 71Z"/>
+      <path fill="#FCFDFF" d="M655 69Q615 69 581 48 623 43 655 69Z"/>
+      <path fill="#CAD2DF" d="M651 68Q623 56 590 50 627 61 651 68Z"/>
     </g>
   </defs>
 
