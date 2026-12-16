@@ -14,12 +14,14 @@
 #include <cstdio>
 #include <filesystem>
 #include <limits>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace wsc {
     namespace {
@@ -305,16 +307,27 @@ namespace wsc {
             return found == object.end() ? nullptr : &*found;
         }
 
-        void read_bool(const json& object, const char* const key, bool& target)
+        // 옛 판에 없던 키는 기본값으로 읽을 수 있다. 키가 있는데 값이 잘못된 경우만 false다.
+        bool read_bool(const json& object, const char* const key, bool& target)
         {
-            if (const json* const value { member(object, key) }; value != nullptr && value->is_boolean())
-                target = value->get<bool>();
+            const json* const value { member(object, key) };
+            if (value == nullptr)
+                return true;
+            if (!value->is_boolean())
+                return false;
+            target = value->get<bool>();
+            return true;
         }
 
-        void read_string(const json& object, const char* const key, std::u8string& target)
+        bool read_string(const json& object, const char* const key, std::u8string& target)
         {
-            if (const json* const value { member(object, key) }; value != nullptr && value->is_string())
-                target = utf8(value->get_ref<const std::string&>());
+            const json* const value { member(object, key) };
+            if (value == nullptr)
+                return true;
+            if (!value->is_string() || value->get_ref<const std::string&>().find('\0') != std::string::npos)
+                return false;
+            target = utf8(value->get_ref<const std::string&>());
+            return true;
         }
 
         // 0 이하·무한대 폭은 화면을 그릴 수 없다. 폭의 위아래 한도는 창 크기를 아는 화면 쪽이 맞춘다.
@@ -364,12 +377,13 @@ namespace wsc {
         }
 
         template <typename value_type, std::size_t count>
-        void read_enum(const json& object, const char* const key, const enum_name<value_type> (&names)[count], value_type& target)
+        bool read_enum(const json& object, const char* const key, const enum_name<value_type> (&names)[count], value_type& target)
         {
             const json* const value { member(object, key) };
-            if (value == nullptr
-                || !value->is_string())
-                return;
+            if (value == nullptr)
+                return true;
+            if (!value->is_string())
+                return false;
 
             const std::string& text { value->get_ref<const std::string&>() };
             for (const enum_name<value_type>& item : names)
@@ -377,26 +391,29 @@ namespace wsc {
                 if (item.name == text)
                 {
                     target = item.value;
-                    return;
+                    return true;
                 }
             }
+            return false;
         }
 
-        // 배열이 아니면 빈 목록이다. 문자열이 아닌 원소는 그 원소만 건너뛴다.
-        [[nodiscard]] std::vector<std::u8string> read_strings(const json& object, const char* const key)
+        // 불완전한 목록도 읽을 수 있는 예외는 그대로 지킨다. 빠진 항목이 하나라도 있으면 원본을 보관하고 경고한다.
+        template<typename read_item>
+        [[nodiscard]] bool read_list(const json& object, const char* const key, read_item read)
         {
-            std::vector<std::u8string> output {};
             const json* const value { member(object, key) };
-            if (value == nullptr
-                || !value->is_array())
-                return output;
+            if (value == nullptr)
+                return true;
+            if (!value->is_array())
+                return false;
 
+            bool complete { true };
             for (const json& item : *value)
             {
-                if (item.is_string())
-                    output.push_back(utf8(item.get_ref<const std::string&>()));
+                if (!read(item))
+                    complete = false;
             }
-            return output;
+            return complete;
         }
 
         [[nodiscard]] recent_workspace recent_from_json(const json& object)
@@ -412,77 +429,83 @@ namespace wsc {
             return recent;
         }
 
-        [[nodiscard]] user_artifact_rule rule_from_json(const json& object)
+        template<typename rule_type>
+        [[nodiscard]] bool read_match(const json& object, rule_type& target)
         {
-            user_artifact_rule rule {};
-            read_string(object, "id", rule.id);
-            read_string(object, "name", rule.name);
-            read_bool(object, "enabled", rule.enabled);
-            read_enum(object, "kind", match_kind_names, rule.kind);
-            read_string(object, "pattern", rule.pattern);
-            read_enum(object, "category", category_names, rule.category);
-            read_enum(object, "grade", confidence_names, rule.grade);
-            read_enum(object, "cost", regen_cost_names, rule.cost);
-            read_bool(object, "default_checked", rule.default_checked);
-            read_string(object, "workspace", rule.workspace);
-            return rule;
+            // 종류나 범위를 기본값으로 바꾸면 예외는 좁아지고, 산출물 조건은 모든 작업 영역으로 넓어질 수 있다.
+            return read_string(object, "id", target.id)
+                && target.id.find_first_not_of(u8" \t\r\n") != std::u8string::npos
+                && read_bool(object, "enabled", target.enabled)
+                && read_enum(object, "kind", match_kind_names, target.kind)
+                && read_string(object, "pattern", target.pattern)
+                && target.pattern.find_first_not_of(u8" \t\r\n") != std::u8string::npos
+                && (target.kind == user_match_kind::relative_path || target.pattern.find_first_of(u8"\\/") == std::u8string::npos)
+                ;
         }
 
-        [[nodiscard]] user_exclusion exclusion_from_json(const json& object)
+        [[nodiscard]] bool read_workspace(const json& object, const char* const key, std::u8string& path)
         {
-            user_exclusion exclusion {};
-            read_string(object, "id", exclusion.id);
-            read_bool(object, "enabled", exclusion.enabled);
-            read_enum(object, "kind", match_kind_names, exclusion.kind);
-            read_string(object, "pattern", exclusion.pattern);
-            read_string(object, "workspace", exclusion.workspace);
-            read_string(object, "note", exclusion.note);
-            read_string(object, "locked_base", exclusion.locked_base);
-            // 묶인 루트 예외는 범위가 기준 폴더다. 손으로 고친 파일이 범위를 비우거나 바꿔도 보호가 풀리지 않게 기준 폴더로 둔다.
-            //  - 기준 폴더는 절대 경로다. 아니면(손으로 고친 쓰레기 값) 묶임 표시를 버리고 범위를 그대로 둔다 — 덮으면 범위가 어디에도
-            //    맞지 않는 경로가 되어 그 예외가 아무것도 지키지 못한다(s3o 검토 A A4).
-            if (exclusion.locked_base.empty() == false && std::filesystem::path { exclusion.locked_base }.is_absolute() == false)
-                exclusion.locked_base.clear();
-            if (exclusion.locked_base.empty() == false)
-                exclusion.workspace = exclusion.locked_base;
-            return exclusion;
+            return read_string(object, key, path) && (path.empty() || std::filesystem::path { path }.is_absolute());
         }
 
-        void read_user_rules(const json& object, user_rule_set& target)
+        [[nodiscard]] bool read_user_rules(const json& object, user_rule_set& target)
         {
             const json* const value { member(object, "user_rules") };
-            if (value == nullptr
-                || !value->is_object())
-                return;
+            if (value == nullptr)
+                return true;
+            if (!value->is_object())
+                return false;
 
-            // ID가 빈 조건·예외는 판정의 rule_id가 비고 화면에서 고를 수도 없어 건너뛴다.
-            if (const json* const rules { member(*value, "rules") }; rules != nullptr && rules->is_array())
+            // ID는 편집 화면에서 조건과 예외를 가리킨다. 둘이 겹치면 보호하는 예외를 먼저 살린다.
+            std::set<std::u8string> ids {};
+            const bool exclusions = read_list(*value, "exclusions", [&](const json& item)
             {
-                for (const json& item : *rules)
-                {
-                    if (!item.is_object())
-                        continue;
+                user_exclusion exclusion {};
+                if (!read_match(item, exclusion))
+                    return false;
 
-                    user_artifact_rule rule { rule_from_json(item) };
-                    if (!rule.id.empty())
-                        target.rules.push_back(std::move(rule));
-                }
-            }
+                // 기준 폴더가 절대 경로면 손으로 바꾼 범위를 덮어 보호를 지킨다. 아니면 유효한 범위만 살린다.
+                const bool valid_lock { read_workspace(item, "locked_base", exclusion.locked_base) };
+                if (!valid_lock)
+                    exclusion.locked_base.clear();
+                if (!exclusion.locked_base.empty())
+                    exclusion.workspace = exclusion.locked_base;
+                else if (!read_workspace(item, "workspace", exclusion.workspace))
+                    return false;
+                if (!ids.insert(exclusion.id).second)
+                    return false;
+                read_string(item, "note", exclusion.note);
+                target.exclusions.push_back(std::move(exclusion));
+                return valid_lock;
+            });
 
-            if (const json* const exclusions { member(*value, "exclusions") }; exclusions != nullptr && exclusions->is_array())
+            const bool rules = read_list(*value, "rules", [&](const json& item)
             {
-                for (const json& item : *exclusions)
-                {
-                    if (!item.is_object())
-                        continue;
+                user_artifact_rule rule {};
+                if (!read_match(item, rule)
+                    || !read_workspace(item, "workspace", rule.workspace)
+                    || !read_enum(item, "category", category_names, rule.category)
+                    || !read_enum(item, "grade", confidence_names, rule.grade)
+                    || !read_enum(item, "cost", regen_cost_names, rule.cost)
+                    || !read_bool(item, "default_checked", rule.default_checked)
+                    || !ids.insert(rule.id).second)
+                    return false;
+                read_string(item, "name", rule.name);
+                target.rules.push_back(std::move(rule));
+                return true;
+            });
 
-                    user_exclusion exclusion { exclusion_from_json(item) };
-                    if (!exclusion.id.empty())
-                        target.exclusions.push_back(std::move(exclusion));
-                }
-            }
-
-            target.disabled_rules = read_strings(*value, "disabled_rules");
+            const bool disabled = read_list(*value, "disabled_rules", [&](const json& item)
+            {
+                if (!item.is_string())
+                    return false;
+                const std::string& id { item.get_ref<const std::string&>() };
+                if (id.find_first_not_of(" \t\r\n") == std::string::npos || id.find('\0') != std::string::npos)
+                    return false;
+                target.disabled_rules.push_back(utf8(id));
+                return true;
+            });
+            return exclusions && rules && disabled;
         }
 
         [[nodiscard]] saved_settings from_json(const json& object)
@@ -544,8 +567,6 @@ namespace wsc {
                 }
             }
 
-            read_user_rules(object, settings.user_rules);
-
             // 깨진 설정을 옮긴 표시다. 다른 키와 달리 값이 틀려도 기본값(표시 없음)으로 떨어뜨리지 않는다 — 그러면 경고 없이 처음
             // 체크가 켜진다. 키가 있으면 표시가 있고, 문자열이 아니면 이름만 모른다(빈 글). 이름이 쓸 만한지는 화면 쪽이 본다.
             if (const json* const mark { member(object, "unreviewed_bad_file") }; mark != nullptr)
@@ -567,7 +588,7 @@ namespace wsc {
             const HANDLE file {
                 CreateFileW(path.c_str()
                     , GENERIC_READ
-                    , FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+                    , FILE_SHARE_READ | FILE_SHARE_DELETE
                     , nullptr
                     , OPEN_EXISTING
                     , FILE_ATTRIBUTE_NORMAL
@@ -608,7 +629,11 @@ namespace wsc {
                         break;
                     }
                     if (read == 0)
+                    {
+                        error = u8"설정 파일을 끝까지 읽지 못했습니다.";
+                        status = read_status::failed;
                         break;
+                    }
                     total += read;
                 }
                 contents.resize(total);
@@ -655,10 +680,33 @@ namespace wsc {
 
     std::optional<saved_settings> settings_from_json(const std::string_view json_text, std::u8string* const error)
     {
+        if (error != nullptr)
+            error->clear();
+
+        // JSON 파서는 NUL에서 입력이 끝난 것으로 본다. 그 뒤에 남은 예외 목록을 조용히 버리지 않는다.
+        if (json_text.find('\0') != std::string_view::npos)
+        {
+            set_error(error, u8"설정 파일에 잘못된 NUL 문자가 있습니다.");
+            return std::nullopt;
+        }
+
+        // 같은 객체에 exclusions가 두 번 있으면 파서가 앞 목록을 덮어쓴다. 해석이 끝난 뒤에는 중복을 알 수 없다.
+        std::vector<std::set<std::string>> keys {};
+        bool duplicate_key { false };
+        const auto check_keys = [&](int, const json::parse_event_t event, const json& value)
+        {
+            if (event == json::parse_event_t::object_start)
+                keys.emplace_back();
+            else if (event == json::parse_event_t::object_end)
+                keys.pop_back();
+            else if (event == json::parse_event_t::key && !keys.back().insert(value.get_ref<const std::string&>()).second)
+                duplicate_key = true;
+            return true;
+        };
         json document {};
         try
         {
-            document = json::parse(json_text.begin(), json_text.end());
+            document = json::parse(json_text.begin(), json_text.end(), check_keys);
         }
         catch (const json::exception& exception)
         {
@@ -673,7 +721,13 @@ namespace wsc {
         }
 
         // version이 없거나 더 새로워도 아는 키는 읽는다. 키를 더하기만 하는 동안은 앞뒤 판이 서로의 파일을 읽을 수 있다.
-        return from_json(document);
+        saved_settings settings { from_json(document) };
+        if (!read_user_rules(document, settings.user_rules) || duplicate_key)
+        {
+            settings.unreviewed_bad_file = std::u8string {};
+            set_error(error, duplicate_key ? u8"설정 파일에 중복된 키가 있습니다." : u8"사용자 규칙·예외를 모두 읽지 못했습니다.");
+        }
+        return settings;
     }
 
     settings_load_result load_settings(const std::wstring& path)
@@ -702,11 +756,14 @@ namespace wsc {
         }
 
         std::u8string parse_error {};
+        std::optional<saved_settings> recovered {};
         if (status == read_status::too_large)
             parse_error = u8"설정 파일이 너무 큽니다.";
-        else if (std::optional<saved_settings> parsed { settings_from_json(contents, &parse_error) }; parsed.has_value())
+        else
+            recovered = settings_from_json(contents, &parse_error);
+        if (recovered && parse_error.empty())
         {
-            result.settings = std::move(*parsed);
+            result.settings = std::move(*recovered);
             return result;
         }
 
@@ -722,7 +779,23 @@ namespace wsc {
         for (int index { 0 }; index <= bad_backup_limit; ++index)
         {
             const std::wstring backup { path + L".bad" + (index == 0 ? std::wstring {} : L"." + std::to_wstring(index)) };
-            if (MoveFileExW(path.c_str(), backup.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE)
+            if (recovered)
+            {
+                // 일부만 깨졌으면 읽은 예외를 잃지 않게 원본을 먼저 복사하고 경고 표시를 넣은 설정으로 바꾼다.
+                // 둘 중 하나라도 실패하면 원래 자리에 원본이 남아 그 실행의 저장을 막는다.
+                if (CopyFileW(path.c_str(), backup.c_str(), TRUE) != FALSE)
+                {
+                    recovered->unreviewed_bad_file = to_utf8(std::filesystem::path { backup }.filename().native());
+                    if (!save_settings(path, *recovered, &result.error))
+                        return result;
+                    result.settings = std::move(*recovered);
+                    result.moved_to = backup;
+                    result.ok = true;
+                    result.error.clear();
+                    return result;
+                }
+            }
+            else if (MoveFileExW(path.c_str(), backup.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE)
             {
                 result.moved_to = backup;
                 return result;
@@ -764,6 +837,13 @@ namespace wsc {
         catch (const json::exception& exception)
         {
             set_error(error, u8"설정을 JSON으로 바꾸지 못했습니다: " + utf8(exception.what()));
+            return false;
+        }
+
+        // 다음 실행이 크기 제한으로 읽지 못할 파일로 기존 예외 목록을 덮지 않는다.
+        if (text.size() > settings_size_limit)
+        {
+            set_error(error, u8"설정 파일이 16 MiB를 넘어 저장하지 못했습니다.");
             return false;
         }
 

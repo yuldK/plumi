@@ -7,7 +7,8 @@
 // 사용자의 실제 설정(최근 목록, 사용자 조건·예외)을 건드리지 않는다.
 //
 // 쓰기는 원자적이다(임시 파일에 쓰고 바꿔 끼운다). 읽기는 모르는 키를 무시하고, 값이 틀린 키는 기본값으로 둔다.
-// 깨진 설정을 옮긴 표시(unreviewed_bad_file)만은 값이 틀려도 "있음, 이름 모름"으로 읽는다(닫힌 쪽으로 실패).
+// 사용자 규칙·예외가 일부 깨졌으면 원본을 .bad로 보관하고 읽은 항목과 경고 표시(unreviewed_bad_file)를 함께 저장한다.
+// 경고 표시는 값이 틀려도 "있음, 이름 모름"으로 읽는다(닫힌 쪽으로 실패).
 // 파일이 통째로 깨졌으면 기본 설정으로 시작하되 깨진 파일은 덮어쓰기 전에 `settings.json.bad`로 옮겨 둔다(있으면 `.bad.1`부터 빈 이름).
 
 #include "application/saved_settings.h"
@@ -25,7 +26,7 @@ namespace wsc {
         // 읽고 해석했다. 거짓이면 settings는 기본값이고 error에 이유가 있다.
         bool ok { true };
         std::u8string error {};
-        // 내용이 깨졌다(읽기는 됐다). 읽기 실패(잠김·권한)는 false다.
+        // 내용이 깨졌다(읽기는 됐다). 일부 복구에 성공하면 ok와 damaged가 모두 참이고 settings에 경고 표시가 있다.
         bool damaged { false };
         // 깨진 파일을 옮겨 둔 실제 경로다(`<설정 파일>.bad`, 앞서 옮긴 것이 있으면 `.bad.N`). 옮기지 않았거나(읽기 실패) 옮기지 못했으면 비어 있다.
         std::wstring moved_to {};
@@ -45,7 +46,7 @@ namespace wsc {
     // 원자적으로 쓴다. 폴더가 없으면 만든다. 실패하면 false이고 error에 이유를 적는다.
     [[nodiscard]] bool save_settings(const std::wstring& path, const saved_settings& settings, std::u8string* error = nullptr);
 
-    // JSON 문자열과 오간다. 테스트와 내보내기에 쓴다.
+    // JSON 문자열과 오간다. 사용자 규칙·예외가 일부 깨졌으면 읽은 항목과 경고 표시를 돌려주면서 error에도 까닭을 적는다.
     [[nodiscard]] std::string settings_to_json(const saved_settings& settings);
     [[nodiscard]] std::optional<saved_settings> settings_from_json(std::string_view json, std::u8string* error = nullptr);
 }

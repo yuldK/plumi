@@ -267,6 +267,7 @@ namespace wsc {
                 WSC_CHECK(left.pattern == right.pattern);
                 WSC_CHECK(left.workspace == right.workspace);
                 WSC_CHECK(left.note == right.note);
+                WSC_CHECK(left.locked_base == right.locked_base);
             }
 
             WSC_CHECK(expected.user_rules.disabled_rules == actual.user_rules.disabled_rules);
@@ -396,6 +397,8 @@ namespace wsc {
                 return;
 
             WSC_CHECK(parsed->theme == theme_choice::light);
+            WSC_CHECK(!parsed->unreviewed_bad_file);
+            WSC_CHECK(error.empty());
             WSC_CHECK(parsed->window.valid);
             WSC_CHECK_EQ(std::int32_t { 10 }, parsed->window.x);
             WSC_CHECK_EQ(std::size_t { 1 }, parsed->user_rules.rules.size());
@@ -415,8 +418,6 @@ namespace wsc {
                 R"( "window": {"valid": true, "x": "1", "y": 5, "width": 5000000000, "height": -1.5},)"
                 R"( "last_browse_folder": ["S:\\"],)"
                 R"( "recents": [1, {"path": "S:\\a", "pinned": "no", "last_opened": -5, "total_bytes": -3, "workspace_count": 5000000000, "mode": "bogus"}, {"mode": "workspace"}],)"
-                R"( "user_rules": {"rules": "x", "exclusions": [{"id": "EX-1", "kind": "bogus", "pattern": "a", "enabled": 0}, {"pattern": "no id"}],)"
-                R"( "disabled_rules": ["OT-01", 3]},)"
                 R"( "table_columns": [3, {"key": "", "hidden": true}, {"key": "grade", "width": "wide", "hidden": true}]})"
             };
             const std::optional<saved_settings> parsed { settings_from_json(text) };
@@ -463,16 +464,106 @@ namespace wsc {
                 WSC_CHECK(recent.mode == open_mode::workspace);
             }
 
-            WSC_CHECK(parsed->user_rules.rules.empty());
-            WSC_CHECK_EQ(std::size_t { 1 }, parsed->user_rules.exclusions.size());
-            if (!parsed->user_rules.exclusions.empty())
+            WSC_CHECK(!parsed->unreviewed_bad_file);
+        }
+
+        WSC_TEST("settings: malformed rule fields do not silently change a match or drop an exclusion")
+        {
+            for (const std::string_view rules : {
+                R"(false)"
+                , R"({"exclusions":false})"
+                , R"({"exclusions":[{"id":"EX-1","pattern":"keep"}],"exclusions":[]})"
+                , R"({"exclusions":[null]})"
+                , R"({"exclusions":[{"pattern":"no id"}]})"
+                , R"({"exclusions":[{"id":"","pattern":"no id"}]})"
+                , R"({"exclusions":[{"id":"EX-1","pattern":"a","kind":"bogus"}]})"
+                , R"({"exclusions":[{"id":"EX-1","pattern":"a","enabled":0}]})"
+                , R"({"exclusions":[{"id":"EX-1","pattern":"a","workspace":"ws"}]})"
+                , R"({"exclusions":[{"id":"EX-1","pattern":"a\u0000b"}]})"
+                , R"({"exclusions":[{"id":"EX-1","pattern":"   "}]})"
+                , R"({"exclusions":[{"id":"EX-1","pattern":42}]})"
+                , R"({"exclusions":[{"id":"EX-1"}]})"
+                , R"({"rules":"x"})"
+                , R"({"rules":[{"id":"US-1","pattern":"out","workspace":1,"default_checked":true}]})"
+                , R"({"rules":[{"id":"US-1","pattern":"out","kind":"bogus"}]})"
+                , R"({"rules":[{"id":"US-1","pattern":"out","enabled":"false"}]})"
+                , R"({"rules":[{"id":"US-1","pattern":"out","cost":"unknown"}]})"
+                , R"({"disabled_rules":[3]})"
+            })
             {
-                const user_exclusion& exclusion { parsed->user_rules.exclusions.front() };
-                WSC_CHECK(exclusion.kind == user_match_kind::relative_path);
-                WSC_CHECK(exclusion.enabled);
-                WSC_CHECK(exclusion.pattern == u8"a");
+                const std::string text { std::string { R"({"user_rules":)" } + std::string { rules } + "}" };
+                std::u8string error {};
+                const auto parsed { settings_from_json(text, &error) };
+                WSC_CHECK(parsed && parsed->user_rules.empty());
+                WSC_CHECK(parsed && parsed->unreviewed_bad_file.has_value());
+                WSC_CHECK(!error.empty());
             }
-            WSC_CHECK_EQ(std::size_t { 1 }, parsed->user_rules.disabled_rules.size());
+        }
+
+        WSC_TEST("settings: partial recovery preserves the original, surviving protections and warning across launches")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            const std::filesystem::path previous { folder.path() / L"settings.json.bad" };
+            const std::filesystem::path backup { folder.path() / L"settings.json.bad.1" };
+            const std::string text {
+                R"({"theme":"dark","user_rules":{"exclusions":[{"pattern":"missing id"},)"
+                R"({"id":"EX-1","pattern":"keep","kind":"folder_name"},{"id":"EX-1","pattern":"duplicate"}],)"
+                R"("rules":[{"id":"US-1","pattern":"gen"}],"disabled_rules":["OT-01",3]}})"
+            };
+            write_bytes(previous, "old");
+            write_bytes(path, text);
+            const settings_load_result first { load_settings(path.native()) };
+            WSC_CHECK(first.found && first.ok && first.damaged);
+            WSC_CHECK(first.moved_to == backup.native());
+            WSC_CHECK(read_bytes(previous) == "old");
+            WSC_CHECK(read_bytes(backup) == text);
+            WSC_CHECK(first.settings.theme == theme_choice::dark);
+            WSC_CHECK(first.settings.unreviewed_bad_file == u8"settings.json.bad.1");
+            const user_rule_set& restored { first.settings.user_rules };
+            WSC_CHECK(restored.rules.size() == 1 && restored.rules.front().pattern == u8"gen");
+            WSC_CHECK(restored.exclusions.size() == 1 && restored.exclusions.front().pattern == u8"keep");
+            WSC_CHECK(restored.disabled_rules.size() == 1 && restored.disabled_rules.front() == u8"OT-01");
+
+            const settings_load_result again { load_settings(path.native()) };
+            WSC_CHECK(again.found && again.ok && !again.damaged);
+            WSC_CHECK(again.moved_to.empty());
+            check_same(first.settings, again.settings);
+        }
+
+        WSC_TEST("settings: a writer in progress is a read failure and never triggers recovery")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            write_bytes(path, "{");
+            const HANDLE writer {
+                CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+                    , nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr
+                )
+            };
+
+            WSC_CHECK(writer != INVALID_HANDLE_VALUE);
+            if (writer == INVALID_HANDLE_VALUE)
+                return;
+            const settings_load_result result { load_settings(path.native()) };
+            CloseHandle(writer);
+            WSC_CHECK(result.found && !result.ok && !result.damaged);
+            WSC_CHECK(result.moved_to.empty());
+            WSC_CHECK(read_bytes(path) == "{");
+        }
+
+        WSC_TEST("settings: a save over the read limit keeps the prior file")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            saved_settings settings { full_settings() };
+            WSC_CHECK(save_settings(path.native(), settings));
+            const std::string original { read_bytes(path) };
+            settings.user_rules.exclusions.front().note.assign(16 * 1024 * 1024, u8'x');
+            std::u8string error {};
+            WSC_CHECK(!save_settings(path.native(), settings, &error));
+            WSC_CHECK(!error.empty());
+            WSC_CHECK(read_bytes(path) == original);
         }
 
         WSC_TEST("settings: malformed json is reported")
@@ -485,6 +576,7 @@ namespace wsc {
             WSC_CHECK(!settings_from_json("[]", &error).has_value());
             WSC_CHECK(!error.empty());
             WSC_CHECK(!settings_from_json("", nullptr).has_value());
+            WSC_CHECK(!settings_from_json(std::string { "{}" } + '\0' + R"({"user_rules":{}})").has_value());
         }
 
         WSC_TEST("settings: missing file loads defaults")
@@ -544,6 +636,14 @@ namespace wsc {
             WSC_CHECK(full.moved_to.empty());
             WSC_CHECK(read_bytes(path) == "{ full");
             WSC_CHECK(read_bytes(folder.path() / L"settings.json.bad.99") == "old");
+
+            // 일부만 복구할 때도 원본 보관이 먼저다. 보관하지 못하면 새 설정으로 바꾸지 않는다.
+            const std::string partial { R"({"user_rules":{"exclusions":[{"pattern":"no id"}]}})" };
+            write_bytes(path, partial);
+            const settings_load_result blocked { load_settings(path.native()) };
+            WSC_CHECK(!blocked.ok && blocked.damaged && blocked.moved_to.empty());
+            WSC_CHECK(read_bytes(path) == partial);
+            WSC_CHECK(read_bytes(backup) == "{ \"theme\": \"dark\", ");
         }
 
         WSC_TEST("fix: 설정의 묶인 루트 예외 locked_base가 절대 경로가 아니면 범위를 덮지 않는다")
