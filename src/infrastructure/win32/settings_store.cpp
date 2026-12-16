@@ -38,6 +38,25 @@ namespace wsc {
         // 깨진 설정을 옮길 이름의 끝 번호다(.bad, .bad.1 … .bad.99). 모두 차 있으면 옮기지 않는다.
         constexpr int bad_backup_limit { 99 };
 
+        [[nodiscard]] std::wstring backup_path(const std::wstring& path, const int index)
+        {
+            return path + L".bad" + (index == 0 ? std::wstring {} : L"." + std::to_wstring(index));
+        }
+
+        // 설정이 없어도 다른 창이 깨진 파일을 옮기고 표시를 쓰기 전에 멈췄을 수 있다.
+        // 이 앱은 앞에서부터 빈 이름을 채운다. 첫 실행에는 .bad 하나만 확인하면 된다.
+        [[nodiscard]] int next_backup_index(const std::wstring& path)
+        {
+            for (int index { 0 }; index <= bad_backup_limit; ++index)
+            {
+                if (GetFileAttributesW(backup_path(path, index).c_str()) != INVALID_FILE_ATTRIBUTES)
+                    continue;
+                const DWORD code { GetLastError() };
+                return code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND ? index : -1;
+            }
+            return bad_backup_limit + 1;
+        }
+
         // 같은 세션에서 같은 설정을 쓰는 창끼리 비교와 교체 사이에 끼어들지 못하게 한다.
         // 다른 창이 작업 중이면 UI 스레드를 오래 붙잡지 않고 기존의 재시도 동작으로 보낸다.
         class settings_lock
@@ -185,16 +204,16 @@ namespace wsc {
 
         [[nodiscard]] std::u8string to_utf8(const std::wstring_view text)
         {
-            if (text.empty())
+            if (text.empty() || text.find(L'\0') != std::wstring_view::npos)
                 return {};
 
             const int text_length { static_cast<int>(text.size()) };
-            const int size { WideCharToMultiByte(CP_UTF8, 0, text.data(), text_length, nullptr, 0, nullptr, nullptr) };
+            const int size { WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), text_length, nullptr, 0, nullptr, nullptr) };
             if (size <= 0)
                 return {};
 
             std::u8string result(static_cast<std::size_t>(size), u8'\0');
-            WideCharToMultiByte(CP_UTF8, 0, text.data(), text_length, reinterpret_cast<char*>(result.data()), size, nullptr, nullptr);
+            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), text_length, reinterpret_cast<char*>(result.data()), size, nullptr, nullptr);
             return result;
         }
 
@@ -796,10 +815,10 @@ namespace wsc {
     settings_load_result load_settings(const std::wstring& path)
     {
         settings_load_result result {};
-        if (path.empty())
+        if (to_utf8(path).empty())
         {
             result.ok = false;
-            result.error = u8"설정 파일 경로가 정해지지 않았습니다.";
+            result.error = path.empty() ? u8"설정 파일 경로가 정해지지 않았습니다." : u8"설정 파일 경로를 올바른 UTF-8로 바꿀 수 없습니다.";
             return result;
         }
 
@@ -838,10 +857,33 @@ namespace wsc {
         result.ok = false;
         result.damaged = true;
         result.error = std::move(parse_error);
+        if (recovered)
+        {
+            // 읽기만 가능한 상태에서 실행할 때마다 같은 원본을 복사하면 .bad.99까지 차고 잠금을 풀어도 복구하지 못한다.
+            // 복사하기 전에 교체 권한을 확인한다. 이 뒤에 잠기더라도 원자적 교체가 실패해 원본은 남는다.
+            const HANDLE target {
+                CreateFileW(path.c_str(), DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_DELETE
+                    , nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr
+                )
+            };
+            if (target == INVALID_HANDLE_VALUE)
+            {
+                result.error += with_code(u8" 설정 파일을 교체할 수 없습니다.", GetLastError());
+                return result;
+            }
+            BY_HANDLE_FILE_INFORMATION info {};
+            const bool writable { GetFileInformationByHandle(target, &info) != FALSE && (info.dwFileAttributes & FILE_ATTRIBUTE_READONLY) == 0 };
+            CloseHandle(target);
+            if (!writable)
+            {
+                result.error += u8" 설정 파일을 교체할 수 없습니다.";
+                return result;
+            }
+        }
         DWORD move_error { ERROR_FILE_EXISTS };
         for (int index { 0 }; index <= bad_backup_limit; ++index)
         {
-            const std::wstring backup { path + L".bad" + (index == 0 ? std::wstring {} : L"." + std::to_wstring(index)) };
+            const std::wstring backup { backup_path(path, index) };
             if (recovered)
             {
                 // 일부만 깨졌으면 읽은 예외를 잃지 않게 원본을 먼저 복사하고 경고 표시를 넣은 설정으로 바꾼다.
@@ -879,9 +921,11 @@ namespace wsc {
     {
         if (error != nullptr)
             error->clear();
-        if (path.empty())
+        // 읽기는 넓은 문자 경로지만 원자적 쓰기는 UTF-8 경로다. 잘못된 글자를 U+FFFD로 바꾸면 다른 파일을 덮는다.
+        const std::u8string destination { to_utf8(path) };
+        if (destination.empty())
         {
-            set_error(error, u8"설정 파일 경로가 정해지지 않았습니다.");
+            set_error(error, path.empty() ? u8"설정 파일 경로가 정해지지 않았습니다." : u8"설정 파일 경로를 올바른 UTF-8로 바꿀 수 없습니다.");
             return false;
         }
 
@@ -903,13 +947,14 @@ namespace wsc {
         {
             // 다음 실행에서 곧바로 복구가 필요해지거나 다른 패턴으로 바뀔 설정은 원본 위에 쓰지 않는다.
             const json document = to_json(settings);
+            // workspace를 파일 경로로 바꾸기 전에 UTF-8을 검증한다. 잘못된 바이트는 경로 생성자에서도 예외를 던진다.
+            text = document.dump(4);
             user_rule_set validated {};
             if (!read_user_rules(document, validated) || validated.rules != settings.user_rules.rules)
             {
                 set_error(error, u8"잘못된 규칙이나 예외가 있어 설정을 저장하지 못했습니다.");
                 return false;
             }
-            text = document.dump(4);
             text.push_back('\n');
         }
         catch (const json::exception& exception)
@@ -926,7 +971,7 @@ namespace wsc {
         }
 
         const std::span<const std::uint8_t> bytes { reinterpret_cast<const std::uint8_t*>(text.data()), text.size() };
-        const luil::platform_result written { luil::replace_file_atomically(to_utf8(path), bytes) };
+        const luil::platform_result written { luil::replace_file_atomically(destination, bytes) };
         if (!written.ok())
         {
             set_error(error, u8"설정 파일을 쓰지 못했습니다: " + written.error);
@@ -958,17 +1003,46 @@ namespace wsc {
             return { .found = true, .ok = false, .error = std::u8string { settings_busy_text } };
         settings_load_result result { load_settings(path) };
         if (result.ok || result.moved_to.empty() == false)
+        {
             remember(result.settings, result.ok && result.found);
+            next_backup_ = exists_ ? -1 : next_backup_index(path);
+        }
         return result;
     }
 
     bool settings_session::protection_current(const std::wstring& path, std::u8string* const error) const
     {
+        return check_protection(path, error, nullptr);
+    }
+
+    std::function<bool(std::u8string&)> settings_session::make_protection_check(std::wstring path) const
+    {
+        return [snapshot = *this, path = std::move(path), verified = std::string {}](std::u8string& error) mutable
+        {
+            return snapshot.check_protection(path, &error, &verified);
+        };
+    }
+
+    bool settings_session::check_protection(const std::wstring& path, std::u8string* const error, std::string* const verified) const
+    {
+        const settings_lock lock { path };
+        if (lock.acquired() == false)
+        {
+            set_error(error, std::u8string { settings_busy_text });
+            return false;
+        }
+        return matches_file(path, error, verified);
+    }
+
+    bool settings_session::matches_file(const std::wstring& path, std::u8string* const error, std::string* const verified) const
+    {
+        if (error != nullptr)
+            error->clear();
         // 비교 때문에 복구·이름 변경이 일어나면 안 된다. 원본을 읽기만 한다.
         std::string contents {};
         std::u8string reason {};
         const read_status status { read_file(path, contents, reason) };
-        if (status == read_status::not_found && exists_ == false)
+        if (status == read_status::not_found && exists_ == false && next_backup_ >= 0 && next_backup_index(path) == next_backup_)
             return true;
         if (status == read_status::failed)
         {
@@ -977,13 +1051,20 @@ namespace wsc {
         }
         if (status == read_status::ok)
         {
+            // 시각·크기가 같은 교체도 감지하려고 매번 읽는다. 성공한 바이트만 기억하고 빈 파일은 항상 손상으로 본다.
+            if (verified != nullptr && !contents.empty() && contents == *verified)
+                return true;
             const auto current { settings_from_json(contents, &reason) };
             if (current && reason.empty()
                 && current->user_rules == rules_
                 && current->unreviewed_bad_file == warning_
                 && current->check_medium_by_default == check_medium_
                 && current->check_redownload_by_default == check_redownload_)
+            {
+                if (verified != nullptr)
+                    *verified = std::move(contents);
                 return true;
+            }
         }
         set_error(error, u8"설정 파일이 변경되었습니다. 앱을 다시 열어 규칙과 예외를 확인하세요.");
         return false;
@@ -997,7 +1078,7 @@ namespace wsc {
             set_error(error, std::u8string { settings_busy_text });
             return false;
         }
-        if (protection_current(path, error) == false || save_settings(path, settings, error) == false)
+        if (matches_file(path, error) == false || save_settings(path, settings, error) == false)
             return false;
         remember(settings, true);
         return true;

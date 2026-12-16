@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 
 namespace wsc {
     namespace {
@@ -586,12 +587,16 @@ namespace wsc {
             if (locked == INVALID_HANDLE_VALUE)
                 return;
             const settings_load_result blocked { load_settings(path.native()) };
+            const settings_load_result again { load_settings(path.native()) };
             CloseHandle(locked);
             WSC_CHECK(!blocked.ok && blocked.damaged && blocked.moved_to.empty());
+            WSC_CHECK(!again.ok && again.damaged && again.moved_to.empty());
             WSC_CHECK(read_bytes(path) == text);
-            WSC_CHECK(read_bytes(folder.path() / L"settings.json.bad") == text);
+            WSC_CHECK(!std::filesystem::exists(folder.path() / L"settings.json.bad"));
+            WSC_CHECK(!std::filesystem::exists(folder.path() / L"settings.json.bad.1"));
             const settings_load_result retried { load_settings(path.native()) };
             WSC_CHECK(retried.ok && retried.settings.unreviewed_bad_file.has_value());
+            WSC_CHECK(read_bytes(folder.path() / L"settings.json.bad") == text);
         }
 
         WSC_TEST("settings: invalid in-memory rule data never overwrites saved exclusions")
@@ -607,6 +612,9 @@ namespace wsc {
             WSC_CHECK(!save_settings(path.native(), settings));
             settings.user_rules.rules.front().pattern = u8"out";
             settings.user_rules.rules.front().grade = static_cast<confidence>(200);
+            WSC_CHECK(!save_settings(path.native(), settings));
+            settings = full_settings();
+            settings.user_rules.rules.front().workspace.push_back(static_cast<char8_t>(0xff));
             WSC_CHECK(!save_settings(path.native(), settings));
             WSC_CHECK(read_bytes(path) == original);
         }
@@ -652,6 +660,126 @@ namespace wsc {
             WSC_CHECK(result.found && !result.ok && !result.damaged);
             WSC_CHECK(result.moved_to.empty());
             WSC_CHECK(read_bytes(path) == "{");
+        }
+
+        WSC_TEST("settings: worker checks keep the original protections and allow layout changes")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            saved_settings saved {};
+            saved.user_rules.exclusions.push_back({ .id = u8"EX-1", .pattern = u8"keep" });
+            WSC_CHECK(save_settings(path.native(), saved));
+            settings_session window {};
+            WSC_CHECK(window.load(path.native()).ok);
+            const auto check { window.make_protection_check(path.native()) };
+            std::u8string error { u8"earlier failure" };
+            WSC_CHECK(check(error) && error.empty());
+            WSC_CHECK(check(error));
+
+            settings_session other {};
+            WSC_CHECK(other.load(path.native()).ok);
+            saved.window.x = 450;
+            saved.sidebar_width = 320.0f;
+            WSC_CHECK(other.save(path.native(), saved));
+            WSC_CHECK(check(error) && error.empty());
+            WSC_CHECK(check(error));
+
+            // 파일 크기와 시각이 같아도 규칙은 달라질 수 있다. 원래 창에서 다시 읽어도 이동 시작 시점과 비교한다.
+            const auto time { std::filesystem::last_write_time(path) };
+            const auto bytes { std::filesystem::file_size(path) };
+            saved.user_rules.exclusions.front().pattern = u8"data";
+            WSC_CHECK(other.save(path.native(), saved));
+            std::filesystem::last_write_time(path, time);
+            WSC_CHECK(std::filesystem::file_size(path) == bytes);
+            WSC_CHECK(window.load(path.native()).ok);
+            WSC_CHECK(window.protection_current(path.native(), &error));
+            bool current { true };
+            std::jthread worker { [&] { current = check(error); } };
+            worker.join();
+            WSC_CHECK(!current && !error.empty());
+            WSC_CHECK(!check(error));
+
+            saved.user_rules.exclusions.front().pattern = u8"keep";
+            WSC_CHECK(other.save(path.native(), saved));
+            WSC_CHECK(check(error) && error.empty());
+            saved.unreviewed_bad_file = u8"settings.json.bad";
+            WSC_CHECK(other.save(path.native(), saved));
+            WSC_CHECK(!check(error) && !error.empty());
+        }
+
+        WSC_TEST("settings: worker checks always read the file and never repair damaged settings")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            WSC_CHECK(save_settings(path.native(), {}));
+            const auto create_check = [&]
+            {
+                settings_session window {};
+                WSC_CHECK(window.load(path.native()).ok);
+                return window.make_protection_check(path.native());
+            };
+            const auto check { create_check() };
+            std::u8string error {};
+            // 첫 비교의 캐시도 비어 있다. 빈 파일을 이미 읽은 파일로 보지 않는다.
+            for (const std::string_view text : { "", "{", R"({"user_rules":{"rules":false}})" })
+            {
+                write_bytes(path, std::string { text });
+                WSC_CHECK(!check(error) && !error.empty());
+                WSC_CHECK(!check(error));
+                WSC_CHECK(read_bytes(path) == text);
+                WSC_CHECK(!std::filesystem::exists(folder.path() / L"settings.json.bad"));
+            }
+            WSC_CHECK(save_settings(path.native(), {}));
+            WSC_CHECK(check(error) && error.empty());
+            std::filesystem::rename(path, folder.path() / L"elsewhere.json");
+            WSC_CHECK(!check(error) && !error.empty());
+        }
+
+        WSC_TEST("settings: an initially empty session cannot erase a recovery pending in another window")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path path { folder.path() / L"settings.json" };
+            settings_session earlier {};
+            settings_session recovering {};
+            WSC_CHECK(!earlier.load(path.native()).found);
+            WSC_CHECK(earlier.protection_current(path.native(), nullptr));
+            const auto check { earlier.make_protection_check(path.native()) };
+            std::u8string error {};
+            WSC_CHECK(check(error) && check(error));
+            write_bytes(path, "{");
+            const settings_load_result moved { recovering.load(path.native()) };
+            WSC_CHECK(!moved.ok && !moved.moved_to.empty());
+            // 다른 창이 .bad를 만든 뒤 표시를 쓰기 전에 끝나도 첫 창이 새 파일을 만들어서는 안 된다.
+            WSC_CHECK(!check(error) && !error.empty());
+            WSC_CHECK(!earlier.protection_current(path.native(), &error));
+            WSC_CHECK(!error.empty());
+            WSC_CHECK(!earlier.save(path.native(), {}));
+            WSC_CHECK(!std::filesystem::exists(path));
+            WSC_CHECK(read_bytes(folder.path() / L"settings.json.bad") == "{");
+
+            // .bad를 이미 본 새 창은 확인 뒤 표시를 지울 수 있다. 그 사이 .bad.1이 생기면 다시 막는다.
+            WSC_CHECK(!earlier.load(path.native()).found);
+            WSC_CHECK(earlier.protection_current(path.native(), &error));
+            WSC_CHECK(error.empty());
+            write_bytes(path, "[");
+            WSC_CHECK(!recovering.load(path.native()).moved_to.empty());
+            WSC_CHECK(!earlier.save(path.native(), {}));
+            saved_settings marked {};
+            marked.unreviewed_bad_file = u8"settings.json.bad.1";
+            WSC_CHECK(recovering.save(path.native(), marked));
+            WSC_CHECK(load_settings(path.native()).settings.unreviewed_bad_file == marked.unreviewed_bad_file);
+        }
+
+        WSC_TEST("settings: a path that cannot round trip through UTF-8 cannot overwrite another file")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path other { folder.path() / L"settings-\uFFFD.json" };
+            const std::wstring bad { L"settings-" + std::wstring(1, static_cast<wchar_t>(0xd800)) + L".json" };
+            write_bytes(other, "other file");
+            std::u8string error {};
+            WSC_CHECK(!save_settings((folder.path() / bad).native(), {}, &error));
+            WSC_CHECK(!error.empty());
+            WSC_CHECK(read_bytes(other) == "other file");
         }
 
         WSC_TEST("settings: a save over the read limit keeps the prior file")

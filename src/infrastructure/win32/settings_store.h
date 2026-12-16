@@ -13,6 +13,7 @@
 
 #include "application/saved_settings.h"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -58,14 +59,19 @@ namespace wsc {
         [[nodiscard]] settings_load_result load(const std::wstring& path);
         [[nodiscard]] bool save(const std::wstring& path, const saved_settings& settings, std::u8string* error = nullptr);
         [[nodiscard]] bool protection_current(const std::wstring& path, std::u8string* error) const;
+        // 이동을 시작할 때의 보호 설정을 복사한다. 작업 스레드에서 창의 세션을 다시 참조하지 않는다.
+        [[nodiscard]] std::function<bool(std::u8string&)> make_protection_check(std::wstring path) const;
 
     private:
         void remember(const saved_settings& settings, bool exists);
+        [[nodiscard]] bool check_protection(const std::wstring& path, std::u8string* error, std::string* verified) const;
+        [[nodiscard]] bool matches_file(const std::wstring& path, std::u8string* error, std::string* verified = nullptr) const;
 
         user_rule_set rules_ {};
         std::optional<std::u8string> warning_ {};
         bool check_medium_ { false };
         bool check_redownload_ { false };
         bool exists_ { false };
+        int next_backup_ { -1 };
     };
 }
