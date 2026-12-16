@@ -67,9 +67,8 @@ namespace wsc {
         constexpr float preview_padding_y { 14.0f };
         constexpr float preview_row_height { 24.0f };
         constexpr float preview_group_height { 24.0f };
-        // 좁은 열의 묶음 머리다(두 줄). 한 줄은 11px 라벨이 바라는 높이 18이고, 아래 구분선과 둘째 줄 사이에 4를 둔다.
-        constexpr float preview_narrow_line { 18.0f };
-        constexpr float preview_narrow_group_height { preview_narrow_line * 2.0f + 4.0f };
+        // 좁은 열의 묶음 머리(두 줄)에서 둘째 줄과 아래 구분선 사이에 두는 틈이다. 줄 높이는 preview_narrow_line()이다.
+        constexpr float preview_narrow_bottom_gap { 4.0f };
         constexpr float preview_size_width { 50.0f };
         constexpr float preview_tag_width { 60.0f };
         // 미리 보기 줄에서 이름(경로)이 늘 차지하는 최소 폭이다. 좁은 열에서 상태 글보다 앞선다.
@@ -106,6 +105,22 @@ namespace wsc {
         [[nodiscard]] SkRect to_sk(const luil::rect_f& box) noexcept
         {
             return SkRect::MakeXYWH(box.x, box.y, box.width, box.height);
+        }
+
+        // 좁은 열의 묶음 머리 한 줄이다. 11px 라벨이 바라는 높이(글자 크기 100%에서 18)를 그대로 쓴다.
+        //  - 라벨은 OS 텍스트 크기를 따라 커지므로 상수로 박으면 125%부터 둘째 줄이 제목과 겹치고 200%부터 아래 구분선을 넘었다.
+        //    그래서 지을 때마다 라벨의 줄 높이(label_element::height_for)로 잰다.
+        [[nodiscard]] float preview_narrow_line() noexcept
+        {
+            luil::label_config line {};
+            line.font_size = 11.0f;
+            return luil::label_element::height_for(line);
+        }
+
+        // 좁은 열의 묶음 머리 높이다(두 줄 + 아래 틈). 머리를 짓는 쪽과 본문 높이를 쌓는 쪽이 같은 값을 쓴다.
+        [[nodiscard]] float preview_narrow_group_height() noexcept
+        {
+            return preview_narrow_line() * 2.0f + preview_narrow_bottom_gap;
         }
 
         [[nodiscard]] theme_color secondary_color()
@@ -1387,19 +1402,23 @@ namespace wsc {
             //  - 오른쪽 글("처음 체크")도 둘째 줄의 수치 오른쪽에 둔다. 제목 줄에 두면 긴 제목("짐작 판정을 대신합니다")과 함께
             //    열 폭을 넘어 글이 잘렸다.
             //  - 줄 높이는 11px 라벨이 바라는 높이(preview_narrow_line)다. 낮으면 둘째 줄이 제목과 겹치고 아래 구분선에 붙는다.
+            //  - 큰 글자 크기에서는 한 줄에 다 들지 않는다. 제목과 수치는 끝을 줄이고(잘린 글은 툴팁), "처음 체크"는 줄지 않는다.
+            //    줄지 않으면 오른쪽 글이 열 끝을 넘어 잘렸다.
             if (narrow)
             {
+                const float line_height { preview_narrow_line() };
+                const luil::stack_item shrinking { .fit = true, .shrink = true };
                 auto lines { make_column(owner, 0.0f) };
                 auto top { make_row(owner + u8"-top", 6.0f) };
-                top->add_fit(make_label(owner + u8"-title", group.title, 11.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+                top->add(make_label(owner + u8"-title", group.title, 11.0f, luil::label_color_role::primary, luil::font_weight::semibold), shrinking);
                 top->add_flexible_gap();
-                lines->add(std::move(top), preview_narrow_line);
+                lines->add(std::move(top), line_height);
                 auto bottom { make_row(owner + u8"-bottom", 6.0f) };
-                bottom->add_fit(make_label(owner + u8"-count", std::move(count), 11.0f, luil::label_color_role::dim));
+                bottom->add(make_label(owner + u8"-count", std::move(count), 11.0f, luil::label_color_role::dim), shrinking);
                 bottom->add_flexible_gap();
                 if (group.trailing.empty() == false)
                     bottom->add_fit(make_label(owner + u8"-trailing", group.trailing, 11.0f, luil::label_color_role::dim));
-                lines->add(std::move(bottom), preview_narrow_line);
+                lines->add(std::move(bottom), line_height);
                 return bordered(owner + u8"-panel", std::move(lines), { .top = false, .right = false, .bottom = true, .left = false }, true);
             }
             auto row { make_row(owner, 6.0f) };
@@ -1421,7 +1440,7 @@ namespace wsc {
                 const rules_preview_group_view& group { item.groups[index] };
                 const std::u8string owner { u8"rules-preview-group-" + format_count(index) };
                 body.gap(index == 0 ? 8.0f : 12.0f);
-                body.add(make_group_header(owner, group, narrow), narrow ? preview_narrow_group_height : preview_group_height);
+                body.add(make_group_header(owner, group, narrow), narrow ? preview_narrow_group_height() : preview_group_height);
                 for (const rules_preview_row& row : group.rows)
                     body.add(std::make_unique<preview_row_view>(row, clickable), preview_row_height);
                 if (group.count > group.rows.size())

@@ -1490,48 +1490,68 @@ namespace wsc {
                 ;
             }
         ));
+        // 글자 크기(OS 텍스트 크기)를 키워도 같다. 앞 판은 줄 높이를 상수 18로 박아 125%부터 두 줄이 겹치고, 150%부터 둘째 줄의
+        // 수치와 "처음 체크"가 열 끝을 넘었으며, 200%부터 둘째 줄이 아래 구분선을 넘었다.
         const luil::scoped_registry_font_fallback fallback {};
-        bool seen { false };
-        for (const window_case value : { window_case { 960.0f, 600.0f, 1.0f }, window_case { 960.0f, 600.0f, 1.5f }, window_case { 960.0f, 600.0f, 2.0f } })
+        for (const float text_scale : { 1.0f, 1.25f, 1.5f, 2.0f, 2.25f })
         {
-            set_window(driver, value);
-            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
-            WSC_CHECK(frame != nullptr);
-            if (frame == nullptr)
-                continue;
-            for (std::size_t index { 0 }; index < 4; ++index)
+            const text_scale_scope sizes { text_scale };
+            for (const window_case value : { window_case { 960.0f, 600.0f, 1.0f }, window_case { 960.0f, 600.0f, 1.5f }, window_case { 960.0f, 600.0f, 2.0f } })
             {
-                const std::u8string owner { u8"rules-preview-group-" + format_count(index) };
-                const luil::ui_element* const trailing { find_owner(*frame, owner + u8"-trailing") };
-                if (trailing == nullptr)
+                set_window(driver, value);
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                WSC_CHECK(frame != nullptr);
+                if (frame == nullptr)
                     continue;
-                const luil::ui_element* const title { find_owner(*frame, owner + u8"-title") };
-                const luil::ui_element* const count { find_owner(*frame, owner + u8"-count") };
-                const luil::ui_element* const panel { find_owner(*frame, owner + u8"-panel") };
-                WSC_CHECK(title != nullptr && count != nullptr && panel != nullptr);
-                if (title == nullptr || count == nullptr || panel == nullptr)
-                    continue;
-                // 좁은 갈래(수치가 둘째 줄)만 본다.
-                if (count->bounds().y < title->bounds().y + 1.0f)
-                    continue;
-                seen = true;
-                const luil::measure_context measure { .scale = value.scale };
-                const std::optional<luil::size_f> wanted { trailing->preferred_size(measure, std::numeric_limits<float>::infinity()) };
-                const luil::rect_f t { title->bounds() };
-                const luil::rect_f c { count->bounds() };
-                const luil::rect_f r { trailing->bounds() };
-                const luil::rect_f p { panel->bounds() };
-                std::printf("  group %zu %.0fx%.0f@%.1f: title %.1f+%.1f, count %.1f+%.1f, trailing x %.1f w %.1f of %.1f, panel bottom %.1f\n", index, value.width, value.height
-                    , value.scale, t.y, t.height, c.y, c.height, r.x, r.width, wanted.has_value() ? wanted->width * value.scale : -1.0f, p.y + p.height
-                );
-                WSC_CHECK(wanted.has_value() && r.width + 0.5f >= wanted->width * value.scale);
-                WSC_CHECK(r.x + r.width <= p.x + p.width + 0.5f);
-                WSC_CHECK(c.y + 0.5f >= t.y + t.height);
-                // 아래 구분선(1px)과 둘째 줄 사이에 틈이 있다.
-                WSC_CHECK(c.y + c.height + value.scale <= p.y + p.height - value.scale + 0.5f);
+                bool seen { false };
+                for (std::size_t index { 0 }; index < 4; ++index)
+                {
+                    const std::u8string owner { u8"rules-preview-group-" + format_count(index) };
+                    const luil::ui_element* const trailing { find_owner(*frame, owner + u8"-trailing") };
+                    if (trailing == nullptr)
+                        continue;
+                    const luil::ui_element* const title { find_owner(*frame, owner + u8"-title") };
+                    const luil::ui_element* const count { find_owner(*frame, owner + u8"-count") };
+                    const luil::ui_element* const panel { find_owner(*frame, owner + u8"-panel") };
+                    WSC_CHECK(title != nullptr && count != nullptr && panel != nullptr);
+                    if (title == nullptr || count == nullptr || panel == nullptr)
+                        continue;
+                    // 좁은 갈래(수치가 둘째 줄)만 본다.
+                    if (count->bounds().y < title->bounds().y + 1.0f)
+                        continue;
+                    seen = true;
+                    const luil::measure_context measure { .scale = value.scale };
+                    const float unbounded { std::numeric_limits<float>::infinity() };
+                    const std::optional<luil::size_f> wanted { trailing->preferred_size(measure, unbounded) };
+                    const std::optional<luil::size_f> title_wanted { title->preferred_size(measure, unbounded) };
+                    const std::optional<luil::size_f> count_wanted { count->preferred_size(measure, unbounded) };
+                    WSC_CHECK(wanted.has_value() && title_wanted.has_value() && count_wanted.has_value());
+                    if (wanted.has_value() == false || title_wanted.has_value() == false || count_wanted.has_value() == false)
+                        continue;
+                    const luil::rect_f t { title->bounds() };
+                    const luil::rect_f c { count->bounds() };
+                    const luil::rect_f r { trailing->bounds() };
+                    const luil::rect_f p { panel->bounds() };
+                    std::printf("  group %zu %.0fx%.0f@%.1f text %.2f: title %.1f+%.1f (wants %.1f) right %.1f, count %.1f+%.1f right %.1f, trailing x %.1f w %.1f of %.1f, panel right %.1f bottom %.1f\n"
+                        , index, value.width, value.height, value.scale, text_scale, t.y, t.height, title_wanted->height * value.scale, t.x + t.width, c.y, c.height, c.x + c.width
+                        , r.x, r.width, wanted->width * value.scale, p.x + p.width, p.y + p.height
+                    );
+                    // 오른쪽 글은 줄지 않고 열 안에 선다. 제목과 수치도 열 끝을 넘지 않고, 수치는 오른쪽 글과 겹치지 않는다.
+                    WSC_CHECK(r.width + 0.5f >= wanted->width * value.scale);
+                    WSC_CHECK(r.x + r.width <= p.x + p.width + 0.5f);
+                    WSC_CHECK(t.x + t.width <= p.x + p.width + 0.5f);
+                    WSC_CHECK(c.x + c.width <= r.x + 0.5f);
+                    // 두 줄은 각자 라벨이 바라는 높이를 받고 겹치지 않는다.
+                    WSC_CHECK(t.height + 0.5f >= title_wanted->height * value.scale);
+                    WSC_CHECK(c.height + 0.5f >= count_wanted->height * value.scale);
+                    WSC_CHECK(c.y + 0.5f >= t.y + t.height);
+                    // 아래 구분선(1px)과 둘째 줄 사이에 틈이 있다.
+                    WSC_CHECK(c.y + c.height + value.scale <= p.y + p.height - value.scale + 0.5f);
+                }
+                // 글자 크기와 배율마다 좁은 갈래가 섰다. 서지 않으면 견주기가 헛돈다.
+                WSC_CHECK(seen);
             }
         }
-        WSC_CHECK(seen);
         driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
         driver.stop_workers();
     }
