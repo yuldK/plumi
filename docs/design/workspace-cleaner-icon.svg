@@ -23,23 +23,23 @@
       <path fill="#ECF0F6" d="M30-4C45-20 66-28 87-30Q64-9 30-4Z"/>
     </g>
     <g id="wc-feather-arc">
-      <path fill="#A2AEBF" d="M447 983Q473 962 500 957.4A457.4 457.4 0 0 0 658 70.7L659 67.7A460.6 460.6 0 0 1 500 960.6Q472 968 447 983Z"/>
+      <path fill="#A2AEBF" d="M446 980Q471 967 500 957.4A457.4 457.4 0 0 0 637.543 63.77L638.505 60.718A460.6 460.6 0 0 1 500 960.6Q473 971 448 982Q445 982 446 980Z"/>
       <use xlink:href="#wc-leaf-pair" transform="rotate(-2.4 500 500) translate(500 959) scale(.79)"/>
       <use xlink:href="#wc-leaf-pair" transform="rotate(-14.8 500 500) translate(500 959) scale(.88)"/>
       <use xlink:href="#wc-leaf-pair" transform="rotate(-27.2 500 500) translate(500 959) scale(.94)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-39.6 500 500) translate(500 959) scale(.98)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-52 500 500) translate(500 959)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-64.4 500 500) translate(500 959) scale(1.01)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-76.8 500 500) translate(500 959)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-89.2 500 500) translate(500 959) scale(.99)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-101.6 500 500) translate(500 959) scale(.97)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-114 500 500) translate(500 959) scale(.95)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-126.4 500 500) translate(500 959) scale(.93)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-138.8 500 500) translate(500 959) scale(.9)"/>
-      <use xlink:href="#wc-leaf-pair" transform="rotate(-151.2 500 500) translate(500 959) scale(.81)"/>
-      <path fill="#9CA9BB" d="M662 71Q616 74 573 46 627 37 662 71Z"/>
-      <path fill="#FCFDFF" d="M655 69Q615 69 581 48 623 43 655 69Z"/>
-      <path fill="#CAD2DF" d="M651 68Q623 56 590 50 627 61 651 68Z"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-39.6 500 500) translate(500 959) scale(.98 .93)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-52 500 500) translate(500 959) scale(.99 .85)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-64.4 500 500) translate(500 959) scale(1 .8)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-76.8 500 500) translate(500 959) scale(1 .77)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-89.2 500 500) translate(500 959) scale(.99 .8)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-101.6 500 500) translate(500 959) scale(.97 .85)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-114 500 500) translate(500 959) scale(.95 .89)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-127.1 500 500) translate(500 959) scale(.93)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-140.2 500 500) translate(500 959) scale(.94)"/>
+      <use xlink:href="#wc-leaf-pair" transform="rotate(-153.4 500 500) translate(500 959) scale(.91)"/>
+      <path fill="#9CA9BB" d="M642 64Q594 59 557 18C588 19 620 28 642 64Z"/>
+      <path fill="#FCFDFF" d="M635 60Q596 54 565 22C592 22 618 33 635 60Z"/>
+      <path fill="#CAD2DF" d="M633 59Q607 40 574 26 607 44 633 59Z"/>
     </g>
   </defs>
 
