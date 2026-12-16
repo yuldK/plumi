@@ -26,7 +26,6 @@
 #include "presentation/rules_editor.h"
 #include "infrastructure/win32/delete_log.h"
 #include "infrastructure/win32/drive_kind.h"
-#include "infrastructure/win32/settings_store.h"
 #include "infrastructure/win32/workspace_scanner.h"
 
 #include <algorithm>
@@ -537,7 +536,7 @@ namespace wsc {
         options_.settings_path = absolute_settings_path(options_.settings_path);
         if (options_.settings_path.empty() == false)
         {
-            settings_load_result loaded { load_settings(options_.settings_path) };
+            settings_load_result loaded { settings_file_.load(options_.settings_path) };
             state_.settings = std::move(loaded.settings);
             // 사용자 규칙·예외 없이 시작한다. 예외로 지키던 폴더가 후보로 보일 수 있으니 이 실행의 판정은 처음 체크를 모두 끄고
             // (current_classify_options), 주 화면·시작 화면에 경고 막대를 둔다(settings_trouble_notice). 깨진 파일을 옮겼으면 표시를
@@ -1807,7 +1806,7 @@ namespace wsc {
         next.unreviewed_bad_file.reset();
         if (options_.settings_path.empty() == false)
         {
-            if (save_settings(options_.settings_path, next) == false)
+            if (settings_file_.save(options_.settings_path, next) == false)
             {
                 push_toast(std::u8string { settings_warning_close_failed_text }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
                 return;
@@ -1872,7 +1871,7 @@ namespace wsc {
 
         // 논리 스레드에서 바로 읽는다(시작할 때와 같은 길). 잠긴 파일은 기다리지 않고 바로 실패하므로 늦게 오는 결과가 없다.
         // 다시 판정은 scan_generation_이 늦게 온 판정을 버린다.
-        settings_load_result loaded { load_settings(options_.settings_path) };
+        settings_load_result loaded { settings_file_.load(options_.settings_path) };
         if (loaded.found == false)
         {
             push_toast(u8"설정 파일이 없어 다시 읽지 못했습니다", luil::ui_severity::warning, {}, toast_action::none, toast_long);
@@ -2174,9 +2173,6 @@ namespace wsc {
             const std::set<std::u8string> before { state_.checked };
             const std::set<std::u8string> before_manual { state_.manual_checks };
             state_.checked = default_checked_keys(*state_.rows, *state_.classes);
-            // 이 판에서 휴지통으로 옮긴 행은 처음 체크로도 되살리지 않는다(retired_keys_).
-            for (const std::u8string& key : retired_keys_)
-                state_.checked.erase(key);
             state_.manual_checks.clear();
             refresh_totals();
             notify_bulk_check(before, before_manual);
@@ -2270,6 +2266,11 @@ namespace wsc {
         }
         if (id == ids::panel)
         {
+            if (state_.delete_result.has_value())
+            {
+                state_.delete_result->panel_visible = state_.delete_result->panel_visible == false;
+                return;
+            }
             state_.settings.panel_visible = state_.settings.panel_visible == false;
             persist();
             return;
@@ -2676,7 +2677,9 @@ namespace wsc {
         }
 
         const bool same_result { state_.result == finished.result };
-        const auto rows { std::make_shared<const std::vector<artifact_row>>(build_artifact_rows(*finished.result, *finished.classes, state_.settings.basis)) };
+        if (same_result == false)
+            retired_keys_.clear();
+        const auto rows { std::make_shared<const std::vector<artifact_row>>(build_artifact_rows(*finished.result, *finished.classes, state_.settings.basis, retired_keys_)) };
 
         if (state_.result != nullptr && state_.result->root_identity != finished.result->root_identity)
         {
@@ -2684,6 +2687,12 @@ namespace wsc {
             detach_check_undos();
             state_.checked.clear();
             state_.manual_checks.clear();
+            // 같은 판을 다시 판정하는 것만으로 처음 체크가 되살아나지 않게 한다.
+            for (const artifact_row& row : *rows)
+            {
+                if (row.checkable)
+                    state_.manual_checks.insert(row.key);
+            }
             push_toast(u8"작업 영역이 같은 폴더인지 확인할 수 없어 체크를 모두 풀었습니다", luil::ui_severity::warning, {}, toast_action::none, toast_long);
         }
         else if (restore_checks_.has_value())
@@ -2717,16 +2726,6 @@ namespace wsc {
         carry_ = check_carry::defaults;
         carried_checked_.clear();
         carried_manual_.clear();
-        // 옮긴 행은 같은 판의 다시 판정에서 처음 체크·되돌리기로 되살지 않는다. 새 판이면 그 행은 디스크를 다시 본 것이다.
-        if (same_result)
-        {
-            for (const std::u8string& key : retired_keys_)
-                state_.checked.erase(key);
-        }
-        else
-        {
-            retired_keys_.clear();
-        }
 
         state_.result = finished.result;
         state_.classes = finished.classes;
@@ -2922,7 +2921,7 @@ namespace wsc {
         // 색인으로 찾는다. 행이 수만 개면 체크 하나에 선형 탐색이 끼지 않게 한다.
         const artifact_row* const row { find_row(state_, key) };
         // 보호 행은 체크 칸을 세우지 않지만 Space·메뉴는 행에서 온다. 여기서 한 번 더 거른다.
-        if (row == nullptr || row->checkable == false || retired_keys_.contains(row->key))
+        if (row == nullptr || row->checkable == false)
             return;
         std::set<std::u8string> checked { state_.checked };
         const bool now_checked { checked.erase(row->key) == 0 };
@@ -3142,10 +3141,6 @@ namespace wsc {
         for (const std::u8string& key : touched)
             state_.manual_checks.insert(key);
         state_.checked = std::move(checked);
-        // 결과 화면이 떠 있는 동안(다시 스캔 전) 판은 옮기기 전 그대로다. 옮긴 행은 손·묶음 체크로도 체크되지 않는다 — 디스크에
-        // 없는 행이 확인 목록에 들면 안 된다.
-        for (const std::u8string& key : retired_keys_)
-            state_.checked.erase(key);
         // 같은 곳 다시 스캔이 도는 동안이면 스캔 끝에 carried_ 사본으로 체크를 되살린다(finish_scan keep_keys). 스캔이 시작된 뒤
         // 늦게 온 손 체크(F5 직전에 누른 체크 상자의 낡은 frame·UIA)가 사본에 없으면, 지키려고 푼 행이 스캔 끝에 다시 체크된다.
         // 바꾼 행만 사본에 옮긴다.
@@ -3237,6 +3232,19 @@ namespace wsc {
         push_toast(std::move(undone), luil::ui_severity::info);
     }
 
+    bool cleaner_driver::check_saved_protection()
+    {
+        // 읽지 못한 원본은 쓰지 않고 기존의 경고와 직접 확인을 거친다. 정상으로 읽은 뒤 다른 창에서
+        // 추가한 예외는 이 창의 판정에 없으므로 예전 목록으로 실행하지 않는다.
+        if (options_.settings_path.empty() || settings_write_blocked_)
+            return true;
+        std::u8string error {};
+        if (settings_file_.protection_current(options_.settings_path, &error))
+            return true;
+        push_toast(std::move(error), luil::ui_severity::warning, {}, toast_action::none, toast_long);
+        return false;
+    }
+
     void cleaner_driver::request_delete()
     {
         if (state_.stage != app_stage::main || state_.modal != modal_kind::none || recycle_location_error(state_).empty() == false)
@@ -3251,6 +3259,8 @@ namespace wsc {
             push_toast(std::u8string { judgment_delete_text(judging) }, luil::ui_severity::info);
             return;
         }
+        if (check_saved_protection() == false)
+            return;
         // 요약 막대가 센 것과 같은 길(checked_delete_plan)로 짓는다. 확인 목록과 합계는 체크한 행과 정확히 같다.
         auto plan { std::make_shared<const delete_plan>(checked_delete_plan(*state_.result, *state_.classes, *state_.rows, state_.checked)) };
         if (plan->items.empty())
@@ -3265,7 +3275,7 @@ namespace wsc {
         const std::u8string shown { current_workspace(state_) };
         std::set<std::u8string_view> others {};
         std::unordered_set<std::u8string_view> visible {};
-        if (state_.row_items != nullptr)
+        if (state_.settings.panel_visible && state_.delete_result.has_value() == false && state_.row_items != nullptr)
         {
             visible.reserve(state_.row_items->size());
             for (const luil::virtual_list_item& item : *state_.row_items)
@@ -3319,6 +3329,12 @@ namespace wsc {
         if (judgment() != judgment_state::current || state_.confirm->judged != state_.classes)
         {
             close_stale_confirm();
+            return;
+        }
+        if (check_saved_protection() == false)
+        {
+            state_.confirm.reset();
+            state_.modal = modal_kind::none;
             return;
         }
         // 대화상자를 열 때 지은 계획을 그대로 실행한다. 사용자가 본 목록이 곧 지우는 목록이다.
@@ -3378,7 +3394,7 @@ namespace wsc {
                 retired_keys_.insert(key);
             }
             if (cleared.empty() == false)
-                refresh_totals();
+                rebuild_rows();
         }
         // 휴지통으로 옮긴 뒤 드라이브 게이지를 다시 읽는다. 휴지통을 비우기 전에는 남은 공간이 거의 그대로다 —
         // 툴팁이 그 까닭을 말한다. 다시 스캔하면 끝날 때 또 읽는다(번호가 앞 결과를 버린다).
@@ -3948,7 +3964,7 @@ namespace wsc {
         if (options_.settings_path.empty() || settings_write_blocked_)
             return;
         std::u8string error {};
-        if (save_settings(options_.settings_path, state_.settings, &error))
+        if (settings_file_.save(options_.settings_path, state_.settings, &error))
         {
             // 다시 시도가 통했다. 남은 [재시도] 알림은 거둔다.
             if (state_.settings_save_error.empty() == false)
@@ -4436,7 +4452,7 @@ namespace wsc {
     {
         if (state_.result == nullptr || state_.classes == nullptr)
             return;
-        state_.rows = std::make_shared<const std::vector<artifact_row>>(build_artifact_rows(*state_.result, *state_.classes, state_.settings.basis));
+        state_.rows = std::make_shared<const std::vector<artifact_row>>(build_artifact_rows(*state_.result, *state_.classes, state_.settings.basis, retired_keys_));
         refresh_totals();
         refresh_visible_rows();
         prune_held_back_reveals();
@@ -5266,7 +5282,7 @@ namespace wsc {
         if (options_.settings_path.empty() == false && settings_write_blocked_ == false)
         {
             std::u8string reason {};
-            if (save_settings(options_.settings_path, next, &reason) == false)
+            if (settings_file_.save(options_.settings_path, next, &reason) == false)
             {
                 if (error != nullptr)
                     *error = u8"설정을 저장하지 못했습니다 — " + (reason.empty() ? std::u8string { u8"알 수 없는 오류입니다" } : reason);
@@ -6185,9 +6201,6 @@ namespace wsc {
         carried_checks restored { restore_checks(*state_.rows, undo.checked, undo.manual_checks, undo.suspects) };
         state_.checked = std::move(restored.checked);
         state_.manual_checks = std::move(restored.manual);
-        // 이 판에서 휴지통으로 옮긴 행은 되살리지 않는다(retired_keys_).
-        for (const std::u8string& key : retired_keys_)
-            state_.checked.erase(key);
         refresh_totals();
     }
 

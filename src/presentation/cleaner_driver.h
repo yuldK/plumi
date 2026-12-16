@@ -14,6 +14,7 @@
 // 설정 파일 경로는 `cleaner_options::settings_path` 하나로만 온다(main.cpp가 정한다). driver와 그 아래는 경로를
 // 스스로 찾지 않는다 — 비어 있으면 읽지도 쓰지도 않는다(테스트).
 
+#include "infrastructure/win32/settings_store.h"
 #include "presentation/app_state.h"
 #include "presentation/delete_controller.h"
 #include "presentation/drive_space_controller.h"
@@ -38,8 +39,6 @@
 #include <vector>
 
 namespace wsc {
-    struct settings_load_result;
-
     // 셸에 닿는 동작이다. 비어 있으면 luil의 플랫폼 함수를 쓴다. 테스트는 기록만 하는 함수를 넣어 탐색기를 띄우지 않는다.
     struct shell_effects
     {
@@ -185,6 +184,7 @@ namespace wsc {
         void rebuild_rows();
         void update_progress(std::chrono::steady_clock::time_point now);
         void dismiss_notice(std::u8string_view key);
+        [[nodiscard]] bool check_saved_protection();
         void request_delete();
         void confirm_delete(const confirm_delete_intent& confirm);
         // 판정이 바뀌어 낡은 확인 창을 실행하지 않고 닫는다. 사용자는 새 판정의 체크로 다시 연다.
@@ -350,6 +350,7 @@ namespace wsc {
         // 시작할 때 읽은(문제가 있으면 기본값인) 설정이다. [다시 읽기]가 이번 실행에서 바꾼 규칙 수를 세고, 바꾼 화면 설정을
         // 가려 남길 때 이것과 견준다.
         saved_settings startup_settings_ {};
+        settings_session settings_file_ {};
         // 다시 스캔하기 전의 체크다. 결과가 오면 남아 있는 키만 되살린다.
         std::set<std::u8string> carried_checked_ {};
         std::set<std::u8string> carried_manual_ {};

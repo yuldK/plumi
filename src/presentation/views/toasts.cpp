@@ -268,6 +268,8 @@ namespace wsc {
         // 표가 있어야 쓸 수 있는 동작이다. 재스캔 중 누르면 알림과 되돌리기 사본만 사라진다.
         if ((action == toast_action::reveal_held_back || action == toast_action::undo_checks) && state.stage != app_stage::main)
             return true;
+        if (action == toast_action::reveal_held_back && state.delete_result.has_value())
+            return true;
         if (state.modal == modal_kind::none)
             return false;
         // 규칙·예외 관리가 떠 있는 동안에는 되돌리지 않는다. 사본이 견주는 저장값이 발밑에서 바뀐다.

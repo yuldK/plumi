@@ -427,7 +427,7 @@ namespace wsc {
                 auto lock {
                     std::make_unique<glyph_mark>(u8"artifact-lock:" + row.key, luil::codicons::icon_lock, 13.0f
                         , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
-                        , u8"보호 — 체크할 수 없습니다"
+                        , row.needs_rescan ? u8"다시 스캔(F5)한 뒤 체크할 수 있습니다" : u8"보호 — 체크할 수 없습니다"
                     )
                 };
                 // 자물쇠의 툴팁은 누름을 넘긴다. 아니면 자물쇠 자리의 누르기·두 번 누르기·우클릭이 보호 행에 닿지 않는다(이름 칸과 같은 까닭).

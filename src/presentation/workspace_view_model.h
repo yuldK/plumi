@@ -28,7 +28,12 @@ namespace wsc {
     }
 
     // 산출물 표의 행이다. 판정 순서(할당 크기 내림차순)를 따르고, 작업 영역 루트 자신의 판정은 넣지 않는다.
-    [[nodiscard]] std::vector<artifact_row> build_artifact_rows(const scan_result& result, const classification& classes, size_basis basis = size_basis::allocated);
+    [[nodiscard]] std::vector<artifact_row> build_artifact_rows(
+        const scan_result& result
+        , const classification& classes
+        , size_basis basis = size_basis::allocated
+        , const std::set<std::u8string>& retired = {}
+    );
 
     // 표 모델이다. 행 키·글자 탐색 이름만 담는다(칸 글은 표가 행 키로 찾아 그린다).
     [[nodiscard]] std::vector<luil::virtual_list_item> build_row_items(const std::vector<artifact_row>& rows);

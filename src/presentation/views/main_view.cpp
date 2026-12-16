@@ -641,7 +641,7 @@ namespace wsc {
                 && state.delete_result.has_value() == false
                 && width - side - panel_width - split_width < scanning_area_minimum_width
             };
-            const bool panel { state.settings.panel_visible && yield_panel == false };
+            const bool panel { right_panel_visible(state) && yield_panel == false };
             if (state.stage == app_stage::main)
                 content->add_flexible(make_treemap_area(state, std::move(treemap)));
             else
@@ -1009,7 +1009,7 @@ namespace wsc {
     {
         // 사이드바가 서면 그 폭만큼 좁다. build_workspace_view가 같은 값으로 담아 배치 캐시가 칸 자리와 어긋나지 않는다.
         const float sidebar { sidebar_width(state) };
-        const float side_width { (state.settings.panel_visible ? clamp_panel_width(state.settings.panel_width, width - sidebar) + split_width : 0.0f) + sidebar };
+        const float side_width { (right_panel_visible(state) ? clamp_panel_width(state.settings.panel_width, width - sidebar) + split_width : 0.0f) + sidebar };
         float notices_height { 0.0f };
         const luil::measure_context measure { .scale = scale };
         for (const workspace_notice& notice : workspace_notices(state))

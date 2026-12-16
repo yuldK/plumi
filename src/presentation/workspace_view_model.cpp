@@ -29,6 +29,24 @@ namespace wsc {
             return key + u8" — " + std::u8string { rule->name };
         }
 
+        // 다시 판정하면 이전 후보가 부모에 흡수되거나 여러 자식으로 갈라질 수 있다.
+        // 경로 구분자에서만 끊어 build와 build-old처럼 앞부분만 같은 이웃은 막지 않는다.
+        [[nodiscard]] bool needs_rescan(const std::set<std::u8string>& retired, const std::u8string& key)
+        {
+            if (retired.empty())
+                return false;
+            if (retired.contains(key))
+                return true;
+            for (std::size_t end { key.find(u8'\\') }; end != std::u8string::npos; end = key.find(u8'\\', end + 1))
+            {
+                if (retired.contains(key.substr(0, end)))
+                    return true;
+            }
+            const std::u8string prefix { key + u8"\\" };
+            const auto first { retired.lower_bound(prefix) };
+            return first != retired.end() && first->starts_with(prefix);
+        }
+
         // 위에 이미 보호 판정이 선 노드인가. 보호 경계 안의 보호 행은 바깥 경계가 이미 말해 표에서 뺀다.
         [[nodiscard]] bool under_protected(const scan_result& result, const classification& classes, const node_index node)
         {
@@ -46,7 +64,12 @@ namespace wsc {
         }
     }
 
-    std::vector<artifact_row> build_artifact_rows(const scan_result& result, const classification& classes, const size_basis basis)
+    std::vector<artifact_row> build_artifact_rows(
+        const scan_result& result
+        , const classification& classes
+        , const size_basis basis
+        , const std::set<std::u8string>& retired
+    )
     {
         std::vector<artifact_row> rows {};
         rows.reserve(classes.verdicts.size());
@@ -70,6 +93,12 @@ namespace wsc {
             row.handwritten_suspect = row.checkable && value.handwritten_suspect;
             if (row.checkable == false && under_protected(result, classes, value.node))
                 continue;
+            if (row.checkable && needs_rescan(retired, row.key))
+            {
+                row.needs_rescan = true;
+                row.checkable = false;
+                row.label += u8" — 다시 스캔 필요";
+            }
             rows.push_back(std::move(row));
         }
         // 고를 수 있는 행이 먼저, 그 안에서 큰 것부터다(시안). 보호 행은 왜 빠졌는지 알리는 몫이라 아래에 모은다.
@@ -109,7 +138,7 @@ namespace wsc {
         name += u8", " + format_bytes(row.bytes) + u8", 등급 " + std::u8string { confidence_letter(row.grade) };
         // 보호 행의 label은 "경로 — 보호 이유"다(row_label). 비용은 지울 수 없는 행에 뜻이 없어 이유를 대신 읽는다.
         constexpr std::u8string_view separator { u8" — " };
-        if (row.grade == confidence::protected_ && row.label.size() > row.key.size() + separator.size() && row.label.starts_with(row.key))
+        if ((row.grade == confidence::protected_ || row.needs_rescan) && row.label.size() > row.key.size() + separator.size() && row.label.starts_with(row.key))
             name += u8", " + row.label.substr(row.key.size() + separator.size());
         else if (row.grade != confidence::protected_)
             name += u8", 비용 " + std::u8string { regen_cost_label(row.cost) };

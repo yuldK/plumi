@@ -90,6 +90,8 @@ namespace wsc {
         std::u8string workspace {};
         // 그 작업 영역 루트 기준 경로다(묶음 표의 후보 행 이름). 작업 영역이 없으면 key와 같다.
         std::u8string workspace_label {};
+        // 같은 스캔 결과에서 이미 옮겼거나 재검증에 실패한 경로와 겹친다.
+        bool needs_rescan { false };
     };
 
     // 표 행의 키 → 자리 색인이다. 행이 수만 개여도 칸을 지을 때·체크·선택이 키로 행을 찾는 일이 선형 탐색이 되지 않게
@@ -577,6 +579,7 @@ namespace wsc {
         review_list<confirm_suspect> suspects {};
         // 검색·분류·다른 작업 영역 또는 접힌 묶음 때문에 표에서 빠진 항목도 계획에는 남는다.
         std::size_t hidden_count { 0 };
+        bool contains_fetchcontent_clone { false };
         // 사용자 규칙·예외를 읽지 못한 실행이다(app_state::settings_issue). 경고 절 맨 앞에 말하고 "목록을 확인했습니다"를 켜야 실행된다.
         bool settings_missing { false };
         bool acknowledged { false };
@@ -586,6 +589,7 @@ namespace wsc {
         {
             return suspects.rows().empty() == false
                 || hidden_count != 0
+                || contains_fetchcontent_clone
                 || settings_missing;
         }
 
@@ -633,6 +637,8 @@ namespace wsc {
         bool rescanned { false };
         // 다시 스캔하면 풀릴 수 있는 까닭(rescan_resolves)으로 건너뛴 항목 수다. 0이 아니면 결과 카드가 "다시 스캔" 단추를 보인다.
         std::size_t rescan_resolvable_count { 0 };
+        // 정리 직후에는 결과를 보여 주되, 기존 산출물 표를 접어 둔 설정은 바꾸지 않는다.
+        bool panel_visible { true };
     };
 
     // 트리맵 칸·표 행의 우클릭 메뉴다. 좌표는 창의 물리 픽셀이다(popup을 지을 때 배율로 나눈다).
@@ -868,6 +874,11 @@ namespace wsc {
         // 사이드바 정렬 메뉴가 열려 있다.
         bool sidebar_sort_open { false };
     };
+
+    [[nodiscard]] inline bool right_panel_visible(const app_state& state) noexcept
+    {
+        return state.delete_result.has_value() ? state.delete_result->panel_visible : state.settings.panel_visible;
+    }
 
     // 삭제 직전까지 같은 폴더인지 확인할 수 있는 볼륨만 받는다. 메뉴·요약 막대·직접 들어온 요청 모두 같은 기준이다.
     [[nodiscard]] inline std::u8string_view recycle_location_error(const app_state& state) noexcept

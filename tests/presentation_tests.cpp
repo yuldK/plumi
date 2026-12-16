@@ -2278,6 +2278,32 @@ namespace wsc {
         WSC_CHECK_EQ(std::size_t { 0 }, filtered.held_back);
     }
 
+    WSC_TEST("presentation: 확인된 빌드 트리 안의 Git 복제본은 미커밋 변경 경고를 확인해야 옮길 수 있다")
+    {
+        tree_builder tree { L"C:\\ws\\proj" };
+        tree.set_flags(0, node_flag::has_cmake_lists);
+        tree.file(0, u8"CMakeLists.txt", 100);
+        const node_index build { tree.directory(0, u8"build", classifier_test::cmake_tree_flags) };
+        tree.file(build, u8"CMakeCache.txt", 50);
+        const node_index deps { tree.directory(build, u8"_deps") };
+        const node_index clone { tree.directory(deps, u8"lib-src") };
+        tree.directory(clone, u8".git");
+        tree.file(clone, u8"local.cpp", 100);
+        const scan_result result { tree.build() };
+        fake_files files {};
+        files.add(L"C:\\ws\\proj\\build\\CMakeCache.txt", make_cache("C:/ws/proj", "C:/ws/proj/build"));
+        const classification classes { classify(result, rules_options({}), files.reader()) };
+        const auto rows { build_artifact_rows(result, classes) };
+        const auto plan { std::make_shared<const delete_plan>(checked_delete_plan(result, classes, rows, { u8"build" })) };
+        WSC_CHECK_EQ(std::size_t { 1 }, plan->items.size());
+        delete_confirm_view view { make_confirm_view(result, classes, plan) };
+        WSC_CHECK(view.contains_fetchcontent_clone && view.suspects.rows().empty());
+        WSC_CHECK(view.warnings.empty() == false && view.warnings.front().find(u8"미커밋") != std::u8string::npos);
+        WSC_CHECK(view.can_confirm() == false);
+        view.acknowledged = true;
+        WSC_CHECK(view.can_confirm());
+    }
+
     WSC_TEST("presentation: the confirm dialog lists suspect rows and keeps recycle off until the list is acknowledged")
     {
         app_state state { suspect_state() };
@@ -2423,6 +2449,64 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("presentation: 재검증한 행이 부모에 흡수되거나 하위 후보로 나뉘어도 같은 스캔에서는 체크할 수 없다")
+    {
+        tree_builder tree { L"C:\\ws" };
+        for (const auto* const name : { u8"pkg", u8"pkg-old", u8"other" })
+        {
+            const node_index folder { tree.directory(0, name) };
+            tree.file(tree.directory(folder, u8"__pycache__"), u8"test.pyc", 123);
+        }
+        const scan_result result { tree.build() };
+        const classification classes { classify(result, rules_options({}), read_text_file {}) };
+        const std::set<std::u8string> retired { u8"pkg", u8"other\\__pycache__\\test.pyc" };
+        const auto rows { build_artifact_rows(result, classes, size_basis::allocated, retired) };
+        const auto checked { default_checked_keys(rows, classes) };
+        WSC_CHECK(checked == std::set<std::u8string> { u8"pkg-old\\__pycache__" });
+        WSC_CHECK_EQ(2, std::ranges::count_if(rows, [](const artifact_row& row) { return row.needs_rescan && !row.checkable; }));
+        WSC_CHECK_EQ(std::size_t { 3 }, default_checked_keys(build_artifact_rows(result, classes), classes).size());
+    }
+
+    WSC_TEST("driver: 확인 창이 열린 뒤 다른 창이 추가한 예외를 덮어쓰거나 예전 계획으로 옮기지 않는다")
+    {
+        const scratch_folder folder { L"wsc-settings-changed" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        write_file(workspace / L"CMakeLists.txt", "project(ws)");
+        write_file(workspace / L".vs" / L"Browse.VC.db", "v");
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        bool moved { false };
+        options.mover = [&moved](const auto&, const auto&, delete_progress&, std::stop_token)
+        {
+            moved = true;
+            return std::vector<delete_report_item> {};
+        };
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main; }));
+        WSC_CHECK(driver.state().checked.contains(u8".vs"));
+        settings_session other {};
+        saved_settings next { other.load(options.settings_path).settings };
+        // 창 크기만 바뀐 것은 판정 충돌이 아니다.
+        next.panel_width = 500.0f;
+        WSC_CHECK(other.save(options.settings_path, next));
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(driver.state().confirm.has_value());
+
+        next.user_rules.exclusions.push_back({ .id = u8"EX-1", .kind = user_match_kind::folder_name, .pattern = u8".vs" });
+        WSC_CHECK(other.save(options.settings_path, next));
+        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+        WSC_CHECK(driver.state().modal == modal_kind::none && driver.state().confirm.has_value() == false);
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::panel } } });
+        WSC_CHECK(driver.state().settings_save_error.empty() == false);
+        WSC_CHECK(load_settings(options.settings_path).settings.user_rules == next.user_rules);
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(driver.state().confirm.has_value() == false);
+        driver.stop_workers();
+        WSC_CHECK(moved == false);
+    }
+
     WSC_TEST("driver: 같은 경로의 다른 폴더에는 앞 체크와 되돌리기를 적용하지 않고 식별자 없이는 옮기지 않는다")
     {
         const scratch_folder folder { L"wsc-root-change" };
@@ -2455,6 +2539,10 @@ namespace wsc {
         WSC_CHECK(pump_until(driver, ready));
         WSC_CHECK(driver.state().checked.empty());
         WSC_CHECK(driver.state().check_undos.empty());
+        const auto before { driver.state().classes };
+        run(std::u8string { command_ids::builtin_prefix } + u8"python");
+        WSC_CHECK(pump_until(driver, [&before](const app_state& state) { return state.classes != before; }));
+        WSC_CHECK(driver.state().checked.empty());
         run(command_ids::rescan);
         WSC_CHECK(pump_until(driver, ready));
         run(command_ids::check_all);
@@ -2490,14 +2578,28 @@ namespace wsc {
         cleaner_driver driver { options };
         driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
         WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main; }));
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::panel } } });
+        WSC_CHECK(right_panel_visible(driver.state()) == false);
         driver.handle(luil::app_message { request_delete_intent {} });
         WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->rescan_after);
+        WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->hidden_count == 1 && !driver.state().confirm->can_confirm());
+        driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
         driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
         WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.delete_result.has_value(); }));
         WSC_CHECK(driver.state().delete_result.has_value() && driver.state().delete_result->rescanned == false);
         WSC_CHECK(driver.state().checked.empty());
+        WSC_CHECK(right_panel_visible(driver.state()) && !driver.state().settings.panel_visible);
+        WSC_CHECK(driver.make_frame()->tree->find({ kind_button, u8"result-rescan" }) != nullptr);
+        WSC_CHECK(evaluate_command(driver.state(), command_ids::find).enabled == false);
+        const artifact_row* const stale { find_row(driver.state(), u8".vs") };
+        WSC_CHECK(stale != nullptr && !stale->checkable && stale->needs_rescan);
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::check_all } } });
+        WSC_CHECK(driver.state().checked.empty());
         driver.handle(luil::app_message { close_result_intent {} });
         WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && !state.delete_result.has_value(); }));
+        WSC_CHECK(right_panel_visible(driver.state()) == false);
+        const artifact_row* const fresh { find_row(driver.state(), u8".vs") };
+        WSC_CHECK(fresh != nullptr && fresh->checkable && !fresh->needs_rescan);
         driver.stop_workers();
         WSC_CHECK_EQ(3, scans);
         WSC_CHECK(driver.state().checked.empty());

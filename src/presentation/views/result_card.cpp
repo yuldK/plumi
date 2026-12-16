@@ -74,14 +74,20 @@ namespace wsc {
         {
             const std::u8string owner { u8"result-row-" + format_count(index) };
             auto line { make_row(owner, 6.0f) };
+            line->set_hit_opaque(false);
             line->add(std::make_unique<glyph_mark>(owner + u8"-glyph", outcome_glyph(row.outcome), 15.0f, outcome_color(row.outcome), std::u8string { delete_outcome_name(row.outcome) })
                 , { .length = glyph_width, .cross_length = 20.0f }
             );
             auto text { make_column(owner + u8"-text", 2.0f) };
+            text->set_hit_opaque(false);
             // 길면 가운데를 줄여 옮긴 폴더 이름(끝)을 남긴다. 툴팁과 보조 기술 이름은 전체 경로다.
-            text->add(make_path_label(owner + u8"-path", row.path, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold), 18.0f);
+            auto path { make_path_label(owner + u8"-path", row.path, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold) };
+            path->set_tooltip_passthrough(true);
+            text->add(std::move(path), 18.0f);
             const luil::label_color_role role { row.outcome == delete_outcome::failed ? luil::label_color_role::error : luil::label_color_role::dim };
-            text->add(make_label(owner + u8"-outcome", outcome_text(row), 11.0f, role), 16.0f);
+            auto outcome { make_label(owner + u8"-outcome", outcome_text(row), 11.0f, role) };
+            outcome->set_tooltip_passthrough(true);
+            text->add(std::move(outcome), 16.0f);
             line->add(std::move(text), { .weight = 1.0f, .cross_length = 36.0f, .minimum = 0.0f });
             line->add_fit(make_label(owner + u8"-size", format_bytes(row.bytes), 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             return line;

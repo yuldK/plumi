@@ -903,7 +903,11 @@ namespace wsc {
             return when(ready && selected_node(state) != no_node, u8"선택한 항목이 없습니다");
         }
         if (id == ids::find)
+        {
+            if (state.delete_result.has_value())
+                return off(u8"정리 결과를 닫으면 표에서 찾을 수 있습니다");
             return when(ready, no_result_reason);
+        }
 
         if (id == ids::zoom)
         {
@@ -927,7 +931,7 @@ namespace wsc {
         {
             // 시작 화면에는 오른쪽 패널이 없다. 꺼진 단추가 눌린 모양으로 서면 "켜져 있다"로 읽히므로 체크도 내린다.
             command_status status { when(state.stage != app_stage::welcome, u8"작업 영역을 열면 켜집니다") };
-            status.checked = status.enabled && state.settings.panel_visible;
+            status.checked = status.enabled && right_panel_visible(state);
             return status;
         }
         if (id == ids::sidebar)
