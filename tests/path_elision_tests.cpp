@@ -1460,6 +1460,82 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("fix: 좁은 규칙 미리 보기의 묶음 머리는 오른쪽 글을 자르지 않고 두 줄이 겹치지 않는다")
+    {
+        // 창 최소(960×600)의 미리 보기 열은 좁아 묶음 머리를 두 줄로 쌓는다. 앞 판은 위 줄에 제목과 오른쪽 글 "처음 체크"를
+        // 함께 두어 글이 열 끝에서 말줄임 없이 잘렸고("처음 ㅊ"), 줄 높이 14가 11px 라벨(18)보다 낮아 둘째 줄이 제목과 겹치고
+        // 아래 구분선에 붙었다(BUG-1). 앱과 같은 한글 폭이어야 겹침이 나므로 글자 대체를 이 test 안에서만 세운다.
+        const elision_scratch folder { L"wsc-fix-preview-group-narrow" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        {
+            saved_settings settings {};
+            user_artifact_rule rule {};
+            rule.id = u8"US-1";
+            rule.kind = user_match_kind::folder_name;
+            rule.pattern = u8"gen";
+            settings.user_rules.rules = { rule };
+            WSC_CHECK(save_settings(options.settings_path, settings, nullptr));
+        }
+        cleaner_driver driver { options };
+        set_window(driver, window_cases[0]);
+        WSC_CHECK(open_and_wait(driver, workspace, open_mode::workspace));
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, u8"US-1" } });
+        WSC_CHECK(settle(driver, [](const app_state& state)
+            {
+                return state.rules.has_value() && state.rules->preview != nullptr && state.rules->preview_revision == state.rules->draft_revision
+                    && state.rules->preview->items.contains(u8"US-1")
+                ;
+            }
+        ));
+        const luil::scoped_registry_font_fallback fallback {};
+        bool seen { false };
+        for (const window_case value : { window_case { 960.0f, 600.0f, 1.0f }, window_case { 960.0f, 600.0f, 1.5f }, window_case { 960.0f, 600.0f, 2.0f } })
+        {
+            set_window(driver, value);
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(frame != nullptr);
+            if (frame == nullptr)
+                continue;
+            for (std::size_t index { 0 }; index < 4; ++index)
+            {
+                const std::u8string owner { u8"rules-preview-group-" + format_count(index) };
+                const luil::ui_element* const trailing { find_owner(*frame, owner + u8"-trailing") };
+                if (trailing == nullptr)
+                    continue;
+                const luil::ui_element* const title { find_owner(*frame, owner + u8"-title") };
+                const luil::ui_element* const count { find_owner(*frame, owner + u8"-count") };
+                const luil::ui_element* const panel { find_owner(*frame, owner + u8"-panel") };
+                WSC_CHECK(title != nullptr && count != nullptr && panel != nullptr);
+                if (title == nullptr || count == nullptr || panel == nullptr)
+                    continue;
+                // 좁은 갈래(수치가 둘째 줄)만 본다.
+                if (count->bounds().y < title->bounds().y + 1.0f)
+                    continue;
+                seen = true;
+                const luil::measure_context measure { .scale = value.scale };
+                const std::optional<luil::size_f> wanted { trailing->preferred_size(measure, std::numeric_limits<float>::infinity()) };
+                const luil::rect_f t { title->bounds() };
+                const luil::rect_f c { count->bounds() };
+                const luil::rect_f r { trailing->bounds() };
+                const luil::rect_f p { panel->bounds() };
+                std::printf("  group %zu %.0fx%.0f@%.1f: title %.1f+%.1f, count %.1f+%.1f, trailing x %.1f w %.1f of %.1f, panel bottom %.1f\n", index, value.width, value.height
+                    , value.scale, t.y, t.height, c.y, c.height, r.x, r.width, wanted.has_value() ? wanted->width * value.scale : -1.0f, p.y + p.height
+                );
+                WSC_CHECK(wanted.has_value() && r.width + 0.5f >= wanted->width * value.scale);
+                WSC_CHECK(r.x + r.width <= p.x + p.width + 0.5f);
+                WSC_CHECK(c.y + 0.5f >= t.y + t.height);
+                // 아래 구분선(1px)과 둘째 줄 사이에 틈이 있다.
+                WSC_CHECK(c.y + c.height + value.scale <= p.y + p.height - value.scale + 0.5f);
+            }
+        }
+        WSC_CHECK(seen);
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+        driver.stop_workers();
+    }
+
     WSC_TEST("presentation: a toast with a long path wraps to at most three lines and a short toast stays one line high")
     {
         // 최근 목록의 없는 폴더 알림 꼴이다. 한 줄(글 자리 376, [빼기]가 있으면 306)에 들지 않는다.

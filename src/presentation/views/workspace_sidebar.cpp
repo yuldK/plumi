@@ -463,12 +463,14 @@ namespace wsc {
             luil::text_input_config search {};
             search.placeholder = u8"작업 영역 찾기";
             search.leading_glyph = luil::codicons::icon_search;
-            search.clear = luil::make_message_action(text_edit_intent { luil::text_edit_request { .target = target_sidebar_search, .command = luil::text::text_edit_command::clear } });
-            search.clear_tooltip = u8"찾기 지우기 (Esc)";
-            auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_sidebar_search, std::u8string { sidebar_search_owner } }
-                , luil::make_text_input_view(state.sidebar_search, state.sidebar_search_composition, target_sidebar_search), std::move(search)
-            )
-            };
+            luil::text_input_view search_view { luil::make_text_input_view(state.sidebar_search, state.sidebar_search_composition, target_sidebar_search) };
+            // 지울 글이 있을 때만 지우기 단추를 세운다(시안 WorkspacesV2: 빈 칸에는 없다, 표·도움말 찾기 칸과 같다).
+            if (search_view.displayed_text().empty() == false)
+            {
+                search.clear = luil::make_message_action(text_edit_intent { luil::text_edit_request { .target = target_sidebar_search, .command = luil::text::text_edit_command::clear } });
+                search.clear_tooltip = u8"찾기 지우기 (Esc)";
+            }
+            auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_sidebar_search, std::u8string { sidebar_search_owner } }, std::move(search_view), std::move(search)) };
             field->set_access_name(u8"작업 영역 찾기");
             auto column { make_column(u8"sidebar-search-row", 0.0f, luil::edge_insets { .left = search_padding_x, .top = 0.0f, .right = search_padding_x, .bottom = search_padding_bottom }) };
             column->add(std::move(field), search_height);

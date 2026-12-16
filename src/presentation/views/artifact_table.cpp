@@ -816,12 +816,14 @@ namespace wsc {
         luil::text_input_config search {};
         search.placeholder = u8"이름·경로 찾기 (Ctrl+F)";
         search.leading_glyph = luil::codicons::icon_search;
-        search.clear = luil::make_message_action(text_edit_intent { luil::text_edit_request { .target = target_search, .command = luil::text::text_edit_command::clear } });
-        search.clear_tooltip = u8"찾기 지우기";
-        auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_search_input, std::u8string { search_input_owner } }
-            , luil::make_text_input_view(state.search, state.search_composition, target_search), std::move(search)
-        )
-        };
+        luil::text_input_view search_view { luil::make_text_input_view(state.search, state.search_composition, target_search) };
+        // 지울 글이 있을 때만 지우기 단추를 세운다(시안 MainV2: 빈 칸에는 없다, 도움말 찾기 칸과 같다).
+        if (search_view.displayed_text().empty() == false)
+        {
+            search.clear = luil::make_message_action(text_edit_intent { luil::text_edit_request { .target = target_search, .command = luil::text::text_edit_command::clear } });
+            search.clear_tooltip = u8"찾기 지우기";
+        }
+        auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_search_input, std::u8string { search_input_owner } }, std::move(search_view), std::move(search)) };
         field->set_access_name(u8"산출물 찾기");
         // 칩이 서면 찾기 칸은 조금 더 좁아질 수 있다(칩이 이름을 말하므로 자리를 나눠 준다).
         row->add(std::move(field), { .weight = 1.0f, .cross_length = search_field_height, .minimum = current != nullptr ? minimum_chip_search_width : minimum_search_width });

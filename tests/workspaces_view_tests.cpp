@@ -10,6 +10,7 @@
 #include "presentation/path_text.h"
 #include "presentation/scan_controller.h"
 #include "presentation/treemap_model.h"
+#include "presentation/views/artifact_table.h"
 #include "presentation/views/toasts.h"
 #include "presentation/views/workspace_sidebar.h"
 #include "presentation/workspace_groups.h"
@@ -402,6 +403,57 @@ namespace wsc {
         WSC_CHECK(open_folder_and_wait(driver, root));
         WSC_CHECK(driver.state().sidebar_order == sidebar_sort::kind);
         WSC_CHECK(sidebar_query(driver.state()) == u8"a");
+        driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 표와 사이드바의 찾기 칸은 지울 글이 있을 때만 지우기 단추를 세운다")
+    {
+        // 시안(MainV2·WorkspacesV2)의 빈 찾기 칸에는 지우기 단추가 없다. 도움말 찾기 칸처럼 글이 있을 때만 세운다(BUG-2).
+        // 앞 판은 빈 칸에도 늘 ×를 세워, 누를 것 없는 단추가 자리를 먹고 hover에 툴팁을 띄웠다.
+        const workspaces_scratch folder { L"wsc-ws-search-clear" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        make_folder(root);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_folder_and_wait(driver, root));
+        if (driver.state().overview == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
+        const auto clear_shown = [&driver](const std::u8string_view owner)
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            WSC_CHECK(frame != nullptr && frame->tree != nullptr);
+            if (frame == nullptr || frame->tree == nullptr)
+                return false;
+            return frame->tree->find({ luil::ui_element_kind::text_input_clear, std::u8string { owner } }) != nullptr;
+        };
+        const auto type_into = [&driver](const luil::text_input_target target, const std::u8string_view text)
+        {
+            luil::text_edit_request select_all {};
+            select_all.target = target;
+            select_all.command = luil::text::text_edit_command::select_all;
+            driver.handle(luil::app_message { text_edit_intent { select_all } });
+            luil::text_edit_request insert {};
+            insert.target = target;
+            insert.command = luil::text::text_edit_command::insert;
+            insert.text = std::u8string { text };
+            driver.handle(luil::app_message { text_edit_intent { insert } });
+        };
+        for (const auto& [target, owner] : { std::pair { target_search, search_input_owner }, std::pair { target_sidebar_search, sidebar_search_owner } })
+        {
+            WSC_CHECK(clear_shown(owner) == false);
+            type_into(target, u8"a");
+            WSC_CHECK(clear_shown(owner));
+            luil::text_edit_request clear {};
+            clear.target = target;
+            clear.command = luil::text::text_edit_command::clear;
+            driver.handle(luil::app_message { text_edit_intent { clear } });
+            WSC_CHECK(clear_shown(owner) == false);
+        }
         driver.stop_workers();
     }
 
