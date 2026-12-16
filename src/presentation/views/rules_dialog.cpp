@@ -2073,6 +2073,7 @@ namespace wsc {
         caption.owner = u8"rules-caption";
         caption.title = u8"규칙·예외 관리";
         caption.title_font_size = 13.0f;
+        set_caption_glyph(caption, luil::codicons::icon_law);
         caption.close = luil::make_message_action(rules_close_intent { rules_close::cancel });
         caption.close_tooltip = u8"닫기";
         const float caption_height { luil::dialog_caption_element::height_for(caption) };

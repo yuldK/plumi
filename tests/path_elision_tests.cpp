@@ -15,6 +15,7 @@
 #include "presentation/treemap_model.h"
 #include "presentation/ui/treemap_element.h"
 #include "presentation/views/delete_dialogs.h"
+#include "presentation/views/help_dialog.h"
 #include "presentation/views/quick_rule_dialog.h"
 #include "presentation/views/result_card.h"
 #include "presentation/views/rules_dialog.h"
@@ -26,11 +27,14 @@
 #include "presentation/views/workspace_sidebar.h"
 #include "presentation/workspace_groups.h"
 
+#include "luil/generated/codicons.h"
 #include "luil/text/fonts.h"
 #include "luil/theme/ui_style.h"
 #include "luil/ui/accessibility.h"
+#include "luil/ui/dialog_elements.h"
 #include "luil/ui/draw_primitives.h"
 #include "luil/ui/font_scale.h"
+#include "luil/ui/panel_element.h"
 #include "luil/ui/selection_model.h"
 #include "luil/ui/text_block.h"
 #include "luil/ui/ui_interaction.h"
@@ -81,6 +85,7 @@
 //    드는 경로를 써서 세 줄 상한의 끝 줄임이 견주기를 헛돌게 하지 않는다.
 //  - 행 툴팁(사이드바·최근 목록의 행, 표의 이름 칸·묶음 이름)은 시안의 전체 글이다. 툴팁이 누름을 가로채지 않는지는 실제 입력
 //    제어기로 누르기·두 번 누르기·우클릭을 보내 행의 메시지가 나오는지, 포인터를 올려 hover가 행에 서는지로 본다.
+//  - 대화상자 머리의 글리프도 같은 그리기로 본다. 앱이 지은 머리와, 같은 자리에 시안대로 손으로 지은 머리의 픽셀을 견준다.
 namespace wsc {
     namespace {
         class elision_scratch
@@ -430,6 +435,31 @@ namespace wsc {
         [[nodiscard]] std::optional<drawn_region> draw_quick(const app_state& state, const window_case& value, const std::u8string_view owner)
         {
             return draw_alone(build_quick_rule_dialog(state, value.width, value.height), value.width, value.height, value.scale, owner);
+        }
+
+        // 대화상자 머리의 앞부분(제목 앞 글리프 칸과 제목 첫머리)이다. 창 테, 둥근 모서리, 아래 구분선은 빼고 본다.
+        [[nodiscard]] luil::rect_f caption_start(const luil::rect_f& caption, const float scale)
+        {
+            return { caption.x + 12.0f * scale, caption.y + 4.0f * scale, 64.0f * scale, caption.height - 8.0f * scale };
+        }
+
+        // 같은 자리(물리 픽셀)에 손으로 지은 머리의 앞부분이다. 바탕은 대화상자 표면과 같다. dim이면 글리프가 보조 글자색이다.
+        [[nodiscard]] drawn_region draw_caption_by_hand(const luil::rect_f& box, const float scale, const std::u8string_view title, const char32_t glyph, const bool dim)
+        {
+            luil::dialog_caption_config caption {};
+            caption.owner = u8"t-caption";
+            caption.title = title;
+            caption.title_font_size = 13.0f;
+            caption.close = luil::make_message_action(close_help_intent {});
+            caption.glyph = glyph;
+            if (dim)
+                caption.glyph_color = [](const luil::ui_color_palette& palette) { return palette.secondary_foreground; };
+            luil::panel_config surface {};
+            surface.background = [](const luil::ui_color_palette& palette) { return palette.surface_background; };
+            auto panel { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"t-caption-surface" }, std::move(surface)) };
+            panel->set_content(std::make_unique<luil::dialog_caption_element>(std::move(caption)));
+            const luil::ui_tree tree { luil::make_arranged_tree(std::move(panel), box, scale) };
+            return capture(tree, nullptr, static_cast<int>(1280.0f * scale), static_cast<int>(800.0f * scale), scale, caption_start(box, scale));
         }
 
         // 휴지통으로 이동 확인 창의 상태다. 계획 표의 첫 줄이 path다.
@@ -1887,6 +1917,68 @@ namespace wsc {
             const std::vector<luil::app_message> sent { press(tree, reason->id()) };
             const scan_errors_pick_intent* const pick { find_intent<scan_errors_pick_intent>(sent) };
             WSC_CHECK(pick != nullptr && pick->path == target);
+        }
+    }
+
+    WSC_TEST("presentation: 대화상자 머리는 제목 앞에 제 글리프를 보조색으로 그리고, 열지 못한 폴더 목록의 머리에는 글리프가 없다")
+    {
+        app_state help {};
+        help.modal = modal_kind::help;
+        help.help = help_view_state {};
+        app_state rules {};
+        rules.modal = modal_kind::rules;
+        rules.rules = rules_editor_state {};
+        app_state settings {};
+        settings.modal = modal_kind::settings;
+        const app_state exclusion { quick_state(u8"src", {}) };
+        app_state artifact { exclusion };
+        artifact.quick->kind = quick_rule_kind::artifact;
+        app_state errors {};
+        errors.modal = modal_kind::scan_errors;
+        errors.scan_errors = scan_errors_view {};
+        errors.scan_errors->rows.push_back({ .path = u8"C:\\locked\\alpha", .reason = u8"권한이 없습니다" });
+        errors.scan_errors->cursor = errors.scan_errors->rows.front().path;
+
+        struct caption_case
+        {
+            const char* name;
+            const app_state& state;
+            std::unique_ptr<luil::ui_element> (*build)(const app_state&, float, float);
+            std::u8string_view owner;
+            std::u8string_view title;
+            // 0이면 글리프가 없어야 한다.
+            char32_t glyph;
+        };
+        const caption_case cases[] {
+            { "help", help, build_help_dialog, u8"help-caption", u8"도움말", luil::codicons::icon_question }
+            , { "rules", rules, build_rules_dialog, u8"rules-caption", u8"규칙·예외 관리", luil::codicons::icon_law }
+            , { "settings", settings, build_settings_dialog, u8"settings-caption", u8"설정", luil::codicons::icon_settings_gear }
+            , { "quick artifact", artifact, build_quick_rule_dialog, u8"quick-caption", u8"산출물로 지정", luil::codicons::icon_add }
+            , { "quick exclusion", exclusion, build_quick_rule_dialog, u8"quick-caption", u8"예외로 지정", luil::codicons::icon_shield }
+            , { "scan errors", errors, build_scan_errors_dialog, u8"scan-errors-caption", u8"열지 못한 폴더 1개", 0 }
+        };
+        for (const float scale : { 1.0f, 1.5f })
+        {
+            for (const caption_case& item : cases)
+            {
+                const luil::ui_tree tree { arranged(item.build(item.state, 1280.0f, 800.0f), 1280.0f, 800.0f, scale) };
+                const luil::ui_element* const caption { tree.find({ luil::ui_element_kind::dialog_caption, std::u8string { item.owner } }) };
+                WSC_CHECK(caption != nullptr);
+                if (caption == nullptr)
+                    continue;
+                const luil::rect_f box { caption->bounds() };
+                const drawn_region drawn { capture(tree, nullptr, static_cast<int>(1280.0f * scale), static_cast<int>(800.0f * scale), scale, caption_start(box, scale)) };
+                const bool same { drawn.pixels == draw_caption_by_hand(box, scale, item.title, item.glyph, true).pixels };
+                if (same == false)
+                    std::printf("    caption differs: %s @%.1f\n", item.name, scale);
+                check_pixels(drawn, draw_caption_by_hand(box, scale, item.title, item.glyph, true), false);
+                // 견주기가 헛돌지 않는다: 글리프가 없거나 있는 머리, 본문 색 글리프의 머리와는 다르다.
+                check_pixels(drawn, draw_caption_by_hand(box, scale, item.title, item.glyph == 0 ? luil::codicons::icon_question : char32_t { 0 }, true), true);
+                if (item.glyph != 0)
+                    check_pixels(drawn, draw_caption_by_hand(box, scale, item.title, item.glyph, false), true);
+                // 글리프는 꾸밈이라 접근 이름은 제목 그대로다.
+                WSC_CHECK(luil::access_info_of(*caption).name == item.title);
+            }
         }
     }
 

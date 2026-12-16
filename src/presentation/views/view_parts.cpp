@@ -535,6 +535,12 @@ namespace wsc {
         element.set_action(luil::ui_trigger::forward_click, luil::make_message_action(run_command_intent { std::u8string { command_ids::forward } }));
     }
 
+    void set_caption_glyph(luil::dialog_caption_config& caption, const char32_t glyph)
+    {
+        caption.glyph = glyph;
+        caption.glyph_color = [](const luil::ui_color_palette& palette) { return palette.secondary_foreground; };
+    }
+
     std::unique_ptr<luil::ui_element> make_warning_line(const std::u8string& owner, std::u8string text, const luil::edge_insets padding)
     {
         auto row { make_row(owner + u8"-row", 6.0f, padding) };

@@ -763,6 +763,7 @@ namespace wsc {
         caption.owner = u8"settings-caption";
         caption.title = u8"설정";
         caption.title_font_size = 13.0f;
+        set_caption_glyph(caption, luil::codicons::icon_settings_gear);
         caption.close = luil::make_message_action(close_settings_intent {});
         // 머리 닫기 단추는 툴팁이 곧 접근 이름이다(luil dialog_caption). 이름은 동작만 말하고, Esc는 꼬리 "닫기"의 툴팁이 알린다.
         caption.close_tooltip = u8"닫기";

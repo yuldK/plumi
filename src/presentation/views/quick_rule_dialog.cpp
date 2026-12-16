@@ -639,6 +639,7 @@ namespace wsc {
         caption.owner = u8"quick-caption";
         caption.title = artifact ? u8"산출물로 지정" : u8"예외로 지정";
         caption.title_font_size = 13.0f;
+        set_caption_glyph(caption, artifact ? luil::codicons::icon_add : luil::codicons::icon_shield);
         caption.close = luil::make_message_action(quick_rule_close_intent { quick_rule_close::cancel });
         caption.close_tooltip = u8"닫기";
         const float caption_height { luil::dialog_caption_element::height_for(caption) };

@@ -184,6 +184,10 @@ namespace wsc {
         std::u8string description_ {};
     };
 
+    // 대화상자 머리의 제목 앞에 글리프(16px)를 둔다. 색은 보조 글자색이다(design.md "대화상자 공통"). 꾸밈이라 접근 이름은 제목
+    // 그대로다.
+    void set_caption_glyph(luil::dialog_caption_config& caption, char32_t glyph);
+
     // 경고 글리프와 한 줄 글이다(넘치면 끝을 줄인다). 대화상자 머리 아래의 "이번 실행은 저장하지 않습니다" 줄이 쓴다.
     inline constexpr float warning_line_height { 24.0f };
     [[nodiscard]] std::unique_ptr<luil::ui_element> make_warning_line(const std::u8string& owner, std::u8string text, luil::edge_insets padding = {});
