@@ -117,6 +117,7 @@ namespace wsc {
         panel.background = [](const luil::ui_color_palette& palette) { return palette.caption.background; };
         auto frame { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"menu-bar-panel" }, std::move(panel)) };
         frame->set_content(std::move(row));
+        set_side_button_commands(*frame);
         return { std::move(frame), bar_pointer };
     }
 

@@ -1050,6 +1050,7 @@ namespace wsc {
         column->add(build_summary_bar(state, width, scale), summary_bar_height);
         // 작업 영역을 연 뒤에도 폴더를 끌어 놓으면 그곳을 연다(시작 화면과 같은 판별).
         column->set_drop_target(make_folder_drop_target());
+        set_side_button_commands(*column);
         // Backspace(위로)는 명령 표의 "위로"가 둘째 단축키로 받는다(presentation/commands.h). 여기서 따로 잡지 않는다.
         return column;
     }

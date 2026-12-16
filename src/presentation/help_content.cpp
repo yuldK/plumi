@@ -41,15 +41,20 @@ namespace wsc {
             }
 
             // 명령 줄이다. 단축키 글이 비면(명령 표에서 키를 뺐으면) 줄을 넣지 않는다.
-            group_builder& command(std::u8string_view id, std::u8string_view description, std::u8string_view qualifier = {}, std::u8string_view sub = {}, std::vector<std::u8string> also = {})
+            //  - press는 같은 명령을 내는 마우스 단추다. 키가 아니라 명령 표에 없으므로 여기서 대안으로 덧붙인다. 키를 빼도 단추는
+            //    들으므로 그때는 단추만으로 줄을 둔다.
+            group_builder& command(std::u8string_view id, std::u8string_view description, std::u8string_view qualifier = {}, std::u8string_view sub = {}, std::vector<std::u8string> also = {}, std::u8string_view press = {})
             {
                 const std::u8string first { text_(id) };
-                if (first.empty())
+                if (first.empty() && press.empty())
                     return *this;
                 help_key_row row { make_row(id, description, qualifier, sub) };
-                row.chords.push_back(parse_help_chord(first));
+                if (first.empty() == false)
+                    row.chords.push_back(parse_help_chord(first));
                 if (const std::u8string second { extra_(id) }; second.empty() == false)
                     row.chords.push_back(parse_help_chord(second));
+                if (press.empty() == false)
+                    row.chords.push_back(keys({ { press } }));
                 row.covers.emplace_back(id);
                 for (std::u8string& other : also)
                     row.covers.push_back(std::move(other));
@@ -219,8 +224,8 @@ namespace wsc {
 
         groups.push_back(group_builder { u8"navigate", u8"탐색·확대", text, extra }
             .command(id::zoom, u8"선택한 폴더로 확대")
-            .command(id::back, u8"뒤로")
-            .command(id::forward, u8"앞으로")
+            .command(id::back, u8"뒤로", {}, {}, {}, u8"마우스 뒤로 단추")
+            .command(id::forward, u8"앞으로", {}, {}, {}, u8"마우스 앞으로 단추")
             .command(id::up, u8"위로")
             .command(id::home, u8"처음으로", u8"연 루트")
             .local(u8"focus-next", u8"다음 영역으로", { keys({ { u8"F6" } }) }, {}, u8"작업 영역 목록 → 크기 지도 → 상세 카드 → 표 → 요약 막대")

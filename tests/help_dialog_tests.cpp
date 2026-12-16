@@ -201,7 +201,7 @@ namespace wsc {
         {
             if (id == command_ids::rescan)
                 return u8"Ctrl+Alt+R";
-            if (id == command_ids::exit)
+            if (id == command_ids::exit || id == command_ids::back)
                 return {};
             return command_shortcut_text(id);
         };
@@ -215,6 +215,15 @@ namespace wsc {
         const help_key_row* const up { find_row(groups, command_ids::up) };
         WSC_CHECK(up != nullptr && up->chords.size() == 2);
         WSC_CHECK(up != nullptr && help_key_text(*up) == command_shortcut_text(command_ids::up) + u8" 또는 Backspace");
+
+        // 뒤로·앞으로는 마우스 옆 단추를 대안으로 함께 보인다. 단추는 키가 아니라 명령 표에 없다 — 키를 빼도 단추는 들으므로 줄이 남는다.
+        const help_key_row* const back { find_row(groups, command_ids::back) };
+        WSC_CHECK(back != nullptr && help_key_text(*back) == command_shortcut_text(command_ids::back) + u8" 또는 마우스 뒤로 단추");
+        WSC_CHECK(back != nullptr && help_row_access_name(*back) == u8"뒤로, Alt+← 또는 마우스 뒤로 단추");
+        const help_key_row* const forward { find_row(groups, command_ids::forward) };
+        WSC_CHECK(forward != nullptr && help_key_text(*forward) == command_shortcut_text(command_ids::forward) + u8" 또는 마우스 앞으로 단추");
+        const help_key_row* const pressed_only { find_row(changed, command_ids::back) };
+        WSC_CHECK(pressed_only != nullptr && help_key_text(*pressed_only) == u8"마우스 뒤로 단추");
 
         // 분류 강조 여섯은 한 줄 Ctrl+1~6이다.
         const help_key_row* const highlight { find_row(groups, command_ids::highlight) };
@@ -267,6 +276,11 @@ namespace wsc {
         WSC_CHECK(help_row_count(keys) > 0);
         WSC_CHECK(help_row_count(filter_help_groups(groups, u8"ctrl shift")) == help_row_count(keys));
         WSC_CHECK(find_row(keys, command_ids::palette) != nullptr);
+
+        // 마우스 단추로도 찾는다. 뒤로·앞으로 두 줄이다.
+        const std::vector<help_key_group> mouse { filter_help_groups(groups, u8"마우스") };
+        WSC_CHECK_EQ(std::size_t { 2 }, help_row_count(mouse));
+        WSC_CHECK(find_row(mouse, command_ids::back) != nullptr && find_row(mouse, command_ids::forward) != nullptr);
 
         // 묶음 이름으로 찾으면 그 묶음 전부다.
         const std::vector<help_key_group> treemap { filter_help_groups(groups, u8"크기 지도 안") };

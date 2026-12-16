@@ -162,6 +162,11 @@ namespace wsc {
     //  - 시작 화면과 작업 영역 틀이 단다. 그 밖의 자리(caption·메뉴 막대 줄)는 창 전체의 물러섬(`on_file_dropped`)이 받는다.
     [[nodiscard]] luil::drop_target make_folder_drop_target();
 
+    // 마우스 뒤로·앞으로 단추(X1·X2)에 뒤로·앞으로 명령을 단다. Alt+←·Alt+→와 같은 명령이라 갈 수 있는지는 driver가 본다.
+    //  - luil은 누른 자리에서 조상으로 올라가며 이 액션을 가진 첫 요소를 찾는다. 화면의 뿌리에 한 번 달면 안쪽 어디서 눌러도 온다.
+    //  - 작업 영역 틀과 메뉴 막대 줄이 단다. 둘은 형제라 하나에 달면 다른 쪽 위에서는 듣지 않는다.
+    void set_side_button_commands(luil::ui_element& element);
+
     // codicon 글리프 하나다. description이 비면 장식(보조 기술에서 접힘)이다.
     class glyph_mark final : public luil::ui_element
     {

@@ -3,7 +3,7 @@
 // 도움말 대화상자의 내용이다(단축키 줄, 찾기, 열 나누기, 함께 쓰는 글).
 //
 // 화면과 떼어 둔다. 단축키 줄은 명령 표의 단축키 글(`command_shortcut_text`)에서 짓는다 — 메뉴·명령 찾기와 같은 출처라
-// 명령 표에서 키를 바꾸면 도움말 줄도 바뀐다. 명령이 없는 키(F6, 표 안의 화살표 …)만 이 파일의 표에 둔다.
+// 명령 표에서 키를 바꾸면 도움말 줄도 바뀐다. 명령이 없는 키(F6, 표 안의 화살표 …)와 키가 아닌 누름(마우스 단추)만 이 파일의 표에 둔다.
 
 #include <cstddef>
 #include <functional>
@@ -50,7 +50,8 @@ namespace wsc {
     // 명령 id의 단축키 글을 돌려준다. 테스트가 키를 바꾼 명령 표를 흉내 내려고 바꿔 넣는다.
     using help_shortcut_lookup = std::function<std::u8string(std::u8string_view id)>;
 
-    // 묶음 여덟이다. text는 첫 단축키 글, extra는 둘째 단축키 글이다. 글이 빈 명령의 줄은 빠진다(키가 없다).
+    // 묶음 여덟이다. text는 첫 단축키 글, extra는 둘째 단축키 글이다. 글이 빈 명령의 줄은 빠진다(키가 없다). 마우스 단추로도 하는
+    // 줄(뒤로·앞으로)은 키가 없어도 단추를 보이며 남는다.
     //  - menu_keys는 메뉴 막대 접근 키를 " · "로 이은 글이다("F · E · V · R · H", `menu_access_keys_text`).
     [[nodiscard]] std::vector<help_key_group> make_help_key_groups(const help_shortcut_lookup& text, const help_shortcut_lookup& extra, const std::u8string& menu_keys = u8"F · E · V · R · H");
     // 메뉴 막대(`menu_bar_items`)의 접근 키를 차례로 " · "로 이은 글이다. 단축키 탭의 "메뉴 막대로" 보조 줄이 쓴다.

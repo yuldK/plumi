@@ -1,6 +1,7 @@
 #include "presentation/views/view_parts.h"
 
 #include "presentation/category_colors.h"
+#include "presentation/commands.h"
 #include "presentation/intents.h"
 
 #include "luil/generated/codicons.h"
@@ -526,6 +527,12 @@ namespace wsc {
                 return { luil::make_app_action(drop_folder_intent { payload.files.front() }) };
             }
         };
+    }
+
+    void set_side_button_commands(luil::ui_element& element)
+    {
+        element.set_action(luil::ui_trigger::back_click, luil::make_message_action(run_command_intent { std::u8string { command_ids::back } }));
+        element.set_action(luil::ui_trigger::forward_click, luil::make_message_action(run_command_intent { std::u8string { command_ids::forward } }));
     }
 
     std::unique_ptr<luil::ui_element> make_warning_line(const std::u8string& owner, std::u8string text, const luil::edge_insets padding)

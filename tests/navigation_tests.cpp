@@ -10,6 +10,7 @@
 #include "presentation/path_text.h"
 #include "presentation/quick_rule.h"
 #include "presentation/treemap_model.h"
+#include "presentation/views/artifact_table.h"
 #include "presentation/views/main_view.h"
 #include "presentation/views/workspace_sidebar.h"
 #include "presentation/workspace_groups.h"
@@ -41,7 +42,7 @@
 #include <vector>
 
 // 경로 막대·크기 지도 상호작용의 test다: 경로 막대 기록·조각·꺾쇠 메뉴·조각 메뉴, 깊은 경로 접힘, 범례 칩 강조,
-// "+N" 묶음과 칸 상한, Ctrl·가운데 누르기 체크, 휠 한 단계, 분할 손잡이 범위·두 번 누르기, 큰 배율, 큰 트리의 확대 시간.
+// "+N" 묶음과 칸 상한, Ctrl·가운데 누르기 체크, 마우스 뒤로·앞으로 단추, 휠 한 단계, 분할 손잡이 범위·두 번 누르기, 큰 배율, 큰 트리의 확대 시간.
 namespace wsc {
     namespace {
         using namespace std::chrono_literals;
@@ -308,6 +309,23 @@ namespace wsc {
             const std::vector<luil::input_action> up { controller.process(released) };
             actions.insert(actions.end(), up.begin(), up.end());
             return actions;
+        }
+
+        // 마우스 옆 단추(X1·X2)를 그 자리에서 눌렀다 뗀 결과다.
+        [[nodiscard]] std::vector<luil::input_action> side_click(luil::interaction_controller& controller, const luil::pointer_button button, const float x, const float y)
+        {
+            const std::chrono::steady_clock::time_point start {};
+            std::vector<luil::input_action> actions { controller.process(luil::pointer_pressed_event { x, y, button, start }) };
+            for (luil::input_action& action : controller.process(luil::pointer_released_event { x, y, button, start + 30ms }))
+                actions.push_back(std::move(action));
+            return actions;
+        }
+
+        // 나온 것이 그 명령 하나뿐인가.
+        [[nodiscard]] bool only_command(const std::vector<luil::input_action>& actions, const std::u8string_view id)
+        {
+            const run_command_intent* const sent { find_intent<run_command_intent>(actions) };
+            return actions.size() == 1 && sent != nullptr && sent->id == id;
         }
     }
 
@@ -1033,6 +1051,206 @@ namespace wsc {
         // 보통 누르기는 고른다.
         deliver(driver, click(controller, *tile, luil::pointer_button::left, false, start + 6s));
         WSC_CHECK(driver.state().selected == u8".vs");
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: 마우스 뒤로·앞으로 단추는 제목 막대 아래 어디서 눌러도 확대 기록만 옮긴다")
+    {
+        const nav_scratch folder { L"wsc-nav-side" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        put(root / L"alpha" / L"CMakeLists.txt", "project(alpha)");
+        put(root / L"alpha" / L"build" / L"CMakeCache.txt", "# cache");
+        put(root / L"alpha" / L"build" / L"x.bin", std::string(9000, 'a'));
+        put(root / L"alpha" / L".vs" / L"Browse.VC.db", std::string(7000, 'v'));
+        put(root / L"beta" / L"CMakeLists.txt", "project(beta)");
+        put(root / L"beta" / L"src" / L"b.cpp", std::string(5000, 'b'));
+        // 깨진 설정 파일이다. 정보 막대(설정 경고)까지 서서 그 위에서 누르는 자리도 지나간다.
+        put(folder.path() / L"settings.json", "{ broken");
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        constexpr float width { 1280.0f };
+        constexpr float height { 800.0f };
+        constexpr float title_bar { 36.0f };
+        driver.handle(luil::app_message { metrics_intent { width, height, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, root, open_mode::folder_of_workspaces));
+        if (driver.state().overview == nullptr || driver.state().row_items == nullptr)
+        {
+            WSC_CHECK(false);
+            driver.stop_workers();
+            return;
+        }
+        driver.handle(luil::app_message { navigate_intent { u8"alpha" } });
+        driver.handle(luil::app_message { select_node_intent { u8"alpha\\.vs" } });
+        driver.handle(luil::app_message { tile_check_intent { u8"alpha\\.vs" } });
+        const std::set<std::u8string> checked { driver.state().checked };
+        WSC_CHECK(driver.state().zoom == u8"alpha" && driver.state().selected == u8"alpha\\.vs" && checked.contains(u8"alpha\\.vs"));
+        WSC_CHECK(driver.state().toasts.empty());
+
+        std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        cleaner_policy policy {};
+        luil::interaction_controller controller { &policy };
+        controller.set_tree(frame->tree);
+        WSC_CHECK(frame->tree->find({ luil::ui_element_kind::info_bar_action, u8"notice-" + std::u8string { settings_notice_key } }) != nullptr);
+
+        // 제목 막대 바로 아래부터 창 끝까지 훑는다. 메뉴 막대 줄, 정보 막대, 목록 행, 크기 지도 칸, 입력 칸, 꺼진 단추, 사이의 빈틈이
+        // 모두 지나간다. 어디서든 나오는 것은 그 명령 하나다.
+        std::size_t spots { 0 };
+        std::size_t missed { 0 };
+        for (float y { title_bar + 3.0f }; y < height; y += 11.0f)
+        {
+            for (float x { 2.0f }; x < width; x += 23.0f)
+            {
+                ++spots;
+                if (only_command(side_click(controller, luil::pointer_button::back, x, y), command_ids::back) == false
+                    || only_command(side_click(controller, luil::pointer_button::forward, x, y), command_ids::forward) == false)
+                {
+                    ++missed;
+                    if (missed <= 5)
+                        std::printf("    no side click at (%.0f, %.0f)\n", x, y);
+                }
+            }
+        }
+        std::printf("    side clicks: %zu spots, %zu missed\n", spots, missed);
+        WSC_CHECK_EQ(std::size_t { 0 }, missed);
+
+        // 검색 칸에 초점을 두고, 종류가 다른 자리마다 뒤로 갔다가 앞으로 온다. 확대 자리만 바뀐다.
+        const luil::ui_element* const search { frame->tree->find({ kind_search_input, std::u8string { search_input_owner } }) };
+        WSC_CHECK(search != nullptr);
+        if (search != nullptr)
+            static_cast<void>(click(controller, *search, luil::pointer_button::left, false, {}));
+        const luil::ui_element_id focused { controller.snapshot().focused };
+        WSC_CHECK(focused == luil::ui_element_id(kind_search_input, std::u8string { search_input_owner }));
+        struct side_spot
+        {
+            const char* name;
+            luil::ui_element_id id;
+            bool enabled;
+        };
+        const std::vector<side_spot> places {
+            { "treemap tile", { kind_tile, u8"alpha\\build" }, true }
+            , { "table row", luil::virtual_list_row_id(u8"artifacts", u8"alpha\\build"), true }
+            , { "sidebar row", luil::virtual_list_row_id(std::u8string { sidebar_list_owner }, u8"beta"), true }
+            , { "search box", { kind_search_input, std::u8string { search_input_owner } }, true }
+            , { "disabled forward button", { kind_button, u8"navigate-forward" }, false }
+            , { "tool button", { kind_button, u8"tool-settings" }, true }
+            , { "notice button", { luil::ui_element_kind::info_bar_action, u8"notice-" + std::u8string { settings_notice_key } }, true }
+        };
+        for (const side_spot& place : places)
+        {
+            frame = driver.make_frame();
+            controller.set_tree(frame->tree);
+            const luil::ui_element* const element { frame->tree->find(place.id) };
+            WSC_CHECK(element != nullptr && element->enabled() == place.enabled);
+            if (element == nullptr)
+            {
+                std::printf("    missing: %s\n", place.name);
+                continue;
+            }
+            const luil::rect_f box { element->bounds() };
+            const float x { box.x + box.width / 2.0f };
+            const float y { box.y + std::min(6.0f, box.height / 2.0f) };
+            deliver(driver, side_click(controller, luil::pointer_button::back, x, y));
+            const bool went_back { driver.state().zoom.empty() };
+            WSC_CHECK(went_back);
+            frame = driver.make_frame();
+            controller.set_tree(frame->tree);
+            deliver(driver, side_click(controller, luil::pointer_button::forward, x, y));
+            const bool went_forward { driver.state().zoom == u8"alpha" };
+            WSC_CHECK(went_forward);
+            const bool kept { driver.state().selected == u8"alpha\\.vs" && driver.state().checked == checked && controller.snapshot().focused == focused };
+            WSC_CHECK(kept);
+            if (went_back == false || went_forward == false || kept == false)
+                std::printf("    at %s\n", place.name);
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: 마우스 뒤로 단추는 제목 막대·알림·대화상자 위에서 듣지 않고, 끌었거나 갈 곳이 없으면 아무 일도 없다")
+    {
+        const nav_scratch folder { L"wsc-nav-side-off" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        constexpr float width { 1280.0f };
+        constexpr float height { 800.0f };
+        driver.handle(luil::app_message { metrics_intent { width, height, 1.0f } });
+        cleaner_policy policy {};
+        luil::interaction_controller controller { &policy };
+
+        // 시작 화면: 메뉴 막대 줄은 명령을 내지만 확대할 것이 없어 driver가 받지 않는다.
+        std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+        controller.set_tree(frame->tree);
+        deliver(driver, side_click(controller, luil::pointer_button::back, width / 2.0f, 50.0f));
+        WSC_CHECK(driver.state().stage == app_stage::welcome && driver.state().toasts.empty());
+
+        WSC_CHECK(open_and_wait(driver, workspace));
+        if (driver.state().rows == nullptr)
+        {
+            WSC_CHECK(false);
+            driver.stop_workers();
+            return;
+        }
+        // 기록이 없다: 명령은 나와도 꺼져 있어 자리가 그대로고, 까닭을 알림으로 띄우지도 않는다(Alt+←와 같다).
+        frame = driver.make_frame();
+        controller.set_tree(frame->tree);
+        const luil::ui_element* const map { frame->tree->find({ kind_treemap, u8"treemap" }) };
+        WSC_CHECK(map != nullptr);
+        if (map == nullptr)
+        {
+            driver.stop_workers();
+            return;
+        }
+        const float x { map->bounds().x + map->bounds().width / 2.0f };
+        const float y { map->bounds().y + map->bounds().height / 2.0f };
+        const std::vector<luil::input_action> nowhere { side_click(controller, luil::pointer_button::back, x, y) };
+        WSC_CHECK(only_command(nowhere, command_ids::back));
+        deliver(driver, nowhere);
+        WSC_CHECK(driver.state().zoom.empty() && driver.state().zoom_forward.empty() && driver.state().toasts.empty());
+
+        driver.handle(luil::app_message { navigate_intent { u8"big" } });
+        WSC_CHECK(driver.state().zoom == u8"big");
+        frame = driver.make_frame();
+        controller.set_tree(frame->tree);
+        WSC_CHECK(only_command(side_click(controller, luil::pointer_button::back, x, y), command_ids::back));
+        // 제목 막대다. 창 틀이라 보통은 이벤트도 오지 않고, 와도 받을 것이 없다.
+        WSC_CHECK(side_click(controller, luil::pointer_button::back, width / 2.0f, 18.0f).empty());
+
+        // 누른 채 끌었다가 제자리로 돌아와 떼면 누르기가 아니다.
+        const std::chrono::steady_clock::time_point start {};
+        WSC_CHECK(controller.process(luil::pointer_pressed_event { x, y, luil::pointer_button::back, start }).empty());
+        static_cast<void>(controller.process(luil::pointer_moved_event { x + 60.0f, y + 40.0f, start + 10ms }));
+        static_cast<void>(controller.process(luil::pointer_moved_event { x, y, start + 20ms }));
+        WSC_CHECK(find_intent<run_command_intent>(controller.process(luil::pointer_released_event { x, y, luil::pointer_button::back, start + 30ms })) == nullptr);
+
+        // 알림 위다. 누름은 알림이 갖는다.
+        driver.handle(luil::app_message { drop_folder_intent { to_utf8((workspace / L"src" / L"main.cpp").native()) } });
+        WSC_CHECK_EQ(std::size_t { 1 }, driver.state().toasts.size());
+        frame = driver.make_frame();
+        controller.set_tree(frame->tree);
+        const luil::ui_element* const toast { driver.state().toasts.empty() ? nullptr : frame->tree->find({ luil::ui_element_kind::toast, u8"toast-" + number_utf8(static_cast<int>(driver.state().toasts.front().id)) }) };
+        WSC_CHECK(toast != nullptr);
+        if (toast != nullptr)
+        {
+            const luil::rect_f box { toast->bounds() };
+            WSC_CHECK(side_click(controller, luil::pointer_button::back, box.x + box.width / 2.0f, box.y + box.height / 2.0f).empty());
+        }
+
+        // 대화상자가 떠 있다: 덮개 위도 대화상자 안도 듣지 않는다.
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::settings } } });
+        WSC_CHECK(driver.state().modal == modal_kind::settings);
+        frame = driver.make_frame();
+        controller.set_tree(frame->tree);
+        std::size_t heard { 0 };
+        for (float row { 3.0f }; row < height; row += 29.0f)
+        {
+            for (float column { 2.0f }; column < width; column += 41.0f)
+                heard += side_click(controller, luil::pointer_button::back, column, row).empty() ? 0 : 1;
+        }
+        WSC_CHECK_EQ(std::size_t { 0 }, heard);
+        WSC_CHECK(driver.state().zoom == u8"big");
         driver.stop_workers();
     }
 
