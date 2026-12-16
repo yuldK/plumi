@@ -471,7 +471,7 @@ namespace wsc {
             row.path = path;
             row.bytes = 310ULL * 1024ULL * 1024ULL;
             row.grade = confidence::high;
-            confirm.rows.push_back(std::move(row));
+            confirm.targets.assign({ std::move(row) });
             app_state state {};
             state.confirm = std::move(confirm);
             state.modal = modal_kind::confirm_delete;
@@ -486,7 +486,7 @@ namespace wsc {
             row.path = path;
             row.bytes = 310ULL * 1024ULL * 1024ULL;
             row.outcome = delete_outcome::recycled;
-            result.rows.push_back(std::move(row));
+            result.outcomes.assign({ std::move(row) });
             result.moved_count = 1;
             result.moved_bytes = 310ULL * 1024ULL * 1024ULL;
             result.workspace_path = workspace;
@@ -1148,7 +1148,7 @@ namespace wsc {
             const auto suspect_of = [&value](const std::u8string& text, const std::u8string& name)
             {
                 app_state state { confirm_state(text) };
-                state.confirm->suspects.push_back({ .path = text, .names = { name, u8"notes.txt" } });
+                state.confirm->suspects.assign({ { .path = text, .names = { name, u8"notes.txt" } } });
                 return draw_alone(build_confirm_dialog(state, value.width, value.height), value.width, value.height, value.scale, u8"confirm-suspect-0");
             };
             const std::optional<drawn_region> suspect_a { suspect_of(path, u8"main.cpp") };
@@ -1177,10 +1177,10 @@ namespace wsc {
         const luil::ui_element* const cell { find_owner(confirm, u8"confirm-row-0-path") };
         WSC_CHECK(cell != nullptr && cell->tooltip() == path && cell->accessibility().name == path);
         app_state suspected { confirm_state(path) };
-        suspected.confirm->suspects.push_back({ .path = path, .names = { u8"main.cpp", u8"notes.txt", u8"a.h", u8"b.h" } });
+        suspected.confirm->suspects.assign({ { .path = path, .names = { u8"main.cpp", u8"notes.txt", u8"a.h", u8"b.h" } } });
         const luil::ui_tree suspect_tree { arranged(build_confirm_dialog(suspected, 1280.0f, 800.0f), 1280.0f, 800.0f) };
         const luil::ui_element* const suspect { find_owner(suspect_tree, u8"confirm-suspect-0") };
-        const std::u8string suspect_text { path + u8" — main.cpp, notes.txt, a.h …" };
+        const std::u8string suspect_text { path + u8" — main.cpp, notes.txt, a.h, b.h" };
         WSC_CHECK(suspect != nullptr && suspect->tooltip() == suspect_text && suspect->accessibility().name == suspect_text);
         const luil::ui_tree card { arranged(build_result_card(result_state(path, workspace_base + u8"ws-a")), 420.0f, 360.0f) };
         WSC_CHECK(card.root() != nullptr);

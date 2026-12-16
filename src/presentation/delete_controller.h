@@ -9,6 +9,7 @@
 // - "남은 항목 취소"는 stop을 청할 뿐이다. 진행 중인 항목은 끝까지 가고, 남은 항목은 cancelled로 돌아온다.
 
 #include "domain/delete_plan.h"
+#include "domain/user_rules.h"
 
 #include "luil/ui/app_message.h"
 
@@ -25,7 +26,7 @@ namespace wsc {
     {
     public:
         using post_function = std::function<void(luil::app_message)>;
-        // 항목을 옮기는 함수다(`recycle_items`와 같은 서명). 비면 실제 휴지통으로 옮긴다. 테스트가 파일을 건드리지 않는 가짜를
+        // 테스트용으로 항목을 옮기는 함수다. 비면 실제 휴지통으로 옮긴다. 테스트가 파일을 건드리지 않는 가짜를
         // 끼운다 — 계획(삭제 확인·`delete_skip_reason`)과 결과 처리는 그대로 지나고 옮기기만 바뀐다.
         using mover_function = std::function<std::vector<delete_report_item>(const std::vector<delete_item>& items, const std::wstring& workspace_root, delete_progress& progress, std::stop_token stop)>;
 
@@ -36,9 +37,9 @@ namespace wsc {
         delete_controller& operator=(delete_controller&&) = delete;
         ~delete_controller();
 
-        // 계획을 그대로 실행한다. 앞선 실행이 있으면 멈추고 기다린다. 새 generation을 돌려준다.
+        // 계획과 그 계획을 지은 스캔을 함께 넘긴다. 앞선 실행이 있으면 멈추고 기다린다. 새 generation을 돌려준다.
         // log_directory가 있으면 옮기기 직전에 계획 줄, 끝난 뒤 결과 줄을 남긴다(infrastructure/win32/delete_log.h).
-        std::uint64_t start(std::shared_ptr<const delete_plan> plan, std::wstring workspace_root, std::wstring log_directory = {}, open_mode mode = open_mode::workspace);
+        std::uint64_t start(std::shared_ptr<const delete_plan> plan, std::shared_ptr<const scan_result> scan, std::wstring log_directory = {}, open_mode mode = open_mode::workspace, const user_rule_set& rules = {});
 
         // 남은 항목을 취소한다. 기다리지 않는다.
         void cancel() noexcept;

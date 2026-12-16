@@ -40,7 +40,7 @@ namespace wsc {
         stop();
     }
 
-    std::uint64_t delete_controller::start(std::shared_ptr<const delete_plan> plan, std::wstring workspace_root, std::wstring log_directory, const open_mode mode)
+    std::uint64_t delete_controller::start(std::shared_ptr<const delete_plan> plan, std::shared_ptr<const scan_result> scan, std::wstring log_directory, const open_mode mode, const user_rule_set& rules)
     {
         stop();
         ++generation_;
@@ -48,22 +48,40 @@ namespace wsc {
         progress_->set_total(plan != nullptr ? static_cast<std::uint32_t>(plan->items.size()) : 0);
 
         const std::uint64_t generation { generation_ };
-        worker_ = std::jthread { [post = post_, mover = mover_, progress = progress_, generation, mode, plan = std::move(plan), root = std::move(workspace_root), logs = std::move(log_directory)](const std::stop_token stop)
+        worker_ = std::jthread { [post = post_, mover = mover_, progress = progress_, generation, mode, rules, plan = std::move(plan), scan = std::move(scan), logs = std::move(log_directory)](const std::stop_token stop)
             {
                 delete_finished_intent finished {};
                 finished.generation = generation;
-                if (plan != nullptr)
+                if (plan != nullptr && scan != nullptr)
                 {
-                    // 옮기기 직전에 계획 줄을 남긴다. 기록을 남기지 못해도 사용자가 고른 정리는 하고, 이유는 화면에 알린다.
-                    std::u8string log_error {};
-                    if (logs.empty() == false
-                        && append_delete_log(logs, make_delete_plan_log_entry(root, mode, plan->items), &log_error) == false)
-                        finished.log_error = log_error;
+                    // 로그를 만들다 예외가 나도 정리 여부와 이미 나온 결과를 잃지 않는다. 첫 오류만 알린다.
+                    const auto write_log = [&](const auto& make_entry)
+                    {
+                        if (logs.empty())
+                            return;
+
+                        std::u8string error {};
+                        try
+                        {
+                            if (append_delete_log(logs, make_entry(), &error))
+                                return;
+                        }
+                        catch (...)
+                        {
+                            error = u8"삭제 기록을 만들거나 쓰는 중 오류가 발생했습니다.";
+                        }
+                        if (finished.log_error.empty())
+                            finished.log_error = std::move(error);
+                    };
+                    write_log([&]
+                    {
+                        return make_delete_plan_log_entry(scan->root_path, mode, plan->items);
+                    });
                     try
                     {
                         finished.report = std::make_shared<const std::vector<delete_report_item>>(mover != nullptr
-                            ? mover(plan->items, root, *progress, stop)
-                            : recycle_items(plan->items, root, *progress, stop)
+                            ? mover(plan->items, scan->root_path, *progress, stop)
+                            : recycle_items(plan->items, *scan, *progress, stop, rules)
                         );
                     }
                     catch (const std::exception&)
@@ -74,18 +92,18 @@ namespace wsc {
                     {
                         finished.report = std::make_shared<const std::vector<delete_report_item>>(failed_report(*plan, u8"정리 작업이 알 수 없는 오류로 멈췄습니다."));
                     }
+                    write_log([&]
+                    {
+                        return make_delete_log_entry(scan->root_path, mode, *finished.report);
+                    });
+                }
+                else if (plan != nullptr)
+                {
+                    finished.report = std::make_shared<const std::vector<delete_report_item>>(failed_report(*plan, u8"계획을 만든 스캔 결과가 없습니다. 다시 스캔하세요."));
                 }
                 else
                 {
                     finished.report = std::make_shared<const std::vector<delete_report_item>>();
-                }
-                if (plan != nullptr
-                    && logs.empty() == false)
-                {
-                    std::u8string log_error {};
-                    if (append_delete_log(logs, make_delete_log_entry(root, mode, *finished.report), &log_error) == false
-                        && finished.log_error.empty())
-                        finished.log_error = log_error;
                 }
                 if (post != nullptr)
                     post(luil::app_message { std::move(finished) });

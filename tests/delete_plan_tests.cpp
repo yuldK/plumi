@@ -4,9 +4,15 @@
 #include "domain/classifier.h"
 #include "domain/delete_plan.h"
 #include "domain/user_rules.h"
+#include "infrastructure/win32/recycle_bin.h"
+#include "infrastructure/win32/workspace_scanner.h"
+
+#include <windows.h>
 
 #include <cstddef>
-#include <optional>
+#include <filesystem>
+#include <fstream>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -42,7 +48,7 @@ namespace wsc {
             return node;
         }
 
-        // 계획 작성은 부모 연결과 플래그만 읽는다. 자식 구간은 비워 둔다.
+        // 마커를 대조할 트리만 자식 구간을 채운다.
         [[nodiscard]] scan_result make_fake_scan(const std::wstring& root_path)
         {
             scan_result result {};
@@ -63,6 +69,8 @@ namespace wsc {
                 , make_node(root_node, u8".git", 5, node_flag::directory)
                 , make_node(tree_node, u8"Lib", 90, node_flag::directory)
             };
+            result.child_indices = { cache_node, obj_node, lib_node };
+            result.nodes[tree_node].child_count = 3;
             return result;
         }
 
@@ -110,7 +118,7 @@ namespace wsc {
             none.unit = delete_unit_kind::none;
             classes.verdicts.push_back(none);                                                        // 9
 
-            classes.verdicts.push_back(make_verdict(vs_node, u8"PR-06", confidence::protected_));    // 10
+            classes.verdicts.push_back(make_verdict(x64_node, u8"PR-06", confidence::protected_));    // 10
             classes.verdicts.push_back(make_verdict(obj_node, u8"CM-13", confidence::certain));      // 11
             return classes;
         }
@@ -168,6 +176,9 @@ WSC_TEST("delete_plan: 마커는 루트 기준으로만 풀고, 판정 노드 �
     WSC_CHECK(wsc::make_delete_plan(scan, classes, { 0 }).items.empty());
 
     classes.verdicts[0].expected_marker = u8"S:\\ws\\build\\vs2026\\CMakeCache.txt";
+    WSC_CHECK(wsc::make_delete_plan(scan, classes, { 0 }).items.empty());
+
+    classes.verdicts[0].expected_marker = u8"build\\vs2026\\..\\other\\CMakeCache.txt";
     WSC_CHECK(wsc::make_delete_plan(scan, classes, { 0 }).items.empty());
 
     // 형제 트리를 가리키는 마커도 받지 않는다.
@@ -418,67 +429,24 @@ WSC_TEST("delete_plan: 판정이 보호 노드를 품거나 예외 아래를 가
     WSC_CHECK(has_scratch && has_objects);
 }
 
-WSC_TEST("delete_plan: 마커 없는 폴더 단위는 종류와 바로 아래 이름을 들고 가고, 새 이름을 찾는다")
+WSC_TEST("delete_plan: 같은 노드의 보호 판정과 판정 바깥을 가리키는 잘못된 분할 단위를 막는다")
 {
     using namespace wsc;
-    using namespace wsc::classifier_test;
+    scan_result scan { make_fake_scan(L"S:\\ws") };
+    classification classes { make_fake_classes() };
+    classes.verdicts.push_back(make_verdict(vs_node, u8"PR-07", confidence::protected_));
+    WSC_CHECK(make_delete_plan(scan, classes, { 1 }).items.empty());
 
-    tree_builder tree { L"C:\\ws\\proj" };
-    const node_index out { tree.directory(0, u8"gen_out") };
-    tree.file(out, u8"a.bin", 500);
-    tree.file(tree.directory(out, u8"Sub"), u8"b.bin", 300);
-    const node_index pdb { tree.file(0, u8"app.pdb", 900) };
-    const node_index build { tree.directory(0, u8"build") };
-    const node_index vs2026 { tree.directory(build, u8"vs2026", cmake_tree_flags) };
-    tree.file(vs2026, u8"CMakeCache.txt", 50);
-    const scan_result scan { tree.build() };
+    classes.verdicts[3].split_units = { debug_node, tree_node, obj_node, obj_node };
+    const delete_plan plan { make_delete_plan(scan, classes, { 3 }) };
+    WSC_CHECK_EQ(std::size_t { 1 }, plan.items.size());
+    if (!plan.items.empty())
+        WSC_CHECK(plan.items.front().node == obj_node);
 
-    classification classes {};
-    verdict folder {};
-    folder.node = out;
-    folder.rule_id = u8"US-1";
-    folder.grade = confidence::high;
-    folder.evidence.push_back(u8"test");
-    classes.verdicts.push_back(folder);
-    verdict file { folder };
-    file.node = pdb;
-    classes.verdicts.push_back(file);
-    verdict tree_verdict { folder };
-    tree_verdict.node = vs2026;
-    tree_verdict.rule_id = u8"CM-01";
-    tree_verdict.expected_marker = u8"build\\vs2026\\CMakeCache.txt";
-    classes.verdicts.push_back(tree_verdict);
-
-    const delete_plan plan { make_delete_plan(scan, classes, { 0, 1, 2 }) };
-    WSC_CHECK_EQ(std::size_t { 3 }, plan.items.size());
-    for (const delete_item& item : plan.items)
-    {
-        if (item.node == out)
-        {
-            WSC_CHECK(item.expected_kind == delete_item_kind::directory);
-            WSC_CHECK(item.verify_children);
-            WSC_CHECK_EQ(std::size_t { 2 }, item.expected_children.size());
-            // 이름이 사라지거나 대소문자만 다르면 괜찮고, 새 이름이 보이면 그 이름을 돌려준다.
-            WSC_CHECK(!find_unexpected_child(item, { L"a.bin" }).has_value());
-            WSC_CHECK(!find_unexpected_child(item, { L"SUB", L"A.BIN" }).has_value());
-            WSC_CHECK(!find_unexpected_child(item, {}).has_value());
-            const std::optional<std::wstring> added { find_unexpected_child(item, { L"a.bin", L"CMakeLists.txt", L"main.cpp" }) };
-            WSC_CHECK(added.has_value() && *added == L"CMakeLists.txt");
-        }
-        else if (item.node == pdb)
-        {
-            WSC_CHECK(item.expected_kind == delete_item_kind::file);
-            WSC_CHECK(!item.verify_children);
-        }
-        else
-        {
-            // 마커로 다시 확인하는 빌드 트리는 실행 중 빌드로 이름이 늘 수 있어 이름을 들고 가지 않는다.
-            WSC_CHECK(item.node == vs2026);
-            WSC_CHECK(item.expected_kind == delete_item_kind::directory);
-            WSC_CHECK(!item.verify_children);
-            WSC_CHECK(!find_unexpected_child(item, { L"new.obj" }).has_value());
-        }
-    }
+    scan.nodes[obj_node].flags |= node_flag::access_denied;
+    WSC_CHECK(make_delete_plan(scan, classes, { 3 }).items.empty());
+    scan.cancelled = true;
+    WSC_CHECK(make_delete_plan(scan, classes, { 2 }).items.empty());
 }
 
 WSC_TEST("delete_plan: 폴더 열기의 작업 영역 루트는 지우지 않고, 루트 자신의 .git은 다른 저장소로 세지 않는다")
@@ -529,57 +497,32 @@ WSC_TEST("delete_plan: 폴더 열기의 작업 영역 루트는 지우지 않고
     WSC_CHECK(guarded.items.empty());
 }
 
-WSC_TEST("delete_plan: 바로 아래 이름 대조는 산출물 조건과 짐작 판정(CM-06·CM-07)에만 한다")
+WSC_TEST("delete_plan: 많은 분할 단위에서 같은 이름과 조상만 거르고 비슷한 접두와 입력 순서는 지킨다")
 {
     using namespace wsc;
-    using namespace wsc::classifier_test;
-
-    // 이름 규칙(.vs·x64\Debug·__pycache__)은 도구가 늘 새 파일을 쓰는 자리라 대조하면 거의 늘 건너뛰었다(실측).
-    WSC_CHECK(needs_child_check(u8"US-1"));
-    WSC_CHECK(needs_child_check(u8"US-12"));
-    WSC_CHECK(needs_child_check(u8"CM-06"));
-    WSC_CHECK(needs_child_check(u8"CM-07"));
-    WSC_CHECK(!needs_child_check(u8"VS-03"));
-    WSC_CHECK(!needs_child_check(u8"VS-07"));
-    WSC_CHECK(!needs_child_check(u8"VS-08"));
-    WSC_CHECK(!needs_child_check(u8"OT-09"));
-    WSC_CHECK(!needs_child_check(u8"CM-01"));
-    WSC_CHECK(!needs_child_check(u8""));
-
-    tree_builder tree { L"C:\\ws\\proj" };
-    const node_index vs { tree.directory(0, u8".vs") };
-    tree.file(vs, u8"Browse.VC.db", 900);
-    const node_index debug { tree.directory(tree.directory(0, u8"x64"), u8"Debug", node_flag::has_msbuild_marker) };
-    tree.file(debug, u8"app.exe", 800);
-    const node_index build { tree.directory(0, u8"build") };
-    const node_index other { tree.directory(build, u8"other") };
-    tree.file(other, u8"data.bin", 300);
-    const scan_result scan { tree.build() };
-    const classification classes { classify(scan, {}, read_text_file {}) };
-    std::vector<std::size_t> all {};
-    for (std::size_t index { 0 }; index < classes.verdicts.size(); ++index)
-        all.push_back(index);
-    const delete_plan plan { make_delete_plan(scan, classes, all) };
-    std::size_t seen { 0 };
-    for (const delete_item& item : plan.items)
+    classifier_test::tree_builder tree { L"S:\\ws" };
+    const node_index out { tree.directory(0, u8"out") };
+    const node_index obj { tree.directory(out, u8"obj") };
+    const node_index first { tree.file(obj, u8"a.obj", 10) };
+    const node_index other { tree.file(out, u8"obj2", 100) };
+    verdict split { make_verdict(out, u8"US-1", confidence::high) };
+    split.unit = delete_unit_kind::split;
+    split.split_units = { first, other, obj, other };
+    for (int index { 0 }; index < 2048; ++index)
     {
-        // 종류 검사는 모든 항목에 그대로다.
-        WSC_CHECK(item.expected_kind == delete_item_kind::directory);
-        if (item.node == vs || item.node == debug)
-        {
-            ++seen;
-            WSC_CHECK(!item.verify_children);
-            WSC_CHECK(!find_unexpected_child(item, { L"new.txt" }).has_value());
-        }
-        else if (item.node == other)
-        {
-            ++seen;
-            WSC_CHECK(item.rule_id == u8"CM-06");
-            WSC_CHECK(item.verify_children);
-            WSC_CHECK(find_unexpected_child(item, { L"data.bin", L"new.txt" }) == std::optional<std::wstring> { L"new.txt" });
-        }
+        const std::string suffix { std::to_string(index) };
+        split.split_units.push_back(tree.file(out, u8"x" + std::u8string { suffix.begin(), suffix.end() }, 1));
     }
-    WSC_CHECK_EQ(std::size_t { 3 }, seen);
+    classification classes {};
+    classes.verdicts.push_back(split);
+    const delete_plan plan { make_delete_plan(tree.build(), classes, { 0 }) };
+    WSC_CHECK_EQ(std::size_t { 2050 }, plan.items.size());
+    WSC_CHECK_EQ(std::uint64_t { 2158 }, plan.total_bytes);
+    if (plan.items.size() >= 2)
+    {
+        WSC_CHECK(plan.items[0].node == other);
+        WSC_CHECK(plan.items[1].node == obj);
+    }
 }
 
 WSC_TEST("delete_plan: 건너뛴 까닭의 이름은 왕복하고, 다시 스캔으로 풀리는 까닭만 참이다")
@@ -594,6 +537,8 @@ WSC_TEST("delete_plan: 건너뛴 까닭의 이름은 왕복하고, 다시 스캔
         , delete_skip_reason::kind_changed
         , delete_skip_reason::new_child
         , delete_skip_reason::other
+        , delete_skip_reason::file_changed
+        , delete_skip_reason::workspace_changed
     };
     for (const delete_skip_reason value : all)
     {
@@ -613,6 +558,161 @@ WSC_TEST("delete_plan: 건너뛴 까닭의 이름은 왕복하고, 다시 스캔
     WSC_CHECK(rescan_resolves(delete_skip_reason::kind_changed));
     WSC_CHECK(rescan_resolves(delete_skip_reason::new_child));
     WSC_CHECK(!rescan_resolves(delete_skip_reason::outside_workspace));
+    WSC_CHECK(rescan_resolves(delete_skip_reason::file_changed));
+    WSC_CHECK(rescan_resolves(delete_skip_reason::workspace_changed));
     WSC_CHECK(!rescan_resolves(delete_skip_reason::other));
     WSC_CHECK(!rescan_resolves(delete_skip_reason::none));
+}
+
+WSC_TEST("recycle: 셸에 보내지 않고 깊은 곳의 새 항목·Git·링크와 같은 이름의 변경을 검사한다")
+{
+    using namespace wsc;
+    namespace fs = std::filesystem;
+
+    // 새 임시 폴더에서만 쓰고, 만든 이름만 하나씩 거둔다. 이 테스트는 recycle_items를 호출하지 않는다.
+    const fs::path root { fs::temp_directory_path() / (L"wsc-check-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64())) };
+    const bool created { fs::create_directory(root) };
+    WSC_CHECK(created);
+    if (!created)
+        return;
+
+    const fs::path build { root / L"build" };
+    const fs::path marker { build / L"CMakeCache.txt" };
+    const fs::path sub { build / L"obj" };
+    const fs::path nested { sub / L"nested" };
+    const fs::path object { nested / L"main.obj" };
+    const fs::path added { nested / L"새 파일.cpp" };
+    const fs::path git { nested / L".git" };
+    const fs::path link { nested / L"link" };
+    fs::create_directories(nested);
+    std::ofstream { marker } << "marker";
+    std::ofstream { object } << "object";
+
+    scan_progress progress {};
+    scan_result scan { scan_workspace({ .root_path = root.wstring() }, progress, {}) };
+    const node_index tree { find_node_by_relative_path(scan, u8"build") };
+    const node_index obj { find_node_by_relative_path(scan, u8"build\\obj") };
+    const node_index leaf { find_node_by_relative_path(scan, u8"build\\obj\\nested\\main.obj") };
+    verdict value { make_verdict(tree, u8"CM-01", confidence::certain) };
+    value.expected_marker = u8"build\\CMakeCache.txt";
+    classification classes {};
+    classes.verdicts.push_back(value);
+    const delete_plan whole { make_delete_plan(scan, classes, { 0 }) };
+    classes.verdicts[0].unit = delete_unit_kind::split;
+    classes.verdicts[0].split_units = { obj };
+    const delete_plan split { make_delete_plan(scan, classes, { 0 }) };
+    classes.verdicts = { make_verdict(leaf, u8"US-1", confidence::high) };
+    const delete_plan file { make_delete_plan(scan, classes, { 0 }) };
+
+    WSC_CHECK(whole.items.size() == 1 && split.items.size() == 1 && file.items.size() == 1);
+    if (whole.items.size() == 1 && split.items.size() == 1 && file.items.size() == 1)
+    {
+        const auto check = [&](const delete_plan& plan, const delete_skip_reason reason, const std::wstring_view detail = {})
+        {
+            delete_report_item report {};
+            report.item = plan.items.front();
+            const bool passed { revalidate_delete_item(report, scan, {}) };
+            WSC_CHECK(passed == (reason == delete_skip_reason::none));
+            WSC_CHECK(report.skip_reason == reason);
+            if (!passed)
+                WSC_CHECK(report.outcome == delete_outcome::skipped_revalidation);
+            if (!detail.empty())
+                WSC_CHECK(report.skip_detail == detail);
+        };
+
+        check(whole, delete_skip_reason::none);
+        check(split, delete_skip_reason::none);
+        check(file, delete_skip_reason::none);
+        WSC_CHECK(scan.root_identity.has_value());
+        if (scan.root_identity)
+        {
+            scan.root_identity->file.front() ^= 1;
+            check(whole, delete_skip_reason::workspace_changed);
+            scan.root_identity->file.front() ^= 1;
+            ++scan.root_identity->volume;
+            check(file, delete_skip_reason::workspace_changed);
+            --scan.root_identity->volume;
+        }
+
+        std::stop_source source {};
+        source.request_stop();
+        delete_report_item cancelled {};
+        cancelled.item = whole.items.front();
+        WSC_CHECK(!revalidate_delete_item(cancelled, scan, source.get_token()));
+        WSC_CHECK(cancelled.outcome == delete_outcome::cancelled);
+
+        std::ofstream { added } << "manual source";
+        check(whole, delete_skip_reason::new_child, L"obj\\nested\\새 파일.cpp");
+        check(split, delete_skip_reason::new_child, L"nested\\새 파일.cpp");
+        fs::remove(added);
+        std::ofstream { git } << "gitdir";
+        check(whole, delete_skip_reason::git_appeared, L"obj\\nested\\.git");
+        fs::remove(git);
+        std::ofstream { build / L".git" } << "gitdir";
+        check(split, delete_skip_reason::git_appeared);
+        check(file, delete_skip_reason::git_appeared);
+        fs::remove(build / L".git");
+
+        // split의 형제 표지가 상위 폴더를 새로 보호한다. 범위가 그 폴더 자신이거나 다른 곳이면 적용하지 않는다.
+        const fs::path keep { build / L".keep" };
+        std::ofstream { keep } << "manual";
+        user_rule_set rules {};
+        user_exclusion marker_rule {};
+        marker_rule.kind = user_match_kind::contains_file;
+        marker_rule.pattern = u8".keep";
+        rules.exclusions.push_back(marker_rule);
+        const auto allowed = [&]
+        {
+            delete_report_item report {};
+            report.item = split.items.front();
+            const bool passed { revalidate_delete_item(report, scan, {}, rules) };
+            if (!passed)
+                WSC_CHECK(report.skip_reason == delete_skip_reason::new_child && report.skip_detail == keep.wstring());
+            return passed;
+        };
+        WSC_CHECK(!allowed());
+        rules.exclusions.front().enabled = false;
+        WSC_CHECK(allowed());
+        rules.exclusions.front().enabled = true;
+        rules.exclusions.front().workspace = (root / L"other").u8string();
+        WSC_CHECK(allowed());
+        rules.exclusions.front().workspace = build.u8string();
+        WSC_CHECK(allowed());
+        rules.exclusions.front().workspace = root.u8string();
+        rules.exclusions.front().pattern = u8".k?e*";
+        WSC_CHECK(!allowed());
+        fs::remove(keep);
+        WSC_CHECK(allowed());
+
+        // 개발자 모드나 심볼릭 링크 만들기 권한이 있는 PC에서는 링크도 확인한다.
+        if (CreateSymbolicLinkW(link.c_str(), root.c_str(), SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE))
+        {
+            check(whole, delete_skip_reason::reparse_point);
+            fs::remove(link);
+        }
+
+        --scan.nodes[leaf].newest_write_time;
+        check(file, delete_skip_reason::file_changed);
+        check(whole, delete_skip_reason::file_changed, L"obj\\nested\\main.obj");
+        ++scan.nodes[leaf].newest_write_time;
+        ++scan.nodes[leaf].logical_bytes;
+        check(whole, delete_skip_reason::file_changed);
+        --scan.nodes[leaf].logical_bytes;
+        fs::remove(object);
+        check(whole, delete_skip_reason::none);
+        check(file, delete_skip_reason::missing);
+        fs::create_directory(object);
+        check(whole, delete_skip_reason::kind_changed);
+        check(file, delete_skip_reason::kind_changed);
+        fs::remove(object);
+        std::ofstream { marker } << "changed marker";
+        check(split, delete_skip_reason::file_changed);
+        fs::remove(marker);
+        check(whole, delete_skip_reason::marker_missing);
+        fs::create_directory(marker);
+        check(split, delete_skip_reason::marker_missing);
+    }
+
+    for (const fs::path& path : { object, nested, sub, marker, build, root })
+        fs::remove(path);
 }

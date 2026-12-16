@@ -203,6 +203,12 @@ namespace wsc {
                 totals.candidate_bytes += row.bytes;
             }
         }
+        apply_checked_totals(totals, result, plan, basis);
+        return totals;
+    }
+
+    void apply_checked_totals(workspace_totals& totals, const scan_result& result, const delete_plan& plan, const size_basis basis)
+    {
         // 선택은 삭제 계획으로 센다. 겹친 항목·걸러 낸 경로가 빠져 확인 대화상자의 수치와 같다.
         // 크기 기준이 할당 크기면 계획의 합계 그대로다. 논리 크기면 같은 항목을 논리 크기로 다시 센다.
         totals.selected_bytes = plan.total_bytes;
@@ -213,7 +219,6 @@ namespace wsc {
                 totals.selected_bytes += item.node < result.nodes.size() ? result.nodes[item.node].logical_bytes : item.allocated_bytes;
         }
         totals.selected_count = plan.items.size();
-        return totals;
     }
 
     const artifact_row* find_row(const std::vector<artifact_row>& rows, const std::u8string_view key)
@@ -691,7 +696,7 @@ namespace wsc {
         return restored;
     }
 
-    std::vector<std::u8string> moved_checked_keys(
+    std::vector<std::u8string> cleared_check_keys(
         const scan_result& result
         , const std::vector<artifact_row>& rows
         , const std::set<std::u8string>& checked
@@ -703,6 +708,7 @@ namespace wsc {
             const std::u8string* key { nullptr };
             bool moved { false };
             bool left { false };
+            bool changed { false };
         };
         std::unordered_map<node_index, row_outcome> by_node {};
         for (const artifact_row& row : rows)
@@ -725,13 +731,15 @@ namespace wsc {
                 continue;
             if (entry.outcome == delete_outcome::recycled || entry.outcome == delete_outcome::permanent_fallback)
                 owner->moved = true;
+            else if (entry.outcome == delete_outcome::skipped_revalidation)
+                owner->changed = true;
             else
                 owner->left = true;
         }
         std::vector<std::u8string> keys {};
         for (const auto& [node, outcome] : by_node)
         {
-            if (outcome.moved && outcome.left == false)
+            if (outcome.changed || (outcome.moved && outcome.left == false))
                 keys.push_back(*outcome.key);
         }
         std::ranges::sort(keys);

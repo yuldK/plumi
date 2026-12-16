@@ -1342,6 +1342,21 @@ namespace wsc {
         WSC_CHECK(is_checked(driver, u8"beta\\.vs") == false);
         WSC_CHECK(is_checked(driver, u8"alpha\\.vs") == false);
         WSC_CHECK(is_checked(driver, u8"beta\\build") == false);
+
+        // 되돌리는 판정이 도는 중에 [모두 체크 해제]를 누르면 앞선 되돌리기 사본이 뒤늦게 체크를 덮지 않는다.
+        driver.handle(luil::app_message { toggle_check_intent { u8"alpha\\.vs" } });
+        run(driver, std::u8string { command_ids::builtin_prefix } + u8"python");
+        const auto changed { driver.state().classes };
+        const app_toast* const rules { toast_of(driver.state(), toast_action::undo_builtin_rules) };
+        WSC_CHECK(rules != nullptr);
+        if (rules != nullptr)
+        {
+            driver.handle(luil::app_message { toast_action_intent { rules->id } });
+            run(driver, command_ids::uncheck_all);
+            WSC_CHECK(driver.state().checked.empty());
+            WSC_CHECK(settle(driver, [&changed](const app_state& state) { return state.classes != changed && state.judging == judgment_state::current; }));
+            WSC_CHECK(is_checked(driver, u8"alpha\\.vs") == false);
+        }
         driver.stop_workers();
     }
 
@@ -1962,7 +1977,7 @@ namespace wsc {
         driver.stop_workers();
     }
 
-    WSC_TEST("fix: 휴지통으로 옮긴 행은 체크에서 빠지고, 나눠 지운 행은 모두 옮겨졌을 때만 빠진다")
+    WSC_TEST("fix: 휴지통으로 옮긴 행은 체크에서 빠지고, 나눠 지운 행도 재검증에 실패하면 다시 검토한다")
     {
         const selection_scratch folder { L"wsc-fix-moved-keys" };
         const std::filesystem::path root { folder.path() / L"ws" };
@@ -1992,13 +2007,16 @@ namespace wsc {
         report.push_back({ .item = { .node = vs->node }, .outcome = delete_outcome::recycled });
         // a\__pycache__는 안의 항목으로 나눠 지웠고 모두 옮겨졌다(하나는 영구 삭제로).
         report.push_back({ .item = { .node = child_of(pa->node) }, .outcome = delete_outcome::permanent_fallback });
-        // b\__pycache__는 나눠 지우다 하나가 건너뛰어졌다 — 체크를 남긴다.
+        // b\__pycache__는 나눠 지우다 하나가 실패했다 — 체크를 남긴다.
         report.push_back({ .item = { .node = child_of(pb->node) }, .outcome = delete_outcome::recycled });
-        report.push_back({ .item = { .node = pb->node }, .outcome = delete_outcome::skipped_revalidation });
+        report.push_back({ .item = { .node = pb->node }, .outcome = delete_outcome::failed });
         // 체크하지 않은 행의 항목은 보지 않는다.
         report.push_back({ .item = { .node = 0 }, .outcome = delete_outcome::recycled });
-        const std::vector<std::u8string> moved { moved_checked_keys(result, *state.rows, checked, report) };
+        const std::vector<std::u8string> moved { cleared_check_keys(result, *state.rows, checked, report) };
         WSC_CHECK((moved == std::vector<std::u8string> { u8".vs", u8"a\\__pycache__" }));
+        // 한 단위라도 다시 확인할 수 없으면 다른 단위의 성공·실패와 무관하게 행 전체를 다시 검토한다.
+        report.push_back({ .item = { .node = pb->node }, .outcome = delete_outcome::skipped_revalidation });
+        WSC_CHECK_EQ(checked.size(), cleared_check_keys(result, *state.rows, checked, report).size());
         driver.stop_workers();
     }
 

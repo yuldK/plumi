@@ -808,8 +808,8 @@ namespace wsc {
         {
             if (ready == false)
                 return off(std::u8string { no_result_reason });
-            if (state.fixed_drive == false)
-                return off(u8"고정 드라이브가 아니라 휴지통으로 옮길 수 없습니다");
+            if (const std::u8string_view reason { recycle_location_error(state) }; reason.empty() == false)
+                return off(std::u8string { reason });
             if (state.judging != judgment_state::current)
                 return off(std::u8string { judgment_delete_text(state.judging) });
             return when(state.totals.selected_count > 0, u8"표에서 지울 항목을 체크하면 켜집니다");

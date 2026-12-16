@@ -343,14 +343,15 @@ namespace wsc {
 
         // 이동식·네트워크 드라이브에는 휴지통이 없어 "휴지통으로 이동"이 곧 영구 삭제가 된다(spec 3.2). 단추를 끈다.
         // 판정이 오는 중이거나 지금 옵션보다 낡았으면 끈다. 지금 체크는 옛 판정의 것이다(app_state::judging).
-        const bool can_delete { ready && totals.selected_count > 0 && state.fixed_drive && state.modal == modal_kind::none && state.judging == judgment_state::current };
+        const std::u8string_view location_error { recycle_location_error(state) };
+        const bool can_delete { ready && totals.selected_count > 0 && location_error.empty() && state.modal == modal_kind::none && state.judging == judgment_state::current };
         auto trash { make_text_button(u8"summary-trash", u8"휴지통으로 이동…", luil::text_button_visual::danger, luil::codicons::icon_trash
             , luil::make_message_action(request_delete_intent {})
             , can_delete
         )
         };
-        if (ready && state.fixed_drive == false)
-            trash->set_tooltip(u8"고정 드라이브가 아니라 휴지통으로 옮길 수 없습니다");
+        if (ready && location_error.empty() == false)
+            trash->set_tooltip(std::u8string { location_error });
         else if (ready && state.judging != judgment_state::current && totals.selected_count > 0)
             trash->set_tooltip(std::u8string { judgment_delete_text(state.judging) });
         else if (ready && totals.selected_count > 0)

@@ -274,14 +274,19 @@ namespace wsc {
     {
     };
 
-    struct result_scroll_intent
+    // 확인 목록·수동 파일 의심 목록·정리 결과에서 읽을 행을 고른다. 실제 체크와는 무관하다.
+    struct review_pick_intent
     {
-        float delta { 0.0f };
+        review_section section {};
+        std::u8string path {};
     };
 
-    struct result_scroll_to_intent
+    struct review_scroll_intent
     {
+        review_section section {};
         float offset { 0.0f };
+        bool absolute { false };
+        float limit { 0.0f };
     };
 
     // 상세 카드 근거 상자를 흘린다(휠·막대·키·UIA Scroll). 창이 작아 근거가 높이 상한을 넘을 때만 흘리는 창이 선다.

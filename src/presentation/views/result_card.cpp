@@ -7,7 +7,6 @@
 
 #include "luil/generated/codicons.h"
 #include "luil/ui/panel_element.h"
-#include "luil/ui/scroll_area_element.h"
 
 #include <utility>
 
@@ -100,9 +99,14 @@ namespace wsc {
         }
     }
 
+    std::u8string result_row::access_name() const
+    {
+        return path + u8", " + outcome_text(*this) + u8", " + format_bytes(bytes);
+    }
+
     workspace_notice make_result_notice(const delete_result_view& result)
     {
-        const std::size_t total { result.rows.size() };
+        const std::size_t total { result.outcomes.rows().size() };
         const std::size_t not_moved { total - std::min(total, result.moved_count + result.permanent_count) };
         workspace_notice notice {};
         notice.key = std::u8string { result_notice_key };
@@ -166,19 +170,13 @@ namespace wsc {
         header_frame->set_content(std::move(header));
         column->add(std::move(header_frame), header_height);
 
-        auto rows { make_column(u8"result-rows", 0.0f) };
-        for (std::size_t index = 0; index < result.rows.size(); ++index)
-            rows->add(make_row_element(result.rows[index], index), row_height);
-        luil::scroll_area_config scroll {};
-        scroll.owner = u8"result-scroll";
-        scroll.content_height = row_height * static_cast<float>(result.rows.size());
-        scroll.scroll_offset = state.result_scroll;
-        scroll.scroll = [](const float delta) { return luil::make_app_action(result_scroll_intent { delta }); };
-        scroll.scroll_to = [](const float offset) { return luil::make_app_action(result_scroll_to_intent { offset }); };
-        auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
-        area->set_content(std::move(rows));
-        area->set_access_name(u8"정리한 항목");
-        column->add_flexible(std::move(area));
+        const auto build_row = [rows = result.outcomes.data](const luil::virtual_list_item&, const std::size_t index, bool)
+        {
+            return make_row_element((*rows)[index], index);
+        };
+        column->add_flexible(make_review_list(review_section::result, u8"result-scroll", u8"정리한 항목"
+            , result.outcomes.position, result.outcomes.items, row_height, build_row
+        ));
 
         std::u8string permanent { result.permanent_count == 0
             ? std::u8string { u8"영구 삭제로 처리된 항목 없음" }

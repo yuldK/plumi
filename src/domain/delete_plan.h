@@ -11,19 +11,11 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace wsc {
-    enum class delete_item_kind : std::uint8_t
-    {
-        unknown,
-        file,
-        directory,
-    };
-
     struct delete_item
     {
         // 절대 경로다(`\\?\` 접두 없이). 셸에 그대로 넘긴다.
@@ -33,13 +25,8 @@ namespace wsc {
         std::u8string rule_id {};
         // 삭제 직전 재검증에 쓰는 마커 파일의 절대 경로다(빌드 트리면 CMakeCache.txt). 없으면 빈 값이다.
         std::wstring expected_marker {};
-        // 스캔 때의 종류다. 삭제 직전에 폴더↔파일로 바뀌었으면 건너뛴다. unknown(손으로 만든 항목)이면 보지 않는다.
-        delete_item_kind expected_kind { delete_item_kind::unknown };
-        // 패턴·짐작으로만 잡은 폴더(needs_child_check — 산출물 조건 US-*, 짐작 판정 CM-06·CM-07)는 스캔 때 바로 아래 이름을 들고 간다.
-        // 삭제 직전에 이 목록에 없던 이름이 보이면 스캔 뒤 다른 내용으로 바뀐 것으로 보고 건너뛴다(find_unexpected_child).
-        // 사라진 이름은 괜찮다. 이름 규칙(VS-03·VS-07 같은 것)은 들고 가지 않는다 — 도구가 늘 새 파일을 쓰는 자리다.
-        bool verify_children { false };
-        std::vector<std::wstring> expected_children {};
+        // 분할 단위 밖의 마커도 스캔 때의 크기·수정 시각과 대조한다.
+        node_index marker_node { no_node };
     };
 
     struct delete_plan
@@ -57,7 +44,7 @@ namespace wsc {
     // 절대 대상이 아닌 경로(드라이브 루트, 작업 영역 루트와 그 조상, 작업 영역 밖, .git과 그 안, 사용자 프로필 루트)와
     // 폴더 열기에서 찾은 작업 영역 루트(classes.workspaces)와 그 조상,
     // 재분석 지점·바로 아래 .git이 있는 노드는 걸러 낸다. 겹치는 항목은 바깥 것만 남긴다.
-    // 보호(P) 판정 노드를 품은 단위와 예외(EX-*)·.git(PR-01)·링크(PR-05) 판정 노드 아래의 단위도 걸러 낸다. 분류기가 이미
+    // 보호(P) 판정 노드 자신과 그 노드를 품은 단위와 예외(EX-*)·.git(PR-01)·링크(PR-05) 판정 노드 아래의 단위도 걸러 낸다. 분류기가 이미
     // 피해서 나누므로 정상이면 걸리지 않는다 — 판정과 계획 사이의 계약이 어긋나도 보호가 휴지통으로 가지 않게 하는 마지막 막이다.
     // verdict.expected_marker는 루트 기준 상대 경로로 읽는다. 풀어 낸 마커가 판정 노드 아래가 아니면 그 판정은 넣지 않는다.
     [[nodiscard]] delete_plan make_delete_plan(
@@ -65,14 +52,6 @@ namespace wsc {
         , const classification& classes
         , const std::vector<std::size_t>& checked_verdicts
     );
-
-    // 삭제 직전 바로 아래 이름 대조(verify_children)를 할 판정인지다. 마커가 없는 폴더 단위에만 쓴다.
-    // 산출물 조건(US-*)과 user_rule_overrides_builtin이 참인 짐작 판정(CM-06·CM-07)만 참이다.
-    [[nodiscard]] bool needs_child_check(std::u8string_view rule_id) noexcept;
-
-    // 삭제 직전에 읽은 바로 아래 이름 가운데 스캔 때 없던 첫 이름을 돌려준다. 대소문자를 가리지 않는다.
-    // item.verify_children가 거짓이면 늘 nullopt다.
-    [[nodiscard]] std::optional<std::wstring> find_unexpected_child(const delete_item& item, const std::vector<std::wstring>& current_children);
 
     enum class delete_outcome : std::uint8_t
     {
@@ -97,14 +76,18 @@ namespace wsc {
         outside_workspace,
         // 계획에 적은 마커(CMakeCache.txt)가 없다.
         marker_missing,
-        // 바로 아래에 .git이 생겼다(다른 저장소가 되었다).
+        // 대상 아래에 .git이 생겼다(다른 저장소가 되었다).
         git_appeared,
         // 폴더↔파일로 종류가 바뀌었다.
         kind_changed,
-        // 스캔 뒤 새로 생긴 바로 아래 이름이 있다(verify_children). detail이 그 이름이다.
+        // 스캔 뒤 새로 생긴 항목이 있다. detail이 대상 아래의 상대 경로다.
         new_child,
         // 그 밖(경로 형식, 작업 영역 루트·드라이브 상태, 속성·경로를 읽지 못함, 사용자 프로필 등).
         other,
+        // 스캔 뒤 파일의 크기나 최종 수정 시각이 바뀌었다.
+        file_changed,
+        // 경로는 같지만 스캔한 작업 영역과 다른 폴더다.
+        workspace_changed,
     };
 
     // 로그에 쓰는 ASCII 이름이다("missing", "new_child" …). none은 빈 값이다.
@@ -113,7 +96,7 @@ namespace wsc {
     // 로그의 이름을 되읽는다. 빈 값은 none, 모르는 이름은 other다 — 새 판의 로그를 옛 판이 읽어도 건너뛴 것은 건너뛴 것이다.
     [[nodiscard]] delete_skip_reason parse_delete_skip_reason(std::string_view key) noexcept;
 
-    // 다시 스캔하면 풀릴 수 있는 까닭인지다(없어짐·재분석 지점·마커 없음·.git 생김·종류 바뀜·새 항목). 참이면 결과 화면이
+    // 다시 스캔하면 풀릴 수 있는 까닭인지다(없어짐·재분석 지점·마커 없음·.git 생김·종류 바뀜·새 항목·파일 변경·작업 영역 변경). 참이면 결과 화면이
     // "다시 스캔" 단추를 보인다. 작업 영역 밖·그 밖은 다시 스캔해도 같은 결과라 거짓이다.
     [[nodiscard]] bool rescan_resolves(delete_skip_reason value) noexcept;
 
@@ -126,7 +109,7 @@ namespace wsc {
         // 사람이 읽는 사유다. 한국어 합니다체. 화면 분기에는 쓰지 않는다(skip_reason을 쓴다).
         std::u8string message {};
         delete_skip_reason skip_reason { delete_skip_reason::none };
-        // skip_reason의 덧붙임 값이다. new_child면 새로 생긴 이름, 그 밖에는 비거나 관련 경로다.
+        // skip_reason의 덧붙임 값이다. new_child·file_changed면 해당 파일의 상대 경로, 그 밖에는 비거나 관련 경로다.
         std::wstring skip_detail {};
     };
 

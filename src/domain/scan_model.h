@@ -6,8 +6,10 @@
 // 할당과 캐시 적중이 나빠지고, 인덱스는 스레드 사이로 넘겨도 수명 문제가 없다.
 // 스캔이 끝나면 `std::shared_ptr<const scan_result>`로 logic 스레드에 넘기고 이후에는 읽기만 한다.
 
+#include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -100,6 +102,15 @@ namespace wsc {
         std::uint32_t code { 0 };
     };
 
+    // 경로가 그대로여도 상위 정션 등의 대상이 바뀌면 다른 폴더다. ReFS에서도 잘리지 않게 128비트 ID를 둔다.
+    struct directory_identity
+    {
+        std::uint64_t volume {};
+        std::array<std::uint8_t, 16> file {};
+
+        [[nodiscard]] bool operator==(const directory_identity&) const = default;
+    };
+
     struct scan_result
     {
         // 루트의 절대 경로다(`\\?\` 접두 없이, 역슬래시 구분). 노드 0이 루트다.
@@ -113,6 +124,8 @@ namespace wsc {
         std::vector<scan_failure> failures {};
         // 취소로 끝났으면 true다. 이때 결과는 쓰지 않는다.
         bool cancelled { false };
+        // 루트의 실제 대상이다. 파일 시스템이 ID를 주지 않으면 스캔은 하되 휴지통으로 옮기지 않는다.
+        std::optional<directory_identity> root_identity {};
 
         [[nodiscard]] const scan_node& root() const noexcept
         {

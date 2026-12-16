@@ -10,13 +10,16 @@
 #include "test_support.h"
 
 #include "infrastructure/win32/recycle_bin.h"
+#include "infrastructure/win32/workspace_scanner.h"
 
 #include <windows.h>
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wsc {
@@ -28,6 +31,7 @@ namespace wsc {
             std::wstring base {};
             std::wstring root {};
             std::wstring outside {};
+            scan_result scan {};
         };
 
         [[nodiscard]] std::wstring read_environment(const wchar_t* name)
@@ -138,6 +142,10 @@ namespace wsc {
             // 작업 영역 밖 대상이다. 재검증이 틀려도 지워지는 것은 이 빈 형제 폴더뿐이다.
             if (!CreateDirectoryW(state.outside.c_str(), nullptr))
                 return state;
+            scan_progress progress {};
+            state.scan = scan_workspace({ .root_path = state.root }, progress, {});
+            if (!state.scan.root_identity || state.scan.error_count != 0)
+                return state;
             state.ready = true;
             return state;
         }
@@ -150,8 +158,17 @@ namespace wsc {
 
         [[nodiscard]] delete_item make_item(const std::wstring& path, const std::wstring& marker = {})
         {
+            const scan_result& scan { state().scan };
+            const auto node_of = [&](const std::wstring& absolute)
+            {
+                const std::filesystem::path relative { std::filesystem::path { absolute }.lexically_relative(scan.root_path) };
+                return find_node_by_relative_path(scan, relative.u8string());
+            };
             delete_item item {};
             item.path = path;
+            item.node = node_of(path);
+            if (!marker.empty())
+                item.marker_node = node_of(marker);
             item.rule_id = u8"SMOKE";
             item.expected_marker = marker;
             return item;
@@ -202,15 +219,20 @@ WSC_TEST("recycle smoke: 재검증 실패는 건너뛰고 아무것도 지우지
         , wsc::make_item(root)
     };
 
-    wsc::delete_progress progress {};
-    const std::vector<wsc::delete_report_item> reports { wsc::recycle_items(items, root, progress, std::stop_token {}) };
+    // 재검증 자체가 퇴행하더라도 실패를 기대한 항목은 절대 셸로 보내지 않는다.
+    std::vector<wsc::delete_report_item> reports {};
+    for (const wsc::delete_item& item : items)
+    {
+        wsc::delete_report_item report {};
+        report.item = item;
+        WSC_CHECK(!wsc::revalidate_delete_item(report, state.scan, {}));
+        reports.push_back(std::move(report));
+    }
     wsc::print_reports(reports);
 
     WSC_CHECK_EQ(items.size(), reports.size());
     for (const wsc::delete_report_item& report : reports)
         WSC_CHECK(report.outcome == wsc::delete_outcome::skipped_revalidation);
-    WSC_CHECK_EQ(static_cast<std::uint32_t>(items.size()), progress.total());
-    WSC_CHECK_EQ(static_cast<std::uint32_t>(items.size()), progress.completed());
 
     WSC_CHECK(wsc::exists(root + L"\\x64\\Debug\\main.obj"));
     WSC_CHECK(wsc::exists(state.outside));
@@ -230,7 +252,7 @@ WSC_TEST("recycle smoke: stop 요청이면 남은 항목은 cancelled다")
     source.request_stop();
     const std::vector<wsc::delete_item> items { wsc::make_item(state.root + L"\\build\\vs2026") };
     wsc::delete_progress progress {};
-    const std::vector<wsc::delete_report_item> reports { wsc::recycle_items(items, state.root, progress, source.get_token()) };
+    const std::vector<wsc::delete_report_item> reports { wsc::recycle_items(items, state.scan, progress, source.get_token()) };
 
     WSC_CHECK_EQ(std::size_t { 1 }, reports.size());
     if (!reports.empty())
@@ -257,7 +279,7 @@ WSC_TEST("recycle smoke: build\\vs2026과 x64\\Debug를 휴지통으로 보낸�
     };
 
     wsc::delete_progress progress {};
-    const std::vector<wsc::delete_report_item> reports { wsc::recycle_items(items, root, progress, std::stop_token {}) };
+    const std::vector<wsc::delete_report_item> reports { wsc::recycle_items(items, state.scan, progress, std::stop_token {}) };
     wsc::print_reports(reports);
 
     WSC_CHECK_EQ(std::size_t { 2 }, reports.size());

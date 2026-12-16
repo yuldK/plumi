@@ -30,9 +30,11 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace wsc {
@@ -496,6 +498,45 @@ namespace wsc {
         std::vector<std::u8string> keys {};
     };
 
+    enum class review_section
+    {
+        plan,
+        suspects,
+        result,
+    };
+
+    struct review_position
+    {
+        std::u8string cursor {};
+        float scroll { 0.0f };
+    };
+
+    // 계획·의심 항목·결과는 열린 뒤 바뀌지 않는다. 프레임마다 경로를 복사하거나 모든 줄을 그리지 않도록
+    // 목록의 탐색 이름과 행 자료를 함께 만들어 두고, 위치만 따로 바꾼다.
+    template<typename row_type>
+    struct review_list
+    {
+        std::shared_ptr<const std::vector<row_type>> data {};
+        std::shared_ptr<const std::vector<luil::virtual_list_item>> items {};
+        review_position position {};
+
+        [[nodiscard]] std::span<const row_type> rows() const noexcept
+        {
+            return data != nullptr ? std::span<const row_type> { *data } : std::span<const row_type> {};
+        }
+
+        void assign(std::vector<row_type> entries)
+        {
+            std::vector<luil::virtual_list_item> labels {};
+            labels.reserve(entries.size());
+            for (const row_type& row : entries)
+                labels.push_back({ .key = row.path, .label = row.access_name() });
+            data = std::make_shared<const std::vector<row_type>>(std::move(entries));
+            items = std::make_shared<const std::vector<luil::virtual_list_item>>(std::move(labels));
+            position = {};
+        }
+    };
+
     // 확인 대화상자의 표 한 줄이다(삭제 계획의 항목).
     struct confirm_row
     {
@@ -503,6 +544,8 @@ namespace wsc {
         std::uint64_t bytes { 0 };
         confidence grade { confidence::needs_ai };
         regen_cost cost { regen_cost::r1_rebuild };
+
+        [[nodiscard]] std::u8string access_name() const;
     };
 
     // 확인 대화상자의 수동 파일 의심 묶음 한 줄이다. 판정 하나가 한 줄이다(나눠 지우는 단위가 여럿이어도).
@@ -511,6 +554,8 @@ namespace wsc {
         std::u8string path {};
         // 의심한 이름이다(verdict::handwritten_names, 최대 5개).
         std::vector<std::u8string> names {};
+
+        [[nodiscard]] std::u8string access_name() const;
     };
 
     // S3 확인 대화상자의 내용이다. 대화상자를 열 때 계획을 한 번 짓고, "휴지통으로 이동"은 바로 이 계획을 실행한다 —
@@ -521,14 +566,17 @@ namespace wsc {
         // 계획을 지은 판정이다. 대화상자가 떠 있는 사이 다른 판정이 오면(규칙·예외가 바뀐 다시 판정) 이 계획은 낡았다 —
         // driver가 실행하지 않고 대화상자를 닫는다.
         std::shared_ptr<const classification> judged {};
-        std::vector<confirm_row> rows {};
+        review_list<confirm_row> targets {};
+        std::uint64_t total_bytes { 0 };
         // 경고 절이다(R2, 다른 저장소 소속, 휴지통 용량, Visual Studio 잠금).
         std::vector<std::u8string> warnings {};
         // 끝나면 다시 스캔한다.
         bool rescan_after { true };
         // 계획에 든 수동 파일 의심 판정이다. 비어 있지 않으면 대화상자 맨 위에 경고 묶음을 세우고 "목록을 확인했습니다"를 켜야
         // "휴지통으로 이동"이 켜진다.
-        std::vector<confirm_suspect> suspects {};
+        review_list<confirm_suspect> suspects {};
+        // 검색·분류·다른 작업 영역 또는 접힌 묶음 때문에 표에서 빠진 항목도 계획에는 남는다.
+        std::size_t hidden_count { 0 };
         // 사용자 규칙·예외를 읽지 못한 실행이다(app_state::settings_issue). 경고 절 맨 앞에 말하고 "목록을 확인했습니다"를 켜야 실행된다.
         bool settings_missing { false };
         bool acknowledged { false };
@@ -536,7 +584,8 @@ namespace wsc {
         // "목록을 확인했습니다"를 세우는가.
         [[nodiscard]] bool needs_acknowledge() const noexcept
         {
-            return suspects.empty() == false
+            return suspects.rows().empty() == false
+                || hidden_count != 0
                 || settings_missing;
         }
 
@@ -567,11 +616,13 @@ namespace wsc {
         // 건너뛴 까닭이다. 화면은 글(message)이 아니라 이 값으로 가른다.
         delete_skip_reason skip_reason { delete_skip_reason::none };
         std::u8string skip_detail {};
+
+        [[nodiscard]] std::u8string access_name() const;
     };
 
     struct delete_result_view
     {
-        std::vector<result_row> rows {};
+        review_list<result_row> outcomes {};
         std::size_t moved_count { 0 };
         std::size_t permanent_count { 0 };
         std::size_t failed_count { 0 };
@@ -664,7 +715,7 @@ namespace wsc {
 
         // 체크한 판정의 키(상대 경로)다.
         std::set<std::u8string> checked {};
-        // 표 칸이 읽는 checked의 공유 사본이다. driver가 frame을 지을 때 checked와 다르면 새로 뜬다 — 체크가 수만 개여도
+        // 표 칸이 읽는 checked의 공유 사본이다. 합계를 갱신하면 비우고 다음 frame에서 새로 뜬다 — 체크가 수만 개여도
         // 바뀌지 않은 frame마다 집합을 통째로 복사하지 않는다. 비었거나 크기가 다르면 표가 checked를 직접 뜬다.
         std::shared_ptr<const std::set<std::u8string>> checked_view {};
         // 행 가운데 가장 큰 크기다(표 크기 칸 막대의 기준). frame마다 모든 행을 돌지 않게 보이는 행을 지을 때 센다.
@@ -790,7 +841,6 @@ namespace wsc {
         delete_running_view deleting {};
         // 마지막 정리 결과다. 닫기 전까지 오른쪽 패널에 결과 카드와 정보 막대로 남는다.
         std::optional<delete_result_view> delete_result {};
-        float result_scroll { 0.0f };
         // 상세 카드 근거 상자를 흘린 자리다(논리 픽셀). evidence_scroll_key가 지금 선택과 같을 때만 쓴다 — 다른 칸·행을 고르면
         // 새 카드는 맨 위부터 보인다. 선택이 바뀌는 길마다 0으로 되돌리지 않아도 된다.
         float evidence_scroll { 0.0f };
@@ -818,6 +868,16 @@ namespace wsc {
         // 사이드바 정렬 메뉴가 열려 있다.
         bool sidebar_sort_open { false };
     };
+
+    // 삭제 직전까지 같은 폴더인지 확인할 수 있는 볼륨만 받는다. 메뉴·요약 막대·직접 들어온 요청 모두 같은 기준이다.
+    [[nodiscard]] inline std::u8string_view recycle_location_error(const app_state& state) noexcept
+    {
+        if (state.fixed_drive == false)
+            return u8"고정 드라이브가 아니라 휴지통으로 옮길 수 없습니다";
+        if (state.result != nullptr && state.result->root_identity.has_value() == false)
+            return u8"작업 영역 폴더의 식별자를 읽지 못해 휴지통으로 옮길 수 없습니다";
+        return {};
+    }
 
     [[nodiscard]] constexpr luil::theme_preference to_theme_preference(const theme_choice value) noexcept
     {

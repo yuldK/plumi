@@ -50,6 +50,7 @@
 #include <process.h>
 #include <set>
 #include <stop_token>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -1542,7 +1543,7 @@ namespace wsc {
                     state.workspace_filter.empty() == false
                     && std::ranges::any_of(checked_rows, [&state](const std::u8string& key) { return key.starts_with(state.workspace_filter + u8"\\") == false; })
                 };
-                const bool warned { state.confirm->warnings.empty() == false && state.confirm->warnings.front() == u8"지금 보이지 않는 다른 작업 영역 1곳의 항목도 들어 있습니다" };
+                const bool warned { state.confirm->warnings.empty() == false && state.confirm->warnings.front().find(u8"다른 작업 영역 1곳") != std::u8string::npos };
                 WSC_CHECK(warned == hidden_rows);
             }
             driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
@@ -2290,11 +2291,11 @@ namespace wsc {
         WSC_CHECK_EQ(std::size_t { 2 }, plan->items.size());
         state.confirm = make_confirm_view(*state.result, *state.classes, plan);
         state.modal = modal_kind::confirm_delete;
-        WSC_CHECK_EQ(std::size_t { 1 }, state.confirm->suspects.size());
-        if (state.confirm->suspects.empty() == false)
+        WSC_CHECK_EQ(std::size_t { 1 }, state.confirm->suspects.rows().size());
+        if (state.confirm->suspects.rows().empty() == false)
         {
-            WSC_CHECK(state.confirm->suspects.front().path == u8"gen");
-            WSC_CHECK(state.confirm->suspects.front().names == std::vector<std::u8string> { u8"sub\\notes.md" });
+            WSC_CHECK(state.confirm->suspects.rows().front().path == u8"gen");
+            WSC_CHECK(state.confirm->suspects.rows().front().names == std::vector<std::u8string> { u8"sub\\notes.md" });
         }
         WSC_CHECK(state.confirm->can_confirm() == false);
         // 창 최소(960×600)에서도 단추가 대화상자 안에 선다.
@@ -2308,7 +2309,7 @@ namespace wsc {
         const artifact_row* const vs { find_row(*state.rows, u8".vs") };
         auto plain_plan { std::make_shared<const delete_plan>(make_delete_plan(*state.result, *state.classes, { vs != nullptr ? vs->verdict_index : 0 })) };
         state.confirm = make_confirm_view(*state.result, *state.classes, plain_plan);
-        WSC_CHECK(state.confirm->suspects.empty() && state.confirm->can_confirm());
+        WSC_CHECK(state.confirm->suspects.rows().empty() && state.confirm->can_confirm());
         WSC_CHECK(button_enabled(build_confirm_dialog(state, 1280.0f, 760.0f), u8"confirm-recycle", 1280.0f, 760.0f) == std::optional<bool> { true });
     }
 
@@ -2342,7 +2343,7 @@ namespace wsc {
         WSC_CHECK_EQ(std::size_t { 1 }, view.rescan_resolvable_count);
         WSC_CHECK_EQ(std::size_t { 2 }, view.skipped_count);
         bool found { false };
-        for (const result_row& row : view.rows)
+        for (const result_row& row : view.outcomes.rows())
         {
             if (row.path == u8"gen")
             {
@@ -2352,6 +2353,8 @@ namespace wsc {
         }
         WSC_CHECK(found);
         WSC_CHECK(skip_reason_text(delete_skip_reason::new_child, u8"new.txt") == u8"새 항목이 생김(new.txt)");
+        WSC_CHECK(skip_reason_text(delete_skip_reason::file_changed, u8"sub\\main.cc") == u8"파일이 바뀜(sub\\main.cc)");
+        WSC_CHECK(skip_reason_text(delete_skip_reason::workspace_changed, {}) == u8"작업 영역 폴더가 바뀜");
         WSC_CHECK(skip_reason_text(delete_skip_reason::none, u8"").empty());
 
         state.delete_result = view;
@@ -2360,6 +2363,145 @@ namespace wsc {
         // 다시 스캔으로 풀리지 않는 까닭뿐이면 단추가 없다.
         state.delete_result = make_result_view(*state.result, { moved, outside }, u8"C:\\ws\\proj");
         WSC_CHECK(button_enabled(build_result_card(state), u8"result-rescan", 420.0f, 360.0f).has_value() == false);
+    }
+
+    WSC_TEST("driver: 검색으로 숨은 체크는 확인을 요구하고 마지막 행까지 같은 크기 기준으로 보인다")
+    {
+        const scratch_folder folder { L"wsc-confirm-list" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        write_file(workspace / L"CMakeLists.txt", "project(ws)");
+        for (int index { 1 }; index <= 18; ++index)
+            write_file(workspace / std::to_wstring(index) / L"__pycache__" / L"test.pyc", std::string(static_cast<std::size_t>(index), 'x'));
+        saved_settings settings {};
+        settings.basis = size_basis::logical;
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.mover = [](const auto&, const auto&, delete_progress&, std::stop_token)
+        {
+            return std::vector<delete_report_item> {};
+        };
+        WSC_CHECK(save_settings(options.settings_path, settings));
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main; }));
+        const app_state& state { driver.state() };
+        WSC_CHECK_EQ(std::size_t { 18 }, state.checked.size());
+        const workspace_totals before { state.totals };
+        static_cast<void>(driver.make_frame());
+        const auto old_checks { state.checked_view };
+        driver.handle(luil::app_message { toggle_check_intent { u8"1\\__pycache__" } });
+        WSC_CHECK(state.totals.selected_bytes + 1 == before.selected_bytes);
+        WSC_CHECK(state.totals.class_bytes == before.class_bytes && state.totals.total_bytes == before.total_bytes);
+        driver.handle(luil::app_message { toggle_check_intent { u8"1\\__pycache__" } });
+        static_cast<void>(driver.make_frame());
+        WSC_CHECK(old_checks != state.checked_view && state.checked_view != nullptr && *state.checked_view == state.checked);
+        driver.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_search, .command = luil::text::text_edit_command::insert, .text = u8"18\\" } } });
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(state.confirm.has_value());
+        if (state.confirm.has_value())
+        {
+            WSC_CHECK_EQ(std::size_t { 17 }, state.confirm->hidden_count);
+            WSC_CHECK(state.confirm->can_confirm() == false && state.confirm->suspects.rows().empty());
+            WSC_CHECK_EQ(std::uint64_t { 171 }, state.confirm->total_bytes);
+            WSC_CHECK_EQ(state.totals.selected_bytes, state.confirm->total_bytes);
+            WSC_CHECK(state.confirm->targets.rows().size() == 18 && state.confirm->targets.rows().back().bytes == 1);
+            const auto first { driver.make_frame() };
+            const luil::ui_element_id last { kind_cell, u8"confirm-row-17-path" };
+            WSC_CHECK(first->tree->find(last) == nullptr);
+            driver.handle(luil::app_message { review_scroll_intent { review_section::plan, 312.0f, true, 432.0f } });
+            const auto bottom { driver.make_frame() };
+            const luil::ui_element* const cell { bottom->tree->find(last) };
+            WSC_CHECK(cell != nullptr && cell->tooltip() == u8"1\\__pycache__");
+            WSC_CHECK(first->tree->find(last) == nullptr);
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+            WSC_CHECK(state.modal == modal_kind::confirm_delete);
+            driver.handle(luil::app_message { toggle_confirm_acknowledged_intent {} });
+            WSC_CHECK(state.confirm.has_value() && state.confirm->can_confirm());
+            driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
+        }
+        driver.stop_workers();
+    }
+
+    WSC_TEST("driver: 같은 경로의 다른 폴더에는 앞 체크와 되돌리기를 적용하지 않고 식별자 없이는 옮기지 않는다")
+    {
+        const scratch_folder folder { L"wsc-root-change" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        write_file(workspace / L"CMakeLists.txt", "project(ws)");
+        write_file(workspace / L".vs" / L"Browse.VC.db", "v");
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        int scans { 0 };
+        options.scan = [&scans](const scan_options& request, scan_progress& progress, const std::stop_token stop)
+        {
+            scan_result result { scan_workspace(request, progress, stop) };
+            if (++scans == 2 && result.root_identity)
+                result.root_identity->file[0] ^= 1;
+            if (scans == 3)
+                result.root_identity.reset();
+            return result;
+        };
+        cleaner_driver driver { options };
+        const auto run = [&driver](const std::u8string_view id) { driver.handle(luil::app_message { run_command_intent { std::u8string { id } } }); };
+        const auto ready = [](const app_state& state) { return state.stage == app_stage::main; };
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
+        WSC_CHECK(pump_until(driver, ready));
+        run(command_ids::uncheck_all);
+        run(command_ids::check_all);
+        WSC_CHECK(driver.state().checked.contains(u8".vs"));
+        WSC_CHECK(driver.state().check_undos.empty() == false);
+        run(command_ids::rescan);
+        WSC_CHECK(pump_until(driver, ready));
+        WSC_CHECK(driver.state().checked.empty());
+        WSC_CHECK(driver.state().check_undos.empty());
+        run(command_ids::rescan);
+        WSC_CHECK(pump_until(driver, ready));
+        run(command_ids::check_all);
+        WSC_CHECK(driver.state().checked.contains(u8".vs"));
+        WSC_CHECK(evaluate_command(driver.state(), command_ids::recycle).enabled == false);
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(driver.state().confirm.has_value() == false);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("driver: 재검증을 통과하지 못한 행은 자동 체크되지 않고 실패한 재스캔은 닫을 때 다시 시도한다")
+    {
+        const scratch_folder folder { L"wsc-rescan-result" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        write_file(workspace / L"CMakeLists.txt", "project(ws)");
+        write_file(workspace / L".vs" / L"Browse.VC.db", "v");
+        cleaner_options options {};
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        int scans { 0 };
+        options.scan = [&scans](const scan_options& request, scan_progress& progress, const std::stop_token stop)
+        {
+            if (++scans == 2)
+                throw std::runtime_error { "rescan failed" };
+            return scan_workspace(request, progress, stop);
+        };
+        options.mover = [](const std::vector<delete_item>& items, const std::wstring&, delete_progress&, std::stop_token)
+        {
+            std::vector<delete_report_item> report {};
+            for (const delete_item& item : items)
+                report.push_back({ .item = item, .outcome = delete_outcome::skipped_revalidation, .skip_reason = delete_skip_reason::file_changed });
+            return report;
+        };
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main; }));
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->rescan_after);
+        driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && state.delete_result.has_value(); }));
+        WSC_CHECK(driver.state().delete_result.has_value() && driver.state().delete_result->rescanned == false);
+        WSC_CHECK(driver.state().checked.empty());
+        driver.handle(luil::app_message { close_result_intent {} });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main && !state.delete_result.has_value(); }));
+        driver.stop_workers();
+        WSC_CHECK_EQ(3, scans);
+        WSC_CHECK(driver.state().checked.empty());
+        WSC_CHECK(std::filesystem::exists(workspace / L".vs" / L"Browse.VC.db"));
     }
 
     WSC_TEST("driver: bulk commands hold back suspect rows, one row still checks, and recycle waits for the acknowledgement")
@@ -2412,7 +2554,7 @@ namespace wsc {
         // 확인 대화상자: 확인 칸이 꺼져 있으면 실행 intent가 와도 지우지 않는다.
         driver.handle(luil::app_message { request_delete_intent {} });
         WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
-        WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->suspects.size() == 1);
+        WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->suspects.rows().size() == 1);
         driver.handle(luil::app_message { confirm_delete_intent { std::u8string { confirm_delete_key } } });
         WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
         WSC_CHECK(driver.state().confirm.has_value());

@@ -4,6 +4,7 @@
 #include "presentation/category_colors.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
+#include "presentation/workspace_view_model.h"
 #include "presentation/views/view_parts.h"
 
 #include "luil/generated/codicons.h"
@@ -14,6 +15,7 @@
 #include "luil/ui/spinner_element.h"
 
 #include <algorithm>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -32,7 +34,7 @@ namespace wsc {
         constexpr float grade_column_width { 40.0f };
         constexpr float cost_column_width { 40.0f };
         constexpr float buttons_height { 32.0f };
-        // 표에 보일 상위 항목 수다(spec 4.1 S3 "상위 5개").
+        // 한 번에 보일 행 수다. 나머지는 같은 표에서 스크롤해 확인한다.
         constexpr std::size_t shown_rows { 5 };
 
         constexpr std::u8string_view cancel_owner { u8"confirm-cancel" };
@@ -78,7 +80,7 @@ namespace wsc {
             return std::make_unique<colored_text>(luil::ui_element_id { kind_cell, std::move(owner) }, std::move(text), 12.0f, align, std::move(color), weight, elide);
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> table_line(
+        [[nodiscard]] std::unique_ptr<luil::stack_element> table_line(
             std::u8string owner
             , std::unique_ptr<luil::ui_element> path
             , std::unique_ptr<luil::ui_element> size
@@ -110,6 +112,7 @@ namespace wsc {
         {
             auto cell { table_cell(std::move(owner), path, luil::text_align::start, primary_color(), luil::font_weight::regular, luil::text_elide::middle) };
             cell->set_tooltip(path);
+            cell->set_tooltip_passthrough(true);
             return cell;
         }
 
@@ -125,6 +128,8 @@ namespace wsc {
                 , table_cell(u8"confirm-head-cost", u8"비용", luil::text_align::start, dim_color())
             )
             };
+            if (confirm.targets.rows().size() > max_rows)
+                header->add_gap(luil::scroll_area_bar_width);
             luil::panel_config header_panel {};
             header_panel.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
             header_panel.border_sides = { .top = false, .right = false, .bottom = true, .left = false };
@@ -133,35 +138,28 @@ namespace wsc {
             column->add(std::move(header_frame), table_header_height);
             height += table_header_height;
 
-            const std::size_t count { std::min(max_rows, confirm.rows.size()) };
-            for (std::size_t index = 0; index < count; ++index)
+            const std::size_t count { std::min(max_rows, confirm.targets.rows().size()) };
+            const float viewport { static_cast<float>(count) * table_row_height };
+            const auto build_row = [rows = confirm.targets.data](const luil::virtual_list_item&, const std::size_t index, bool)
             {
-                const confirm_row& row { confirm.rows[index] };
+                const confirm_row& row { (*rows)[index] };
                 const std::u8string owner { u8"confirm-row-" + format_count(index) };
-                const confidence grade { row.grade };
-                const regen_cost cost { row.cost };
-                column->add(table_line(owner
-                        , path_cell(owner + u8"-path", row.path)
-                        , table_cell(owner + u8"-size", format_bytes(row.bytes), luil::text_align::end, primary_color())
-                        , table_cell(owner + u8"-grade", std::u8string { confidence_letter(grade) }, luil::text_align::start
-                            , [grade](const luil::ui_color_palette& palette, const luil::color_theme theme) { return grade_color(grade, theme, palette); }
-                        )
-                        , table_cell(owner + u8"-cost", std::u8string { regen_cost_label(cost) }, luil::text_align::start
-                            , [cost](const luil::ui_color_palette& palette, luil::color_theme) { return cost_color(cost, palette); }
-                        )
-                    ), table_row_height
+                return table_line(owner
+                    , path_cell(owner + u8"-path", row.path)
+                    , table_cell(owner + u8"-size", format_bytes(row.bytes), luil::text_align::end, primary_color())
+                    , table_cell(owner + u8"-grade", std::u8string { confidence_letter(row.grade) }, luil::text_align::start
+                        , [grade = row.grade](const luil::ui_color_palette& palette, const luil::color_theme theme) { return grade_color(grade, theme, palette); }
+                    )
+                    , table_cell(owner + u8"-cost", std::u8string { regen_cost_label(row.cost) }, luil::text_align::start
+                        , [cost = row.cost](const luil::ui_color_palette& palette, luil::color_theme) { return cost_color(cost, palette); }
+                    )
                 );
-                height += table_row_height;
-            }
-            if (confirm.rows.size() > count)
-            {
-                std::uint64_t rest_bytes { 0 };
-                for (std::size_t index = count; index < confirm.rows.size(); ++index)
-                    rest_bytes += confirm.rows[index].bytes;
-                const std::u8string text { u8"외 " + format_count(confirm.rows.size() - count) + u8"개 항목 · " + format_bytes(rest_bytes) };
-                column->add(table_cell(u8"confirm-row-more", text, luil::text_align::start, dim_color()), table_row_height);
-                height += table_row_height;
-            }
+            };
+            column->add(make_review_list(review_section::plan, u8"confirm-targets", u8"휴지통으로 옮길 항목"
+                    , confirm.targets.position, confirm.targets.items, table_row_height, build_row
+                ), viewport
+            );
+            height += viewport;
 
             luil::panel_config frame {};
             frame.background = [](const luil::ui_color_palette& palette) { return palette.window_background; };
@@ -219,14 +217,26 @@ namespace wsc {
             return line;
         }
 
-        // 수동 파일 의심 묶음이다. 맨 위에 서서 무엇이 왜 위험한지 먼저 읽히게 한다. 줄은 판정 하나에 하나이고 셋까지 보인다.
+        [[nodiscard]] std::u8string suspect_names(const confirm_suspect& suspect)
+        {
+            std::u8string names {};
+            for (const std::u8string& name : suspect.names)
+            {
+                if (names.empty() == false)
+                    names += u8", ";
+                names += name;
+            }
+            return names;
+        }
+
+        // 의심 목록도 스크롤로 끝까지 확인할 수 있다. 툴팁과 보조 기술은 줄이기 전의 이름을 모두 읽는다.
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_suspect_group(const delete_confirm_view& confirm, const float width, float& height)
         {
             constexpr float inset_x { 10.0f };
             constexpr float inset_y { 8.0f };
             constexpr float line_gap { 2.0f };
             constexpr std::size_t shown_suspects { 3 };
-            constexpr std::size_t shown_names { 3 };
+            constexpr float suspect_height { 20.0f };
             const float text_width { std::max(0.0f, width - inset_x * 2.0f - 22.0f) };
 
             auto column { make_column(u8"confirm-suspects-column", line_gap, luil::edge_insets::symmetric(inset_x, inset_y)) };
@@ -239,7 +249,7 @@ namespace wsc {
                 column->add(std::move(element), length);
             };
 
-            const std::u8string heading { u8"손으로 쓴 파일이 의심되는 항목 " + format_count(confirm.suspects.size()) + u8"개 — 소스가 들어 있을 수 있습니다" };
+            const std::u8string heading { u8"손으로 쓴 파일이 의심되는 항목 " + format_count(confirm.suspects.rows().size()) + u8"개 — 소스가 들어 있을 수 있습니다" };
             const float heading_height { wrapped_height(heading, 12.0f, text_width, 2, 18.0f) };
             auto head { make_row(u8"confirm-suspects-head", 6.0f) };
             head->set_hit_opaque(false);
@@ -250,31 +260,21 @@ namespace wsc {
             head->add(make_wrapped_label(u8"confirm-suspects-title", heading, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold, 2), { .weight = 1.0f, .minimum = 0.0f });
             add(std::move(head), heading_height);
 
-            const std::size_t count { std::min(shown_suspects, confirm.suspects.size()) };
-            for (std::size_t index = 0; index < count; ++index)
+            const auto build_row = [rows = confirm.suspects.data, text_width](const luil::virtual_list_item&, const std::size_t index, bool)
             {
-                const confirm_suspect& suspect { confirm.suspects[index] };
-                std::u8string names {};
-                for (std::size_t name = 0; name < suspect.names.size() && name < shown_names; ++name)
-                {
-                    if (name > 0)
-                        names += u8", ";
-                    names += suspect.names[name];
-                }
-                if (suspect.names.size() > shown_names)
-                    names += u8" …";
+                const confirm_suspect& suspect { (*rows)[index] };
                 auto line { make_row(u8"confirm-suspect-" + format_count(index) + u8"-row", 0.0f, luil::edge_insets { .left = 22.0f }) };
                 line->set_hit_opaque(false);
-                line->add_flexible(make_suspect_line(u8"confirm-suspect-" + format_count(index), suspect.path, names, text_width));
-                add(std::move(line), 18.0f);
-            }
-            if (confirm.suspects.size() > count)
-            {
-                auto more { make_row(u8"confirm-suspect-more-row", 0.0f, luil::edge_insets { .left = 22.0f }) };
-                more->set_hit_opaque(false);
-                more->add_flexible(make_label(u8"confirm-suspect-more", u8"외 " + format_count(confirm.suspects.size() - count) + u8"개", 11.0f, luil::label_color_role::dim));
-                add(std::move(more), 16.0f);
-            }
+                auto label { make_suspect_line(u8"confirm-suspect-" + format_count(index), suspect.path, suspect_names(suspect), text_width) };
+                label->set_tooltip_passthrough(true);
+                line->add_flexible(std::move(label));
+                return line;
+            };
+            const std::size_t count { std::min(shown_suspects, confirm.suspects.rows().size()) };
+            add(make_review_list(review_section::suspects, u8"confirm-suspects-list", heading
+                    , confirm.suspects.position, confirm.suspects.items, suspect_height, build_row
+                ), static_cast<float>(count) * suspect_height
+            );
 
             luil::panel_config frame {};
             frame.background = [](const luil::ui_color_palette& palette) { return luil::with_alpha(palette.warning_accent, 0.12f); };
@@ -308,7 +308,47 @@ namespace wsc {
         }
     }
 
-    delete_confirm_view make_confirm_view(const scan_result& result, const classification& classes, std::shared_ptr<const delete_plan> plan)
+    std::unique_ptr<luil::ui_element> make_review_list(
+        const review_section section
+        , std::u8string owner
+        , std::u8string name
+        , const review_position& position
+        , const std::shared_ptr<const std::vector<luil::virtual_list_item>>& items
+        , const float row_height
+        , luil::virtual_row_builder build_row
+    )
+    {
+        const float limit { items != nullptr ? row_height * static_cast<float>(items->size()) : 0.0f };
+        luil::virtual_list_config list {};
+        list.owner = std::move(owner);
+        list.shared_items = items;
+        list.row_height = row_height;
+        list.cursor = position.cursor;
+        list.selected = position.cursor;
+        list.scroll_offset = position.scroll;
+        list.build_row = std::move(build_row);
+        list.move = [section](const std::u8string& path) { return luil::make_app_action(review_pick_intent { section, path }); };
+        list.select = list.move;
+        list.scroll = [section, limit](const float delta) { return luil::make_app_action(review_scroll_intent { section, delta, false, limit }); };
+        list.scroll_to = [section, limit](const float offset) { return luil::make_app_action(review_scroll_intent { section, offset, true, limit }); };
+        auto element { std::make_unique<luil::virtual_list_element>(std::move(list)) };
+        element->set_access_name(std::move(name));
+        return element;
+    }
+
+    std::u8string confirm_row::access_name() const
+    {
+        return path + u8", " + format_bytes(bytes) + u8", 등급 " + std::u8string { confidence_letter(grade) }
+            + u8", 비용 " + std::u8string { regen_cost_label(cost) }
+        ;
+    }
+
+    std::u8string confirm_suspect::access_name() const
+    {
+        return names.empty() ? path : path + u8" — " + suspect_names(*this);
+    }
+
+    delete_confirm_view make_confirm_view(const scan_result& result, const classification& classes, std::shared_ptr<const delete_plan> plan, const size_basis basis)
     {
         delete_confirm_view view {};
         if (plan == nullptr)
@@ -316,12 +356,16 @@ namespace wsc {
 
         bool visual_studio { false };
         std::vector<std::u8string> redownload_names {};
-        std::vector<const verdict*> suspect_verdicts {};
+        std::unordered_set<const verdict*> suspect_verdicts {};
+        std::vector<confirm_suspect> suspects {};
+        std::vector<confirm_row> rows {};
+        rows.reserve(plan->items.size());
         for (const delete_item& item : plan->items)
         {
             confirm_row row {};
             row.path = item.node < result.nodes.size() ? node_relative_path(result, item.node) : to_utf8(item.path);
-            row.bytes = item.allocated_bytes;
+            row.bytes = item.node < result.nodes.size() ? node_bytes(result.nodes[item.node], basis) : item.allocated_bytes;
+            view.total_bytes += row.bytes;
             if (const verdict* const value { covering_verdict(classes, item.node) }; value != nullptr)
             {
                 row.grade = value->grade;
@@ -331,25 +375,24 @@ namespace wsc {
                 if (value->rule_id.starts_with(u8"VS-"))
                     visual_studio = true;
                 // 나눠 지우는 판정은 항목이 여럿이다. 경고 묶음은 판정 하나를 한 줄로 보인다.
-                if (value->handwritten_suspect
-                    && std::ranges::find(suspect_verdicts, value) == suspect_verdicts.end())
-                    suspect_verdicts.push_back(value);
+                if (value->handwritten_suspect && suspect_verdicts.insert(value).second)
+                {
+                    suspects.push_back({
+                        .path = value->node < result.nodes.size() ? node_relative_path(result, value->node) : row.path
+                        , .names = value->handwritten_names
+                    });
+                }
                 for (const std::u8string& line : value->evidence)
                 {
                     if (line.find(u8"Visual Studio") != std::u8string::npos)
                         visual_studio = true;
                 }
             }
-            view.rows.push_back(std::move(row));
+            rows.push_back(std::move(row));
         }
-        std::ranges::stable_sort(view.rows, [](const confirm_row& left, const confirm_row& right) { return left.bytes > right.bytes; });
-        for (const verdict* const value : suspect_verdicts)
-        {
-            confirm_suspect suspect {};
-            suspect.path = value->node < result.nodes.size() ? node_relative_path(result, value->node) : std::u8string {};
-            suspect.names = value->handwritten_names;
-            view.suspects.push_back(std::move(suspect));
-        }
+        std::ranges::stable_sort(rows, [](const confirm_row& left, const confirm_row& right) { return left.bytes > right.bytes; });
+        view.targets.assign(std::move(rows));
+        view.suspects.assign(std::move(suspects));
 
         if (plan->redownload_count > 0)
         {
@@ -396,21 +439,27 @@ namespace wsc {
             return u8"폴더·파일 종류가 바뀜";
         case delete_skip_reason::new_child:
             return detail.empty() ? std::u8string { u8"새 항목이 생김" } : u8"새 항목이 생김(" + std::u8string { detail } + u8")";
+        case delete_skip_reason::file_changed:
+            return detail.empty() ? std::u8string { u8"파일이 바뀜" } : u8"파일이 바뀜(" + std::u8string { detail } + u8")";
+        case delete_skip_reason::workspace_changed:
+            return u8"작업 영역 폴더가 바뀜";
         case delete_skip_reason::other:
             break;
         }
         return u8"그 밖의 이유";
     }
 
-    delete_result_view make_result_view(const scan_result& result, const std::vector<delete_report_item>& report, std::u8string workspace_path)
+    delete_result_view make_result_view(const scan_result& result, const std::vector<delete_report_item>& report, std::u8string workspace_path, const size_basis basis)
     {
         delete_result_view view {};
+        std::vector<result_row> rows {};
+        rows.reserve(report.size());
         view.workspace_path = std::move(workspace_path);
         for (const delete_report_item& entry : report)
         {
             result_row row {};
             row.path = entry.item.node < result.nodes.size() ? node_relative_path(result, entry.item.node) : to_utf8(entry.item.path);
-            row.bytes = entry.item.allocated_bytes;
+            row.bytes = entry.item.node < result.nodes.size() ? node_bytes(result.nodes[entry.item.node], basis) : entry.item.allocated_bytes;
             row.outcome = entry.outcome;
             row.message = entry.message;
             row.skip_reason = entry.skip_reason;
@@ -435,10 +484,10 @@ namespace wsc {
                 ++view.skipped_count;
                 break;
             }
-            view.rows.push_back(std::move(row));
+            rows.push_back(std::move(row));
         }
         // 실패·건너뜀을 먼저 보인다. 사용자가 손댈 것이 그쪽이다.
-        std::ranges::stable_sort(view.rows, [](const result_row& left, const result_row& right)
+        std::ranges::stable_sort(rows, [](const result_row& left, const result_row& right)
             {
                 const auto rank = [](const delete_outcome outcome)
                 {
@@ -460,6 +509,7 @@ namespace wsc {
                 return rank(left.outcome) < rank(right.outcome);
             }
         );
+        view.outcomes.assign(std::move(rows));
         return view;
     }
 
@@ -495,7 +545,7 @@ namespace wsc {
                 , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
             ), title_height
         });
-        if (confirm.suspects.empty() == false)
+        if (confirm.suspects.rows().empty() == false)
         {
             float suspects_height { 0.0f };
             auto suspects { make_suspect_group(confirm, inner_width, suspects_height) };
@@ -503,13 +553,13 @@ namespace wsc {
         }
         // 사용자 규칙·예외를 읽지 못한 실행의 까닭 줄(경고 절 맨 앞, driver의 request_delete)은 확인 체크 바로 위에 둔다. 체크의
         // 이름은 "목록을 확인했습니다"뿐이라, 읽는 차례에서 무엇을 확인하는지가 체크보다 먼저 와야 한다(s3o 검토 B B4).
-        const bool reason_first { confirm.settings_missing && confirm.warnings.empty() == false };
+        const bool reason_first { (confirm.settings_missing || confirm.hidden_count != 0) && confirm.warnings.empty() == false };
         if (reason_first)
         {
             const float text_width { inner_width - 22.0f };
             head.push_back({ make_warning(confirm.warnings.front(), 0), wrapped_height(confirm.warnings.front(), 12.0f, text_width, 3, 18.0f) });
         }
-        // 의심 행이 있거나 사용자 규칙·예외를 읽지 못한 실행이면 켜야 실행된다. 같은 틀 하나다.
+        // 의심 행·숨은 체크·설정 경고가 겹쳐도 확인 칸은 하나다.
         if (confirm.needs_acknowledge())
         {
             luil::check_config acknowledge {};
@@ -520,7 +570,7 @@ namespace wsc {
             head.push_back({ std::make_unique<luil::check_element>(std::move(acknowledge)), luil::check_row_height });
         }
         head.push_back({ make_label(u8"confirm-summary"
-                , format_count(confirm.plan->items.size()) + u8"개 항목, " + format_bytes(confirm.plan->total_bytes) + u8"를 휴지통으로 옮깁니다."
+                , format_count(confirm.plan->items.size()) + u8"개 항목, " + format_bytes(confirm.total_bytes) + u8"를 휴지통으로 옮깁니다."
                 , 13.0f
             ), 20.0f
         });
@@ -563,24 +613,29 @@ namespace wsc {
         tail.push_back({ std::move(buttons), buttons_height });
 
         const float available { std::max(0.0f, height - screen_margin * 2.0f) };
-        float fixed { dialog_padding * 2.0f + dialog_spacing * static_cast<float>(head.size() + tail.size()) };
+        float fixed { dialog_padding * 2.0f };
         for (const part& item : head)
             fixed += item.length;
         for (const part& item : tail)
             fixed += item.length;
-        // 표의 머리와 테(4)와 "외 N개" 줄을 뺀 자리에 들어가는 줄 수다.
-        const float table_room { available - fixed - 4.0f - table_header_height - table_row_height };
+        // 설정 경고·숨은 행·의심 목록이 겹치면 간격부터 줄여 마지막 단추까지 창 안에 둔다.
+        const float gaps { static_cast<float>(head.size() + tail.size()) };
+        const float minimum_table { 4.0f + table_header_height + table_row_height };
+        const float spacing { std::clamp((available - fixed - minimum_table) / gaps, 0.0f, dialog_spacing) };
+        fixed += spacing * gaps;
+        // 표의 머리와 테(4)를 뺀 자리에 들어가는 줄 수다.
+        const float table_room { available - fixed - 4.0f - table_header_height };
         const std::size_t fit_rows { table_room > 0.0f ? static_cast<std::size_t>(table_room / table_row_height) : 0 };
         const std::size_t max_rows { std::clamp<std::size_t>(fit_rows, 1, shown_rows) };
         float table_height { 0.0f };
         auto table { make_plan_table(confirm, max_rows, table_height) };
 
-        auto column { make_column(u8"confirm-column", dialog_spacing, luil::edge_insets::all(dialog_padding)) };
+        auto column { make_column(u8"confirm-column", spacing, luil::edge_insets::all(dialog_padding)) };
         float content_height { dialog_padding * 2.0f };
         const auto add = [&](std::unique_ptr<luil::ui_element> element, const float length)
         {
             if (content_height > dialog_padding * 2.0f)
-                content_height += dialog_spacing;
+                content_height += spacing;
             content_height += length;
             column->add(std::move(element), length);
         };

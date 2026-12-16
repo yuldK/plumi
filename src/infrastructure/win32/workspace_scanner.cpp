@@ -122,6 +122,32 @@ namespace wsc {
             return result;
         }
 
+        // 사용자가 직접 연 정션은 따라간다. 이때도 링크가 아니라 실제 폴더의 ID를 남겨야
+        // 같은 정션이 다른 작업 영역을 가리키도록 바뀐 것을 삭제 직전에 알아볼 수 있다.
+        [[nodiscard]] std::optional<directory_identity> read_root_identity(const std::wstring& path) noexcept
+        {
+            const HANDLE handle {
+                CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES
+                    , FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+                    , nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr
+                )
+            };
+
+            if (handle == INVALID_HANDLE_VALUE)
+                return std::nullopt;
+
+            FILE_ID_INFO id {};
+            const BOOL known { GetFileInformationByHandleEx(handle, FileIdInfo, &id, sizeof(id)) };
+            CloseHandle(handle);
+            if (!known)
+                return std::nullopt;
+
+            directory_identity result {};
+            result.volume = id.VolumeSerialNumber;
+            std::copy_n(id.FileId.Identifier, result.file.size(), result.file.begin());
+            return result;
+        }
+
         [[nodiscard]] std::uint64_t round_up(const std::uint64_t value, const std::uint64_t unit) noexcept
         {
             if (unit == 0)
@@ -141,13 +167,16 @@ namespace wsc {
 
         // 압축·스파스 파일만 파일마다 크기를 묻는다. 나머지는 클러스터 반올림으로 충분하고 파일을 열지 않아 빠르다.
         // NTFS가 MFT 안에 담는 아주 작은 파일은 반올림 탓에 과대 집계된다.
-        [[nodiscard]] std::uint64_t allocated_size_of(const WIN32_FIND_DATAW& data, const std::wstring& path, const std::uint64_t cluster_size)
+        [[nodiscard]] std::uint64_t allocated_size_of(const WIN32_FIND_DATAW& data, const std::wstring& parent, const std::uint64_t cluster_size)
         {
             const std::uint64_t logical { logical_size_of(data) };
             if ((data.dwFileAttributes & (FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE)) == 0)
                 return round_up(logical, cluster_size);
 
+            // 대부분인 일반 파일은 경로를 조립할 필요가 없다. 크기를 따로 묻는 파일만 절대 경로를 만든다.
+            const std::wstring path { parent + L"\\" + data.cFileName };
             DWORD high { 0 };
+            SetLastError(NO_ERROR);
             const DWORD low { GetCompressedFileSizeW(path.c_str(), &high) };
             if (low == INVALID_FILE_SIZE
                 && GetLastError() != NO_ERROR)
@@ -382,10 +411,7 @@ namespace wsc {
                     {
                         node.logical_bytes = logical_size_of(data);
                         if (!cloud)
-                        {
-                            const std::wstring path { task.path + L"\\" + std::wstring { name } };
-                            node.allocated_bytes = allocated_size_of(data, path, state.cluster_size);
-                        }
+                            node.allocated_bytes = allocated_size_of(data, task.path, state.cluster_size);
                     }
                     state.progress->add_file(node.allocated_bytes);
                     if (look_for_workspace
@@ -731,6 +757,7 @@ namespace wsc {
             return result;
         }
 
+        result.root_identity = read_root_identity(attribute_path);
         scan_state state {};
         state.cluster_size = result.cluster_size;
         state.progress = &progress;

@@ -68,6 +68,9 @@ namespace wsc {
         , size_basis basis = size_basis::allocated
     );
 
+    // 같은 판정에서 체크만 바뀌면 노드를 다시 훑지 않고 계획에 든 항목만 센다.
+    void apply_checked_totals(workspace_totals& totals, const scan_result& result, const delete_plan& plan, size_basis basis);
+
     // 키로 행을 찾는다. 없으면 nullptr다. 선형 탐색이라 한두 번 찾을 때만 쓴다.
     [[nodiscard]] const artifact_row* find_row(const std::vector<artifact_row>& rows, std::u8string_view key);
     // 색인(app_state::row_index)으로 찾는다. 색인이 지금 rows의 것이 아니면 선형으로 찾는다.
@@ -149,11 +152,10 @@ namespace wsc {
         , const std::set<std::u8string>& suspects
     );
 
-    // 휴지통으로 옮긴(영구 삭제로 처리된 것 포함) 체크 행의 키다. 삭제 결과를 받으면 이 행들의 체크를 푼다.
-    //  - 나눠 지우는 행(안에 남길 것이 있는 후보)은 그 행의 항목이 모두 옮겨졌을 때만 든다. 하나라도 실패·건너뜀·취소면
-    //    체크를 그대로 둔다(다시 시도할 수 있게).
+    // 전부 옮겼거나 재검증에서 건너뛴 체크 행의 키다. 재검증 실패가 하나라도 있으면 다음 스캔에서
+    // 사용자가 확인하지 않은 내용이 그 행에 들 수 있어 체크를 푼다. 단순 실패·취소는 다시 시도할 수 있게 둔다.
     //  - 항목은 그 노드나 가장 가까운 조상의 체크 행에 속한다.
-    [[nodiscard]] std::vector<std::u8string> moved_checked_keys(
+    [[nodiscard]] std::vector<std::u8string> cleared_check_keys(
         const scan_result& result
         , const std::vector<artifact_row>& rows
         , const std::set<std::u8string>& checked

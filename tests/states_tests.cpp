@@ -1174,6 +1174,9 @@ namespace wsc {
         WSC_CHECK(toast_action_blocked(modal_state, toast_action::reveal_held_back));
         modal_state.modal = modal_kind::none;
         WSC_CHECK(toast_action_blocked(modal_state, toast_action::reveal_held_back) == false);
+        WSC_CHECK(toast_action_blocked(modal_state, toast_action::undo_checks) == false);
+        modal_state.stage = app_stage::scanning;
+        WSC_CHECK(toast_action_blocked(modal_state, toast_action::undo_checks));
 
         // 찾기로 의심 행을 가리고 패널을 접은 뒤 [보기]를 누른다: 찾기를 풀고 패널을 펴서 두 행을 표 순서로 고르고
         // 첫 행으로 흐른다. 체크는 바뀌지 않는다.
@@ -1942,7 +1945,7 @@ namespace wsc {
             driver.handle(luil::app_message { request_delete_intent {} });
             WSC_CHECK(driver.state().modal == modal_kind::confirm_delete);
             if (driver.state().confirm.has_value())
-                WSC_CHECK(driver.state().confirm->suspects.empty() == false && driver.state().confirm->settings_missing);
+                WSC_CHECK(driver.state().confirm->suspects.rows().empty() == false && driver.state().confirm->settings_missing);
             {
                 const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
                 WSC_CHECK(inside(find_owner(*frame, u8"confirm-acknowledge"), width, height));
@@ -2262,7 +2265,7 @@ namespace wsc {
             WSC_CHECK(driver.state().modal == modal_kind::confirm_delete && driver.state().confirm.has_value());
             if (driver.state().confirm.has_value())
             {
-                for (const confirm_row& row : driver.state().confirm->rows)
+                for (const confirm_row& row : driver.state().confirm->targets.rows())
                     WSC_CHECK(row.path.ends_with(u8".vs") == false);
             }
             driver.handle(luil::app_message { confirm_delete_intent { std::u8string { cancel_delete_key } } });
@@ -2371,7 +2374,7 @@ namespace wsc {
             probe.opened = driver.state().modal == modal_kind::confirm_delete && driver.state().confirm.has_value();
             if (driver.state().confirm.has_value())
             {
-                for (const confirm_row& row : driver.state().confirm->rows)
+                for (const confirm_row& row : driver.state().confirm->targets.rows())
                     probe.listed = probe.listed || row.path.ends_with(key);
             }
             if (driver.state().modal == modal_kind::confirm_delete)
@@ -2856,7 +2859,7 @@ namespace wsc {
             driver.handle(luil::app_message { request_delete_intent {} });
             WSC_CHECK(driver.state().modal == modal_kind::confirm_delete && driver.state().confirm.has_value());
             if (driver.state().confirm.has_value())
-                WSC_CHECK(driver.state().confirm->suspects.empty() != with_suspect);
+                WSC_CHECK(driver.state().confirm->suspects.rows().empty() != with_suspect);
             {
                 const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
                 const luil::ui_element* const reason { find_owner(*frame, u8"confirm-warning-0") };

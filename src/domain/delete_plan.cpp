@@ -1,12 +1,12 @@
 #include "domain/delete_plan.h"
 
-#include "domain/user_rules.h"
-
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cwctype>
 #include <optional>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace wsc {
@@ -19,108 +19,6 @@ namespace wsc {
             std::wstring key {};
             bool holds_marker { false };
         };
-
-        // 공용 헤더의 node_absolute_path는 다른 모듈이 정의한다. 계획 작성이 그 구현 순서에 묶이지 않게
-        // UTF-8 → UTF-16 변환과 경로 조립을 여기서 따로 한다. 잘못된 바이트는 U+FFFD로 바꾼다.
-        [[nodiscard]] std::wstring widen(const std::u8string_view text)
-        {
-            std::wstring output {};
-            output.reserve(text.size());
-            std::size_t position { 0 };
-            while (position < text.size())
-            {
-                const auto lead { static_cast<std::uint32_t>(text[position]) };
-                std::uint32_t code_point { 0xFFFDU };
-                std::size_t length { 1 };
-                if (lead < 0x80U)
-                {
-                    code_point = lead;
-                }
-                else if ((lead & 0xE0U) == 0xC0U)
-                {
-                    length = 2;
-                    code_point = lead & 0x1FU;
-                }
-                else if ((lead & 0xF0U) == 0xE0U)
-                {
-                    length = 3;
-                    code_point = lead & 0x0FU;
-                }
-                else if ((lead & 0xF8U) == 0xF0U)
-                {
-                    length = 4;
-                    code_point = lead & 0x07U;
-                }
-                else
-                {
-                    length = 0;
-                }
-
-                bool valid { length != 0 && position + length <= text.size() };
-                for (std::size_t offset { 1 }; valid && offset < length; ++offset)
-                {
-                    const auto next { static_cast<std::uint32_t>(text[position + offset]) };
-                    if ((next & 0xC0U) != 0x80U)
-                        valid = false;
-                    else
-                        code_point = (code_point << 6U) | (next & 0x3FU);
-                }
-                if (valid
-                    && length > 1
-                    && (code_point > 0x10FFFFU
-                        || (code_point >= 0xD800U && code_point <= 0xDFFFU)))
-                    valid = false;
-
-                if (!valid)
-                {
-                    output.push_back(L'\uFFFD');
-                    ++position;
-                    continue;
-                }
-
-                if (code_point >= 0x10000U)
-                {
-                    code_point -= 0x10000U;
-                    output.push_back(static_cast<wchar_t>(0xD800U + (code_point >> 10U)));
-                    output.push_back(static_cast<wchar_t>(0xDC00U + (code_point & 0x3FFU)));
-                }
-                else
-                {
-                    output.push_back(static_cast<wchar_t>(code_point));
-                }
-                position += length;
-            }
-            return output;
-        }
-
-        [[nodiscard]] std::wstring join_path(const std::wstring_view parent, const std::wstring_view child)
-        {
-            std::wstring output { parent };
-            if (!output.empty()
-                && output.back() != L'\\'
-                && output.back() != L'/')
-                output.push_back(L'\\');
-            output.append(child);
-            return output;
-        }
-
-        [[nodiscard]] std::wstring absolute_path_of(const scan_result& result, const node_index index)
-        {
-            std::vector<node_index> chain {};
-            node_index current { index };
-            while (current != no_node
-                && current < result.nodes.size()
-                && result.nodes[current].parent != no_node)
-            {
-                chain.push_back(current);
-                current = result.nodes[current].parent;
-            }
-
-            std::wstring output { result.root_path };
-            for (auto position { chain.rbegin() }; position != chain.rend(); ++position)
-                output = join_path(output, widen(result.nodes[*position].name));
-            return output;
-        }
 
         // 비교용 열쇠다(research.md 3.5의 norm): `/` → `\`, `\\?\` 접두 제거, 끝 구분자 제거, 대문자화.
         // 파일 시스템은 대소문자를 가리지 않으므로 `C:\WS`와 `c:\ws`가 같은 대상으로 걸러져야 한다.
@@ -236,34 +134,39 @@ namespace wsc {
             // 바로 아래 .git이 있으면 다른 저장소의 경계이고 실행 직전 재검증에서도 어차피 막힌다.
             return node.has(node_flag::reparse_point)
                 || node.has(node_flag::contains_reparse_point)
-                || node.has(node_flag::has_git_marker);
+                || node.has(node_flag::has_git_marker)
+                || node.has(node_flag::access_denied)
+                || node.has(node_flag::cloud_placeholder)
+            ;
         }
 
-        [[nodiscard]] bool is_absolute(const std::wstring_view path)
+        // 분류기의 마커는 판정 폴더 바로 아래의 CMakeCache.txt다. 상대 경로를 그대로 이어 붙이면 '..'로
+        // 다른 트리의 마커를 가리킬 수 있다. 노드에서 거꾸로 지은 경로와 대조하고 스캔한 파일을 찾는다.
+        [[nodiscard]] std::optional<node_index> resolve_marker(const scan_result& result, const verdict& value)
         {
-            return path.starts_with(L"\\\\")
-                || (path.size() >= 3
-                    && path[1] == L':'
-                    && path[2] == L'\\');
-        }
+            if (value.expected_marker.empty())
+                return no_node;
 
-        // verdict.expected_marker는 루트 기준 상대 경로다(분류기는 relative_path(0, 트리) + "\CMakeCache.txt"로 쓴다).
-        // 기준을 두 가지로 받으면 다른 파일이 우연히 맞아 재검증을 통과할 수 있으므로 하나로 못 박는다.
-        // 풀어 낸 마커가 판정 노드 아래가 아니면 계약 위반이라 nullopt를 돌려 그 판정을 계획에서 뺀다.
-        [[nodiscard]] std::optional<std::wstring> resolve_marker(const std::u8string_view marker, const std::wstring& root_path, const std::wstring& node_path)
-        {
-            if (marker.empty())
-                return std::wstring {};
-
-            std::wstring relative { widen(marker) };
-            std::replace(relative.begin(), relative.end(), L'/', L'\\');
-            if (is_absolute(relative))
+            std::u8string relative { value.expected_marker };
+            std::replace(relative.begin(), relative.end(), u8'/', u8'\\');
+            if (relative != node_relative_path(result, value.node) + u8"\\CMakeCache.txt")
                 return std::nullopt;
 
-            std::wstring from_root { join_path(root_path, relative) };
-            if (!is_strictly_under(path_key(from_root), path_key(node_path)))
-                return std::nullopt;
-            return from_root;
+            const scan_node& tree { result.nodes[value.node] };
+            for (std::uint32_t position { 0 }; position < tree.child_count; ++position)
+            {
+                const node_index child { result.child(tree, position) };
+                const scan_node& file { result.nodes[child] };
+                if (file.is_directory() || is_blocked_node(file))
+                    continue;
+                constexpr std::u8string_view marker_name { u8"cmakecache.txt" };
+                if (std::ranges::equal(file.name, marker_name, [](const char8_t letter, const char8_t expected)
+                    {
+                        return std::tolower(letter) == expected;
+                    }))
+                    return child;
+            }
+            return std::nullopt;
         }
 
         // 폴더 열기(S8)에서 찾은 작업 영역 루트들이다. 각 루트는 연 폴더처럼 다룬다: 루트와 그 조상은 지울 수 없고,
@@ -318,7 +221,7 @@ namespace wsc {
         // 보호(P) 판정으로 계획을 한 번 더 거른다(헤더 주석의 "마지막 막").
         struct protected_nodes
         {
-            // 보호 판정 노드의 조상이다(노드 자신은 넣지 않는다). 이 집합에 든 단위는 보호를 품는다.
+            // 보호 판정 노드 자신과 그 조상이다. 같은 노드에 잘못 붙은 후보 판정도 지킬 수 있다.
             std::unordered_set<node_index> holds_protected {};
             // 그 아래 전부가 보호인 판정 노드다(예외, .git, 링크). 경계(PR-02)·소스 루트(PR-07)·인소스(CM-04) 아래에는
             // 그 저장소·소스의 산출물 후보가 정상으로 있으므로 넣지 않는다.
@@ -333,7 +236,7 @@ namespace wsc {
                 if (value.grade != confidence::protected_
                     || value.node >= result.nodes.size())
                     continue;
-                for (node_index current { result.nodes[value.node].parent }; current != no_node && current < result.nodes.size(); current = result.nodes[current].parent)
+                for (node_index current { value.node }; current != no_node && current < result.nodes.size(); current = result.nodes[current].parent)
                 {
                     if (!output.holds_protected.insert(current).second)
                         break;
@@ -357,14 +260,6 @@ namespace wsc {
             return false;
         }
 
-        [[nodiscard]] std::wstring fold_name(const std::wstring_view name)
-        {
-            std::wstring output { name };
-            for (wchar_t& character : output)
-                character = static_cast<wchar_t>(std::towupper(static_cast<std::wint_t>(character)));
-            return output;
-        }
-
         [[nodiscard]] delete_plan build_plan(
             const scan_result& result
             , const classification& classes
@@ -373,7 +268,7 @@ namespace wsc {
         )
         {
             delete_plan plan {};
-            if (result.nodes.empty())
+            if (result.cancelled || result.nodes.empty() || checked_verdicts.empty())
                 return plan;
 
             const std::wstring root_key { path_key(result.root_path) };
@@ -396,11 +291,11 @@ namespace wsc {
                     || workspaces.roots_and_ancestors.contains(value.node))
                     continue;
 
-                const std::wstring node_path { absolute_path_of(result, value.node) };
-                const std::optional<std::wstring> resolved_marker { resolve_marker(value.expected_marker, result.root_path, node_path) };
-                if (!resolved_marker)
+                const std::wstring node_key { value.unit == delete_unit_kind::split ? path_key(node_absolute_path(result, value.node)) : std::wstring {} };
+                const std::optional<node_index> marker_node { resolve_marker(result, value) };
+                if (!marker_node)
                     continue;
-                const std::wstring& marker { *resolved_marker };
+                const std::wstring marker { node_absolute_path(result, *marker_node) };
                 const std::wstring marker_key { path_key(marker) };
 
                 std::vector<node_index> units {};
@@ -419,9 +314,10 @@ namespace wsc {
                         || is_under_covering(result, guarded, unit))
                         continue;
 
-                    std::wstring path { absolute_path_of(result, unit) };
+                    std::wstring path { node_absolute_path(result, unit) };
                     std::wstring key { path_key(path) };
-                    if (is_forbidden_target(key, root_key, profile_key))
+                    if (is_forbidden_target(key, root_key, profile_key)
+                        || (value.unit == delete_unit_kind::split && !is_strictly_under(key, node_key)))
                         continue;
 
                     pending_item pending {};
@@ -430,21 +326,7 @@ namespace wsc {
                     pending.item.allocated_bytes = result.nodes[unit].allocated_bytes;
                     pending.item.rule_id = std::u8string { value.rule_id };
                     pending.item.expected_marker = marker;
-                    const scan_node& unit_node { result.nodes[unit] };
-                    pending.item.expected_kind = unit_node.is_directory() ? delete_item_kind::directory : delete_item_kind::file;
-                    // 바로 아래 이름 대조(verify_children)는 패턴이나 짐작으로만 잡은 폴더에만 한다: 사용자 산출물 조건(US-*)과 마커 없는
-                    // 짐작 판정(CM-06 검토, CM-07 설치 위치 — user_rule_overrides_builtin과 같은 목록)이다. 이름 규칙(.vs·Debug·
-                    // __pycache__ 같은 것)은 도구가 늘 새 파일을 쓰는 자리라 스캔 뒤 파일 하나만 생겨도 건너뛰어 쓸모가 없었다(실측).
-                    // 종류·.git·재분석 지점 검사는 모든 항목에 그대로 한다(recycle_bin.cpp).
-                    if (unit_node.is_directory()
-                        && marker.empty()
-                        && needs_child_check(value.rule_id))
-                    {
-                        pending.item.verify_children = true;
-                        pending.item.expected_children.reserve(unit_node.child_count);
-                        for (std::uint32_t child { 0 }; child < unit_node.child_count; ++child)
-                            pending.item.expected_children.push_back(widen(result.nodes[result.child(unit_node, child)].name));
-                    }
+                    pending.item.marker_node = *marker_node;
                     pending.verdict_position = position;
                     pending.holds_marker = !marker_key.empty()
                         && is_same_or_under(marker_key, key);
@@ -464,19 +346,25 @@ namespace wsc {
                     candidates.push_back(std::move(pending));
             }
 
-            // 판정이 서로 겹치면(같은 노드, 바깥과 안쪽) 바깥 것만 남겨 합계를 두 번 세지 않는다.
+            // 분할 단위가 많을 때 모든 쌍을 대조하면 체크 한 번에 화면이 멈춘다. 각 경로의 첫 자리만 기록해
+            // 나중에 나온 조상도 찾되, 사용자에게 보인 순서와 마커를 마지막으로 옮기는 순서는 그대로 둔다.
+            std::unordered_map<std::wstring_view, std::size_t> first {};
+            first.reserve(candidates.size());
+            for (std::size_t index { 0 }; index < candidates.size(); ++index)
+                first.emplace(candidates[index].key, index);
+
             std::vector<bool> seen_positions(classes.verdicts.size(), false);
             for (std::size_t index { 0 }; index < candidates.size(); ++index)
             {
-                bool covered { false };
-                for (std::size_t other { 0 }; other < candidates.size() && !covered; ++other)
+                std::wstring_view key { candidates[index].key };
+                bool covered { first.at(key) != index };
+                while (!covered)
                 {
-                    if (other == index)
-                        continue;
-                    const std::wstring& key { candidates[index].key };
-                    const std::wstring& other_key { candidates[other].key };
-                    covered = (key == other_key && other < index)
-                        || is_strictly_under(key, other_key);
+                    const std::size_t separator { key.rfind(L'\\') };
+                    if (separator == std::wstring_view::npos || separator <= root_key.size())
+                        break;
+                    key = key.substr(0, separator);
+                    covered = first.contains(key);
                 }
                 if (covered)
                     continue;
@@ -502,13 +390,6 @@ namespace wsc {
         }
     }
 
-    bool needs_child_check(const std::u8string_view rule_id) noexcept
-    {
-        return rule_id.starts_with(u8"US-")
-            || user_rule_overrides_builtin(rule_id)
-            ;
-    }
-
     delete_plan make_delete_plan(
         const scan_result& result
         , const classification& classes
@@ -516,23 +397,6 @@ namespace wsc {
     )
     {
         return build_plan(result, classes, checked_verdicts, user_profile_key());
-    }
-
-    std::optional<std::wstring> find_unexpected_child(const delete_item& item, const std::vector<std::wstring>& current_children)
-    {
-        if (!item.verify_children)
-            return std::nullopt;
-
-        std::unordered_set<std::wstring> expected {};
-        expected.reserve(item.expected_children.size());
-        for (const std::wstring& name : item.expected_children)
-            expected.insert(fold_name(name));
-        for (const std::wstring& name : current_children)
-        {
-            if (!expected.contains(fold_name(name)))
-                return name;
-        }
-        return std::nullopt;
     }
 
     void delete_progress::set_total(const std::uint32_t total)
@@ -594,6 +458,10 @@ namespace wsc {
             return "kind_changed";
         case delete_skip_reason::new_child:
             return "new_child";
+        case delete_skip_reason::file_changed:
+            return "file_changed";
+        case delete_skip_reason::workspace_changed:
+            return "workspace_changed";
         case delete_skip_reason::other:
             return "other";
         }
@@ -612,6 +480,8 @@ namespace wsc {
             , delete_skip_reason::git_appeared
             , delete_skip_reason::kind_changed
             , delete_skip_reason::new_child
+            , delete_skip_reason::file_changed
+            , delete_skip_reason::workspace_changed
         };
         for (const delete_skip_reason value : known)
         {
@@ -631,6 +501,8 @@ namespace wsc {
         case delete_skip_reason::git_appeared:
         case delete_skip_reason::kind_changed:
         case delete_skip_reason::new_child:
+        case delete_skip_reason::file_changed:
+        case delete_skip_reason::workspace_changed:
             return true;
         default:
             return false;
