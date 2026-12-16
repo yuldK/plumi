@@ -146,7 +146,7 @@ struct hover_dwell_target
 - 메뉴 막대의 항목과 막대 자신, 콤보 상자의 popup은 누름의 초점 보존(`set_preserve_pointer_focus(true)`)을 건다(`src/ui/menu_bar_element.cpp:46`·`:208`, `src/ui/combo_box_element.cpp:15-19`·`:184`). 메뉴 항목은 Tab 자리에서만 빠지고(`src/ui/menu_element.cpp:41`) 초점 보존이 없으며, `make_menu_popup`도 popup 뿌리에 걸지 않는다(`src/host/menu_popup.cpp:14-58`).
 - 그래서 누름의 초점 처리가 초점을 받을 수 없는 항목을 "다른 곳을 누른" 것으로 보고 초점을 거둔다(`src/ui/ui_interaction.cpp:1529-1565`). 끝 항목의 액션과 `after_select`(`src/ui/menu_element.cpp:51-59`)가 받는 문맥의 `focused`는 빈 id다.
 - 재현: 초점을 받는 단추 하나를 둔 주 tree의 단추에 초점을 주고(`access_focus_event`), `make_menu_popup`으로 지은 popup을 `set_surface_trees`로 올린 뒤 그 끝 항목을 popup 표면에서 누르고 뗐다(`pointer_pressed_event`·`pointer_released_event`의 `surface`). 누르기 전 초점은 단추였고, `after_select`가 받은 `focused`는 빈 id였다.
-- 키(↑↓·Enter·접근 키)로 고르면 메뉴는 초점을 옮기지 않으므로 이 문제가 없다(코드로 읽음). 포인터로 고를 때만 명령을 시킨 자리를 잃는다.
+- 키(↑↓·Enter·접근 키)로 고르는 길은 실행으로 보지 않았고 코드로 읽었다. 메뉴의 키 처리는 ↑↓와 접근 키로 강조(`menu_highlight`)만 옮기고(`src/ui/ui_interaction.cpp:4116-4158`·`:4176-4211`), Enter와 하나뿐인 접근 키는 그 항목의 액션을 바로 부른다(`:4159-4166`·`:4219-4220`, `run_trigger`는 `:4272-4278`). 그 문맥의 `focused`는 그때의 초점(`:4324-4330`)이고 이 길에 초점을 바꾸는 곳은 찾지 못했다. 그래서 포인터로 고를 때만 명령을 시킨 자리를 잃는 것으로 본다.
 
 **제안(선택).** 메뉴 항목(또는 `make_menu_popup`이 짓는 popup 뿌리)에 `set_preserve_pointer_focus(true)`를 건다. 콤보 상자 popup과 같은 방식이고 새 칸은 없다.
 - 바뀌는 범위: 메뉴 항목을 포인터로 눌렀을 때 거둬지던 초점이 남는다. 메뉴 바깥 누름, 키로 고르기, 메뉴가 닫히는 차례는 그대로다. 헤더 주석과 문서가 이미 적은 동작에 구현을 맞추는 것이다.
