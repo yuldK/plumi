@@ -195,6 +195,7 @@ namespace wsc {
             if (cell.tooltip_note.empty() == false)
                 lines.push_back(span_line(cell.tooltip_note, cell.tooltip_note_span, suffix));
             auto content { std::make_unique<tooltip_lines>(cell.name, cell.size_text, std::move(lines)) };
+            set_side_button_commands(*content);
             const float height { content->height() };
             luil::tooltip_config config {};
             config.content = std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(std::move(content), { 0.0f, 0.0f, tooltip_width, height }, 1.0f));

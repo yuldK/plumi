@@ -133,6 +133,7 @@ namespace wsc {
                 , compact_ { compact }
             {
                 auto content { std::make_unique<tooltip_lines>(summary_.tooltip_title, summary_.tooltip_lines) };
+                set_side_button_commands(*content);
                 const float height { content->height() };
                 luil::tooltip_config tooltip {};
                 tooltip.content = std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(std::move(content), { 0.0f, 0.0f, tooltip_width, height }, 1.0f));

@@ -1183,7 +1183,9 @@ namespace wsc {
         // 시작 화면: 메뉴 막대 줄은 명령을 내지만 확대할 것이 없어 driver가 받지 않는다.
         std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
         controller.set_tree(frame->tree);
-        deliver(driver, side_click(controller, luil::pointer_button::back, width / 2.0f, 50.0f));
+        const std::vector<luil::input_action> at_welcome { side_click(controller, luil::pointer_button::back, width / 2.0f, 50.0f) };
+        WSC_CHECK(only_command(at_welcome, command_ids::back));
+        deliver(driver, at_welcome);
         WSC_CHECK(driver.state().stage == app_stage::welcome && driver.state().toasts.empty());
 
         WSC_CHECK(open_and_wait(driver, workspace));
@@ -1250,6 +1252,77 @@ namespace wsc {
                 heard += side_click(controller, luil::pointer_button::back, column, row).empty() ? 0 : 1;
         }
         WSC_CHECK_EQ(std::size_t { 0 }, heard);
+        WSC_CHECK(driver.state().zoom == u8"big");
+        driver.stop_workers();
+    }
+
+    WSC_TEST("navigation: 떠 있는 여러 줄 툴팁 상자 안에서도 마우스 뒤로·앞으로 단추가 확대 기록을 옮긴다")
+    {
+        const nav_scratch folder { L"wsc-nav-side-tip" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        make_navigation_workspace(workspace);
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.drive_reader = [](const std::wstring&)
+        {
+            return std::optional<drive_space> { drive_space { .label = L"S:", .total_bytes = 1000, .free_bytes = 400 } };
+        };
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
+        WSC_CHECK(open_and_wait(driver, workspace));
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.drive.has_value(); }));
+        driver.handle(luil::app_message { navigate_intent { u8"big" } });
+        WSC_CHECK(driver.state().zoom == u8"big");
+
+        cleaner_policy policy {};
+        std::shared_ptr<const luil::ui_frame> frame {};
+        // 요소에 머물러 여러 줄 툴팁을 띄우고, 포인터를 그 상자 안으로 옮겨 옆 단추를 눌렀다 뗀 결과다.
+        //  - 상자는 멈춘 포인터의 오른쪽 아래에 선다. 크기 지도에서 칸을 훑다 보면 포인터가 쉽게 상자 안에 든다.
+        const auto through_tooltip = [&](const luil::ui_element_id& id, const luil::pointer_button button)
+        {
+            if (id.kind == kind_tile)
+                driver.handle(luil::app_message { tile_tooltip_intent { id.owner, true } });
+            frame = driver.make_frame();
+            luil::interaction_controller controller { &policy };
+            controller.set_tree(frame->tree);
+            const luil::ui_element* const element { frame->tree->find(id) };
+            WSC_CHECK(element != nullptr && element->tooltip_content() != nullptr);
+            if (element == nullptr || element->tooltip_content() == nullptr)
+                return std::vector<luil::input_action> {};
+            const float x { element->bounds().x + 12.0f };
+            const float y { element->bounds().y + 6.0f };
+            const std::chrono::steady_clock::time_point start {};
+            static_cast<void>(controller.process(luil::pointer_moved_event { x, y, start }));
+            static_cast<void>(controller.process(luil::pointer_moved_event { x, y, start + 2s }));
+            WSC_CHECK(controller.snapshot().tooltip.has_value());
+            const std::optional<luil::tooltip_placement> placement { frame->tree->place_tooltip(id, 1.0f, controller.snapshot().hover_point) };
+            WSC_CHECK(placement.has_value());
+            if (placement.has_value() == false)
+                return std::vector<luil::input_action> {};
+            const float inside_x { placement->content.x + placement->content.width / 2.0f };
+            const float inside_y { placement->content.y + placement->content.height / 2.0f };
+            static_cast<void>(controller.process(luil::pointer_moved_event { inside_x, inside_y, start + 2100ms }));
+            WSC_CHECK(controller.snapshot().tooltip.has_value());
+            return side_click(controller, button, inside_x, inside_y);
+        };
+
+        std::vector<luil::input_action> actions { through_tooltip({ kind_tile, u8"big\\sub24" }, luil::pointer_button::back) };
+        WSC_CHECK(only_command(actions, command_ids::back));
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().zoom.empty());
+        actions = through_tooltip({ kind_tile, u8"big" }, luil::pointer_button::forward);
+        WSC_CHECK(only_command(actions, command_ids::forward));
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().zoom == u8"big");
+
+        // 요약 막대의 드라이브 게이지도 같은 상자를 띄운다.
+        actions = through_tooltip({ kind_mark, u8"summary-drive" }, luil::pointer_button::back);
+        WSC_CHECK(only_command(actions, command_ids::back));
+        deliver(driver, actions);
+        WSC_CHECK(driver.state().zoom.empty());
+        actions = through_tooltip({ kind_mark, u8"summary-drive" }, luil::pointer_button::forward);
+        WSC_CHECK(only_command(actions, command_ids::forward));
+        deliver(driver, actions);
         WSC_CHECK(driver.state().zoom == u8"big");
         driver.stop_workers();
     }
