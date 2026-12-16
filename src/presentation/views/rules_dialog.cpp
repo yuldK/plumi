@@ -1874,6 +1874,8 @@ namespace wsc {
                 return {};
             };
             const std::u8string table_owner { rules_builtin_table_owner };
+            // 칸에 단 툴팁(자물쇠·이름·"짐작" 배지·설명)은 모두 누름을 넘긴다. 툴팁만 달면 luil이 그 칸을 hit로 보아
+            // (ui_element::interactive) 그 위의 누름이 행에 닿지 않고 행을 고르지 못했다(산출물 표의 이름 칸·자물쇠와 같은 까닭).
             table.build_cell = [models, table_owner](const luil::virtual_list_item& item, std::size_t, const luil::table_column& column, bool) -> std::unique_ptr<luil::ui_element>
             {
                 const artifact_rule* const rule { find_rule(item.key) };
@@ -1890,7 +1892,7 @@ namespace wsc {
                     {
                         auto lock { std::make_unique<glyph_mark>(u8"rules-builtin-lock:" + item.key, luil::codicons::icon_lock, 13.0f, secondary_color(), item.key + u8" 항상 켜짐") };
                         lock->set_tooltip(std::u8string { lock_tip });
-                        lock->set_hit_opaque(true);
+                        lock->set_tooltip_passthrough(true);
                         cell->add(std::move(lock), { .length = 16.0f, .cross_length = 16.0f });
                     }
                     else
@@ -1913,7 +1915,9 @@ namespace wsc {
                 {
                     auto cell { make_row(u8"rules-builtin-name:" + item.key, 6.0f, luil::edge_insets::symmetric(6.0f, 0.0f)) };
                     // colored_text는 칸 안쪽 여백을 스스로 두어 add_fit으로 재면 글이 잘린다. 줄 여백은 cell이 두고 글은 label이다.
-                    cell->add_fit(make_label(id, std::u8string { rule->name }, 12.0f, model.on ? luil::label_color_role::primary : luil::label_color_role::dim));
+                    auto name { make_label(id, std::u8string { rule->name }, 12.0f, model.on ? luil::label_color_role::primary : luil::label_color_role::dim) };
+                    name->set_tooltip_passthrough(true);
+                    cell->add_fit(std::move(name));
                     if (builtin_rule_is_guess(item.key))
                     {
                         auto badge {
@@ -1923,6 +1927,7 @@ namespace wsc {
                             )
                         };
                         badge->set_tooltip(std::u8string { guess_tip });
+                        badge->set_tooltip_passthrough(true);
                         cell->add_fit(std::move(badge));
                     }
                     cell->add_flexible_gap();
@@ -1961,6 +1966,7 @@ namespace wsc {
                     // 칸은 한 줄로 줄인다. 툴팁이 전체 글이다.
                     auto cell { std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, std::u8string { builtin_rule_description(item.key) }, 11.0f, luil::text_align::start, secondary_color()) };
                     cell->set_tooltip(std::u8string { builtin_rule_description(item.key) });
+                    cell->set_tooltip_passthrough(true);
                     return cell;
                 }
                 return nullptr;

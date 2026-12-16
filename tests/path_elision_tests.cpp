@@ -18,6 +18,7 @@
 #include "presentation/views/quick_rule_dialog.h"
 #include "presentation/views/result_card.h"
 #include "presentation/views/rules_dialog.h"
+#include "presentation/views/scan_errors_dialog.h"
 #include "presentation/views/settings_dialog.h"
 #include "presentation/views/toasts.h"
 #include "presentation/views/view_parts.h"
@@ -1824,6 +1825,69 @@ namespace wsc {
             WSC_CHECK(driver.state().zoom == u8"alpha");
         }
         driver.stop_workers();
+    }
+
+    WSC_TEST("fix: 기본 규칙 표의 이름·짐작 배지·설명 칸·자물쇠와 못 연 폴더 목록의 까닭 줄을 눌러도 그 행을 고른다")
+    {
+        // 이 칸들은 툴팁을 단다(make_label은 제 글을 툴팁으로 단다). 툴팁이 누름을 넘기지 않으면 luil이 칸을 hit로 보아
+        // (ui_element::interactive) 그 위의 누름이 행에 닿지 않고 행을 고르지 못했다. 산출물 표의 이름 칸·자물쇠와 같은 결함이다.
+        const elision_scratch folder { L"wsc-elide-builtin-press" };
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        set_window(driver, window_cases[0]);
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::builtin, {} } });
+        WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->tab == rules_tab::builtin);
+        // 누를 칸의 owner와 그 행이다. 누르기 전마다 다른 행(CM-02)을 골라 두어 고른 행이 바뀌는지 본다.
+        const std::pair<std::u8string_view, std::u8string_view> cells[] {
+            { u8"name:CM-01", u8"CM-01" }
+            , { u8"rules-builtin-guess:CM-06", u8"CM-06" }
+            , { u8"summary:CM-01", u8"CM-01" }
+            , { u8"rules-builtin-lock:CM-04", u8"CM-04" }
+        };
+        for (const auto& [owner, key] : cells)
+        {
+            driver.handle(luil::app_message { rules_select_intent { rules_tab::builtin, u8"CM-02" } });
+            WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->selected_builtin == u8"CM-02");
+            luil::ui_element_id id {};
+            {
+                const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+                const luil::ui_element* const cell { frame != nullptr && frame->tree != nullptr ? find_owner(*frame, owner) : nullptr };
+                WSC_CHECK(cell != nullptr && cell->has_tooltip() && cell->tooltip_passthrough());
+                if (cell == nullptr)
+                    continue;
+                id = cell->id();
+                // 툴팁은 그대로 그 칸에 선다.
+                const hover_view over { hover(frame->tree, id) };
+                WSC_CHECK(over.target == id && over.tooltip.empty() == false);
+            }
+            const std::vector<luil::app_message> sent { press(driver, id) };
+            const rules_select_intent* const pick { find_intent<rules_select_intent>(sent) };
+            WSC_CHECK(pick != nullptr && pick->tab == rules_tab::builtin && pick->id == key);
+            WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->selected_builtin == key);
+        }
+        driver.handle(luil::app_message { rules_close_intent { rules_close::discard } });
+        driver.stop_workers();
+
+        // 못 연 폴더 목록: 커서는 첫 행이고, 셋째 행의 까닭 줄을 누르면 그 행 경로로 고르는 의도가 나온다.
+        app_state state {};
+        state.stage = app_stage::main;
+        state.modal = modal_kind::scan_errors;
+        scan_errors_view view {};
+        for (const std::u8string_view name : { u8"alpha", u8"beta", u8"gamma", u8"delta" })
+            view.rows.push_back({ .path = u8"C:\\locked\\" + std::u8string { name }, .reason = u8"권한이 없습니다" });
+        view.cursor = view.rows.front().path;
+        state.scan_errors = view;
+        const auto tree { std::make_shared<const luil::ui_tree>(luil::make_arranged_tree(build_scan_errors_dialog(state, 1280.0f, 800.0f), { 0.0f, 0.0f, 1280.0f, 800.0f }, 1.0f)) };
+        const std::u8string target { view.rows[2].path };
+        const luil::ui_element* const reason { tree->root() != nullptr ? find_owner(*tree->root(), u8"scan-errors-reason:" + target) : nullptr };
+        WSC_CHECK(reason != nullptr && reason->tooltip() == u8"권한이 없습니다" && reason->tooltip_passthrough());
+        if (reason != nullptr)
+        {
+            const std::vector<luil::app_message> sent { press(tree, reason->id()) };
+            const scan_errors_pick_intent* const pick { find_intent<scan_errors_pick_intent>(sent) };
+            WSC_CHECK(pick != nullptr && pick->path == target);
+        }
     }
 
     WSC_TEST("presentation: the recent rows carry an open tooltip with the whole path and the row buttons keep their own")

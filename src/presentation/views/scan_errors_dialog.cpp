@@ -87,7 +87,11 @@ namespace wsc {
             auto text { make_column(u8"scan-errors-text:" + row.path, 0.0f) };
             text->add_flexible_gap();
             text->add(std::make_unique<mono_text>(u8"scan-errors-path:" + row.path, row.path, 11.0f, primary_color(), luil::text_elide::middle), 17.0f);
-            text->add(make_label(u8"scan-errors-reason:" + row.path, row.reason, 11.0f, luil::label_color_role::dim), 16.0f);
+            // 까닭 줄은 make_label이 제 글을 툴팁으로 단다. 툴팁이 누름을 넘기지 않으면 luil이 줄을 hit로 보아(ui_element::interactive)
+            // 글 열 폭 전체에서 누름이 행에 닿지 않고 행을 고르지 못했다.
+            auto reason { make_label(u8"scan-errors-reason:" + row.path, row.reason, 11.0f, luil::label_color_role::dim) };
+            reason->set_tooltip_passthrough(true);
+            text->add(std::move(reason), 16.0f);
             text->add_flexible_gap();
             line->add_flexible(std::move(text));
             line->add(make_icon_button(u8"scan-errors-copy:" + row.path, luil::codicons::icon_copy, u8"경로 복사", u8"경로 복사"
