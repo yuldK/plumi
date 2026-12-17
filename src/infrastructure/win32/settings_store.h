@@ -2,8 +2,8 @@
 
 // 앱 설정을 JSON 파일로 읽고 쓴다.
 //
-// 위치는 %LOCALAPPDATA%\workspace-cleaner\settings.json이다. 실행 인자 `--settings=<경로>`나 환경 변수
-// WSC_SETTINGS_PATH가 있으면 그 경로를 쓴다. 자동 검증(UIA)과 테스트는 반드시 scratchpad 아래 경로를 넘겨
+// 새 설치의 기본 위치는 %LOCALAPPDATA%\plumi\settings.json이다. 실행 인자 `--settings=<경로>`나 환경 변수
+// WSC_SETTINGS_PATH가 있으면 그 경로를 쓴다. 자동 검증(UIA)과 테스트는 별도의 임시 경로를 넘겨
 // 사용자의 실제 설정(최근 목록, 사용자 조건·예외)을 건드리지 않는다.
 //
 // 쓰기는 원자적이다(임시 파일에 쓰고 바꿔 끼운다). 읽기는 모르는 키를 무시하고, 값이 틀린 키는 기본값으로 둔다.
@@ -32,6 +32,11 @@ namespace wsc {
         // 깨진 파일을 옮겨 둔 실제 경로다(`<설정 파일>.bad`, 앞서 옮긴 것이 있으면 `.bad.N`). 옮기지 않았거나(읽기 실패) 옮기지 못했으면 비어 있다.
         std::wstring moved_to {};
     };
+
+    // 새 설치에는 plumi를 쓰고, 기존 설치에서는 예외와 경고를 담은 설정 경로를 유지한다.
+    [[nodiscard]] std::wstring default_settings_path(std::wstring_view app_data);
+    // 설정 파일이 사라지고 백업만 남았는지 살핀다. 백업을 한 파일로 특정할 수 없으면 빈 경로다.
+    [[nodiscard]] std::optional<std::wstring> orphan_bad_file(const std::wstring& settings_path);
 
     // 설정 파일 경로를 정한다. override_path가 비지 않았으면 그것, 아니면 WSC_SETTINGS_PATH, 아니면 기본 위치다.
     //  - 상대 경로는 지금 작업 폴더로 절대 경로로 만든다(absolute_settings_path).

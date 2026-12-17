@@ -5,7 +5,7 @@
 //   - 첫 위치 인자는 시작하자마자 여는 작업 영역이다. 상대 경로는 지금 폴더 기준으로 푼다.
 //     UI 자동화가 폴더 대화상자를 거치지 않고 화면을 띄우는 길이기도 하다.
 //   - --folder면 그 폴더를 폴더 열기(여러 작업 영역)로 연다. 없으면 작업 영역 하나로 연다.
-//   - --settings는 설정 파일 경로다. 없으면 WSC_SETTINGS_PATH, 그것도 없으면 %LOCALAPPDATA%\workspace-cleaner\settings.json이다.
+//   - --settings는 설정 파일 경로다. 없으면 WSC_SETTINGS_PATH, 그것도 없으면 기존 설정이나 새 설치의 기본값인 %LOCALAPPDATA%\plumi\settings.json을 쓴다.
 //     경로는 여기서 한 번만 정해 driver에 넘긴다. 그 아래 코드는 경로를 스스로 찾지 않는다(테스트·UIA가 사용자 설정을 건드리지 않는다).
 //   - --theme는 설정의 테마 대신 테마를 고정한다(시안 비교, 스크린샷). 설정 파일에는 쓰지 않는다.
 //   - --position은 창이 뜰 자리다(물리 픽셀). 주면 설정에 저장한 창 자리(`saved_settings::window`)를 되살리지 않는다 —
@@ -108,7 +108,7 @@ int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
     // 파일 대화상자·탐색기 열기·OS 끌어 놓기·UIA가 COM STA를 요구한다.
     const luil::win32::com_sta_scope com {};
     // Segoe UI를 먼저 두고 한글은 글자 단위 대체(맑은 고딕)에 맡긴다. 시안(.dc.html)의 글꼴 순서다.
-    //  - 맑은 고딕이 앞이면 U+005C가 ₩로 그려져 경로(S:\Lusain\...)가 다른 글자로 읽힌다. 경로를 보이는 앱이라 받아들일 수 없다.
+    //  - 맑은 고딕이 앞이면 U+005C가 ₩로 그려져 경로(C:\work\...)가 다른 글자로 읽힌다. 경로를 보이는 앱이라 받아들일 수 없다.
     luil::set_ui_typeface_families({ u8"Segoe UI", u8"Malgun Gothic" });
 
     luil::win32::window_config config {};

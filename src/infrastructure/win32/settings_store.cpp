@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -58,6 +59,26 @@ namespace wsc {
             return bad_backup_limit + 1;
         }
 
+        [[nodiscard]] std::wstring folded(std::wstring text)
+        {
+            for (wchar_t& letter : text)
+            {
+                if (letter >= L'A' && letter <= L'Z')
+                    letter = static_cast<wchar_t>(letter - L'A' + L'a');
+            }
+            return text;
+        }
+
+        // 접근 오류를 설정이 없다는 뜻으로 해석하면 다른 경로에서 보호 규칙 없이 시작할 수 있다.
+        [[nodiscard]] bool has_settings_or_backup(const std::filesystem::path& path)
+        {
+            std::error_code error {};
+            return std::filesystem::exists(path, error)
+                || error
+                || orphan_bad_file(path.native()).has_value()
+            ;
+        }
+
         // 같은 세션에서 같은 설정을 쓰는 창끼리 비교와 교체 사이에 끼어들지 못하게 한다.
         // 다른 창이 작업 중이면 UI 스레드를 오래 붙잡지 않고 기존의 재시도 동작으로 보낸다.
         class settings_lock
@@ -67,6 +88,7 @@ namespace wsc {
             {
                 std::wstring key { std::filesystem::path { path }.lexically_normal().native() };
                 CharUpperBuffW(key.data(), static_cast<DWORD>(key.size()));
+                // 같은 설정 파일을 쓰는 이전 판과 동기화하려면 기존 뮤텍스 이름을 유지해야 한다.
                 const std::wstring name { L"Local\\WorkspaceCleaner.Settings." + std::to_wstring(std::hash<std::wstring> {}(key)) };
                 mutex_ = CreateMutexW(nullptr, FALSE, name.c_str());
                 if (mutex_ != nullptr)
@@ -729,6 +751,57 @@ namespace wsc {
         return absolute.native();
     }
 
+    // 설정 파일 없이 그 옆에 남은 .bad다(첫 저장이 실패했거나 사용자가 설정 파일만 지웠다). 없으면 nullopt다.
+    //  - `<파일>.bad` 하나만 있으면 그 경로다.
+    //  - `<파일>.bad.N`이 있으면 어느 것이 사용자 예외가 든 원본인지 모르므로 빈 경로(이름 모름)다. .bad 없이 .bad.N만 있어도
+    //    닫힌 쪽으로 같게 본다.
+    //  - 폴더 목록을 끝까지 읽지 못하면 닫힌 쪽으로 이름 모름이다. 폴더가 없으면(처음 실행) 남은 것도 없으니 nullopt다.
+    std::optional<std::wstring> orphan_bad_file(const std::wstring& settings_path)
+    {
+        const std::filesystem::path file { settings_path };
+        // 부모가 빈 상대 경로는 지금 작업 폴더다. 빈 경로로 목록을 열면 오류로 끝나 남은 .bad를 놓친다.
+        const std::filesystem::path folder { file.has_parent_path() ? file.parent_path() : std::filesystem::path { L"." } };
+        const std::wstring stem { folded(file.filename().native() + L".bad") };
+        bool single { false };
+        bool numbered { false };
+        std::error_code error {};
+        for (std::filesystem::directory_iterator entry { folder, error }, end {}; error == std::error_code {} && entry != end; entry.increment(error))
+        {
+            const std::wstring name { folded(entry->path().filename().native()) };
+            if (name == stem)
+            {
+                single = true;
+                continue;
+            }
+            if (name.size() <= stem.size() + 1 || name.starts_with(stem + L".") == false)
+                continue;
+            if (std::all_of(name.begin() + static_cast<std::ptrdiff_t>(stem.size() + 1), name.end(), [](const wchar_t letter) { return letter >= L'0' && letter <= L'9'; }))
+                numbered = true;
+        }
+        if (error == std::errc::no_such_file_or_directory || error == std::errc::not_a_directory)
+            return std::nullopt;
+        if (numbered || error)
+            return std::wstring {};
+        if (single)
+            return (folder / (file.filename().native() + L".bad")).native();
+        return std::nullopt;
+    }
+
+    std::wstring default_settings_path(const std::wstring_view app_data)
+    {
+        if (app_data.empty())
+            return {};
+        const std::filesystem::path base { app_data };
+        const std::filesystem::path current { base / L"plumi" / L"settings.json" };
+        if (has_settings_or_backup(current))
+            return current.native();
+
+        // 이전 판과 설정·복구 경고·로그를 공유한다. 복사본을 만들면 두 창의 예외 목록이 달라질 수 있다.
+        constexpr std::wstring_view previous_folder { L"workspace" L"-cleaner" };
+        const std::filesystem::path previous { base / previous_folder / L"settings.json" };
+        return has_settings_or_backup(previous) ? previous.native() : current.native();
+    }
+
     std::wstring resolve_settings_path(const std::wstring_view override_path)
     {
         if (!override_path.empty())
@@ -737,12 +810,7 @@ namespace wsc {
         if (std::wstring from_environment { environment_value(L"WSC_SETTINGS_PATH") }; !from_environment.empty())
             return absolute_settings_path(from_environment);
 
-        std::wstring base { local_app_data() };
-        if (base.empty())
-            return {};
-        if (base.back() != L'\\')
-            base.push_back(L'\\');
-        return base + L"workspace-cleaner\\settings.json";
+        return default_settings_path(local_app_data());
     }
 
     language_preference read_language_preference(const std::wstring& path)
@@ -952,7 +1020,7 @@ namespace wsc {
             return false;
         }
 
-        // replace_file_atomically는 폴더를 만들지 않는다(처음 실행에는 %LOCALAPPDATA%\workspace-cleaner가 없다).
+        // replace_file_atomically는 폴더를 만들지 않는다(처음 실행에는 %LOCALAPPDATA%\plumi가 없다).
         const std::filesystem::path target { path };
         if (target.has_parent_path())
         {

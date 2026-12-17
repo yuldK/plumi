@@ -7,7 +7,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# "폴더 아래 여러 작업 영역" 열기(S8)를 검증할 가짜 폴더를 만든다. 실제 S:\Lusain으로 삭제를 시험하지 않기 위한 것이다.
+# "폴더 아래 여러 작업 영역" 열기(S8)를 검증할 가짜 폴더를 만든다. 실제 작업 폴더에 영향을 주지 않고 정리 동작을 시험할 수 있다.
 #  - alpha: .git + CMakeLists.txt, build\vs2026 빌드 트리(설치 위치 install\), 안에 중첩 저장소 third_party\nested와 그 빌드 트리
 #  - beta: .git만 있는 저장소, tools\__pycache__
 #  - gamma: .git + gamma.sln, x64\Debug(MSBuild 마커)

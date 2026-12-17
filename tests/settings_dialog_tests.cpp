@@ -517,7 +517,7 @@ namespace wsc {
 
     WSC_TEST("settings: the file line shortens LOCALAPPDATA and the location and copy buttons reach the shell")
     {
-        WSC_CHECK(settings_display_path(u8"C:\\Users\\me\\AppData\\Local\\workspace-cleaner\\settings.json", u8"C:\\Users\\me\\AppData\\Local") == u8"%LOCALAPPDATA%\\workspace-cleaner\\settings.json");
+        WSC_CHECK(settings_display_path(u8"C:\\Users\\me\\AppData\\Local\\plumi\\settings.json", u8"C:\\Users\\me\\AppData\\Local") == u8"%LOCALAPPDATA%\\plumi\\settings.json");
         WSC_CHECK(settings_display_path(u8"c:/users/me/appdata/local/wc/settings.json", u8"C:\\Users\\me\\AppData\\Local\\") == u8"%LOCALAPPDATA%/wc/settings.json");
         // 이웃 폴더(Local2)는 줄이지 않는다.
         WSC_CHECK(settings_display_path(u8"C:\\Users\\me\\AppData\\Local2\\settings.json", u8"C:\\Users\\me\\AppData\\Local") == u8"C:\\Users\\me\\AppData\\Local2\\settings.json");

@@ -1240,7 +1240,7 @@ namespace wsc {
     WSC_TEST("presentation: the settings save failure bar and the rules footer carry the whole failure text")
     {
         // 설정 대화상자의 저장 실패 막대다. 제목은 한 줄이라 끝이 잘릴 수 있어 막대의 툴팁이 전체 제목이다.
-        const std::u8string reason { u8"설정 폴더를 만들지 못했습니다: C:\\Users\\someone\\AppData\\Local\\" + std::u8string { long_relative } + u8"\\workspace-cleaner" };
+        const std::u8string reason { u8"설정 폴더를 만들지 못했습니다: C:\\Users\\someone\\AppData\\Local\\" + std::u8string { long_relative } + u8"\\plumi" };
         app_state settings {};
         settings.modal = modal_kind::settings;
         settings.settings_save_error = reason;

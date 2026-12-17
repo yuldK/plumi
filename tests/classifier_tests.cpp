@@ -7,8 +7,6 @@
 #include "domain/scan_model.h"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <sstream>
 #include <stop_token>
@@ -29,7 +27,7 @@ namespace wsc {
                 "// help text\r\n"
                 "\r\n"
                 "   \t\r\n"
-                "CMAKE_HOME_DIRECTORY:INTERNAL=S:/Lusain/cyella\r\n"
+                "CMAKE_HOME_DIRECTORY:INTERNAL=C:/work/sample\r\n"
                 "\"WEIRD:KEY\":STRING=a=b\n"
                 "NO_TYPE=plain value  \r\n"
                 "QUOTED:STRING=' spaced '\r\n"
@@ -39,7 +37,7 @@ namespace wsc {
             };
             const cmake_cache cache { parse_cmake_cache(text) };
             WSC_CHECK_EQ(std::size_t { 6 }, cache.entries.size());
-            WSC_CHECK(cache.find("CMAKE_HOME_DIRECTORY") == std::optional<std::string_view> { "S:/Lusain/cyella" });
+            WSC_CHECK(cache.find("CMAKE_HOME_DIRECTORY") == std::optional<std::string_view> { "C:/work/sample" });
             WSC_CHECK_EQ(std::string { "INTERNAL" }, cache.entries[0].type);
             WSC_CHECK(cache.find("WEIRD:KEY") == std::optional<std::string_view> { "a=b" });
             WSC_CHECK(cache.find("NO_TYPE") == std::optional<std::string_view> { "plain value" });
@@ -50,19 +48,15 @@ namespace wsc {
             WSC_CHECK(parse_cmake_cache("").entries.empty());
         }
 
-        WSC_TEST("cmake_cache: 실제 cyella CMakeCache.txt의 네 키")
+        WSC_TEST("cmake_cache: 생성기와 소스·빌드·설치 경로를 읽는다")
         {
-            // 읽기만 한다. 없는 PC에서는 검사를 건너뛴다.
-            std::ifstream stream { "S:\\Lusain\\cyella\\build\\vs2026\\CMakeCache.txt", std::ios::binary };
-            if (!stream)
-            {
-                std::fprintf(stdout, "  (cyella CMakeCache.txt 없음 — 건너뜀)\n");
-                return;
-            }
-            const std::string text { std::istreambuf_iterator<char> { stream }, std::istreambuf_iterator<char> {} };
+            constexpr std::string_view text {
+                "CMAKE_INSTALL_PREFIX:PATH=C:/work/sample/bin\n"
+                "CMAKE_CACHEFILE_DIR:INTERNAL=c:/work/sample/build/vs2026\n"
+                "CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026\n"
+                "CMAKE_HOME_DIRECTORY:INTERNAL=C:/work/sample\n"
+            };
             const cmake_cache cache { parse_cmake_cache(text) };
-            WSC_CHECK(cache.entries.size() > 100);
-
             const std::optional<std::string_view> home { cache.find("CMAKE_HOME_DIRECTORY") };
             const std::optional<std::string_view> directory { cache.find("CMAKE_CACHEFILE_DIR") };
             const std::optional<std::string_view> generator { cache.find("CMAKE_GENERATOR") };
@@ -76,17 +70,17 @@ namespace wsc {
                 const std::wstring home_path { home->begin(), home->end() };
                 const std::wstring directory_path { directory->begin(), directory->end() };
                 const std::wstring prefix_path { prefix->begin(), prefix->end() };
-                WSC_CHECK(same_path(home_path, L"S:\\Lusain\\cyella"));
-                // 캐시에는 소문자 드라이브(s:/…)로 적혀 있다.
-                WSC_CHECK(same_path(directory_path, L"S:\\Lusain\\cyella\\build\\vs2026"));
+                WSC_CHECK(same_path(home_path, L"C:\\work\\sample"));
+                // 빌드 경로만 소문자 드라이브로 적혀 있어도 같은 경로로 비교한다.
+                WSC_CHECK(same_path(directory_path, L"C:\\work\\sample\\build\\vs2026"));
                 WSC_CHECK(generator->starts_with("Visual Studio"));
-                WSC_CHECK(same_path(prefix_path, L"S:\\Lusain\\cyella\\bin"));
+                WSC_CHECK(same_path(prefix_path, L"C:\\work\\sample\\bin"));
             }
         }
 
         WSC_TEST("same_path·is_path_under: 구분자·대소문자·끝 구분자·드라이브")
         {
-            WSC_CHECK(same_path(L"s:/Lusain/cyella/build/vs2026", L"S:\\Lusain\\cyella\\build\\vs2026"));
+            WSC_CHECK(same_path(L"c:/work/sample/build/vs2026", L"C:\\work\\sample\\build\\vs2026"));
             WSC_CHECK(same_path(L"C:\\Work\\", L"c:/work"));
             WSC_CHECK(same_path(L"\\\\?\\C:\\work", L"C:\\work"));
             WSC_CHECK(same_path(L"C:\\", L"c:"));
@@ -484,7 +478,7 @@ namespace wsc {
 
         WSC_TEST("PR-02: 서브모듈 경계는 P, 그 안의 skia-prep·빌드 트리는 H·기본 해제")
         {
-            tree_builder tree { L"C:\\ws\\cyella" };
+            tree_builder tree { L"C:\\ws\\sample" };
             tree.set_flags(0, node_flag::has_cmake_lists);
             const node_index root_git { tree.directory(0, u8".git") };
             const node_index objects { tree.directory(root_git, u8"objects") };
@@ -504,9 +498,9 @@ namespace wsc {
             const scan_result result { tree.build() };
 
             fake_files files {};
-            files.add(L"C:\\ws\\cyella\\third_party\\luil\\.git", "gitdir: ../../.git/modules/third_party/luil\n");
-            files.add(L"C:\\ws\\cyella\\third_party\\luil\\build\\vs2026\\CMakeCache.txt"
-                , make_cache("C:/ws/cyella/third_party/luil", "C:/ws/cyella/third_party/luil/build/vs2026")
+            files.add(L"C:\\ws\\sample\\third_party\\luil\\.git", "gitdir: ../../.git/modules/third_party/luil\n");
+            files.add(L"C:\\ws\\sample\\third_party\\luil\\build\\vs2026\\CMakeCache.txt"
+                , make_cache("C:/ws/sample/third_party/luil", "C:/ws/sample/third_party/luil/build/vs2026")
             );
             const classification output { classify(result, {}, files.reader()) };
             check_invariants(result, output);

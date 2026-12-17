@@ -308,7 +308,7 @@ namespace wsc {
             const std::size_t separator { recent.path.find_last_of(u8"\\/") };
             if (separator == std::u8string::npos)
                 return recent.path;
-            // "S:\luil"의 부모는 드라이브 루트 "S:\"다. 구분자까지 남겨 "S:"만 보이지 않게 한다.
+            // "C:\work"의 부모는 드라이브 루트 "C:\"다. 구분자까지 남겨 "C:"만 보이지 않게 한다.
             return recent.path.substr(0, separator < 3 ? separator + 1 : separator);
         }
 

@@ -216,7 +216,7 @@ namespace wsc {
         WSC_CHECK(pattern_error(user_match_kind::folder_name, u8"", false) == u8"패턴을 입력해 주세요");
         WSC_CHECK(pattern_error(user_match_kind::folder_name, u8"tools\\dist", false) == u8"이름에는 \\ 를 쓸 수 없습니다");
         WSC_CHECK(pattern_error(user_match_kind::file_name, u8"a/b.pdb", false) == u8"이름에는 \\ 를 쓸 수 없습니다");
-        WSC_CHECK(pattern_error(user_match_kind::relative_path, u8"S:\\Lusain\\luil\\dist", false) == u8"작업 영역 기준 상대 경로로 써 주세요");
+        WSC_CHECK(pattern_error(user_match_kind::relative_path, u8"C:\\work\\sample\\dist", false) == u8"작업 영역 기준 상대 경로로 써 주세요");
         WSC_CHECK(pattern_error(user_match_kind::relative_path, u8"..\\dist", false) == u8"..은 쓸 수 없습니다");
         WSC_CHECK(pattern_error(user_match_kind::relative_path, u8"tools\\*\\bin", false).empty());
         WSC_CHECK(pattern_error(user_match_kind::relative_path, u8"**\\generated", false).empty());
@@ -256,12 +256,12 @@ namespace wsc {
         tree_builder tree { L"C:\\ws" };
         const node_index luil { tree.directory(0, u8"luil") };
         tree.file(tree.directory(luil, u8"tools"), u8"a.txt");
-        const node_index cyella { tree.directory(0, u8"cyella") };
-        tree.file(cyella, u8"b.txt");
+        const node_index sample { tree.directory(0, u8"sample") };
+        tree.file(sample, u8"b.txt");
         const scan_result result { tree.build() };
         classification classes {};
         classes.workspaces.push_back({ .node = find_node_by_relative_path(result, u8"luil") });
-        classes.workspaces.push_back({ .node = find_node_by_relative_path(result, u8"cyella") });
+        classes.workspaces.push_back({ .node = find_node_by_relative_path(result, u8"sample") });
         const relative_pick many { pick_relative_path(u8"C:\\ws\\luil\\tools\\packager\\dist", u8"C:\\ws", open_mode::folder_of_workspaces, &result, &classes) };
         WSC_CHECK(many.ok);
         WSC_CHECK(many.pattern == u8"tools\\packager\\dist");

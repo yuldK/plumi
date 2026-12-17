@@ -123,52 +123,6 @@ namespace wsc {
             return std::filesystem::is_regular_file(candidate, error) ? candidate.native() : std::wstring {};
         }
 
-        [[nodiscard]] std::wstring folded(std::wstring text)
-        {
-            for (wchar_t& letter : text)
-            {
-                if (letter >= L'A' && letter <= L'Z')
-                    letter = static_cast<wchar_t>(letter - L'A' + L'a');
-            }
-            return text;
-        }
-
-        // 설정 파일 없이 그 옆에 남은 .bad다(첫 저장이 실패했거나 사용자가 설정 파일만 지웠다). 없으면 nullopt다.
-        //  - `<파일>.bad` 하나만 있으면 그 경로다.
-        //  - `<파일>.bad.N`이 있으면 어느 것이 사용자 예외가 든 원본인지 모르므로 빈 경로(이름 모름)다. .bad 없이 .bad.N만 있어도
-        //    닫힌 쪽으로 같게 본다.
-        //  - 폴더 목록을 끝까지 읽지 못하면 닫힌 쪽으로 이름 모름이다. 폴더가 없으면(처음 실행) 남은 것도 없으니 nullopt다.
-        [[nodiscard]] std::optional<std::wstring> orphan_bad_file(const std::wstring& settings_path)
-        {
-            const std::filesystem::path file { settings_path };
-            // 부모가 빈 상대 경로는 지금 작업 폴더다. 빈 경로로 목록을 열면 오류로 끝나 남은 .bad를 놓친다.
-            const std::filesystem::path folder { file.has_parent_path() ? file.parent_path() : std::filesystem::path { L"." } };
-            const std::wstring stem { folded(file.filename().native() + L".bad") };
-            bool single { false };
-            bool numbered { false };
-            std::error_code error {};
-            for (std::filesystem::directory_iterator entry { folder, error }, end {}; error == std::error_code {} && entry != end; entry.increment(error))
-            {
-                const std::wstring name { folded(entry->path().filename().native()) };
-                if (name == stem)
-                {
-                    single = true;
-                    continue;
-                }
-                if (name.size() <= stem.size() + 1 || name.starts_with(stem + L".") == false)
-                    continue;
-                if (std::all_of(name.begin() + static_cast<std::ptrdiff_t>(stem.size() + 1), name.end(), [](const wchar_t letter) { return letter >= L'0' && letter <= L'9'; }))
-                    numbered = true;
-            }
-            if (error == std::errc::no_such_file_or_directory || error == std::errc::not_a_directory)
-                return std::nullopt;
-            if (numbered || error)
-                return std::wstring {};
-            if (single)
-                return (folder / (file.filename().native() + L".bad")).native();
-            return std::nullopt;
-        }
-
         [[nodiscard]] std::u8string parent_key(const std::u8string& key)
         {
             const std::size_t separator { key.rfind(u8'\\') };

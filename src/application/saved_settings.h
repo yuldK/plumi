@@ -2,7 +2,7 @@
 
 // 껐다 켜도 남는 앱 설정이다. 값만 담고 luil·Win32를 모른다.
 //
-// 저장 형식(JSON)과 위치(%LOCALAPPDATA%\workspace-cleaner\settings.json)는 infrastructure/win32/settings_store가 정한다.
+// 저장 형식(JSON)과 위치(%LOCALAPPDATA%\plumi\settings.json)는 infrastructure/win32/settings_store가 정한다.
 // 필드를 더하면 settings_store의 읽기·쓰기와 tests/settings_store_tests.cpp의 왕복 검사를 함께 고친다.
 
 #include "domain/artifact_model.h"

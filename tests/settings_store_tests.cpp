@@ -20,7 +20,7 @@
 namespace wsc {
     namespace {
         // GetTempPathW 아래의 고유 폴더다. 이름에 한글을 넣어 wide 경로 ↔ UTF-8 변환도 함께 거친다.
-        // 테스트는 언제나 이 아래 경로를 넘겨 사용자의 %LOCALAPPDATA%\workspace-cleaner를 만들지 않는다.
+        // 테스트는 언제나 이 아래 경로를 넘겨 사용자의 %LOCALAPPDATA%\plumi를 만들지 않는다.
         class temp_folder
         {
         public:
@@ -100,7 +100,7 @@ namespace wsc {
             settings.last_browse_folder = u8"S:\\작업\\프로젝트";
             settings.recents = {
                 {
-                    .path = u8"S:\\Lusain\\한글 작업 영역"
+                    .path = u8"C:\\work\\한글 작업 영역"
                     , .mode = open_mode::folder_of_workspaces
                     , .last_opened = 1'765'000'000
                     , .total_bytes = 0xFFFF'FFFF'FFFF'FFF0ull
@@ -109,7 +109,7 @@ namespace wsc {
                     , .pinned = true
                 }
                 , {
-                    .path = u8"D:\\src\\cyella"
+                    .path = u8"D:\\src\\sample"
                     , .mode = open_mode::workspace
                     , .last_opened = -5
                     , .total_bytes = 123
@@ -136,7 +136,7 @@ namespace wsc {
                     , .grade = confidence::certain
                     , .cost = regen_cost::r0_instant
                     , .default_checked = true
-                    , .workspace = u8"S:\\Lusain\\cyella"
+                    , .workspace = u8"C:\\work\\sample"
                 }
                 , {
                     .id = u8"US-2"
@@ -181,7 +181,7 @@ namespace wsc {
                     , .enabled = false
                     , .kind = user_match_kind::folder_name
                     , .pattern = u8"sdk"
-                    , .workspace = u8"S:\\Lusain\\cyella"
+                    , .workspace = u8"C:\\work\\sample"
                     , .note = u8"손으로 받은 SDK"
                 }
                 , {
@@ -280,8 +280,34 @@ namespace wsc {
         WSC_TEST("settings: path override wins")
         {
             WSC_CHECK(resolve_settings_path(L"C:\\temp\\x.json") == L"C:\\temp\\x.json");
-            const std::wstring fallback { resolve_settings_path(L"") };
-            WSC_CHECK(!fallback.empty());
+        }
+
+        WSC_TEST("settings: new installations use plumi and upgrades retain existing exclusions and recovery warnings")
+        {
+            const temp_folder folder {};
+            const std::filesystem::path base { folder.path() / L"Local" };
+            const std::filesystem::path current { base / L"plumi" / L"settings.json" };
+            const std::filesystem::path previous { base / L"workspace" L"-cleaner" / L"settings.json" };
+            WSC_CHECK(default_settings_path({}).empty());
+            WSC_CHECK(default_settings_path(base.native()) == current.native());
+            WSC_CHECK(!std::filesystem::exists(base));
+
+            std::filesystem::create_directories(previous.parent_path());
+            std::filesystem::create_directories(current.parent_path());
+            write_bytes(previous.native() + L".bad.2", "broken");
+            WSC_CHECK(default_settings_path(base.native()) == previous.native());
+            const saved_settings original { full_settings() };
+            WSC_CHECK(save_settings(previous.native(), original));
+            const std::wstring selected { default_settings_path(base.native()) };
+            WSC_CHECK(selected == previous.native());
+            check_same(original, load_settings(selected).settings);
+            WSC_CHECK(!std::filesystem::exists(current));
+
+            write_bytes(current.native() + L".bad", "broken");
+            WSC_CHECK(default_settings_path(base.native()) == current.native());
+            WSC_CHECK(save_settings(current.native(), {}));
+            WSC_CHECK(default_settings_path(base.native()) == current.native());
+            check_same(original, load_settings(previous.native()).settings);
         }
 
         WSC_TEST("settings: recent list merges, pins and trims")
@@ -909,7 +935,7 @@ namespace wsc {
         {
             const temp_folder folder {};
             // 없는 폴더 두 단계 아래에 저장한다. 처음 실행과 같다.
-            const std::filesystem::path directory { folder.path() / L"앱 데이터" / L"workspace-cleaner" };
+            const std::filesystem::path directory { folder.path() / L"앱 데이터" / L"plumi" };
             const std::filesystem::path path { directory / L"settings.json" };
 
             saved_settings settings { full_settings() };

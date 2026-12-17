@@ -7,7 +7,7 @@
 namespace wsc {
     namespace {
         // 경로를 비교용으로 접는다. 대소문자(ASCII)와 `/`·`\`를 같게 보고 끝 구분자를 버린다.
-        // 같은 폴더를 "S:\Lusain\cyella"와 "s:/lusain/cyella\"로 두 번 올리지 않으려는 것이다.
+        // 같은 폴더를 "C:\work\sample"과 "c:/work/sample\"로 두 번 올리지 않으려는 것이다.
         std::u8string comparable(const std::u8string_view path)
         {
             std::u8string output { path };

@@ -3069,7 +3069,7 @@ namespace wsc {
         WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->can_confirm());
         driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::toggle_acknowledged } });
         WSC_CHECK(driver.state().confirm.has_value() && driver.state().confirm->can_confirm() == false);
-        // 테스트는 실제로 지우지 않는다(임시 폴더는 scratchpad 밖일 수 있다). 취소로 닫는다.
+        // 실제 휴지통을 건드리지 않도록 취소로 닫는다.
         driver.handle(luil::app_message { confirm_delete_intent { driver.state(), confirm_action::cancel } });
         WSC_CHECK(driver.state().modal == modal_kind::none);
 
@@ -3240,7 +3240,7 @@ namespace wsc {
         WSC_CHECK(wrap_mono_lines(lines, 0.0f).size() == 2);
         // 아주 긴 줄도 두 줄까지만 흐르고, 둘째 줄이 나머지를 모두 든다(그릴 때 끝을 줄인다).
         const std::vector<mono_line> long_line {
-            { .lead = u8"근거", .text = u8"CMAKE_HOME_DIRECTORY = C:/Users/someone/AppData/Local/Temp/claude/s/420961643576/scratchpad/s2f/fx/build/vs2026/very/deep/path" }
+            { .lead = u8"근거", .text = u8"CMAKE_HOME_DIRECTORY = C:/work/demo/projects/desktop/third_party/components/renderer/examples/preview/build/vs2026/very/deep/path" }
         };
         const std::vector<mono_line> capped { wrap_mono_lines(long_line, 420.0f - 28.0f) };
         WSC_CHECK(capped.size() == 2);

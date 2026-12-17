@@ -104,7 +104,7 @@ namespace wsc {
         bool contains_redownload { false };
         // 확인된 빌드 트리의 FetchContent 복제본이다. 로컬 변경 여부는 확인할 수 없다.
         bool contains_fetchcontent_clone { false };
-        // 사람이 읽는 근거다. 예: "CMakeCache.txt + CMakeFiles/", "CMAKE_HOME_DIRECTORY = S:/Lusain/cyella".
+        // 사람이 읽는 근거다. 예: "CMakeCache.txt + CMakeFiles/", "CMAKE_HOME_DIRECTORY = C:/work/sample".
         std::vector<std::u8string> evidence {};
         delete_unit_kind unit { delete_unit_kind::whole };
         std::vector<node_index> split_units {};

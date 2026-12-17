@@ -13,7 +13,7 @@
 //   {"version":1,
 //    "event":"plan" | "result",
 //    "time":"2026-12-13T05:12:30.123Z",           // UTC ISO 8601, 밀리초까지
-//    "workspace":"S:\\Lusain\\cyella",             // 연 폴더(절대 경로, UTF-8)
+//    "workspace":"C:\\work\\sample",               // 연 폴더(절대 경로, UTF-8)
 //    "mode":"workspace" | "folder_of_workspaces",
 //    계획 줄:
 //    "items":[{"path":"…", "bytes":123, "rule_id":"CM-01"}],

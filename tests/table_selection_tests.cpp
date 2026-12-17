@@ -1179,13 +1179,13 @@ namespace wsc {
         const selection_scratch folder { L"wsc-fix-chip" };
         const std::filesystem::path many { folder.path() / L"many" };
         make_wide_folder(many);
-        put_file(many / L"workspace-cleaner" / L"CMakeLists.txt", "project(wc)");
-        put_file(many / L"workspace-cleaner" / L".vs" / L"Browse.VC.db", std::string(2500, 'c'));
+        put_file(many / L"plumi" / L"CMakeLists.txt", "project(plumi)");
+        put_file(many / L"plumi" / L".vs" / L"Browse.VC.db", std::string(2500, 'c'));
         cleaner_options options {};
         options.settings_path = (folder.path() / L"settings.json").native();
         cleaner_driver driver { options };
         WSC_CHECK(open_and_wait(driver, many, open_mode::folder_of_workspaces));
-        for (const std::u8string_view name : { std::u8string_view { u8"workspace-cleaner" }, std::u8string_view { u8"a-really-long-workspace-folder-name-for-review-purposes" } })
+        for (const std::u8string_view name : { std::u8string_view { u8"plumi" }, std::u8string_view { u8"a-really-long-workspace-folder-name-for-review-purposes" } })
         {
             driver.handle(luil::app_message { select_workspace_intent { std::u8string { name } } });
             for (const float panel_delta : { 0.0f, -2000.0f })
