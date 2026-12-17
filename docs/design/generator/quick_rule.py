@@ -35,7 +35,7 @@ def artifact_dialog():
     body = f'''<div class="qbody">
 <div class="qtgt" aria-label="대상 폴더">
 {ci('EA83', 16, '@fg2@')}
-<div style="flex:1;min-width:0"><div class="qtp" title="S:\\Lusain\\luil\\tools\\packager\\dist">tools\\packager\\dist</div><div class="qts">310 MB · 파일 212개 · 지금 판정 없음(기타)</div></div>
+<div style="flex:1;min-width:0"><div class="qtp" title="C:\\work\\demo\\tools\\packager\\dist">tools\\packager\\dist</div><div class="qts">310 MB · 파일 212개 · 지금 판정 없음(기타)</div></div>
 </div>
 <div class="qgl" id="qa1">무엇을 맞출까요</div>
 <div role="radiogroup" aria-labelledby="qa1" style="display:flex;flex-direction:column">
@@ -49,7 +49,7 @@ def artifact_dialog():
 <div class="qfq"><label class="qlab">비용</label><div>{seg(['즉시 R0', '재빌드 R1', '다시 받기 R2'], '재빌드 R1', '재생성 비용')}</div></div>
 <div class="qfq"><label class="qlab">적용 범위</label>{seg(['모든 작업 영역', '이 작업 영역'], '모든 작업 영역', '적용 범위', fill=True)}</div>
 <div class="qfq"><span></span><label style="display:flex;align-items:center;gap:8px;height:24px">{check(True, '처음부터 체크')}처음부터 체크해 둡니다</label></div>
-<div class="qpv" role="status" title="지금 연 작업 영역(luil)에서 센 결과입니다">{ci('EA70', 14, '@fg2@')}<b>맞는 폴더 7개 · 1.2 GB</b><span>새 후보 5곳 · 다른 규칙이 먼저 2곳</span></div>
+<div class="qpv" role="status" title="지금 연 작업 영역(demo)에서 센 결과입니다">{ci('EA70', 14, '@fg2@')}<b>맞는 폴더 7개 · 1.2 GB</b><span>새 후보 5곳 · 다른 규칙이 먼저 2곳</span></div>
 </div>'''
     foot = f'''<a class="qlink" href="#" title="규칙·예외 관리에서 분류까지 고치고 맞는 곳 목록을 봅니다">자세히 편집…</a>
 <div style="flex:1"></div>
@@ -62,7 +62,7 @@ def exclusion_dialog():
     body = f'''<div class="qbody">
 <div class="qtgt" aria-label="대상 폴더">
 {ci('EA83', 16, '@fg2@')}
-<div style="flex:1;min-width:0"><div class="qtp" title="S:\\Lusain\\luil\\third_party\\skia-prep">third_party\\skia-prep</div><div class="qts">629 MB · 파일 3,418개</div></div>
+<div style="flex:1;min-width:0"><div class="qtp" title="C:\\work\\demo\\third_party\\skia-prep">third_party\\skia-prep</div><div class="qts">629 MB · 파일 3,418개</div></div>
 <span class="qbd w" title="지금 판정: 후보(H) — OT-08 스크립트가 받는 준비물">후보 H</span><span class="qbd w" title="재생성 비용 R2 — 네트워크에서 다시 받아야 합니다">비용 R2</span>
 </div>
 <div class="qgl" id="qe1">무엇을 남길까요</div>
@@ -71,13 +71,13 @@ def exclusion_dialog():
 {option(False, '같은 이름 모두', 'skia-prep', '폴더 이름 · 3곳')}
 </div>
 <div class="qfq"><label class="qlab">적용 범위</label>{seg(['모든 작업 영역', '이 작업 영역'], '이 작업 영역', '적용 범위', fill=True)}
-<div class="qhint">이 작업 영역 = <code>S:\\Lusain\\luil</code></div></div>
+<div class="qhint">이 작업 영역 = <code>C:\\work\\demo</code></div></div>
 <div class="qfq" style="align-items:start"><label class="qlab" style="line-height:28px">메모</label><div class="qin foc" role="textbox" aria-multiline="true" aria-label="메모" style="height:50px;align-items:flex-start;padding:5px 8px;white-space:normal;line-height:18px"><span>받는 데 40분 걸림. 지우지 않기</span><i class="car" style="margin:2px 0 0 1px" aria-hidden="true"></i></div></div>
 <div class="qinfo" role="note">
 {ci('EA6C', 16, '@warn@', 'margin-top:1px')}
 <div><b>이 항목은 더 이상 지울 후보로 나오지 않습니다</b><span class="qhint">폴더와 그 아래가 모두 보호(P)가 됩니다. 규칙 ▸ 규칙·예외 관리에서 되돌릴 수 있습니다.</span></div>
 </div>
-<div class="qpv" role="status" title="지금 연 작업 영역(luil)에서 센 결과입니다">{ci('EA75', 14, '@fg2@')}<b>보호하는 폴더 1개 · 629 MB</b><span>후보 1개가 목록에서 빠집니다</span></div>
+<div class="qpv" role="status" title="지금 연 작업 영역(demo)에서 센 결과입니다">{ci('EA75', 14, '@fg2@')}<b>보호하는 폴더 1개 · 629 MB</b><span>후보 1개가 목록에서 빠집니다</span></div>
 </div>'''
     foot = f'''<a class="qlink" href="#" title="규칙·예외 관리에서 패턴을 고치고 맞는 곳 목록을 봅니다">자세히 편집…</a>
 <div style="flex:1"></div>

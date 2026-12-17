@@ -15,11 +15,11 @@ CSS = main_v2.CSS + KIT_CSS + '''
 '''
 
 ROWS = [
-    ('S:\\Lusain\\luil\\build\\vs2026\\third_party\\skia.dir\\Debug', '권한이 없습니다', True),
-    ('S:\\Lusain\\luil\\build\\wt-nodes\\.git\\objects', '다른 프로그램이 쓰고 있습니다', False),
-    ('S:\\Lusain\\luil\\tools\\old-tool', '스캔하는 사이 폴더가 사라졌습니다', False),
-    ('S:\\Lusain\\luil\\mnt\\share', '네트워크 연결이 끊겼습니다', False),
-    ('S:\\Lusain\\luil\\build\\huge-cache', '항목이 너무 많아 그 아래를 건너뛰었습니다', False),
+    ('C:\\work\\demo\\build\\vs2026\\third_party\\skia.dir\\Debug', '권한이 없습니다', True),
+    ('C:\\work\\demo\\build\\wt-nodes\\.git\\objects', '다른 프로그램이 쓰고 있습니다', False),
+    ('C:\\work\\demo\\tools\\old-tool', '스캔하는 사이 폴더가 사라졌습니다', False),
+    ('C:\\work\\demo\\mnt\\share', '네트워크 연결이 끊겼습니다', False),
+    ('C:\\work\\demo\\build\\huge-cache', '항목이 너무 많아 그 아래를 건너뛰었습니다', False),
 ]
 
 

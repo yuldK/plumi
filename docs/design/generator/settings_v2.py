@@ -57,7 +57,7 @@ def body():
 <div class="qsh" id="h1">일반</div>
 {row('삭제 뒤 다시 스캔', '휴지통으로 옮긴 뒤 바로 다시 스캔합니다. 확인 대화상자의 "끝나면 다시 스캔"이 이 값으로 시작합니다.', switch(True, '삭제 뒤 다시 스캔'))}
 {row('최근 목록', '7곳을 기억하고 있습니다. 고정한 2곳은 비워도 남습니다.', '<button class="qb" style="padding:0 10px" title="고정하지 않은 최근 작업 영역 5곳을 목록에서 뺍니다">' + ci('EA81') + '최근 목록 비우기</button>')}
-{row('설정 파일', f'<span class="qmono">%LOCALAPPDATA%\\workspace-cleaner\\settings.json</span>', '<button class="qb" style="padding:0 10px" title="탐색기에서 설정 파일이 있는 폴더를 엽니다">' + ci('EAF7') + '위치 열기</button>')}
+{row('설정 파일', f'<span class="qmono">%LOCALAPPDATA%\\plumi\\settings.json</span>', '<button class="qb" style="padding:0 10px" title="탐색기에서 설정 파일이 있는 폴더를 엽니다">' + ci('EAF7') + '위치 열기</button>')}
 </section>
 
 <section class="qsec" id="s2" aria-labelledby="h2">
@@ -93,7 +93,7 @@ def body():
 <section class="qsec" id="s6" aria-labelledby="h6">
 <div class="qsh" id="h6">정보</div>
 <div class="qsr s">
-<div class="ql"><div>Workspace Cleaner <b style="font-weight:600">0.2.0</b> <span style="color:@fg2@">· luil · Skia</span> <a class="qlink" href="#" style="margin-left:12px" title="설정을 닫고 도움말의 판정 방식 탭을 엽니다">판정 방식 보기</a></div></div>
+<div class="ql"><div>Plumi <b style="font-weight:600">0.2.0</b> <span style="color:@fg2@">· luil · Skia</span> <a class="qlink" href="#" style="margin-left:12px" title="설정을 닫고 도움말의 판정 방식 탭을 엽니다">판정 방식 보기</a></div></div>
 <button class="qb" style="padding:0 10px" title="설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다">{ci('EAF7')}로그 폴더 열기</button>
 <button class="qb off" disabled aria-disabled="true" style="padding:0 10px" title="아직 준비되지 않았습니다 — 다음 판에서 엽니다">{ci('EB14')}제3자 고지 열기</button>
 </div>

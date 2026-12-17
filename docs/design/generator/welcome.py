@@ -65,7 +65,7 @@ def body():
 <button class="ib" aria-label="설정" title="설정 (Ctrl+,)">{ci('EB51')}</button>'''
     return f'''<div class="root">
 
-{caption('Workspace Cleaner')}
+{caption('Plumi')}
 
 {menu_bar(tools)}
 
@@ -76,8 +76,8 @@ def body():
 <div style="display:flex;align-items:center;gap:14px">
 <div style="width:40px;height:40px;border-radius:4px;background:@acctint@;display:flex;align-items:center;justify-content:center;flex:none">{ci('EB46', 24, '@acchi@')}</div>
 <div>
-<h1 style="margin:0;font-size:18px;line-height:24px;font-weight:600">Workspace Cleaner</h1>
-<p style="margin:0;line-height:18px;color:@fg2@">C++ 빌드 산출물을 찾아 휴지통으로 정리합니다</p>
+<h1 style="margin:0;font-size:18px;line-height:24px;font-weight:600">Plumi</h1>
+<p style="margin:0;line-height:18px;color:@fg2@">디스크 사용량을 살펴보고 불필요한 파일과 폴더를 정리합니다</p>
 </div>
 </div>
 
@@ -108,15 +108,15 @@ def body():
 <div role="table" aria-label="최근 작업 영역">
 <div class="rw hd" role="row"><span></span><span>이름</span><span>경로</span><span class="nm">마지막 크기</span><span>산출물</span><span>연 날짜</span><span></span></div>
 <div class="gh">{ci('EBA0', 12)}고정</div>
-{recent('EB46', 'luil', 'S:\\Lusain\\luil', '18.6 GB', '15.0 GB', 81, '오늘 14:32', pinned=True, hover=True)}
-{recent('EB46', 'cyella', 'S:\\Lusain\\cyella', '2.4 GB', '1.7 GB', 72, '어제 21:05', pinned=True)}
-{recent('EB46', 'old-tool', 'S:\\Lusain\\old-tool', '', '', 0, '10월 3일', pinned=True, gone=True)}
+{recent('EB46', 'demo', 'C:\\work\\demo', '18.6 GB', '15.0 GB', 81, '오늘 14:32', pinned=True, hover=True)}
+{recent('EB46', 'studio', 'C:\\work\\studio', '2.4 GB', '1.7 GB', 72, '어제 21:05', pinned=True)}
+{recent('EB46', 'old-tool', 'C:\\work\\old-tool', '', '', 0, '10월 3일', pinned=True, gone=True)}
 <div class="gh">{ci('EA82', 12)}최근</div>
-{recent('EBDF', 'Lusain', 'S:\\Lusain', '48.2 GB', '29.9 GB', 62, '12월 11일', tag='작업 영역 12개')}
-{recent('EB46', 'ahc-audio-manager', 'S:\\Lusain\\ahc-audio-manager', '5.1 GB', '3.3 GB', 65, '12월 9일')}
-{recent('EB46', 'workspace-cleaner', 'S:\\Lusain\\workspace-cleaner', '3.8 GB', '3.1 GB', 82, '12월 8일')}
-{recent('EB46', 'ahc', 'S:\\Lusain\\ahc', '', '', 0, '11월 30일')}
-{recent('EB46', 'ai-post-skill', 'D:\\work\\ai-post-skill', '', '', 0, '11월 22일', gone=True)}
+{recent('EBDF', 'work', 'C:\\work', '48.2 GB', '29.9 GB', 62, '12월 11일', tag='작업 영역 12개')}
+{recent('EB46', 'audio-player', 'C:\\work\\audio-player', '5.1 GB', '3.3 GB', 65, '12월 9일')}
+{recent('EB46', 'plumi', 'C:\\work\\plumi', '3.8 GB', '3.1 GB', 82, '12월 8일')}
+{recent('EB46', 'core', 'C:\\work\\core', '', '', 0, '11월 30일')}
+{recent('EB46', 'docs-site', 'C:\\work\\docs-site', '', '', 0, '11월 22일', gone=True)}
 </div>
 </section>
 

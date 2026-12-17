@@ -1,14 +1,14 @@
-# workspace-cleaner 조사 정리
+# Plumi 기술 조사 기록
 
-조사일: 2026-12-13. 다섯 갈래 조사(유사 도구, 산출물 판정 규칙, luil API, 시각화·UX·AI 보조, 스캔·삭제 기법)를 한 문서로 합쳤다.
-제품 명세는 [spec.md](spec.md)에 있다.
+2026-12-13에 진행한 유사 도구, 산출물 판정 규칙, luil API, 시각화·UX·AI 보조, 스캔·삭제 기법 조사를 모았다. 개인 작업 환경의 경로와 프로젝트 이름은 예시로 바꿨다.
+조사 중 검토한 기능과 규칙 중 일부만 제품에 적용했다. 현재 구현한 범위는 [제품 명세](spec.md), 사용법은 [사용 설명서](wiki/Home.md)에서 확인한다.
 
 ## 0. 표기 규칙
 
 | 표기 | 뜻 |
 |---|---|
 | [문서] | 공식 문서·소스·헤더를 직접 열어 확인했다. |
-| [로컬] | 이 PC의 저장소(`S:\Lusain\...`)를 읽어 관찰했다. 모두 읽기만 했다. |
+| [로컬] | 조사용 저장소를 읽기 전용으로 확인했다. 예시 경로는 `C:\work`를 기준으로 한다. |
 | [2차] | 검색 요약이나 제3자 글을 거쳤다. 원문을 직접 읽지 못했다. |
 | [추측] | 출처로 확인하지 못한 판단이나 설계 제안이다. |
 | [미확인] | 찾아봤지만 자료가 없었다. "없다"는 단정이 아니다. |
@@ -28,7 +28,7 @@
    - kondo는 `CMakeLists.txt`가 있으면 `build`, `cmake-build-debug`, `cmake-build-release` 세 이름만 지운다 [문서: kondo-lib 소스]. 관리자도 CMake Discourse에서 `mkdir build && cd build && cmake ..` 패턴 하나만 지원한다고 인정했다.
    - clean-dev-dirs는 `build/`만, reclaim은 C/C++ 자체를 지원 목록에 두지 않는다.
    - VC++(vcxproj) 산출물을 확장자 단위로 다루는 도구는 상용 Visual Studio Project Cleaner(softwareverify) 정도만 찾았다.
-3. **이름이나 "git이 무시함"만으로는 '확실'을 줄 수 없다** [로컬]. `S:\Lusain\luil\build\`는 `.gitignore`로 무시되지만 그 안에 git worktree 3개(각 1.4G), 손으로 만든 실험 폴더, 보고서가 섞여 있다. 마커(`CMakeCache.txt`)가 있는 빌드 트리는 `video-vs` 하나뿐이다. kondo 방식이면 worktree와 실험 원본이 함께 지워진다.
+3. **이름이나 "git이 무시함"만으로는 '확실'을 줄 수 없다** [로컬]. `C:\work\luil\build\`는 `.gitignore`로 무시되지만 그 안에 git worktree 3개(각 1.4G), 손으로 만든 실험 폴더, 보고서가 섞여 있다. 마커(`CMakeCache.txt`)가 있는 빌드 트리는 `custom-vs` 하나뿐이다. kondo 방식이면 worktree와 실험 원본이 함께 지워진다.
 4. **'확실'은 디스크의 CMake 마커로만 준다.** `CMakeCache.txt` + `CMakeFiles/` + `CMAKE_CACHEFILE_DIR` 자기 일치 + `CMAKE_HOME_DIRECTORY`가 실제 소스 루트. 이렇게 역연결하는 도구는 검색 범위에서 찾지 못했다.
 5. **luil에 필요한 부품 대부분이 있다** [문서: 로컬 헤더]. 표(트리 열·삼상 체크 열), 폴더 대화상자, 메시지 상자, 진행률, 비밀 저장소, HTTP 클라이언트. 없는 것은 휴지통 삭제, 자식 프로세스 stdout 캡처, 상태 표시줄 전용 요소, 분할 컨테이너다.
 
@@ -66,7 +66,7 @@
 | cargo-clean-all | Rust | target 디렉터리 | Rust | 프로젝트별 크기와 합계 | 영구 | `-i`, `--keep-size`, `--keep-days`(target 내용 mtime으로 마지막 빌드 추정) | https://github.com/dnlmlr/cargo-clean-all |
 | clean-dev-dirs | Rust CLI, Windows 포함 | 마커와 산출물 디렉터리가 **둘 다** 있어야 함. C/C++: `CMakeLists.txt`/`Makefile` + `build/`, 이름은 `project()`에서 읽음 | 16개 생태계 | 목록, 정렬 size/age/name/type | **기본 휴지통**, `--permanent`, `--dry-run` | `--keep-days`, `--keep-size`, `--skip`, `--name`, `--max-depth`, `-i`, `--threads`, 설정 파일, `--json` | https://docs.rs/crate/clean-dev-dirs/2.7.1/source/README.md |
 | reclaim | CLI | **`build`·`bin`·`obj`·`target` 같은 일반 이름은 옆에 마커가 있을 때만** | Node, Rust, .NET, Gradle, Xcode. C/C++ 없음 | 1MB 이상만 보이는 대화형 선택기 | 확인한 것만, `--dry-run`은 `--yes`와 함께여도 안 지움 | `--skip-recent`, `.reclaimignore`, `--exclude`, `--min-size-mb`, 병렬 크기 계산 | https://github.com/Ysh204/reclaim |
-| Dev-FileCleaner | **Windows, C++ GUI**(가장 가까운 형태) | [미확인](저장소 404, 블로그만) | 글에는 node_modules 예시뿐 | GUI | 명시 요청 시에만 삭제 | "원클릭 마법"을 피하고 검토를 거치는 설계 | https://dev.to/usero0/i-built-a-c-tool-to-clean-development-junk-files-on-windows-2a0c |
+| Dev-FileCleaner | **Windows, C++ GUI**(가장 가까운 형태) | [미확인] (저장소 404, 블로그만) | 글에는 node_modules 예시뿐 | GUI | 명시 요청 시에만 삭제 | "원클릭 마법"을 피하고 검토를 거치는 설계 | https://dev.to/usero0/i-built-a-c-tool-to-clean-development-junk-files-on-windows-2a0c |
 | dev-sweep, devclean(2종), devbroom, devstrip | GUI 또는 TUI | 주로 이름 기반 | Node/Rust/Python 위주, C++ [미확인] | – | – | – | https://docs.rs/crate/dev-sweep/0.1.3 , https://github.com/HuakunShen/devclean , https://github.com/jaytuduri/devclean , https://pypi.org/project/devbroom/ |
 | .NET 계열(dotnet-cleanup, DotnetSuperClean, artclean, VsCleanerTool, DeleteBinObj) | .NET 글로벌 도구 | `bin`/`obj` 이름, VsCleanerTool은 `.vs`도 | .NET | 목록 | dotnet-cleanup은 **임시 폴더로 옮긴 뒤 삭제** | 미리보기/dry-run | https://github.com/sebnilsson/DotnetCleanup , https://www.nuget.org/packages/DotnetSuperClean , https://www.nuget.org/packages/Invex.Tools.ArtifactClean , https://www.nuget.org/packages/VsCleanerTool |
 | VS Super Clean | VS 2022+ 확장 | 솔루션·프로젝트 우클릭 → `bin`·`obj` | .NET 위주 | – | 영구로 보임 | MSBuild Clean보다 빠름 | https://www.github.com/CalvinAllen/vs-super-clean |
@@ -106,30 +106,30 @@
 
 ### 3.1 로컬 관찰 [로컬]
 
-조사 범위는 `S:\Lusain` 아래 cyella, ahc, ahc-audio-manager, luil이고 ahc-grammar는 대조용이다. git은 `GIT_OPTIONAL_LOCKS=0`과 읽기 명령만 썼다. 로컬에는 `.sln`, 손으로 쓴 vcxproj, `.vs/`, `_deps`, `vcpkg_installed`, Ninja 빌드가 하나도 없다. 그래서 VS/MSBuild 규칙(3.4)과 해당 항목은 **문서만 근거**다.
+조사 범위는 `C:\work` 아래 sample-app, mobile-app, media-editor, luil이고 parser는 대조용이다. git은 `GIT_OPTIONAL_LOCKS=0`과 읽기 명령만 썼다. 로컬에는 `.sln`, 손으로 쓴 vcxproj, `.vs/`, `_deps`, `vcpkg_installed`, Ninja 빌드가 하나도 없다. 그래서 VS/MSBuild 규칙(3.4)과 해당 항목은 **문서만 근거**다.
 
 | 경로 | 크기 | 구조와 의미 |
 |---|---|---|
-| `S:\Lusain\cyella\build\vs2026` | 925M | VS 18 2026 생성기. `CMAKE_HOME_DIRECTORY=S:/Lusain/cyella`, `CMAKE_INSTALL_PREFIX=S:/Lusain/cyella/bin`. `.lib` 468.6MB(3개), `.obj` 416.4MB(431개), `.tlog` 17.2MB(94개), `.exe` 14.7MB. Release라 `.pdb`·`.ilk` 없음. `.cmake/api/v1/query/client-vscode`와 `reply/` 있음. 프리셋 `binaryDir` `${sourceDir}/build/${presetName}` |
-| `S:\Lusain\cyella\bin` | 15M | 설치 산출물. `install_manifest.txt` 11개 항목 = `bin` 실제 파일 11개 |
-| `S:\Lusain\ahc-audio-manager\build\vs2026` | 1.5G | Debug·Release 혼재. `.obj` 517.6MB(486개), `.lib` 498.5MB(6개), `.pdb` 245.1MB(7개), `.ilk` 190.6MB(2개), `.tlog` 21.1MB(138개), `.lastbuildstate` 17개. 설치 접두사는 작업 영역 밖(`C:/Program Files/...`) |
-| `S:\Lusain\ahc-audio-manager\build\trial` | 510K | 마커 없음. `flow1~7.ps1`, `settings.json`, `shot-*.png`의 **수동 시험 폴더** |
-| `S:\Lusain\ahc-audio-manager\check-output` | 14M | 무시되는 검증 출력. 빌드 산출물 아님 |
-| `S:\Lusain\luil\build\video-vs` | 429M | 마커 있는 빌드 트리. 안의 `default-text-check/`가 생성물인지 [미확인] |
-| `S:\Lusain\luil\build\wt-mac`, `wt-merge`, `wt-nodes` | 각 1.4G | **git worktree**(`.git` 파일에 `gitdir: .../.git/worktrees/wt-*`). 각 안에도 빌드 트리와 로그 |
-| `S:\Lusain\luil\build\video-benchmark` 외 3개 | 204M 등 | 마커 없음. 손으로 쓴 `.cpp`·`.py`·`CMakeLists.txt`·`README.md`와 측정 결과 |
-| `S:\Lusain\cyella\third_party\luil` | 867M | 서브모듈. 안의 `skia-prep` 629M, `skia-prep-archives` 170M는 `scripts/fetch_skia.ps1`이 내려받는 재다운로드 캐시. 판번은 `skia-prep*.json`이 고정 |
-| `S:\Lusain\ahc-audio-manager\app\{media,pacing,samples}` | – | **정션**. 대상은 `D:\ahc-audio\...`. 재귀 삭제가 따라가면 D: 원본이 지워진다 |
-| `S:\Lusain\cyella\tests\data\git\err_*.bin` | – | **git 추적 테스트 데이터**. 같은 확장자가 빌드 트리에도 있다 |
-| `S:\Lusain\ahc-grammar\testing\` | – | 추적 소스 26개. Windows는 대소문자를 구분하지 않으므로 CTest `Testing/` 규칙을 트리 밖에 쓰면 소스를 지운다 |
+| `C:\work\sample-app\build\vs2026` | 925M | VS 18 2026 생성기. `CMAKE_HOME_DIRECTORY=C:/work/sample-app`, `CMAKE_INSTALL_PREFIX=C:/work/sample-app/bin`. `.lib` 468.6MB(3개), `.obj` 416.4MB(431개), `.tlog` 17.2MB(94개), `.exe` 14.7MB. Release라 `.pdb`·`.ilk` 없음. `.cmake/api/v1/query/client-vscode`와 `reply/` 있음. 프리셋 `binaryDir` `${sourceDir}/build/${presetName}` |
+| `C:\work\sample-app\bin` | 15M | 설치 산출물. `install_manifest.txt` 11개 항목 = `bin` 실제 파일 11개 |
+| `C:\work\media-editor\build\vs2026` | 1.5G | Debug·Release 혼재. `.obj` 517.6MB(486개), `.lib` 498.5MB(6개), `.pdb` 245.1MB(7개), `.ilk` 190.6MB(2개), `.tlog` 21.1MB(138개), `.lastbuildstate` 17개. 설치 접두사는 작업 영역 밖(`C:/Program Files/...`) |
+| `C:\work\media-editor\build\trial` | 510K | 마커 없음. `flow1~7.ps1`, `settings.json`, `shot-*.png`의 **수동 시험 폴더** |
+| `C:\work\media-editor\check-output` | 14M | 무시되는 검증 출력. 빌드 산출물 아님 |
+| `C:\work\luil\build\custom-vs` | 429M | 마커 있는 빌드 트리. 안의 `sample-check/`가 생성물인지 [미확인] |
+| `C:\work\luil\build\wt-feature`, `wt-test`, `wt-review` | 각 1.4G | **git worktree**(`.git` 파일에 `gitdir: .../.git/worktrees/wt-*`). 각 안에도 빌드 트리와 로그 |
+| `C:\work\luil\build\sample-benchmark` 외 3개 | 204M 등 | 마커 없음. 손으로 쓴 `.cpp`·`.py`·`CMakeLists.txt`·`README.md`와 측정 결과 |
+| `C:\work\sample-app\third_party\luil` | 867M | 서브모듈. 안의 `skia-prep` 629M, `skia-prep-archives` 170M는 `scripts/fetch_skia.ps1`이 내려받는 재다운로드 캐시. 판번은 `skia-prep*.json`이 고정 |
+| `C:\work\media-editor\app\{media,pacing,samples}` | – | **정션**. 대상은 `D:\assets\...`. 재귀 삭제가 따라가면 D: 원본이 지워진다 |
+| `C:\work\sample-app\tests\data\git\err_*.bin` | – | **git 추적 테스트 데이터**. 같은 확장자가 빌드 트리에도 있다 |
+| `C:\work\parser\testing\` | – | 추적 소스 26개. Windows는 대소문자를 구분하지 않으므로 CTest `Testing/` 규칙을 트리 밖에 쓰면 소스를 지운다 |
 
 해석: 작업 영역 크기의 대부분은 `.obj`, `.lib`, `.pdb`, `.ilk`와 서브모듈 Skia 준비물이다. 이 넷만 정확히 잡아도 회수 공간의 90% 이상이다 [추측: 로컬 관찰 기반 추정].
 
 ### 3.2 설계 원칙 (로컬 반례에서 나온 것)
 
-1. 이름(`build/`)이나 "git이 무시함"만으로 '확실'을 주지 않는다. 무시됨 ≠ 산출물이다. 무시되지만 사용자 데이터인 예: `CMakeUserPresets.json`, `*.local.json`, `.claude/`, `.ahc/`(앱 저장 데이터), `dist/`(서명된 APK), `docs/posts/`(초안), `*.bundle`, `check-output/`.
-2. '확실'은 디스크의 CMake 마커로만 준다. 프리셋과 이름 규칙은 **후보를 만드는 데에만** 쓴다. luil의 실제 빌드 폴더 `video-vs`는 프리셋 이름과 맞지 않는다.
-3. 경로 비교는 정규화하고 대소문자를 무시한다. 같은 `CMakeCache.txt` 안에서도 `s:/Lusain/...`(소문자 드라이브)와 `S:/Lusain/...`이 섞여 있다.
+1. 이름(`build/`)이나 "git이 무시함"만으로 '확실'을 주지 않는다. 무시됨 ≠ 산출물이다. 무시되지만 사용자 데이터인 예: `CMakeUserPresets.json`, `*.local.json`, `.claude/`, `.app-data/`(앱 저장 데이터), `dist/`(서명된 APK), `docs/posts/`(초안), `*.bundle`, `check-output/`.
+2. '확실'은 디스크의 CMake 마커로만 준다. 프리셋과 이름 규칙은 **후보를 만드는 데에만** 쓴다. luil의 실제 빌드 폴더 `custom-vs`는 프리셋 이름과 맞지 않는다.
+3. 경로 비교는 정규화하고 대소문자를 무시한다. 같은 `CMakeCache.txt` 안에서도 `c:/work/...`(소문자 드라이브)와 `C:/work/...`이 섞여 있다.
 4. 재분석 지점(정션·심볼릭 링크)은 따라 들어가지도, 크기에 넣지도, 대상을 지우지도 않는다.
 5. 확장자 규칙은 '확인된 빌드 트리 안'에서만 쓴다.
 6. 설치 폴더는 `install_manifest.txt`의 파일 단위로 판정한다. 접두사가 작업 영역 밖이면 다루지 않는다.
@@ -166,13 +166,13 @@
 | CM-04 | 인소스 빌드 | `CMAKE_CACHEFILE_DIR` == `CMAKE_HOME_DIRECTORY` | 폴더 삭제 **금지**. 파일 단위(`CMakeCache.txt`, `CMakeFiles/`, `cmake_install.cmake`, `CTestTestfile.cmake`, 생성된 `*.vcxproj`·`*.slnx`·`Makefile`·`build.ninja`) 중 git 미추적만 H | R1 | https://raw.githubusercontent.com/github/gitignore/main/CMake.gitignore |
 | CM-05 | 프리셋 binaryDir 후보 | `CMakePresets.json` + `CMakeUserPresets.json`(암묵 include). 숨김 아닌 configurePreset의 `inherits`를 풀고 매크로 전개. 상대 경로면 소스 기준. 생략되면 후보 없음 | 마커 있으면 C, 없으면 M 또는 제외 | – | 매크로 `${sourceDir}`, `${sourceParentDir}`, `${sourceDirName}`, `${presetName}`, `${generator}`, `${hostSystemName}`, `${fileDir}`, `${dollar}`, `${pathListSep}`, `$env{}`, `$penv{}`, `$vendor{}` https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html |
 | CM-06 | 흔한 빌드 폴더 이름 | `build`, `build-*`, `cmake-build-*`(CLion), `out/build/*`(VS 기본 프리셋), `bld`, `_build`. 바로 아래 마커 없음 | 자체 등급 없는 **컨테이너**. 하위를 따로 판정 | – | VS 예시 `"binaryDir": "${sourceDir}/out/build/${presetName}"` https://learn.microsoft.com/en-us/cpp/build/cmake-presets-vs?view=msvc-170 . 반례: `luil/build` |
-| CM-07 | 설치 산출물(매니페스트 일치) | 빌드 트리의 `install_manifest.txt`에 적힌 파일, 작업 영역 하위, git 미추적 | H(파일 단위), 이후 빈 폴더만 제거 — v0.2 구현은 `CMAKE_INSTALL_PREFIX`가 가리키는 폴더 단위 M(기본 해제)이고, 매니페스트 파일 단위 H는 다음 판 | R1 | 로컬 cyella 11 = 11 |
+| CM-07 | 설치 산출물(매니페스트 일치) | 빌드 트리의 `install_manifest.txt`에 적힌 파일, 작업 영역 하위, git 미추적 | H(파일 단위), 이후 빈 폴더만 제거 — v0.2 구현은 `CMAKE_INSTALL_PREFIX`가 가리키는 폴더 단위 M(기본 해제)이고, 매니페스트 파일 단위 H는 다음 판 | R1 | 로컬 sample-app 11 = 11 |
 | CM-08 | 설치 폴더의 매니페스트 외 파일 | `CMAKE_INSTALL_PREFIX` 아래 매니페스트에 없는 파일 | M | R1 또는 R3 | 매니페스트는 마지막 install 기록일 뿐 |
-| CM-09 | 작업 영역 밖 설치 접두사 | prefix가 루트 밖 | P(대상 아님) | – | 로컬 luil, ahc-audio-manager |
+| CM-09 | 작업 영역 밖 설치 접두사 | prefix가 루트 밖 | P(대상 아님) | – | 로컬 luil, media-editor |
 | CM-10 | 설치 접두사 = 소스 루트 또는 조상 | – | P. 매니페스트 파일 단위로만 M | – | [추측] |
 | CM-11 | FetchContent | 트리 안 `_deps/<name>-src`, `-build`, `-subbuild`. 캐시 `FETCHCONTENT_BASE_DIR`이 트리 밖이면 별도 후보 | 트리 안 C, 밖 H. `FETCHCONTENT_SOURCE_DIR_<NAME>` 경로는 P | **R2**. `FETCHCONTENT_FULLY_DISCONNECTED=ON`이면 경고 | https://cmake.org/cmake/help/latest/module/FetchContent.html |
 | CM-12 | vcpkg 매니페스트 모드 | 트리 안 `vcpkg_installed/`, 캐시 `VCPKG_INSTALLED_DIR`이 밖이면 별도 후보. 클래식 `${VCPKG_ROOT}/installed`는 P | 트리 안 C, 밖 H | **R2**(바이너리 캐시 있으면 R1에 가깝다) | https://learn.microsoft.com/en-us/vcpkg/users/buildsystems/cmake-integration |
-| CM-13 | CTest 결과 | **트리 안** `Testing/`만 | C | R1 | 반례 `ahc-grammar/testing` |
+| CM-13 | CTest 결과 | **트리 안** `Testing/`만 | C | R1 | 반례 `parser/testing` |
 | CM-14 | `compile_commands.json` | 트리 안이면 포함. 소스 루트의 미추적 실파일 M, 추적 P | C/M/P | R0~R1 | CMake.gitignore, Qt.gitignore |
 | CM-15 | Ninja 상태 파일 | `.ninja_log`, `.ninja_deps`, `build.ninja` | 트리에 포함, Ninja 트리 보조 마커 | R1 | https://ninja-build.org/manual.html |
 | CM-16 | File API 응답 | 트리 안 `.cmake/api/v1/{query,reply}` | 트리에 포함 | R0 | https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html |
@@ -195,7 +195,7 @@
 | VS-11 | 중간 산출물 확장자(IntDir 안) | `*.obj *.pch *.idb *.pdb *.tlog *.lastbuildstate *.res *.ipch *.iobj *.ipdb *.ilk *.exp *.log *_i.c *_p.c *.manifest *.recipe` | C(폴더에 포함) | R1 | VisualStudio.gitignore, "Extensions to Delete on Clean" |
 | VS-12 | 최종 산출물 확장자(OutDir 안) | `*.exe *.dll *.lib *.pdb *.ilk *.exp *.map` | 미추적 H. 추적 파일이 있으면 그 파일 P, 폴더 M | R1 | 같음 |
 | VS-13 | 트리 밖 낱개 중간 산출물 | `*.obj *.pdb *.ilk *.iobj *.ipdb *.idb *.pch *.tlog` | 미추적 M, 추적 P | R1 | [추측: 설계 판단] |
-| VS-14 | 트리 밖 바이너리·라이브러리 | `*.lib *.a *.dll *.so *.exe *.bin *.zip` | **위험**: A 또는 P. 체크인한 서드파티일 수 있다 | R3 | 반례 cyella `tests/data/git/*.bin` |
+| VS-14 | 트리 밖 바이너리·라이브러리 | `*.lib *.a *.dll *.so *.exe *.bin *.zip` | **위험**: A 또는 P. 체크인한 서드파티일 수 있다 | R3 | 반례 sample-app `tests/data/git/*.bin` |
 | VS-15 | 솔루션 해석 | `.sln`(텍스트 `Project("{GUID}") = "Name", "rel\path.vcxproj", "{GUID}"`)과 `.slnx`(XML `<Project Path=…>`). `SolutionConfigurationPlatforms`로 구성 쌍 | – | – | 로컬 CMake 생성 트리에 `.slnx` 확인 |
 | VS-16 | 생성된 vcxproj | CMake 트리 안 `*.vcxproj`, `*.filters`, `*.slnx`, `ALL_BUILD`, `ZERO_CHECK`, `INSTALL` | 트리에 포함. 트리 밖 vcxproj는 **소스이므로 P** | R0 | [로컬] |
 | VS-17 | vcproj(VS2008 이하) | `*.vcproj`, `*.ncb`, 구형 `*.suo` | 범위 밖, `*.ncb`만 H | – | 같은 문서 |
@@ -210,7 +210,7 @@
 | OT-04 | ccls 캐시 | `.ccls-cache/` | H | R0 | [추측: 공식 문서 미확인] |
 | OT-05 | ccache | 작업 영역 안 `CCACHE_DIR`만 M. 기본 위치는 밖이라 P | M | R1 | https://ccache.dev/manual/latest.html |
 | OT-06 | Doxygen 출력 | `Doxyfile`의 `OUTPUT_DIRECTORY` 등 | 경로 확인 H, 이름만 M | R1 | https://www.doxygen.nl/manual/config.html [추측: 이번에 열지 못함] |
-| OT-07 | CPack | 트리 안 `_CPack_Packages/`, 패키지. 트리 밖 `dist/`는 A | C / A | R1 | 반례 ahc `/dist/` |
+| OT-07 | CPack | 트리 안 `_CPack_Packages/`, 패키지. 트리 밖 `dist/`는 A | C / A | R1 | 반례 mobile-app `/dist/` |
 | OT-08 | 스크립트가 받는 준비물 | 무시되고 이름이 `*-prep`, `*-prep-archives`, `*-tools`이거나 같은 이름의 `*.json` 고정 파일 | H, **R2 경고**, 기본 해제 | **R2** | luil `.gitignore` 주석. 일반화는 [추측], 프로젝트별 규칙 파일이 낫다 |
 | OT-09 | Python·Node 잔재 | `__pycache__/`(H, R0), `node_modules/`·`.venv/`(H, R2) | H | R0/R2 | [로컬] |
 
@@ -226,7 +226,7 @@
 | PR-06 | 사용자 설정 | `CMakeUserPresets.json`, `*.vcxproj.user`, `*.user`, `*.suo`, `.vs/**/launch.vs.json`, `.vs/**/tasks.vs.json`, `*.pro.user*`, `CMakeLists.txt.user*`, `*.local.json`, `.claude/`, `.env` | P |
 | PR-07 | 소스 루트·조상 | 열린 루트, 그 조상, 각 트리의 `CMAKE_HOME_DIRECTORY` | P |
 | PR-08 | 프로젝트 정의 파일 | 트리 밖 `CMakeLists.txt`, `*.cmake`, `CMakePresets.json`, `*.sln`, `*.slnx`, `*.vcxproj`, `*.vcxproj.filters`, `*.props`, `*.targets`, `vcpkg.json`, `conanfile.*` | P |
-| PR-09 | 원천 데이터·초안 | 무시되지만 산출물 규칙에 안 맞음(`.ahc/`, `dist/`, `docs/posts/`, `*.bundle`, `check-output/`, `build/trial`) | A(설명만, 기본 해제) |
+| PR-09 | 원천 데이터·초안 | 무시되지만 산출물 규칙에 안 맞음(`.app-data/`, `dist/`, `docs/posts/`, `*.bundle`, `check-output/`, `build/trial`) | A(설명만, 기본 해제) |
 | PR-10 | 열린 파일 | 삭제 직전 다른 프로세스가 독점으로 연 `.pdb`, `.ilk`, `.VC.db` | 건너뛰고 보고 [추측] |
 
 ### 3.5 판정 알고리즘 (요약)
@@ -262,7 +262,7 @@ git 질의(저장소마다, 서브모듈·worktree는 각자 따로):
 - 일괄 조회: `git -C <repo> status --porcelain=v1 -z --ignored=matching --untracked-files=normal`. 무시된 폴더는 `dir/` 한 줄로 끝나 큰 트리를 훑지 않는다.
 - worktree 목록: `git -C <repo> worktree list --porcelain`
 
-CMake File API: 빌드 트리에 `query/client-workspace-cleaner/query.json`을 두면 codemodel-v2의 `paths.source`·`paths.build`, 대상별 `artifacts[].path`, `install.prefix`를 정확히 얻는다. 다만 사용자 빌드 트리에 쓰기를 하는 것이므로 기본은 이미 있는 `reply/`만 읽는다 [문서: cmake-file-api.7].
+CMake File API: 빌드 트리에 `query/client-plumi/query.json`을 두면 codemodel-v2의 `paths.source`·`paths.build`, 대상별 `artifacts[].path`, `install.prefix`를 정확히 얻는다. 다만 사용자 빌드 트리에 쓰기를 하는 것이므로 기본은 이미 있는 `reply/`만 읽는다 [문서: cmake-file-api.7].
 
 ---
 
@@ -343,7 +343,7 @@ CMake File API: 빌드 트리에 `query/client-workspace-cleaner/query.json`을 
 - **휴지통 용량 한도**: 한도(기본 드라이브의 약 5%, 삭제 단위마다 적용)를 넘으면 "너무 커서 휴지통에 넣을 수 없음" 프롬프트가 뜨고 승인하면 영구 삭제된다 [2차: https://www.thewindowsclub.com/this-file-is-too-big-to-recycle-windows]. `IFileOperation` + `FOFX_RECYCLEONDELETE` + `FOF_NOERRORUI | FOF_NOCONFIRMATION`의 실제 거동은 [미확인]. `BitBucket\Volume\{GUID}`의 `MaxCapacity`·`NukeOnDelete`는 [추측]. `SHQueryRecycleBinW`는 현재 크기만 주고 한도는 주지 않는다 [문서].
 - **네트워크·이동식 드라이브**에는 휴지통이 없어 영구 삭제된다고 알고 있다 [추측]. `GetDriveTypeW`가 `DRIVE_FIXED`가 아니면 영구 삭제 확인을 받는다.
 - **부분 실패**: 영구는 항목 단위로 계속 진행하고 실패를 모은다. "N개 실패(잠김 M, 권한 K)"와 "실패 항목만 재시도". 휴지통은 `GetAnyOperationsAborted`와 `hrDelete`로 감지하고 재스캔한다. 롤백은 없다.
-- **삭제 로그**: JSON Lines(UTF-8, BOM 없음) `%LOCALAPPDATA%\workspace-cleaner\logs\yyyy-MM-dd.jsonl`. 필드 `ts, run_id, mode, path, kind, logical_bytes, allocated_bytes, rule, result(ok/failed/permanent_fallback/skipped), win32_error, hresult, hint`. 실행 전 계획 요약을 먼저 쓰고, 실패 항목은 즉시 flush. 로그는 외부로 보내지 않는다.
+- **삭제 로그**: JSON Lines(UTF-8, BOM 없음) `%LOCALAPPDATA%\plumi\logs\delete-YYYYMMDD.jsonl`. 필드 `ts, run_id, mode, path, kind, logical_bytes, allocated_bytes, rule, result(ok/failed/permanent_fallback/skipped), win32_error, hresult, hint`. 실행 전 계획 요약을 먼저 쓰고, 실패 항목은 즉시 flush. 로그는 외부로 보내지 않는다.
 
 ### 6.5 구현 전 실측이 필요한 항목
 
@@ -426,10 +426,10 @@ layout_row(row, rect, w):
 | 항목 | Messages API 직접 | Claude Code CLI(`claude -p`) |
 |---|---|---|
 | 대상 사용자 | API 키가 있는 사용자(기본 권장) | 구독 로그인만 있는 사용자용 대안 |
-| 구현 | luil `net::http_client`(비동기 WinHTTP, 타임아웃·취소·백프레셔 내장) | 앱이 직접 `CreateProcessW` + 파이프. luil `launch_program`은 stdout을 못 잡는다. 참고 구현은 cyella `process_runner` |
+| 구현 | luil `net::http_client`(비동기 WinHTTP, 타임아웃·취소·백프레셔 내장) | 앱이 직접 `CreateProcessW` + 파이프. luil `launch_program`은 stdout을 못 잡는다. 참고 구현은 sample-app `process_runner` |
 | 엔드포인트·형식 | `POST https://api.anthropic.com/v1/messages`, `model`·`max_tokens`·`messages`·`system`. 구조화 출력은 `output_config.format = {type: "json_schema", schema}` [문서] | `-p --output-format json`, `--json-schema`(결과는 `structured_output`) [문서] |
 | 헤더 | `x-api-key`, `anthropic-version: 2023-06-01`, `content-type: application/json` [2차: 구현 때 재확인] | – |
-| 비밀 | `luil::store_secret(u8"workspace-cleaner", u8"anthropic-api-key", ...)`(자격 증명 관리자 `CRED_TYPE_GENERIC`, `CRED_PERSIST_LOCAL_MACHINE`, 2560바이트 상한). 같은 사용자의 다른 프로세스는 읽을 수 있다 [문서] | CLI가 자체 로그인 |
+| 비밀 | `luil::store_secret(u8"plumi", u8"anthropic-api-key", ...)`(자격 증명 관리자 `CRED_TYPE_GENERIC`, `CRED_PERSIST_LOCAL_MACHINE`, 2560바이트 상한). 같은 사용자의 다른 프로세스는 읽을 수 있다 [문서] | CLI가 자체 로그인 |
 | 데이터 정책 | 상업 계약은 학습에 쓰지 않음, 보관 30일 [문서: https://code.claude.com/docs/en/data-usage] | 개인 요금제는 설정에 따라 학습 가능, 보관 5년 또는 30일. CLI는 세션을 `~/.claude/projects/`에 평문 저장(`--no-session-persistence`로 끔) |
 | 약관 | – | 외부 앱이 구독 로그인으로 `claude -p`를 부르는 것의 허용 여부 [미확인, 출시 전 확인 필요] |
 
@@ -497,14 +497,14 @@ claude -p --output-format json --model haiku
 
 ## 9. luil 구현 메모 (요약)
 
-기준 판은 로컬 `S:\Lusain\luil` main **e79c480**이다. 시그니처는 이 판의 헤더 주석을 기준으로 했다. 이 로컬 main은 `origin/main`(GitHub)과 갈라져 있어 GitHub URL로 받으면 API가 다를 수 있다 [로컬]. 현재 `workspace-cleaner\third_party\luil`은 e79c480에 있다.
+조사 당시 `third_party/luil`에 사용한 `e79c480`의 헤더를 기준으로 정리했다. 현재 빌드는 저장소에 지정된 서브모듈 버전을 사용한다.
 
 | 주제 | 핵심 |
 |---|---|
 | 빌드 | VS 17 2022 / 18 2026 x64만(Ninja 불가), Windows SDK 10.0.22621+, 정적 CRT(/MT), `LANGUAGES CXX RC`, 앱 리소스 ID 105부터, manifest에 `PerMonitorV2`·`longPathAware`, 구성은 Debug·Release만 [추측: RelWithDebInfo 위험] |
 | 스레드 | UI / input(`interaction_policy`) / logic(`logic_driver`, 앱 상태 소유) |
 | driver | 순수 가상 `handle`, `make_frame`, `make_close_message`, `shutdown_completed`. 선택 `start`, `cancel`, `stop_workers`, `next_tick`, `tick`. 예외는 오류 전달 수단이 아니다 |
-| 메시지 | intent는 평범한 struct. `make_message_action`(ui_action 칸), `make_app_action`(함수 칸). `post_app_message`의 inbox는 차면 **조용히 버린다** → 진행률은 `next_tick`/`tick`으로 스냅숏을 옮기고, 결과는 relay 큐(cyella `operation_result_relay`)로 묶는다 |
+| 메시지 | intent는 평범한 struct. `make_message_action`(ui_action 칸), `make_app_action`(함수 칸). `post_app_message`의 inbox는 차면 **조용히 버린다** → 진행률은 `next_tick`/`tick`으로 스냅숏을 옮기고, 결과는 relay 큐(sample-app `operation_result_relay`)로 묶는다 |
 | frame | 메시지마다 tree를 처음부터 다시 짓는다. 큰 목록은 `shared_items`, 트리맵 배치는 캐시 |
 | policy | 없으면 휠 스크롤이 안 된다. `route_wheel`, `route_reveal` 필수 |
 | 레이아웃 | `stack_element`(`add_fit`, `add_flexible`, `.cross_length`), `panel_element`, `split_handle_element`(분할 컨테이너는 없음, 판 길이는 앱 상태), `scroll_area_element`(`scroll`·`scroll_to` 둘 다) |
@@ -518,7 +518,7 @@ claude -p --output-format json --model haiku
 
 ### 9.1 구현자가 다시 찾기 번거로운 세부 [문서: luil 헤더·예제]
 
-- **Skia 패키지**: 기본 위치 `${LUIL_ROOT}/third_party/skia-prep`(무시 대상이라 비어 있을 수 있다). (a) `-DLUIL_SKIA_ROOT=S:/Lusain/cyella/third_party/luil/third_party/skia-prep`로 기존 준비물을 가리킨다(스모크 빌드가 이 방법으로 통과). (b) 서브모듈 안에서 `scripts\fetch_skia.ps1 -Configuration Debug,Release -ArchiveDirectory <skia-prep-archives 경로> -Offline`(실행해 보지 않음). 핀 판번 `skia-157-b94213a11b3a-r1`이 두 저장소에서 같다. Skia는 clang-cl로 빌드된 패키지지만 소비자는 MSVC 그대로 쓴다.
+- **Skia 패키지**: 기본 위치 `${LUIL_ROOT}/third_party/skia-prep`(무시 대상이라 비어 있을 수 있다). (a) `-DLUIL_SKIA_ROOT=C:/work/sample-app/third_party/luil/third_party/skia-prep`로 기존 준비물을 가리킨다(스모크 빌드가 이 방법으로 통과). (b) 서브모듈 안에서 `scripts\fetch_skia.ps1 -Configuration Debug,Release -ArchiveDirectory <skia-prep-archives 경로> -Offline`(실행해 보지 않음). 핀 판번 `skia-157-b94213a11b3a-r1`이 두 저장소에서 같다. Skia는 clang-cl로 빌드된 패키지지만 소비자는 MSVC 그대로 쓴다.
 - **nlohmann_json**: luil의 서브모듈이고 고지 생성에 필요하다. `git -C third_party/luil submodule update --init third_party/nlohmann_json`. `md4c`는 저장소에 들어 있다.
 - **고지·리소스 함수**: `luil_generate_third_party_notices`, `luil_configure_resource_script`는 호출 scope의 `LUIL_SOURCE_DIRECTORY`, `LUIL_ASSET_DIRECTORY`, `LUIL_NLOHMANN_JSON_ROOT`를 읽는다. 하위 디렉터리 변수는 부모로 올라오지 않으므로 다시 정한다.
 - **진입점**: `enable_per_monitor_dpi_awareness()` → `com_sta_scope` → `set_ui_typeface_families({ u8"Malgun Gothic", u8"Segoe UI" })` → `window_config`(`class_name`, `caption`은 tree의 `caption_element`와 같은 값, `accept_file_drop = true`, `icon_resource = 105`) → `window_environment{ driver, policy, delegate }` → `run_application_window`. 창 관련만 `luil::win32::`, 나머지는 `luil::`.
@@ -531,7 +531,7 @@ claude -p --output-format json --model haiku
 - **커스텀 요소 그리기**: `draw_text_block`, `measure_text_block`, `make_text_font`(SkFont를 직접 짓지 않음), `draw_centered_glyph` + `context.codicon_typeface`, `draw_hover_fill`, `draw_row_selection`, `derive_draw_context`. 치수는 논리 px × `context.scale`.
 - **확인된 codicon 이름**(`luil::codicons::icon_*`): `folder`, `folder_opened`, `trash`, `refresh`, `search`, `play`, `debug_stop`, `settings_gear`, `graph`, `pie_chart`, `layers`, `clear_all`, `warning`, `check`, `sparkle`, `filter`, `root_folder`, `file_binary`, `archive`, `zap`, `copilot`, `discard`, `close`, `chevron_right`, `tools`, `database`. 그 밖의 이름은 `assets/codicons/mapping.json`에서 확인한다.
 - **팔레트 역할**: 바탕·글(`window_background`, `surface_background`, `primary_foreground`, `secondary_foreground`, `disabled_foreground`, `divider`), 강조(`accent`, `accent_hover`, `accent_soft`, `accent_foreground`, `accent_emphasis_foreground`, `accent_pressed`), 경고·오류(`warning_accent`, `error_accent`, `error_foreground`), 위험 버튼(`danger_button_*`), 선택(`selection_background`, `row_selection_background`, `drop_target_background`), 표면(`tooltip_*`, `raised_background`, `notice_background`, `backdrop_background`), 구문(`syntax_keyword`, `syntax_string`, `syntax_comment`, `syntax_number`, `syntax_type`, `syntax_function`). `ui_color`는 `uint32_t`, `make_ui_color`, `with_alpha`.
-- **참고 구현**: `S:\Lusain\luil\examples\hello\`, `examples\widgets\app.cpp`(policy·텍스트 입력), `examples\demo_main.cpp`(frame 조립·파일 대화상자·popup), cyella `src\platform\win32\main.cpp`, `operation_result_relay.cpp`, `resources\*`.
+- **참고 구현**: `C:\work\luil\examples\hello\`, `examples\widgets\app.cpp`(policy·텍스트 입력), `examples\demo_main.cpp`(frame 조립·파일 대화상자·popup), sample-app `src\platform\win32\main.cpp`, `operation_result_relay.cpp`, `resources\*`.
 
 ---
 
@@ -582,7 +582,7 @@ claude -p --output-format json --model haiku
 - https://learn.microsoft.com/nl-nl/archive/blogs/dsvc/having-common-intermediate-directory-causes-all-project-targets-to-be-deleted
 - https://learn.microsoft.com/en-us/answers/questions/1034528/visual-studio-spawning-massive-amount-of-ipch-file
 - https://learn.microsoft.com/en-us/vcpkg/users/buildsystems/cmake-integration , https://learn.microsoft.com/en-us/vcpkg/about/faq , https://learn.microsoft.com/en-us/vcpkg/users/binarycaching
-- 로컬: `C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Microsoft\VC\v180\Microsoft.Cpp.MSVC.Toolset.Common.props`
+- 로컬: `%VSINSTALLDIR%\MSBuild\Microsoft\VC\v180\Microsoft.Cpp.MSVC.Toolset.Common.props`
 
 **gitignore 템플릿**
 - https://raw.githubusercontent.com/github/gitignore/main/VisualStudio.gitignore
@@ -632,8 +632,8 @@ claude -p --output-format json --model haiku
 **유사 도구**: 2장 각 행의 출처 열.
 
 **로컬 근거 파일** (읽기만 함)
-- `S:\Lusain\cyella\CMakePresets.json`, `S:\Lusain\cyella\build\vs2026\CMakeCache.txt`, `S:\Lusain\cyella\build\vs2026\install_manifest.txt`
-- `S:\Lusain\luil\.gitignore`, `S:\Lusain\luil\build\video-vs\CMakeCache.txt`, `S:\Lusain\luil\build\wt-*\.git`
-- `S:\Lusain\ahc-audio-manager\.gitignore`, `S:\Lusain\ahc-audio-manager\app\{media,pacing,samples}`(정션), `S:\Lusain\ahc\.gitignore`, `S:\Lusain\ahc-grammar\testing\`
-- luil: `S:\Lusain\luil\include\luil\`, `docs\concepts\threading-model.md`, `docs\concepts\consumer-contract.md`, `docs\http-client-design.md`, `docs\secret-store-design.md`, `docs\message-box-design.md`, `docs\breadcrumb-design.md`, `docs\table-design.md`, `docs\zoom-view-design.md`, `examples\hello\`, `examples\widgets\`, `examples\demo_main.cpp`, `examples\demo\workbench_page.cpp`
-- cyella: `S:\Lusain\cyella\src\platform\win32\operation_result_relay.cpp`, `src\application\process_runner.h`
+- `C:\work\sample-app\CMakePresets.json`, `C:\work\sample-app\build\vs2026\CMakeCache.txt`, `C:\work\sample-app\build\vs2026\install_manifest.txt`
+- `C:\work\luil\.gitignore`, `C:\work\luil\build\custom-vs\CMakeCache.txt`, `C:\work\luil\build\wt-*\.git`
+- `C:\work\media-editor\.gitignore`, `C:\work\media-editor\app\{media,pacing,samples}`(정션), `C:\work\mobile-app\.gitignore`, `C:\work\parser\testing\`
+- luil: `C:\work\luil\include\luil\`, `docs\concepts\threading-model.md`, `docs\concepts\consumer-contract.md`, `docs\http-client-design.md`, `docs\secret-store-design.md`, `docs\message-box-design.md`, `docs\breadcrumb-design.md`, `docs\table-design.md`, `docs\zoom-view-design.md`, `examples\hello\`, `examples\widgets\`, `examples\demo_main.cpp`, `examples\demo\workbench_page.cpp`
+- sample-app: `C:\work\sample-app\src\platform\win32\operation_result_relay.cpp`, `src\application\process_runner.h`

@@ -155,7 +155,7 @@ def bars():
               ' · X 없는 막대는 803(다시 읽기 830) · 시작 화면 막대도 창 폭 그대로라 같다. 앱은 한 번에 막대 하나만 세운다(여기는 모음)')
     return f'''<div class="scp" style="left:12px;top:{frame_top - 18}px"><b>막대</b> · 폭 960, 배율 1에서 한 줄(높이 40, 넘치면 두 줄). 동작은 [설정 폴더 열기] 그대로, 맨 오른쪽에 X(24) — 누르면 바로 닫지 않고 확인 창을 연다</div>
 <div class="sfr" style="left:12px;top:{frame_top}px;width:960px;height:{height}px">
-<div class="nav" style="color:@fg3@;gap:8px"><span class="seg">탐색 막대 — luil</span></div>
+<div class="nav" style="color:@fg3@;gap:8px"><span class="seg">탐색 막대 — demo</span></div>
 {chr(10).join(inner)}
 {chr(10).join(tips)}
 </div>
@@ -230,12 +230,12 @@ def close_notes(top):
 
 def welcome_part(top):
     frame = f'''<div class="sfr" style="left:12px;top:{top}px;width:960px;height:236px">
-<div class="nav" style="color:@fg3@;gap:8px"><span class="seg">메뉴 막대 — luil</span></div>
+<div class="nav" style="color:@fg3@;gap:8px"><span class="seg">메뉴 막대 — demo</span></div>
 {bar(T2, '설정 폴더 열기', f'{BAD}를 탐색기에서 고릅니다', close=True)}
 <div style="width:920px;margin:20px auto 0;display:flex;flex-direction:column">
 <div style="display:flex;align-items:center;gap:14px">
 <div style="width:40px;height:40px;border-radius:4px;background:@acctint@;display:flex;align-items:center;justify-content:center;flex:none">{ci('EB46', 24, '@acchi@')}</div>
-<div><div style="font-size:18px;line-height:24px;font-weight:600">Workspace Cleaner</div><div style="line-height:18px;color:@fg2@">C++ 빌드 산출물을 찾아 휴지통으로 정리합니다</div></div>
+<div><div style="font-size:18px;line-height:24px;font-weight:600">Plumi</div><div style="line-height:18px;color:@fg2@">디스크 사용량을 살펴보고 불필요한 파일과 폴더를 정리합니다</div></div>
 </div>
 <div style="margin-top:24px;display:grid;grid-template-columns:300px 300px minmax(0,1fr);gap:16px">
 <div><button class="wpb a fr" title="작업 영역 열기 (Ctrl+O)">{ci('EAF7')}작업 영역 열기…</button><p class="wds">폴더 하나를 판정합니다.</p></div>

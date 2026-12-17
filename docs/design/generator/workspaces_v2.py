@@ -38,14 +38,14 @@ CSS = main_v2.CSS + KIT_CSS + '''
 
 # (이름, 종류, 전체 MB, 산출물 MB, 체크 MB, 후보 수)
 WORKSPACES = [
-    ('luil', 'cmake', 18600, 15000, 7000, 12),
-    ('ahc-audio-manager', 'cmake', 5100, 3300, 2900, 2),
-    ('ahc', 'vs', 4600, 2400, 1800, 3),
-    ('ahc-video-nodes', 'cmake', 3900, 2600, 2100, 2),
-    ('workspace-cleaner', 'cmake', 3800, 3100, 2200, 4),
-    ('cyella', 'cmake', 2400, 1739, 925, 4),
+    ('demo', 'cmake', 18600, 15000, 7000, 12),
+    ('audio-player', 'cmake', 5100, 3300, 2900, 2),
+    ('core', 'vs', 4600, 2400, 1800, 3),
+    ('video-tools', 'cmake', 3900, 2600, 2100, 2),
+    ('plumi', 'cmake', 3800, 3100, 2200, 4),
+    ('studio', 'cmake', 2400, 1739, 925, 4),
     ('legacy-tools', 'vs', 2200, 900, 0, 2),
-    ('ai-post-skill', 'repo', 1400, 0, 0, 0),
+    ('docs-site', 'repo', 1400, 0, 0, 0),
     ('bench-data', 'cmake', 1200, 600, 600, 1),
     ('homepage', 'repo', 1100, 0, 0, 0),
     ('scratch-ui', 'vs', 500, 300, 300, 1),
@@ -72,25 +72,25 @@ def tree(scale, seed, deps=True):
 def contents(name):
     """작업 영역 칸 안쪽이다. 첫 단계 아래는 한 작업 영역을 열었을 때와 같은 규칙으로 그린다."""
     git = lambda size: node('.git', size, 'p', lock=True)  # noqa: E731
-    if name == 'luil':
+    if name == 'demo':
         build = clear_marks(main_v2.scene())
         third = node('third_party', 1900, 'o', [node('skia-prep', 629, 'd'), node('skia-prep-archives', 170, 'd'), node('skia', 700, 'o'), node('webview2', 401, 'o')])
         return [node('build', 14900, 'o', build), third, git(1600), node('src', 80, 'o'), node('include', 40, 'o'), node('tests', 30, 'o'), node('docs', 30, 'o'), node('demo', 20, 'o')]
-    if name == 'ahc-audio-manager':
+    if name == 'audio-player':
         return [node('build', 2900, 'o', [node('vs2026', 2900, 'c', tree(0.69, 61), check=True)]), node('third_party', 700, 'o', [node('skia-prep', 400, 'd'), node('json', 300, 'o')]), git(900), node('src', 400, 'o'), node('assets', 200, 'o')]
-    if name == 'ahc':
+    if name == 'core':
         return [node('x64', 1800, 'o', [node('Debug', 1100, 'h', check=True), node('Release', 700, 'h', check=True)]), node('.vs', 600, 'm'), git(800), node('src', 900, 'o'), node('packages', 500, 'o')]
-    if name == 'ahc-video-nodes':
+    if name == 'video-tools':
         return [node('build', 2600, 'o', [node('vs2026', 2100, 'c', tree(0.5, 67, deps=False), check=True), node('bench', 500, 'm')]), git(700), node('assets', 400, 'o'), node('src', 200, 'o')]
-    if name == 'workspace-cleaner':
+    if name == 'plumi':
         luil = node('luil', 1200, 'p', [node('skia-prep', 629, 'd'), node('skia-prep-archives', 170, 'd'), node('src', 401, 'o')], lock=True)
         return [node('build', 2300, 'o', [node('vs2026', 2200, 'c', tree(0.524, 71, deps=False), check=True), node('probe', 100, 'm')]), node('third_party', 1200, 'o', [luil]), git(200), node('src', 100, 'o')]
-    if name == 'cyella':
+    if name == 'studio':
         luil = node('luil', 867, 'p', [node('skia-prep', 629, 'd'), node('skia-prep-archives', 170, 'd'), node('src', 68, 'o')], lock=True)
         return [node('build', 925, 'o', [node('vs2026', 925, 'c', tree(0.22, 73, deps=False), check=True)]), node('third_party', 867, 'o', [luil]), git(520), node('src', 73, 'o'), node('bin', 15, 'm')]
     if name == 'legacy-tools':
         return [node('src', 1000, 'o'), node('Debug', 500, 'm'), node('Release', 400, 'm'), git(300)]
-    if name == 'ai-post-skill':
+    if name == 'docs-site':
         return [node('data', 600, 'o'), git(400), node('src', 400, 'o')]
     if name == 'bench-data':
         return [node('build', 600, 'c', check=True), node('data', 500, 'o'), git(100)]
@@ -151,7 +151,7 @@ def side_row(name, kind, total, artifact, checked, count, largest):
     check_part = f'<span class="ck" title="체크 {size_text(checked)}">{ci("EAB2", 12)}{size_text(checked)}</span>' if checked else '<span class="ck" title="체크한 항목이 없습니다">—</span>'
     cls = 'qwr' + ('' if artifact else ' none')
     access = f'{name}, {KIND_FULL[kind]}, 전체 {size_text(total)}, 산출물 {size_text(artifact)} {percent(artifact, total)}%, 체크 {size_text(checked)}'
-    return f'''<div class="{cls}" role="option" aria-selected="false" aria-label="{access}" title="S:\\Lusain\\{name} — {KIND_FULL[kind]} · 후보 {count}개">
+    return f'''<div class="{cls}" role="option" aria-selected="false" aria-label="{access}" title="C:\\work\\{name} — {KIND_FULL[kind]} · 후보 {count}개">
 <div class="w1">{ci(glyph, 14)}<b>{name}</b><span class="k">{short}</span><span class="z">{size_text(total)}</span></div>
 <div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 {percent(artifact, total)}%"><i style="width:{track}px;background:@inbd@"></i><i style="width:{fill}px;background:@acc@"></i></span><span>{ratio}</span>{check_part}</div>
 </div>'''
@@ -206,9 +206,9 @@ def body():
     largest = max(item[2] for item in WORKSPACES)
     rows = '\n'.join(side_row(*item, largest) for item in WORKSPACES)
     cells, spots = treemap(610, 648)
-    tx, ty, tw, th = spots['ahc']
+    tx, ty, tw, th = spots['core']
     table = '\n'.join([
-        group_row('luil', 12, '15.0 GB', 'mx'),
+        group_row('demo', 12, '15.0 GB', 'mx'),
         child_row(True, 'build\\vs2026', '4.2 GB', 36, '@barc@', 'C', '@gradec@', 'R1', '@fg2@', 'CM-01'),
         child_row(True, 'build\\video-vs', '2.6 GB', 22, '@barc@', 'C', '@gradec@', 'R1', '@fg2@', 'CM-01'),
         child_row(False, 'build\\wt-nodes\\build\\vs2026-tests', '2.3 GB', 20, '@barh@', 'H', '@warn@', 'R1', '@fg2@', 'CM-01'),
@@ -221,16 +221,16 @@ def body():
         child_row(False, 'build\\wt-merge\\third_party\\skia-prep', '336 MB', 3, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08'),
         child_row(False, 'third_party\\skia-prep-archives', '170 MB', 2, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08'),
         child_row(True, 'build\\out', '160 MB', 2, '@barh@', 'H', '@warn@', 'R1', '@fg2@', 'US-1'),
-        group_row('ahc-audio-manager', 2, '3.3 GB', 'mx'),
+        group_row('audio-player', 2, '3.3 GB', 'mx'),
         child_row(True, 'build\\vs2026', '2.9 GB', 25, '@barc@', 'C', '@gradec@', 'R1', '@fg2@', 'CM-01'),
         child_row(False, 'third_party\\skia-prep', '400 MB', 3, '@bard@', 'H', '@warn@', 'R2', '@warn@', 'OT-08'),
-        group_row('workspace-cleaner', 4, '3.1 GB', 'mx', expanded=False),
-        group_row('ahc-video-nodes', 2, '2.6 GB', 'mx', expanded=False),
-        group_row('ahc', 3, '2.4 GB', 'mx', expanded=False),
+        group_row('plumi', 4, '3.1 GB', 'mx', expanded=False),
+        group_row('video-tools', 2, '2.6 GB', 'mx', expanded=False),
+        group_row('core', 3, '2.4 GB', 'mx', expanded=False),
     ])
     return f'''<div class="root">
 
-{caption('Workspace Cleaner — Lusain')}
+{caption('Plumi — work')}
 
 {menu_bar(tools)}
 
@@ -240,10 +240,10 @@ def body():
 <button class="ib off" disabled aria-label="앞으로" title="앞으로 (Alt+→) — 갈 곳이 없습니다">{ci('EA9C')}</button>
 <button class="ib off" disabled aria-label="위로" title="위로 (Alt+↑) — 연 폴더입니다" style="margin-right:4px">{ci('EAA1')}</button>
 <nav aria-label="경로" style="display:flex;align-items:center;min-width:0">
-<span class="seg cur" aria-current="location" aria-label="Lusain · 현재 위치" style="display:flex;align-items:center;gap:5px">{ci('EBDF', 14, '@fg2@')}Lusain</span>
-<span class="chv" role="button" aria-label="Lusain · 작업 영역" title="Lusain · 작업 영역 고르기">{ci('EAB6', 14)}</span>
+<span class="seg cur" aria-current="location" aria-label="work · 현재 위치" style="display:flex;align-items:center;gap:5px">{ci('EBDF', 14, '@fg2@')}work</span>
+<span class="chv" role="button" aria-label="work · 작업 영역" title="work · 작업 영역 고르기">{ci('EAB6', 14)}</span>
 </nav>
-<span role="status" style="color:@fg2@;font-size:11px;margin-left:6px;white-space:nowrap" title="S:\\Lusain 아래에서 찾은 작업 영역과 그 합계입니다">작업 영역 <b style="color:@fg@;font-weight:600">12개</b> · 전체 <b style="color:@fg@;font-weight:600">{size_text(TOTAL)}</b> · 산출물 <b style="color:@fg@;font-weight:600">{size_text(ARTIFACT)}</b></span>
+<span role="status" style="color:@fg2@;font-size:11px;margin-left:6px;white-space:nowrap" title="C:\\work 아래에서 찾은 작업 영역과 그 합계입니다">작업 영역 <b style="color:@fg@;font-weight:600">12개</b> · 전체 <b style="color:@fg@;font-weight:600">{size_text(TOTAL)}</b> · 산출물 <b style="color:@fg@;font-weight:600">{size_text(ARTIFACT)}</b></span>
 <div style="flex:1;min-width:8px"></div>
 <div role="group" aria-label="분류 강조" style="display:flex;align-items:center;gap:4px">
 {chips}
@@ -264,8 +264,8 @@ def body():
 </div>
 <div style="padding:0 8px 6px"><div class="qin ph" role="search" style="height:26px" title="이름으로 작업 영역을 거릅니다">{ci('EA6D', 14)}<span aria-label="작업 영역 찾기">작업 영역 찾기</span></div></div>
 <div role="listbox" aria-label="작업 영역" style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column">
-<div class="qwr sel" role="option" aria-selected="true" aria-label="전체, 작업 영역 12개, {size_text(TOTAL)}, 산출물 {size_text(ARTIFACT)}, 체크 {size_text(CHECKED)}" title="S:\\Lusain — 모든 작업 영역의 후보를 함께 봅니다">
-<div class="w1">{ci('EBDF', 14)}<b>전체</b><span class="k">S:\\Lusain</span><span class="z">{size_text(TOTAL)}</span></div>
+<div class="qwr sel" role="option" aria-selected="true" aria-label="전체, 작업 영역 12개, {size_text(TOTAL)}, 산출물 {size_text(ARTIFACT)}, 체크 {size_text(CHECKED)}" title="C:\\work — 모든 작업 영역의 후보를 함께 봅니다">
+<div class="w1">{ci('EBDF', 14)}<b>전체</b><span class="k">C:\\work</span><span class="z">{size_text(TOTAL)}</span></div>
 <div class="w2"><span class="tr" role="img" aria-label="전체 크기 막대, 산출물 {percent(ARTIFACT, TOTAL)}%"><i style="width:72px;background:@inbd@"></i><i style="width:{round(72 * ARTIFACT / TOTAL)}px;background:@acc@"></i></span><span>산출물 {percent(ARTIFACT, TOTAL)}%</span><span class="ck" title="체크 {size_text(CHECKED)}">{ci('EAB2', 12)}{size_text(CHECKED)}</span></div>
 </div>
 <div role="separator" style="height:1px;background:@div@;margin:4px 12px"></div>
@@ -281,7 +281,7 @@ def body():
 {cells}
 <div aria-hidden="true" style="position:absolute;left:{tx}px;top:{ty}px;width:{tw}px;height:{th}px;box-sizing:border-box;border:2px solid @ring@;border-radius:2px;pointer-events:none"></div>
 <div role="tooltip" style="position:absolute;left:{tx + 96}px;top:{ty + 112}px;width:264px;box-sizing:border-box;background:@tipbg@;border:1px solid @tipbd@;border-radius:2px;padding:6px 8px;font-size:11px;line-height:16px;box-shadow:0 4px 12px @shadow@">
-<div><b style="font-weight:600">ahc</b> · 4.6 GB</div>
+<div><b style="font-weight:600">core</b> · 4.6 GB</div>
 <div style="color:@fg2@">Visual Studio 작업 영역 · 후보 3개</div>
 <div style="color:@fg2@">산출물 2.4 GB (52%) · 체크 1.8 GB</div>
 </div>
@@ -296,12 +296,12 @@ def body():
 <!-- 상세 카드: 고른 것이 없으면 연 폴더 요약 -->
 <section aria-label="선택한 항목" style="padding:12px 14px;border-bottom:1px solid @div@;display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:center;gap:6px;height:20px">
-<div style="font-size:13px;font-weight:600;margin-right:2px">Lusain</div>
+<div style="font-size:13px;font-weight:600;margin-right:2px">work</div>
 <span class="bd" style="background:@inbg@;color:@fg2@">여러 작업 영역</span>
 <span class="bd" style="background:@inbg@;color:@fg2@" title="CMake 6 · Visual Studio 3 · 저장소 3">CMake 6 · VS 3 · 저장소 3</span>
 </div>
 <div style="display:flex;align-items:center;gap:2px;color:@fg2@;font-size:11px;height:22px;margin:-2px 0">
-<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="S:\\Lusain">S:\\Lusain</span>
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="C:\\work">C:\\work</span>
 <button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 복사 (Ctrl+Shift+C)">{ci('EBCC', 14)}</button>
 <button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)">{ci('EB14', 14)}</button>
 </div>
@@ -347,9 +347,9 @@ def body():
 <i role="img" aria-label="산출물 가운데 체크한 비율 {percent(CHECKED, ARTIFACT)}%" style="width:160px;height:6px;border-radius:3px;background:@inbg@;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:{percent(CHECKED, ARTIFACT)}%;background:@acc@"></i></i>
 </div>
 <div style="flex:1"></div>
-<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 — 931 GB 가운데 41.2 GB 남음. 휴지통을 비워야 공간이 늘어납니다">
-{ci('EACE', 14, '@fg2@')}<span>S: 남은 공간</span> <b>41.2 GB</b>
-<i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:@inbg@;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:@warn@"></i></i>
+<div style="display:flex;align-items:center;gap:8px" title="C: 드라이브 — 931 GB 가운데 41.2 GB 남음. 휴지통을 비워야 공간이 늘어납니다">
+{ci('EACE', 14, '@fg2@')}<span>C: 남은 공간</span> <b>41.2 GB</b>
+<i role="img" aria-label="C: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:@inbg@;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:@warn@"></i></i>
 </div>
 <button style="height:28px;border:0;border-radius:3px;background:@errsoft@;color:@errfg@;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 11개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)">{ci('EA81', 14)}휴지통으로 이동…</button>
 </div>

@@ -1,6 +1,8 @@
-# workspace-cleaner 조사 보고서 (임무 A 시각화·UX, 임무 B AI 보조)
+# Plumi 시각화·사용자 경험 및 AI 보조 조사
 
-표기: [확인]은 이 세션에서 문서 본문이나 로컬 파일로 직접 확인한 것이다. [2차]는 요약기나 검색 결과를 거친 것이다. [추측]은 근거 없이 판단한 것이다. 로컬 파일 경로는 S:\Lusain\luil 기준이다.
+> 2026-12-13에 조사한 설계 자료다. 현재 기능과 정리 범위는 [제품 명세](../spec.md)에서 확인한다. AI 보조는 당시 검토한 제안이며 현재 앱에서는 외부 AI 서비스에 파일 정보나 경로를 전송하지 않는다.
+
+표기: [확인]은 이 세션에서 문서 본문이나 로컬 파일로 직접 확인한 것이다. [2차]는 요약기나 검색 결과를 거친 것이다. [추측]은 근거 없이 판단한 것이다. 로컬 파일 경로는 C:\work\luil 기준이다.
 
 ## 0. 먼저 알 것 (요약)
 
@@ -218,7 +220,7 @@ claude -p --output-format json --model haiku
 - 비용 감각: 후보 200개 × 디렉터리당 약 150토큰 = 입력 3만 토큰, 출력 약 5천 토큰이면 Sonnet 5.5로 약 $0.11, Haiku 5.5는 그보다 낮다. Haiku 단가가 "From"이라 정확치는 모른다 [추측: 위 가격표로 계산한 단순 추정].
 
 **API 키 보관**
-- `luil::store_secret(u8"workspace-cleaner", u8"anthropic-api-key", bytes)`로 저장한다 [확인: `docs/secret-store-design.md`].
+- `luil::store_secret(u8"plumi", u8"anthropic-api-key", bytes)`로 저장한다 [확인: `docs/secret-store-design.md`].
 - 내부 구현은 자격 증명 관리자의 `CRED_TYPE_GENERIC`과 `CRED_PERSIST_LOCAL_MACHINE`이다. 이 기기·이 사용자에게만 남고 도메인 로밍 프로필로 옮겨 가지 않는다. 값 크기는 2560바이트까지다 (`CRED_MAX_CREDENTIAL_BLOB_SIZE` = 5×512) [확인: https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw].
 - 경계는 분명히 밝혀 둔다. 같은 사용자의 다른 프로세스는 값을 읽을 수 있다 [확인: secret-store-design.md].
 - 설정 JSON, 로그, URL, 크래시 덤프에 키를 쓰지 않는다. UI에는 마스킹해서 표시한다. 환경 변수 `ANTHROPIC_API_KEY`를 보조 입력 경로로 허용할 수 있다.
@@ -308,4 +310,4 @@ claude -p --output-format json --model haiku
 - https://cmake.org/cmake/help/latest/manual/cmake.1.html, https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html
 - https://github.com/tbillington/kondo, https://raw.githubusercontent.com/github/gitignore/main/VisualStudio.gitignore, https://raw.githubusercontent.com/github/gitignore/main/CMake.gitignore
 - https://www.uderzo.it/main_products/space_sniffer/index.html, https://en.wikipedia.org/wiki/WinDirStat, https://grandperspectiv.sourceforge.net/, https://faculty.cc.gatech.edu/~john.stasko/papers/ijhcs00.pdf, https://en.wikipedia.org/wiki/Treemapping
-- 로컬: S:\Lusain\luil\docs\http-client-design.md, S:\Lusain\luil\docs\secret-store-design.md, S:\Lusain\luil\docs\zoom-view-design.md, S:\Lusain\luil\docs\breadcrumb-design.md, S:\Lusain\luil\docs\table-design.md, S:\Lusain\luil\include\luil\
+- 로컬: C:\work\luil\docs\http-client-design.md, C:\work\luil\docs\secret-store-design.md, C:\work\luil\docs\zoom-view-design.md, C:\work\luil\docs\breadcrumb-design.md, C:\work\luil\docs\table-design.md, C:\work\luil\include\luil\

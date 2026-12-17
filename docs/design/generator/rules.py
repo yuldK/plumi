@@ -141,7 +141,7 @@ def error_note():
 <div class="qat">패턴 칸의 오류·주의 — 칸 아래 한 줄. 오류가 있으면 "저장"이 꺼집니다</div>
 {sample('비었을 때', '예: out, cmake-build-*', 'err', '패턴을 입력해 주세요', 'qerr', placeholder=True)}
 {sample('폴더 이름', 'tools\\dist', 'err', '이름에는 \\ 를 쓸 수 없습니다', 'qerr')}
-{sample('상대 경로', 'S:\\Lusain\\luil\\dist', 'err', '작업 영역 기준 상대 경로로 써 주세요', 'qerr')}
+{sample('상대 경로', 'C:\\work\\demo\\dist', 'err', '작업 영역 기준 상대 경로로 써 주세요', 'qerr')}
 {sample('폴더 이름', '*', 'wrn', '모든 폴더가 맞습니다 — 1,204곳', 'qwrn')}
 </div>'''
 
@@ -197,7 +197,7 @@ def rules_tab():
 <div class="qfr"><label class="qlab">패턴</label>{text_input('dist', '패턴', 'mono foc', caret=True)}
 <div class="qhint"><code>*</code> 여러 글자 · <code>?</code> 한 글자 · 대소문자를 가리지 않습니다</div></div>
 <div class="qfr"><label class="qlab">적용 범위</label>{seg(['모든 작업 영역', '이 작업 영역'], '모든 작업 영역', '적용 범위', fill=True)}
-<div class="qhint">이 작업 영역 = <code>S:\\Lusain\\luil</code></div></div>
+<div class="qhint">이 작업 영역 = <code>C:\\work\\demo</code></div></div>
 <div class="qsub">잡힌 항목의 판정</div>
 <div class="qfr"><label class="qlab">분류</label>{dropdown('최종 산출물', '분류', 200)}</div>
 <div class="qfr"><label class="qlab">등급</label><div>{seg(['확실 C', '후보 H', '검토 M'], '후보 H', '등급')}</div></div>
@@ -208,7 +208,7 @@ def rules_tab():
 
 <!-- 미리 보기: 320. 지금 연 작업 영역에서 이 조건이 무엇을 잡는지 -->
 <section class="qprev" aria-label="미리 보기">
-<div style="display:flex;align-items:center;gap:6px;height:24px"><div style="font-weight:600">미리 보기</div><span class="qbd">{ci('EB46', 12)}luil</span><div style="flex:1"></div><span class="qbd a" title="저장하지 않은 조건으로 센 결과입니다">저장 전</span></div>
+<div style="display:flex;align-items:center;gap:6px;height:24px"><div style="font-weight:600">미리 보기</div><span class="qbd">{ci('EB46', 12)}demo</span><div style="flex:1"></div><span class="qbd a" title="저장하지 않은 조건으로 센 결과입니다">저장 전</span></div>
 <div style="font-size:15px;font-weight:600;margin-top:6px" role="status">맞는 폴더 7개 · 1.2 GB</div>
 <div class="qstk" role="img" aria-label="맞는 곳 가운데 새로 후보가 되는 비율 97%"><i style="width:97%;background:@barh@"></i><i style="flex:1;background:@ctl@"></i></div>
 <div class="qpg"><b>새로 후보가 됩니다</b>5곳 · 1.19 GB<span style="margin-left:auto">처음 체크</span></div>
@@ -280,7 +280,7 @@ def exclusions_tab():
 <div class="qfr"><label class="qlab">패턴</label><div style="display:flex;gap:6px">{text_input('golden', '패턴', 'mono', 'flex:1;min-width:0')}<button class="qb" style="padding:0 10px" title="작업 영역 안의 폴더를 골라 상대 경로로 채웁니다">{ci('EAF7')}폴더 고르기…</button></div>
 <div class="qhint"><code>*</code> 여러 글자 · <code>?</code> 한 글자 · 대소문자를 가리지 않습니다</div></div>
 <div class="qfr"><label class="qlab">적용 범위</label>{seg(['모든 작업 영역', '이 작업 영역'], '모든 작업 영역', '적용 범위', fill=True)}
-<div class="qhint">이 작업 영역 = <code>S:\\Lusain\\luil</code></div></div>
+<div class="qhint">이 작업 영역 = <code>C:\\work\\demo</code></div></div>
 <div class="qfr" style="align-items:start"><label class="qlab" style="line-height:28px">메모</label><div class="qin" role="textbox" aria-multiline="true" aria-label="메모" style="height:50px;align-items:flex-start;padding:5px 8px;white-space:normal;line-height:18px">테스트 기준 이미지. 손으로 고른 것이라 다시 만들 수 없음</div>
 <div class="qhint">왜 남기는지 적어 둡니다. 표의 보호 행과 판정 근거에 보입니다.</div></div>
 <div style="flex:1"></div>
@@ -292,7 +292,7 @@ def exclusions_tab():
 
 <!-- 미리 보기: 320 -->
 <section class="qprev" aria-label="미리 보기">
-<div style="display:flex;align-items:center;gap:6px;height:24px"><div style="font-weight:600">미리 보기</div><span class="qbd">{ci('EB46', 12)}luil</span><div style="flex:1"></div><span style="font-size:11px;color:@fg2@">저장됨</span></div>
+<div style="display:flex;align-items:center;gap:6px;height:24px"><div style="font-weight:600">미리 보기</div><span class="qbd">{ci('EB46', 12)}demo</span><div style="flex:1"></div><span style="font-size:11px;color:@fg2@">저장됨</span></div>
 <div style="font-size:15px;font-weight:600;margin-top:6px" role="status">맞는 폴더 3개 · 412 MB</div>
 <div class="qpg"><b>보호합니다</b>3곳 · 412 MB</div>
 <div role="list" aria-label="보호하는 곳">

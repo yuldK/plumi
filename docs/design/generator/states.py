@@ -132,23 +132,23 @@ def scanning():
 <button class="ib off" disabled aria-label="뒤로" title="뒤로 (Alt+←) — 스캔하는 중입니다">{ci('EA9B')}</button>
 <button class="ib off" disabled aria-label="앞으로" title="앞으로 (Alt+→) — 스캔하는 중입니다">{ci('EA9C')}</button>
 <button class="ib off" disabled aria-label="위로" title="위로 (Alt+↑) — 스캔하는 중입니다" style="margin-right:4px">{ci('EAA1')}</button>
-<span class="seg cur" aria-current="location">luil</span>
+<span class="seg cur" aria-current="location">demo</span>
 <div style="flex:1;min-width:8px"></div>
 <div role="group" aria-label="분류 강조" aria-disabled="true" style="display:flex;align-items:center;gap:4px">{chips}</div>
 </div>
 <div style="flex:1;display:flex;min-height:0">
 <aside class="ssd" aria-label="작업 영역 목록">
 <div class="ssh"><b style="font-weight:600">작업 영역</b><span class="bd" style="background:@inbg@;color:@fg2@;display:inline-flex;align-items:center;gap:4px" role="status"><i class="spin" style="width:10px;height:10px;border-width:2px" aria-hidden="true"></i>찾는 중 3곳</span></div>
-<div class="ssr" role="option" aria-selected="false" aria-label="ahc, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>ahc</b><span class="k">VS</span><span class="z">…</span></div>
-<div class="ssr" role="option" aria-selected="false" aria-label="luil, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>luil</b><span class="k">CMake</span><span class="z">…</span></div>
-<div class="ssr" role="option" aria-selected="false" aria-label="cyella, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>cyella</b><span class="k">CMake</span><span class="z">…</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="core, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>core</b><span class="k">VS</span><span class="z">…</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="demo, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>demo</b><span class="k">CMake</span><span class="z">…</span></div>
+<div class="ssr" role="option" aria-selected="false" aria-label="studio, 찾는 중">{ci('EB46', 14, '@fg2@')}<b>studio</b><span class="k">CMake</span><span class="z">…</span></div>
 <div style="flex:1"></div>
 <div class="ssr" style="color:@fg3@;border:1px dashed @div@;height:24px;margin-bottom:6px" aria-disabled="true">작업 영역 밖 …</div>
 </aside>
 <div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center">
 <div role="status" style="width:392px;box-sizing:border-box;background:@surf@;border:1px solid @div@;border-radius:8px;padding:14px 18px;display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:center;gap:8px"><i class="spin" role="img" aria-label="진행 중"></i><b style="font-weight:600">스캔하는 중…</b><span style="color:@fg2@">파일 166,392개 · 폴더 14,938개 · 49.9 GB</span></div>
-<div style="font-family:{MONO};font-size:11px;line-height:17px;background:@win@;border-radius:3px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="지금 읽는 폴더">S:\\Lusain\\luil\\build\\vs2026\\third_party\\skia.dir\\Debug</div>
+<div style="font-family:{MONO};font-size:11px;line-height:17px;background:@win@;border-radius:3px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="지금 읽는 폴더">C:\\work\\demo\\build\\vs2026\\third_party\\skia.dir\\Debug</div>
 <div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:@fg2@">경과 12초 · 스레드 8개</span><div style="flex:1"></div><button class="qb" title="스캔 중지 (Esc)">{ci('EAD7', 14)}취소</button></div>
 </div>
 </div>
@@ -161,7 +161,7 @@ def notices():
 {info_bar('EA74', '@blue@', 'CMake 작업 영역이 아닙니다', '크기만 보고, 산출물은 마커가 있는 빌드 트리만 판정합니다.')}
 {info_bar('EA6C', '@warn@', '일부 폴더를 열지 못했습니다', '폴더 3개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다.', '목록 보기', '열지 못한 폴더와 이유를 봅니다')}
 {info_bar('EA6C', '@warn@', '고정 드라이브가 아닙니다', '휴지통을 쓸 수 없는 드라이브라 "휴지통으로 이동"을 껐습니다.')}
-{info_bar('EA87', '@err@', '스캔하지 못했습니다', 'S:\\Lusain\\old-project — 폴더를 찾을 수 없습니다.', '다시 시도', '같은 폴더를 다시 스캔합니다 (F5)')}
+{info_bar('EA87', '@err@', '스캔하지 못했습니다', 'C:\\work\\old-project — 폴더를 찾을 수 없습니다.', '다시 시도', '같은 폴더를 다시 스캔합니다 (F5)')}
 </div>'''
 
 
@@ -176,8 +176,8 @@ def cards():
 <div class="scp" style="left:12px;top:{left['none'][0]}px"><b>상세 카드 — 선택 없음</b> · 연 곳의 요약</div>
 <div class="spn" style="left:12px;top:{left['none'][1]}px;width:420px">
 <section class="scard" aria-label="선택한 항목">
-{card_head('luil', neutral.format('CMake 작업 영역') + neutral.format('git'))}
-{path_line('S:\\Lusain\\luil')}
+{card_head('demo', neutral.format('CMake 작업 영역') + neutral.format('git'))}
+{path_line('C:\\work\\demo')}
 {numbers([('전체', '18.6 GB'), ('산출물', '15.0 GB'), ('체크', '7.0 GB'), ('후보', '12개')])}
 <div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:@fg2@">{ci('EA74', 14, '@fg2@', 'margin-top:1px')}<span>칸이나 행을 누르면 판정 근거가 보입니다.</span></div>
 </section>
@@ -188,7 +188,7 @@ def cards():
 <div class="spn" style="left:12px;top:{left['plain'][1]}px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 {card_head('dist', neutral.format('기타') + neutral.format('판정 없음'))}
-{path_line('S:\\Lusain\\luil\\tools\\packager\\dist')}
+{path_line('C:\\work\\demo\\tools\\packager\\dist')}
 {numbers([('할당 크기', '310 MB'), ('논리 크기', '306 MB'), ('파일', '212개'), ('폴더', '9개')])}
 {evidence(['어떤 규칙도 이 폴더를 판정하지 않았습니다'])}
 <div style="display:flex;align-items:flex-start;gap:6px;font-size:11px;line-height:16px;color:@fg2@">{ci('EA61', 14, '@warn@', 'margin-top:1px')}<span>빌드가 만든 폴더면 산출물로 지정하세요. 다음부터 자동으로 찾습니다.</span></div>
@@ -216,7 +216,7 @@ def cards():
 <div class="spn" style="left:444px;top:{mid['excluded'][1]}px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 {card_head('sdk', '<span class="bd" style="background:@inbg@;color:@fg2@">' + ci('EA75', 12) + '보호 P</span>' + neutral.format('예외 폴더'))}
-{path_line('S:\\Lusain\\luil\\third_party\\sdk')}
+{path_line('C:\\work\\demo\\third_party\\sdk')}
 {numbers([('할당 크기', '2.1 GB'), ('논리 크기', '2.1 GB'), ('파일', '8,412개'), ('폴더', '377개')])}
 {evidence(['<span style="color:@fg@">EX-1</span> 예외 폴더 · 상대 경로 = third_party\\sdk', '메모: 손으로 받은 SDK'])}
 <div style="display:flex;gap:6px">
@@ -234,7 +234,7 @@ def cards():
 <div class="spn" style="left:444px;top:{mid['user'][1]}px;width:420px">
 <section class="scard" aria-label="선택한 항목">
 {card_head('video-benchmark', '<span class="bd" style="background:@warnsoft@;color:@warnfg@" title="후보 H — 산출물 조건이 정한 등급입니다">후보 H</span>' + '<span class="bd" style="background:@inbg@;color:@fg2@" title="재생성 비용 R1 — 다시 빌드하면 생깁니다">비용 R1</span>' + neutral.format('산출물 조건'), checked.format('video-benchmark'))}
-{path_line('S:\\Lusain\\luil\\build\\video-benchmark')}
+{path_line('C:\\work\\demo\\build\\video-benchmark')}
 {numbers([('할당 크기', '540 MB'), ('논리 크기', '533 MB'), ('파일', '846개'), ('폴더', '58개')])}
 {evidence(['<span style="color:@warn@">US-5</span> 산출물 조건 · 벤치마크 출력 · 폴더 이름 = video-benchmark', '기본 규칙 CM-06(흔한 빌드 폴더 이름)의 짐작보다 산출물 조건이 앞섭니다'])}
 <div style="display:flex;gap:6px">
@@ -257,7 +257,7 @@ def cards():
      (없는 폴더·끌어 놓은 파일·설정 저장 실패) -->
 <div class="scp" style="left:444px;top:{mid['wrap'][0]}px"><b>여러 줄 알림</b> · 넘치면 줄을 바꿔 최대 3줄, 높이는 줄 수만큼(위아래 10 + 줄 19: 2줄 58 · 3줄 77) · 3줄을 넘으면 마지막 줄 끝을 줄임</div>
 <div style="position:absolute;left:444px;top:{mid['wrap'][1]}px;width:420px">
-{wrapped_toast('EA87', '@err@', ['폴더를 찾지 못했습니다: D:\\work\\example\\products\\desktop-', 'suite\\build\\vs2026-x64-release'])}
+{wrapped_toast('EA87', '@err@', ['폴더를 찾지 못했습니다: C:\\work\\example\\products\\desktop-', 'suite\\build\\vs2026-x64-release'])}
 </div>'''
 
 

@@ -104,11 +104,11 @@ def body():
         item('끝내기', 'X', 'Alt+F4', sep=True),
     ]
     recent_items = [
-        item('luil', '1', 'S:\\Lusain', 'EBA0'),
-        item('cyella', '2', 'S:\\Lusain', 'EBA0'),
-        item('Lusain', '3', 'S:\\ · 작업 영역 12개', 'EBDF', sep=True),
-        item('ahc-audio-manager', '4', 'S:\\Lusain', 'EB46'),
-        item('workspace-cleaner', '5', 'S:\\Lusain', 'EB46'),
+        item('demo', '1', 'C:\\work', 'EBA0'),
+        item('studio', '2', 'C:\\work', 'EBA0'),
+        item('work', '3', 'C:\\ · 작업 영역 12개', 'EBDF', sep=True),
+        item('audio-player', '4', 'C:\\work', 'EB46'),
+        item('plumi', '5', 'C:\\work', 'EB46'),
         item('목록 지우기', 'C', '', sep=True),
     ]
     edit_items = [
@@ -186,7 +186,7 @@ def body():
         item('명령 찾기…', 'C', 'Ctrl+Shift+P'),
         item('판정 방식', 'J'),
         item('로그 폴더 열기', 'L', sep=True),
-        item('Workspace Cleaner 정보', 'W', '', 'EA74', sep=True),
+        item('Plumi 정보', 'P', '', 'EA74', sep=True),
     ]
     context_items = [
         item('탐색기에서 보기', '', 'Ctrl+Shift+E', 'EB14'),
@@ -204,7 +204,7 @@ def body():
         item('경로 5개 복사', '', 'Ctrl+Shift+C', 'EBCC', sep=True),
     ]
     collapsed_items = [
-        item('luil', '', '', 'EB46'),
+        item('demo', '', '', 'EB46'),
         item('build', '', '', 'EA83'),
         item('wt-nodes', '', '', 'EA83'),
     ]
@@ -257,7 +257,7 @@ def body():
 <span class="chv">{ci('EAB6', 14)}</span><span class="seg">build</span>
 <span class="chv">{ci('EAB6', 14)}</span><span class="seg">vs2026-tests</span>
 <span class="chv">{ci('EAB6', 14)}</span><span class="seg">src</span>
-<span class="chv">{ci('EAB6', 14)}</span><span class="seg cur" aria-current="location">luil.dir</span>
+<span class="chv">{ci('EAB6', 14)}</span><span class="seg cur" aria-current="location">demo.dir</span>
 </nav>''')
     out.append(menu(collapsed_items, '앞 경로', f'left:952px;top:{crumb_top + 50}px;width:132px'))
 

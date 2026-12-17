@@ -99,7 +99,7 @@ TABS = [
     # (키, 이름, 글리프, 툴팁)
     ('shortcuts', '단축키', 'EA65', '단축키 (F1)'),
     ('judgment', '판정 방식', 'EAB3', '판정 방식'),
-    ('about', '정보', 'EA74', 'Workspace Cleaner 정보'),
+    ('about', '정보', 'EA74', 'Plumi 정보'),
 ]
 
 
@@ -435,8 +435,8 @@ def button(glyph, label, tip, disabled=False):
 
 def settings_file_row(has_file=True):
     if has_file:
-        desc = '<span class="qmono">%LOCALAPPDATA%\\workspace-cleaner\\settings.json</span>'
-        copy_tip = '설정 파일 경로를 클립보드에 복사합니다 — C:\\Users\\…\\AppData\\Local\\workspace-cleaner\\settings.json'
+        desc = '<span class="qmono">%LOCALAPPDATA%\\plumi\\settings.json</span>'
+        copy_tip = '설정 파일 경로를 클립보드에 복사합니다 — %LOCALAPPDATA%\\plumi\\settings.json'
     else:
         desc = '설정 파일 없이 실행 중입니다 — 바꾼 값은 저장하지 않습니다'
         copy_tip = '설정 파일이 없습니다'
@@ -445,7 +445,7 @@ def settings_file_row(has_file=True):
 
 
 def about_tab():
-    logs = settings_v2.row('로그 폴더', '<span class="qmono">%LOCALAPPDATA%\\workspace-cleaner\\logs</span>', button('EAF7', '로그 폴더 열기', LOGS_TIP))
+    logs = settings_v2.row('로그 폴더', '<span class="qmono">%LOCALAPPDATA%\\plumi\\logs</span>', button('EAF7', '로그 폴더 열기', LOGS_TIP))
     notices = settings_v2.row('제3자 고지', '함께 배포할 고지 파일이 아직 없습니다.', button('EB14', '제3자 고지 열기', NOTICES_TIP, disabled=True))
     return f'''<div class="hpab" role="tabpanel" aria-label="정보">
 <!-- 가운데 열 680. 위 여백 30 -->
@@ -453,9 +453,9 @@ def about_tab():
 <div class="hphero">
 <div class="hplogo" aria-hidden="true">{ci('EB46', 28, '@acchi@')}</div>
 <div>
-<h2 class="hpname">Workspace Cleaner</h2>
+<h2 class="hpname">Plumi</h2>
 <div class="hpver" aria-label="판 0.2.0, luil, Skia">판 <b>0.2.0</b> <span>· luil · Skia</span></div>
-<p class="hpdesc">C++ 작업 영역의 빌드 산출물을 찾아 휴지통으로 정리합니다</p>
+<p class="hpdesc">디스크 사용량을 살펴보고 불필요한 파일과 폴더를 정리합니다</p>
 </div>
 </div>
 

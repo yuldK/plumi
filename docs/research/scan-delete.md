@@ -1,4 +1,6 @@
-# Windows C++20에서 디렉터리 크기를 재고 지우는 구현 기법 조사
+# Windows C++20에서 디렉터리 크기를 측정하고 파일을 정리하는 방법
+
+> 2026-12-13에 조사한 설계 자료입니다. 현재 Plumi의 휴지통 이동과 재검증 절차는 [제품 명세](../spec.md)에서 확인할 수 있습니다.
 
 **표기 규칙**
 - `[문서]`는 이번 조사에서 learn.microsoft.com 또는 MS STL 소스를 직접 열어 확인한 내용입니다.
@@ -677,7 +679,7 @@ HRESULT recycle_directory(const std::wstring& path, recycle_result& out)
 
 ### 4.5 삭제 로그
 
-- **형식:** JSON Lines(UTF-8, BOM 없음)로 `%LOCALAPPDATA%\workspace-cleaner\logs\yyyy-MM-dd.jsonl`에 씁니다. [설계 제안]
+- **형식:** JSON Lines(UTF-8, BOM 없음)로 `%LOCALAPPDATA%\plumi\logs\delete-YYYYMMDD.jsonl`에 씁니다. [설계 제안]
 - **기록 시점:** 실행 전에 의도 기록(plan 요약)을 쓰고, 항목별로 결과를 이어서 씁니다. 실패 시에도 어디까지 진행되었는지 알 수 있어야 하므로 항목별 flush가 부담이면 N개 또는 시간 간격으로 flush하고, 실패 항목은 즉시 flush합니다.
 - **필드:** `ts`, `run_id`, `mode`, `path`, `kind`, `logical_bytes`, `allocated_bytes`, `rule`, `result`(ok/failed/permanent_fallback/skipped), `win32_error`, `hresult`, `hint`.
 - **개인정보:** 경로에 사용자 이름이 들어갑니다. 로그는 로컬에만 두고 외부 전송이나 AI 호출 입력으로 쓰지 않습니다. AI 보조 시에도 필요한 최소 정보(상대 경로, 확장자, 크기)만 보냅니다. [설계 제안]

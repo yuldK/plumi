@@ -69,7 +69,7 @@ def bars():
         for top, (title, text) in zip(tops, notes))
     return f'''<div class="scp" style="left:12px;top:{TOP}px"><b>설정 경고 막대</b> · 탐색 막대 아래 정보 막대 자리의 맨 위(시작 화면은 맨 위). 제목 없이 한 문장, 폭 960에서 한 줄(높이 40). X는 깨져서 옮긴 막대에만</div>
 <div class="sfr" style="left:12px;top:26px;width:960px;height:178px">
-<div class="nav" style="color:@fg3@;gap:8px"><span class="seg">탐색 막대 — luil</span></div>
+<div class="nav" style="color:@fg3@;gap:8px"><span class="seg">탐색 막대 — demo</span></div>
 {bar(BAR_TEXT['unreadable'], '다시 읽기', '저장 중이던 설정을 파일에서 다시 읽습니다. 스캔·판정·삭제 중에는 꺼지고 툴팁이 까닭을 말합니다')}
 {bar(BAR_TEXT['moved'], '설정 폴더 열기', '옮긴 settings.json.bad를 탐색기에서 고릅니다', close=True)}
 {bar(BAR_TEXT['kept'], '설정 폴더 열기', '깨진 원본을 탐색기에서 고릅니다')}

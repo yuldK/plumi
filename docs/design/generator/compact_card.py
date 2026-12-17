@@ -51,7 +51,7 @@ def card():
 <label style="display:flex;align-items:center;gap:6px;color:@fg2@"><span class="cb" role="checkbox" aria-checked="false" aria-label="video-benchmark 체크"></span>체크</label>
 </div>
 <div style="display:flex;align-items:center;gap:2px;color:@fg2@;font-size:11px;height:22px;margin:-2px 0">
-<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">S:\\Lusain\\luil\\build\\wt-nodes\\build\\video-benchmark</span>
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">C:\\work\\demo\\build\\wt-nodes\\build\\video-benchmark</span>
 <button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 복사 (Ctrl+Shift+C)">{ci('EBCC', 14)}</button>
 <button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)">{ci('EB14', 14)}</button>
 </div>
@@ -104,11 +104,11 @@ def window():
 <button class="ib on" aria-label="오른쪽 패널" aria-pressed="true">{ci('EBF4')}</button><button class="ib" aria-label="설정">{ci('EB51')}</button>'''
     chips = ''.join(legend_chip(cls, name, '', name) for cls, name in [('c', '확실'), ('h', '후보'), ('m', '검토'), ('d', '의존성'), ('p', '보호'), ('o', '기타')])
     return f'''<div class="root w960">
-{caption('Workspace Cleaner — luil')}
+{caption('Plumi — demo')}
 {menu_bar(tools)}
 <div class="nav">
 <button class="ib">{ci('EA9B')}</button><button class="ib off">{ci('EA9C')}</button><button class="ib" style="margin-right:4px">{ci('EAA1')}</button>
-<a class="seg" href="#">luil</a><span class="chv">{ci('EAB6', 14)}</span><span class="seg cur">build</span>
+<a class="seg" href="#">demo</a><span class="chv">{ci('EAB6', 14)}</span><span class="seg cur">build</span>
 <div style="flex:1;min-width:8px"></div>
 <div style="display:flex;align-items:center;gap:4px">{chips}</div>
 </div>

@@ -1,23 +1,22 @@
-# luil API 지도 — workspace-cleaner 구현 가이드
+# Plumi 초기 구현을 위한 luil API 조사
 
-표기 규칙: **[확인]**은 헤더·예제·빌드로 직접 확인한 것이다(경로를 붙였다). **[추측]**은 확인하지 못한 판단이다. 경로는 따로 적지 않으면 `S:\Lusain\luil` 기준이다.
+> 2026-12-13에 조사한 설계 자료다. 현재 기능과 정리 범위는 [제품 명세](../spec.md)에서 확인한다.
+
+표기 규칙: **[확인]**은 헤더·예제·빌드로 직접 확인한 것이다(경로를 붙였다). **[추측]**은 확인하지 못한 판단이다. 경로는 따로 적지 않으면 `C:\work\luil` 기준이다.
 
 ## 0. 출처와 판(版)
 
-- 읽은 luil은 `S:\Lusain\luil`의 로컬 `main` **e79c480**이다. [확인]
-- 이 로컬 main은 `origin/main`(https://github.com/yuldk/luil.git)보다 223 커밋 앞서고 388 커밋 뒤처져 있다(마지막 fetch 기준). 갈라진 상태다. [확인] `git status -sb`
-  - GitHub URL로 서브모듈을 걸면 아래 API와 다른 판이 올 수 있다.
-  - 새 앱에서는 로컬 경로를 쓴다. 예: `git submodule add S:/Lusain/luil third_party/luil`, 또는 `LUIL_ROOT` 캐시 변수로 `add_subdirectory`.
-  - push는 금지다.
-- cyella의 서브모듈은 73a9914이고, 로컬 main의 조상이다. [확인]
+- 조사한 luil의 기준 커밋은 `e79c480`이다. 예제 경로는 `C:\work` 아래의 폴더를 사용한다.
+- 현재 빌드에는 저장소에서 지정한 `third_party/luil`을 사용한다. 서브모듈 초기화와 빌드 절차는 [README](../../README.md)에 있다.
+- 참고 구현인 Cyella에서는 luil `73a9914`를 사용했다. [확인]
 - 이 문서의 모든 시그니처는 e79c480 헤더 주석을 기준으로 했다.
 
 ## 1. CMake 최소 구성 — 스모크 빌드 통과 [확인]
 
-`C:\Users\Lusain\AppData\Local\Temp\claude\s\420961643576\scratchpad\luil_smoke\CMakeLists.txt`에서 확인했다.
+예시 경로는 `C:\work\luil-smoke\CMakeLists.txt`다.
 
 - 대상: hello 예제 그대로.
-- 생성기와 옵션: VS 18 2026 x64, `LUIL_ENABLE_WEBVIEW=OFF`, `-DLUIL_SKIA_ROOT=S:/Lusain/cyella/third_party/luil/third_party/skia-prep`.
+- 생성기와 옵션: VS 18 2026 x64, `LUIL_ENABLE_WEBVIEW=OFF`, `-DLUIL_SKIA_ROOT=C:/work/sample-app/third_party/luil/third_party/skia-prep`.
 - 결과: configure와 Release 빌드가 성공해 `luil_smoke.exe`가 나왔다.
 - cyella의 `cmake/` 매크로는 하나도 쓰지 않았다.
 
@@ -25,7 +24,7 @@
 cmake_minimum_required(VERSION 4.2.0 FATAL_ERROR)
 cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")  # Skia와 같은 정적 CRT, project() 앞
-project(workspace_cleaner VERSION 0.1.0 LANGUAGES CXX RC)                  # RC 필수
+project(Plumi VERSION 0.1.0 LANGUAGES CXX RC)                  # RC 필수
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -46,18 +45,18 @@ set(app_luil_rc "${CMAKE_BINARY_DIR}/generated/luil_resources.rc")
 luil_generate_third_party_notices("${app_notices}")
 luil_configure_resource_script("${app_luil_rc}" "${app_notices}")
 
-add_executable(workspace_cleaner WIN32 src/main.cpp ... "${app_luil_rc}")
-target_compile_definitions(workspace_cleaner PRIVATE NOMINMAX UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
-target_compile_options(workspace_cleaner PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor /MP)
-target_link_libraries(workspace_cleaner PRIVATE luil::luil)
+add_executable(Plumi WIN32 src/main.cpp ... "${app_luil_rc}")
+target_compile_definitions(Plumi PRIVATE NOMINMAX UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
+target_compile_options(Plumi PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor /MP)
+target_link_libraries(Plumi PRIVATE luil::luil)
 ```
 
 **CMake 함정**
 - luil 자체가 생성기를 검사한다. 통과하는 것은 "Visual Studio 17 2022"·"Visual Studio 18 2026" x64와 Windows SDK 10.0.22621 이상뿐이다(`CMakeLists.txt`의 `luil_validate_windows_platform`). Ninja는 실패한다. [확인]
 - Skia 패키지 위치 [확인]
-  - 기본 위치는 `${LUIL_ROOT}/third_party/skia-prep`다. 로컬 `S:\Lusain\luil`에는 없다(무시 대상이다).
+  - 기본 위치는 `${LUIL_ROOT}/third_party/skia-prep`다. 로컬 `C:\work\luil`에는 없다(무시 대상이다).
   - 방법 a: `-DLUIL_SKIA_ROOT=`로 cyella의 `skia-prep`(629MB, Debug와 Release)를 가리킨다. 스모크 빌드가 이 방법을 썼다.
-  - 방법 b: 오프라인 설치. 서브모듈 안에서 `scripts\fetch_skia.ps1 -Configuration Debug,Release -ArchiveDirectory S:\Lusain\cyella\third_party\luil\third_party\skia-prep-archives -Offline`을 실행한다.
+  - 방법 b: 오프라인 설치. 서브모듈 안에서 `scripts\fetch_skia.ps1 -Configuration Debug,Release -ArchiveDirectory C:\work\sample-app\third_party\luil\third_party\skia-prep-archives -Offline`을 실행한다.
   - 핀 판번 `skia-157-b94213a11b3a-r1`이 두 저장소에서 같다(`third_party/skia-prep.json`과 cyella `skia-prep/VERSION.json`). 다만 방법 b는 실행해 보지 않았다.
 - nlohmann_json은 luil의 서브모듈이고 고지 생성에도 필요하다. 서브모듈로 넣으면 `git -C third_party/luil submodule update --init third_party/nlohmann_json`이 필요하다. `md4c`는 저장소에 들어 있다. [확인]
 - Skia는 clang-cl로 빌드된 패키지지만 소비자는 MSVC 그대로 쓴다. clang은 설치할 필요가 없다(`docs/concepts/consumer-contract.md`). [확인]
@@ -89,7 +88,7 @@ int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
     const luil::win32::com_sta_scope com {};                 // 파일 대화상자·TSF·OS 드롭·UIA가 요구
     luil::set_ui_typeface_families({ u8"Malgun Gothic", u8"Segoe UI" });  // luil/text/fonts.h, 앱 시작 전
     luil::win32::window_config config {};
-    config.class_name = L"WorkspaceCleaner.Window";
+    config.class_name = L"Plumi.Window";
     config.caption = make_caption();      // tree의 caption_element와 **같은 값**이어야 버튼 자리가 맞는다
     config.initial_width = 1280; config.initial_height = 800;
     config.accept_file_drop = true;       // 폴더 끌어 놓기 → delegate::on_file_dropped
@@ -439,9 +438,9 @@ private: std::u8string label_; bool artifact_; bool selected_;
 9. 지원 생성기는 VS 17/18 x64뿐이고 CRT는 정적(/MT, /MTd)이다. RC 언어가 필요하고, 앱 리소스 ID는 105부터 쓴다.
 
 참고 구현 경로
-- `S:\Lusain\luil\examples\hello\*`: 최소 골격.
-- `S:\Lusain\luil\examples\widgets\app.h`, `app.cpp`: policy와 텍스트 입력.
-- `S:\Lusain\luil\examples\demo_main.cpp`: frame 조립, 파일 대화상자, popup.
-- `S:\Lusain\luil\examples\demo\workbench_page.cpp`: 표, 트리, 체크 열.
-- `S:\Lusain\cyella\CMakeLists.txt`, `src\CMakeLists.txt`, `src\platform\win32\main.cpp`, `src\platform\win32\operation_result_relay.cpp`, `src\platform\win32\resources\*`
-- 스모크 빌드: `C:\Users\Lusain\AppData\Local\Temp\claude\s\420961643576\scratchpad\luil_smoke\CMakeLists.txt`(통과).
+- `C:\work\luil\examples\hello\*`: 최소 골격.
+- `C:\work\luil\examples\widgets\app.h`, `app.cpp`: policy와 텍스트 입력.
+- `C:\work\luil\examples\demo_main.cpp`: frame 조립, 파일 대화상자, popup.
+- `C:\work\luil\examples\demo\workbench_page.cpp`: 표, 트리, 체크 열.
+- `C:\work\sample-app\CMakeLists.txt`, `src\CMakeLists.txt`, `src\platform\win32\main.cpp`, `src\platform\win32\operation_result_relay.cpp`, `src\platform\win32\resources\*`
+- 스모크 빌드 예시 경로는 `C:\work\luil-smoke\CMakeLists.txt`다.

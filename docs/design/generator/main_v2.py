@@ -49,13 +49,13 @@ def files(total, seed, names):
 
 def build_tree_children(scale, seed, deps=True):
     """CMake 빌드 트리 안쪽이다. 여러 단계가 자연스럽게 나오게 실제 꼴을 흉내 낸다."""
-    debug = node('Debug', 1180 * scale, None, files(1180 * scale, seed, ['luil.pdb', 'vc143.pdb', 'ui_interaction.obj', 'text_layout.obj', 'table_element.obj', 'menu_element.obj']))
-    release = node('Release', 700 * scale, None, files(700 * scale, seed + 1, ['luil.pdb', 'luil.lib', 'ui_interaction.obj']))
-    luil_dir = node('luil.dir', 1880 * scale, None, [debug, release])
-    src = node('src', 2100 * scale, None, [luil_dir, node('demo.dir', 160 * scale, None, files(160 * scale, seed + 2, ['demo.pdb'])), node('CMakeFiles', 40 * scale), node('x64', 20 * scale)])
+    debug = node('Debug', 1180 * scale, None, files(1180 * scale, seed, ['demo.pdb', 'vc143.pdb', 'ui_interaction.obj', 'text_layout.obj', 'table_element.obj', 'menu_element.obj']))
+    release = node('Release', 700 * scale, None, files(700 * scale, seed + 1, ['demo.pdb', 'demo.lib', 'ui_interaction.obj']))
+    demo_dir = node('demo.dir', 1880 * scale, None, [debug, release])
+    src = node('src', 2100 * scale, None, [demo_dir, node('sample.dir', 160 * scale, None, files(160 * scale, seed + 2, ['sample.pdb'])), node('CMakeFiles', 40 * scale), node('x64', 20 * scale)])
     skia = node('skia.dir', 820 * scale, None, [node('Debug', 520 * scale, None, files(520 * scale, seed + 3, ['skia.pdb', 'SkCanvas.obj'])), node('Release', 300 * scale, None, files(300 * scale, seed + 4, ['skia.lib']))])
     third = node('third_party', 1200 * scale, None, [skia, node('webview2.dir', 240 * scale, None, files(240 * scale, seed + 5, ['loader.pdb'])), node('json.dir', 80 * scale), node('CMakeFiles', 60 * scale)])
-    tests = node('tests', 520 * scale, None, [node('Debug', 330 * scale, None, files(330 * scale, seed + 6, ['luil_tests.pdb', 'luil_tests.exe'])), node('Release', 190 * scale, None, files(190 * scale, seed + 7, ['luil_tests.exe']))])
+    tests = node('tests', 520 * scale, None, [node('Debug', 330 * scale, None, files(330 * scale, seed + 6, ['demo_tests.pdb', 'demo_tests.exe'])), node('Release', 190 * scale, None, files(190 * scale, seed + 7, ['demo_tests.exe']))])
     out = [src, third, tests]
     if deps:
         out.append(node('_deps', 310 * scale, 'd', [
@@ -77,7 +77,7 @@ def worktree(name, build_children, skia, third_total, rest):
 
 
 def scene():
-    """luil 작업 영역을 `build`로 확대한 화면이다. 크기는 MB다."""
+    """demo 작업 영역을 `build`로 확대한 화면이다. 크기는 MB다."""
     vs2026 = node('vs2026', 4200, 'c', build_tree_children(1.0, 11), check=True, note='CMake 빌드 트리')
     video_vs = node('video-vs', 2600, 'c', build_tree_children(0.619, 23), check=True, note='CMake 빌드 트리')
     nodes_tests = node('vs2026-tests', 2300, 'h', build_tree_children(0.5476, 31), note='다른 저장소 소속')
@@ -314,18 +314,18 @@ def body():
     ])
     return f'''<div class="root">
 
-{caption('Workspace Cleaner — luil')}
+{caption('Plumi — demo')}
 
 {menu_bar(tools)}
 
 <!-- 탐색 막대: 32. 뒤로·앞으로·위로, 경로 막대, 범례 칩 -->
 <div class="nav">
-<button class="ib" aria-label="뒤로" title="뒤로 — luil (Alt+←)">{ci('EA9B')}</button>
+<button class="ib" aria-label="뒤로" title="뒤로 — demo (Alt+←)">{ci('EA9B')}</button>
 <button class="ib off" disabled aria-label="앞으로" title="앞으로 (Alt+→) — 갈 곳이 없습니다">{ci('EA9C')}</button>
-<button class="ib" aria-label="위로" title="위로 — luil (Alt+↑, Backspace)" style="margin-right:4px">{ci('EAA1')}</button>
+<button class="ib" aria-label="위로" title="위로 — demo (Alt+↑, Backspace)" style="margin-right:4px">{ci('EAA1')}</button>
 <nav aria-label="경로" style="display:flex;align-items:center;min-width:0">
-<a class="seg" href="#" title="luil로 이동">luil</a>
-<span class="chv" role="button" aria-label="luil · 하위 폴더" title="luil · 하위 폴더">{ci('EAB6', 14)}</span>
+<a class="seg" href="#" title="demo로 이동">demo</a>
+<span class="chv" role="button" aria-label="demo · 하위 폴더" title="demo · 하위 폴더">{ci('EAB6', 14)}</span>
 <!-- 지금 자리 조각은 폭이 모자라 글이 줄면 포인터를 두었을 때 전체 이름을 툴팁으로 보인다 -->
 <span class="seg cur" aria-current="location" aria-label="build · 현재 위치">build</span>
 <span class="chv" role="button" aria-label="build · 하위 폴더" title="build · 하위 폴더">{ci('EAB6', 14)}</span>
@@ -369,7 +369,7 @@ def body():
 <label style="display:flex;align-items:center;gap:6px;color:@fg2@" title="휴지통으로 보낼 항목에 넣습니다 (Space)"><span class="cb" role="checkbox" aria-checked="false" aria-label="video-benchmark 체크"></span>체크</label>
 </div>
 <div style="display:flex;align-items:center;gap:2px;color:@fg2@;font-size:11px;height:22px;margin:-2px 0">
-<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="S:\\Lusain\\luil\\build\\wt-nodes\\build\\video-benchmark">S:\\Lusain\\luil\\build\\wt-nodes\\build\\video-benchmark</span>
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="C:\\work\\demo\\build\\wt-nodes\\build\\video-benchmark">C:\\work\\demo\\build\\wt-nodes\\build\\video-benchmark</span>
 <button class="ib" style="width:22px;height:22px" aria-label="경로 복사" title="경로 복사 (Ctrl+Shift+C)">{ci('EBCC', 14)}</button>
 <button class="ib" style="width:22px;height:22px" aria-label="탐색기에서 보기" title="탐색기에서 보기 (Ctrl+Shift+E)">{ci('EB14', 14)}</button>
 </div>
@@ -426,9 +426,9 @@ def body():
 <i role="img" aria-label="산출물 가운데 체크한 비율 46%" style="width:160px;height:6px;border-radius:3px;background:@inbg@;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:46%;background:@acc@"></i></i>
 </div>
 <div style="flex:1"></div>
-<div style="display:flex;align-items:center;gap:8px" title="S: 드라이브 · 전체 931 GB&#10;사용 890 GB (96%) · 남음 41.2 GB&#10;휴지통을 비워야 남은 공간이 늘어납니다">
-{ci('EACE', 14, '@fg2@')}<span>S: 남은 공간</span> <b>41.2 GB</b>
-<i role="img" aria-label="S: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:@inbg@;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:@warn@"></i></i>
+<div style="display:flex;align-items:center;gap:8px" title="C: 드라이브 · 전체 931 GB&#10;사용 890 GB (96%) · 남음 41.2 GB&#10;휴지통을 비워야 남은 공간이 늘어납니다">
+{ci('EACE', 14, '@fg2@')}<span>C: 남은 공간</span> <b>41.2 GB</b>
+<i role="img" aria-label="C: 드라이브 사용량 96%" style="width:72px;height:6px;border-radius:3px;background:@inbg@;display:inline-block;position:relative;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:96%;background:@warn@"></i></i>
 </div>
 <button style="height:28px;border:0;border-radius:3px;background:@errsoft@;color:@errfg@;font:inherit;padding:0 12px;display:flex;align-items:center;gap:6px" title="체크한 3개 항목을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)">{ci('EA81', 14)}휴지통으로 이동…</button>
 </div>
