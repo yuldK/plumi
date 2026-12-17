@@ -67,13 +67,16 @@ namespace wsc {
             return nullptr;
         }
 
-        constexpr std::array<std::u8string_view, 3> cmake_tree_rules { u8"CM-01", u8"CM-02", u8"CM-03" };
-        constexpr std::array<std::u8string_view, 1> build_name_rules { u8"CM-06" };
-        constexpr std::array<std::u8string_view, 1> install_rules { u8"CM-07" };
-        constexpr std::array<std::u8string_view, 3> dependency_rules { u8"CM-11", u8"CM-12", u8"OT-08" };
-        constexpr std::array<std::u8string_view, 3> vs_cache_rules { u8"VS-01", u8"VS-03", u8"VS-04" };
-        constexpr std::array<std::u8string_view, 2> vs_output_rules { u8"VS-07", u8"VS-08" };
-        constexpr std::array<std::u8string_view, 1> python_rules { u8"OT-09" };
+        constexpr std::u8string_view cmake_tree_rules[] { u8"CM-01", u8"CM-02", u8"CM-03" };
+        constexpr std::u8string_view build_name_rules[] { u8"CM-06" };
+        constexpr std::u8string_view install_rules[] { u8"CM-07" };
+        constexpr std::u8string_view dependency_rules[] { u8"CM-11", u8"CM-12", u8"OT-08" };
+        constexpr std::u8string_view vs_cache_rules[] { u8"VS-01", u8"VS-03", u8"VS-04" };
+        constexpr std::u8string_view vs_output_rules[] { u8"VS-07", u8"VS-08" };
+        constexpr std::u8string_view python_rules[] { u8"OT-09", u8"PY-01" };
+        constexpr std::u8string_view javascript_rules[] { u8"JS-01", u8"JS-02", u8"JS-03" };
+        constexpr std::u8string_view build_output_rules[] { u8"RS-01", u8"JV-01", u8"JV-02", u8"DN-01" };
+        constexpr std::u8string_view temp_cache_rules[] { u8"FS-01", u8"FS-02", u8"FS-03" };
 
         // 메뉴 막대·팔레트가 쓰는 정적 명령이다. 하위 메뉴의 항목(분류·테마·기본 규칙 묶음)은 아래 `dynamic_specs`가 더한다.
         const std::vector<command_spec>& static_specs()
@@ -551,14 +554,17 @@ namespace wsc {
 
     std::span<const builtin_rule_group> builtin_rule_groups() noexcept
     {
-        static const std::array<builtin_rule_group, 7> groups {
+        static const std::array groups {
             builtin_rule_group { u8"cmake-tree", tr(u8"menu.builtin_cmake"), U'C', u8"CM-01~03", cmake_tree_rules }
             , builtin_rule_group { u8"build-name", tr(u8"menu.builtin_build_name"), U'B', u8"CM-06", build_name_rules }
             , builtin_rule_group { u8"install", tr(u8"menu.builtin_install"), U'I', u8"CM-07", install_rules }
             , builtin_rule_group { u8"dependency", tr(u8"menu.builtin_dependency"), U'D', u8"CM-11·12, OT-08", dependency_rules }
             , builtin_rule_group { u8"vs-cache", tr(u8"menu.builtin_vs_cache"), U'V', u8"VS-01·03·04", vs_cache_rules }
             , builtin_rule_group { u8"vs-output", tr(u8"menu.builtin_vs_output"), U'O', u8"VS-07·08", vs_output_rules }
-            , builtin_rule_group { u8"python", tr(u8"menu.builtin_python"), U'P', u8"OT-09", python_rules }
+            , builtin_rule_group { u8"python", tr(u8"menu.builtin_python"), U'P', u8"OT-09, PY-01", python_rules }
+            , builtin_rule_group { u8"javascript", tr(u8"menu.builtin_javascript"), U'J', u8"JS-01~03", javascript_rules }
+            , builtin_rule_group { u8"build-outputs", tr(u8"menu.builtin_build_outputs"), U'N', u8"RS-01, JV-01·02, DN-01", build_output_rules }
+            , builtin_rule_group { u8"temp-cache", tr(u8"menu.builtin_temp_cache"), U'T', u8"FS-01~03", temp_cache_rules }
         };
         return groups;
     }
@@ -897,13 +903,13 @@ namespace wsc {
                 return off(tr(u8"menu.item_unavailable"));
             command_status status { on() };
             status.unchecks = state.checked.contains(row->key);
-            // 의심 후보의 안쪽에서는 체크하지 않고 [보기] 알림만 띄운다(한 행씩 표에서 확인). 이름도 그 동작을 말한다.
+            // 개별 확인이 필요한 후보의 안쪽에서는 체크하지 않고 [보기] 알림만 띄운다. 이름도 그 동작을 말한다.
             if (row->key != state.selected && state.result != nullptr && row->node < state.result->nodes.size())
             {
                 const auto& name { state.result->nodes[row->node].name };
                 if (status.unchecks)
                     status.label = tr(u8"menu.uncheck_candidate", { { u8"name", name } });
-                else if (row->handwritten_suspect)
+                else if (row->requires_individual_check())
                     status.label = tr(u8"menu.confirm_candidate", { { u8"name", name } });
                 else
                     status.label = tr(u8"menu.check_candidate", { { u8"name", name } });

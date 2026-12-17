@@ -10,6 +10,7 @@
 #include "domain/scan_model.h"
 #include "domain/user_rules.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -57,17 +58,37 @@ namespace wsc {
     //    돌려준다 — 스캔 뒤의 판정과 미리 보기 모두 멈춘 결과는 쓰지 않고 버린다.
     [[nodiscard]] classification classify(const scan_result& result, const classify_options& options, const read_text_file& read_file, std::stop_token cancel = {});
 
-    // 노드 바로 아래에 .git(폴더나 파일)·CMakeLists.txt·*.sln·*.slnx가 있으면 작업 영역 루트다.
-    // 폴더 열기의 작업 영역 찾기와 effective_open_mode가 이 한 함수를 쓴다.
+    // 연 폴더 바로 아래의 프로젝트·솔루션 파일과 .git 표지를 본다.
     [[nodiscard]] bool is_workspace_root(const scan_result& result, node_index index);
 
-    // 작업 영역 루트 판단의 알맹이다. 폴더 바로 아래에 무엇이 있는지만 받아 종류(CMake → Visual Studio → 저장소 차례)를
-    // 정하고, 표지가 없으면 nullopt다. is_workspace_root·판정의 작업 영역 찾기와 스캐너의 "찾는 중" 목록이 이 한 함수를 쓴다 —
-    // 스캐너는 열거하는 동안 노드 트리 없이 표지만 알기 때문이다.
-    [[nodiscard]] std::optional<workspace_kind> workspace_kind_of(bool has_git, bool has_cmake_lists, bool has_solution) noexcept;
+    // 열기 직전에는 이 이름을 직접 조회해 큰 폴더의 파일을 모두 열거하지 않는다.
+    inline constexpr std::array<std::u8string_view, 7> project_manifest_names {
+        u8"package.json", u8"pyproject.toml", u8"Cargo.toml", u8"pom.xml", u8"build.gradle", u8"build.gradle.kts", u8"go.mod"
+    };
 
-    // 솔루션 파일 이름(*.sln·*.slnx, 대소문자 무시)이다. 작업 영역 표지 가운데 플래그가 없는 하나다.
+    // 위 이름과 .NET 프로젝트 파일이다. CMake와 솔루션은 별도 표지다.
+    [[nodiscard]] bool is_project_manifest_name(std::u8string_view name) noexcept;
     [[nodiscard]] bool is_solution_file_name(std::u8string_view name) noexcept;
+
+    // 여러 작업 영역을 찾을 때만 적용한다. 빌드 결과로 복사된 프로젝트 파일을 별도 작업 영역으로 세지 않는다.
+    enum class workspace_search
+    {
+        all,
+        without_manifests,
+        none,
+    };
+
+    [[nodiscard]] workspace_search workspace_search_in(workspace_search parent, std::u8string_view directory) noexcept;
+
+    // 스캔 중 목록과 최종 판정이 같은 표지와 우선순위를 쓴다. 디스크 열거 순서와 크기순은 다를 수 있다.
+    struct workspace_files
+    {
+        bool visual_studio { false };
+        bool project { false };
+
+        void observe(const scan_node& file, workspace_search search) noexcept;
+        [[nodiscard]] std::optional<workspace_kind> kind(bool has_git, bool has_cmake_lists) const noexcept;
+    };
 
     // 실제로 쓸 열기 방식이다. 폴더 열기(folder_of_workspaces)로 연 폴더 자신이 작업 영역 루트면 작업 영역 하나로 연다
     // (그 안의 중첩 저장소가 경계가 되어 "다른 저장소 소속"이 바르게 선다). 그 밖에는 요청한 방식 그대로다.

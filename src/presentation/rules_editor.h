@@ -329,11 +329,9 @@ namespace wsc {
         , const classification* classes
     );
 
-    // 기본 규칙 표의 설명이다(합니다체, 시안 RulesBuiltin). 카탈로그의 요약(했다체)과 따로 둔다.
-    [[nodiscard]] std::u8string_view builtin_rule_description(std::u8string_view id) noexcept;
     // 마커 없이 짐작만 하는 기본 규칙이다("짐작" 배지, user_rule_overrides_builtin과 같은 기준).
     [[nodiscard]] bool builtin_rule_is_guess(std::u8string_view id) noexcept;
-    // 기본 규칙 표의 순서다(카탈로그 순서, 19개).
+    // 기본 규칙 표의 행 키다. 도메인 카탈로그 순서를 따른다.
     [[nodiscard]] const std::vector<std::u8string>& builtin_rule_ids();
 
     // 규칙 묶음의 개수와 꺼진 수다. 규칙·예외 관리의 탭 배지와 설정의 요약 칸이 같은 수를 보인다.
@@ -343,7 +341,7 @@ namespace wsc {
         std::size_t conditions_off { 0 };
         std::size_t exclusions { 0 };
         std::size_t exclusions_off { 0 };
-        // 기본 규칙은 카탈로그 전체(19개)다. 꺼진 수는 끌 수 있는 규칙 가운데 끈 것만 센다(보호 규칙은 늘 켜져 있다).
+        // 기본 규칙은 카탈로그 전체다. 꺼진 수는 끌 수 있는 규칙 가운데 끈 것만 센다(보호 규칙은 늘 켜져 있다).
         std::size_t builtin { 0 };
         std::size_t builtin_off { 0 };
         std::size_t builtin_switchable { 0 };

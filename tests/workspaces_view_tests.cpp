@@ -1399,6 +1399,39 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("workspaces view: 프로젝트 폴더를 끌어 놓으면 하나로 열고 상위 폴더에서는 프로젝트 종류별로 센다")
+    {
+        const workspaces_scratch folder { L"wsc-drop-project" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        const std::filesystem::path web { root / L"web" };
+        put_file(web / L"package.json", "{}");
+        put_file(web / L"nested" / L"go.mod", "module nested");
+        put_file(root / L"dotnet" / L"App.FSPROJ", "<Project />");
+        put_file(root / L"loose" / L"node_modules" / L"pkg" / L"package.json", "{}");
+        WSC_CHECK(open_mode_for_drop(to_utf8(web.native())) == open_mode::workspace);
+        WSC_CHECK(open_mode_for_drop(to_utf8((root / L"dotnet").native())) == open_mode::workspace);
+        WSC_CHECK(open_mode_for_drop(to_utf8((root / L"loose").native())) == open_mode::folder_of_workspaces);
+
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { drop_folder_intent { to_utf8(root.native()) } });
+        WSC_CHECK(driver.state().mode == open_mode::folder_of_workspaces);
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.overview != nullptr; }));
+        if (driver.state().overview != nullptr)
+        {
+            const workspace_overview& overview { *driver.state().overview };
+            WSC_CHECK(overview.workspaces.size() == 2);
+            WSC_CHECK(overview.kind_counts[static_cast<std::size_t>(workspace_kind::project)] == 1);
+            WSC_CHECK(overview.kind_counts[static_cast<std::size_t>(workspace_kind::visual_studio)] == 1);
+        }
+        driver.handle(luil::app_message { drop_folder_intent { to_utf8(web.native()) } });
+        WSC_CHECK(driver.state().mode == open_mode::workspace);
+        WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.classes != nullptr; }));
+        WSC_CHECK(driver.state().mode == open_mode::workspace);
+        driver.stop_workers();
+    }
+
     WSC_TEST("fix: 연 폴더 자신이 작업 영역인 폴더 열기는 첫 frame부터 찾는 중 사이드바를 세우지 않는다(표지를 스캔 전에 본다)")
     {
         const workspaces_scratch folder { L"wsc-fix-root-marker" };

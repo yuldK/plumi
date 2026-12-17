@@ -62,17 +62,16 @@ namespace wsc {
         std::wstring root_path {};
         // 0이면 clamp(hardware_concurrency, 2, 8)다.
         unsigned thread_count { 0 };
-        // 폴더 열기다. 열거하며 세운 표지(.git·CMakeLists.txt·*.sln)로 "조상 가운데 작업 영역이 없는 표지 폴더"를 찾아
-        // `scan_progress`에 찾은 차례대로 쌓는다. 판정의 작업 영역 찾기와 같은 표지·같은 종류 함수(workspace_kind_of)를 쓰지만
+        // 폴더 열기다. 프로젝트 파일·솔루션·.git을 보고 "조상 가운데 작업 영역이 없는 표지 폴더"를 찾아
+        // `scan_progress`에 찾은 차례대로 쌓는다. 판정과 같은 표지와 탐색 범위를 쓰지만
         // 사용자 예외는 모른다 — 예외 폴더 안의 저장소는 여기 섰다가 판정 뒤에 빠질 수 있다(잠정 목록이다).
         bool find_workspaces { false };
     };
 
-    // 폴더 바로 아래에 작업 영역 표지(.git 폴더·파일, CMakeLists.txt 파일, *.sln·*.slnx 파일)가 있는가다. 스캔이 그 폴더를 열거하며 세우는
-    // 표지와 같은 판단이다(marker_flags_of, workspace_kind_of, is_solution_file_name).
+    // 폴더 바로 아래에 작업 영역 표지(.git 폴더·파일, 프로젝트 파일, 솔루션)가 있는가다.
     //  - 폴더 열기를 시작하기 전에 driver가 한 번 부른다. 스캐너는 연 폴더를 열거한 뒤 첫 진행 보고(100ms)에야 이것을 알려 주므로, 그 사이
     //    찾는 중 사이드바가 섰다가 사라지지 않게 첫 frame부터 정한다.
-    //  - 이름 둘의 특성 묻기와 `*.sln*` 찾기 하나뿐이다. 하위 폴더는 보지 않는다. 읽지 못하면 표지가 없는 것으로 본다(스캔이 바로잡는다).
+    //  - 이름을 아는 파일은 직접 묻고 확장자만 아는 것은 패턴으로 찾는다. 하위 폴더는 보지 않는다. 읽지 못하면 스캔이 바로잡는다.
     [[nodiscard]] bool folder_has_workspace_marker(std::wstring_view root_path);
 
     // 취소되면 `cancelled == true`이고 노드는 루트 하나만 남긴다. 루트를 열지 못하면 루트에 `access_denied`를 세운다.

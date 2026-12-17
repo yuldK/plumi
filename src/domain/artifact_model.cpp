@@ -5,11 +5,11 @@
 #include <array>
 
 namespace wsc {
-    const artifact_rule* find_rule(const std::u8string_view id) noexcept
+    std::span<const artifact_rule> builtin_rules() noexcept
     {
         // 시작 시 언어를 고른 뒤 처음 규칙을 찾을 때만 표를 만든다.
         // 규칙의 이름과 설명은 앱 수명 동안 유지되는 카탈로그를 가리킨다.
-        static const std::array<artifact_rule, 19> rule_catalog {
+        static const std::array rule_catalog {
             artifact_rule {
                 u8"CM-01", tr(u8"domain.rule.cmake_tree.name"), artifact_category::build_tree, confidence::certain, regen_cost::r1_rebuild
                 , tr(u8"domain.rule.cmake_tree.description")
@@ -71,6 +71,50 @@ namespace wsc {
                 , tr(u8"domain.rule.python_cache.description")
             }
             , artifact_rule {
+                u8"JS-01", tr(u8"domain.rule.node_modules.name"), artifact_category::dependency_cache, confidence::high, regen_cost::r2_redownload
+                , tr(u8"domain.rule.node_modules.description")
+            }
+            , artifact_rule {
+                u8"JS-02", tr(u8"domain.rule.web_build.name"), artifact_category::intermediate, confidence::medium, regen_cost::r1_rebuild
+                , tr(u8"domain.rule.web_build.description")
+            }
+            , artifact_rule {
+                u8"JS-03", tr(u8"domain.rule.ts_build.name"), artifact_category::cache, confidence::high, regen_cost::r1_rebuild
+                , tr(u8"domain.rule.ts_build.description")
+            }
+            , artifact_rule {
+                u8"PY-01", tr(u8"domain.rule.python_tools.name"), artifact_category::cache, confidence::high, regen_cost::r0_instant
+                , tr(u8"domain.rule.python_tools.description")
+            }
+            , artifact_rule {
+                u8"RS-01", tr(u8"domain.rule.cargo.name"), artifact_category::intermediate, confidence::medium, regen_cost::r1_rebuild
+                , tr(u8"domain.rule.cargo.description")
+            }
+            , artifact_rule {
+                u8"JV-01", tr(u8"domain.rule.maven.name"), artifact_category::intermediate, confidence::medium, regen_cost::r1_rebuild
+                , tr(u8"domain.rule.maven.description")
+            }
+            , artifact_rule {
+                u8"JV-02", tr(u8"domain.rule.gradle.name"), artifact_category::intermediate, confidence::medium, regen_cost::r1_rebuild
+                , tr(u8"domain.rule.gradle.description")
+            }
+            , artifact_rule {
+                u8"DN-01", tr(u8"domain.rule.dotnet.name"), artifact_category::intermediate, confidence::medium, regen_cost::r1_rebuild
+                , tr(u8"domain.rule.dotnet.description")
+            }
+            , artifact_rule {
+                u8"FS-01", tr(u8"domain.rule.temporary.name"), artifact_category::temporary, confidence::medium, regen_cost::r3_irreplaceable
+                , tr(u8"domain.rule.temporary.description")
+            }
+            , artifact_rule {
+                u8"FS-02", tr(u8"domain.rule.thumbnails.name"), artifact_category::cache, confidence::high, regen_cost::r0_instant
+                , tr(u8"domain.rule.thumbnails.description")
+            }
+            , artifact_rule {
+                u8"FS-03", tr(u8"domain.rule.tagged_cache.name"), artifact_category::cache, confidence::medium, regen_cost::r0_instant
+                , tr(u8"domain.rule.tagged_cache.description")
+            }
+            , artifact_rule {
                 u8"PR-01", tr(u8"domain.rule.git_metadata.name"), artifact_category::source, confidence::protected_, regen_cost::r3_irreplaceable
                 , tr(u8"domain.rule.git_metadata.description")
             }
@@ -88,7 +132,12 @@ namespace wsc {
             }
         };
 
-        for (const artifact_rule& rule : rule_catalog)
+        return rule_catalog;
+    }
+
+    const artifact_rule* find_rule(const std::u8string_view id) noexcept
+    {
+        for (const artifact_rule& rule : builtin_rules())
         {
             if (rule.id == id)
                 return &rule;
@@ -215,6 +264,10 @@ namespace wsc {
             return tr(u8"domain.category.boundary");
         case artifact_category::link:
             return tr(u8"domain.category.link");
+        case artifact_category::cache:
+            return tr(u8"domain.category.cache");
+        case artifact_category::temporary:
+            return tr(u8"domain.category.temporary");
         case artifact_category::unknown:
             return tr(u8"domain.unknown");
         }

@@ -21,6 +21,7 @@
 #include "presentation/views/main_view.h"
 #include "presentation/views/node_menu.h"
 #include "presentation/views/result_card.h"
+#include "presentation/views/toasts.h"
 #include "presentation/views/view_parts.h"
 #include "presentation/views/welcome_view.h"
 #include "presentation/workspace_view_model.h"
@@ -2330,6 +2331,46 @@ namespace wsc {
         }
     }
 
+    WSC_TEST("presentation: manual-only items stay out of bulk checks and do not count as open rows")
+    {
+        tree_builder tree { L"C:\\ws\\proj" };
+        const node_index workspace { tree.directory(0, u8"project") };
+        const node_index cache { tree.directory(workspace, u8"cache") };
+        const node_index temporary { tree.file(workspace, u8"scratch.tmp", 100) };
+        const node_index regular { tree.directory(workspace, u8"Debug") };
+        const auto result { std::make_shared<const scan_result>(tree.build()) };
+        auto classes { std::make_shared<classification>() };
+        classes->mode = open_mode::folder_of_workspaces;
+        classes->workspaces.push_back({ .node = workspace });
+        classes->verdicts.push_back({ .node = cache, .rule_id = u8"FS-03", .grade = confidence::medium, .manual_only = true });
+        classes->verdicts.push_back({ .node = temporary, .rule_id = u8"FS-01", .grade = confidence::medium, .manual_only = true });
+        classes->verdicts.push_back({ .node = regular, .rule_id = u8"VS-08", .grade = confidence::medium });
+        app_state state { judged_state(result, classes) };
+        state.mode = classes->mode;
+        state.table_selection.keys = { u8"project\\cache", u8"project\\scratch.tmp", u8"project\\Debug" };
+        const auto expected { keys({ u8"project\\Debug" }) };
+        WSC_CHECK(suspect_keys(*state.rows).empty());
+        WSC_CHECK_EQ(std::size_t { 1 }, summarize_selection(state).open);
+        WSC_CHECK(apply_bulk_check(state, bulk_check_kind::check_all).checked == expected);
+        WSC_CHECK(apply_bulk_check(state, bulk_check_kind::invert).checked == expected);
+        WSC_CHECK(apply_bulk_check(state, bulk_check_kind::check_class, display_class::review).checked == expected);
+        WSC_CHECK(apply_group_check(state, u8"project").checked == expected);
+        WSC_CHECK(apply_header_check(state).checked == expected);
+        const bulk_check_result selection { apply_selection_check(state, true) };
+        WSC_CHECK(selection.checked == expected);
+        WSC_CHECK_EQ(std::size_t { 2 }, selection.held_back);
+        WSC_CHECK_EQ(std::size_t { 1 }, selection.touched.size());
+
+        state.checked = expected;
+        WSC_CHECK_EQ(std::size_t { 0 }, summarize_selection(state).open);
+        WSC_CHECK(class_fully_checked(state, display_class::review));
+        WSC_CHECK(group_check_state(state, u8"project") == luil::check_state::checked);
+        WSC_CHECK(visible_check_state(state) == luil::check_state::checked);
+        state.checked.insert(u8"project\\cache");
+        WSC_CHECK(apply_header_check(state).checked.empty());
+        WSC_CHECK(restore_checks(*state.rows, state.checked, state.checked, {}).checked == expected);
+    }
+
     WSC_TEST("presentation: bulk checks never newly check hand-written suspect rows, but uncheck them")
     {
         app_state state { suspect_state() };
@@ -2862,6 +2903,63 @@ namespace wsc {
         const artifact_row* const vs_row { driver.state().rows != nullptr ? find_row(*driver.state().rows, u8".vs") : nullptr };
         WSC_CHECK(vs_row != nullptr && vs_row->handwritten_suspect);
         WSC_CHECK(driver.state().checked == keys({ u8"gen" }));
+        driver.stop_workers();
+    }
+
+    WSC_TEST("driver: a temporary file must be checked individually after every scan, including undo")
+    {
+        const scratch_folder folder { L"wsc-driver-manual-only" };
+        const std::filesystem::path workspace { folder.path() / L"ws" };
+        write_file(workspace / L"CMakeLists.txt", "project(ws)");
+        write_file(workspace / L".vs" / L"Browse.VC.db", "v");
+        write_file(workspace / L"scratch.tmp", std::string(4096, 't'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        saved_settings seed {};
+        seed.user_rules.rules.push_back(quick_user_rule(u8"US-1", user_match_kind::folder_name, u8"scratch.tmp", confidence::medium, false));
+        WSC_CHECK(save_settings(options.settings_path, seed));
+        cleaner_driver driver { options };
+        const auto run = [&driver](const std::u8string_view id) { driver.handle(luil::app_message { run_command_intent { std::u8string { id } } }); };
+        const auto ready = [](const app_state& state) { return state.stage == app_stage::main && state.rows != nullptr; };
+        driver.handle(luil::app_message { open_workspace_intent { to_utf8(workspace.native()) } });
+        WSC_CHECK(pump_until(driver, ready));
+        const artifact_row* const row { find_row(driver.state(), u8"scratch.tmp") };
+        WSC_CHECK(row != nullptr && row->manual_only && row->checkable && !row->handwritten_suspect);
+        run(command_ids::uncheck_all);
+        run(command_ids::check_all);
+        WSC_CHECK(driver.state().checked == keys({ u8".vs" }));
+        WSC_CHECK(!driver.state().toasts.empty() && driver.state().toasts.back().text == held_back_toast_text(1, true));
+        if (!driver.state().toasts.empty())
+            driver.handle(luil::app_message { toast_action_intent { driver.state().toasts.back().id } });
+        WSC_CHECK(driver.state().selected == u8"scratch.tmp");
+        run(command_ids::check_selected);
+        WSC_CHECK(driver.state().checked.contains(u8"scratch.tmp"));
+
+        // 같은 스캔에서 직접 체크한 항목은 일괄 해제를 되돌리면 다시 체크된다.
+        run(command_ids::uncheck_all);
+        WSC_CHECK(!driver.state().check_undos.empty());
+        if (!driver.state().check_undos.empty())
+            driver.handle(luil::app_message { toast_action_intent { driver.state().check_undos.back().toast } });
+        WSC_CHECK(driver.state().checked == keys({ u8".vs", u8"scratch.tmp" }));
+        run(command_ids::rescan);
+        WSC_CHECK(pump_until(driver, ready));
+        WSC_CHECK(driver.state().checked == keys({ u8".vs" }));
+
+        // 같은 경로가 임시 파일에서 다른 조건의 폴더로 바뀌었어도 앞 스캔의 [되돌리기]로 다시 체크하지 않는다.
+        driver.handle(luil::app_message { toggle_check_intent { u8"scratch.tmp" } });
+        WSC_CHECK(driver.state().checked.contains(u8"scratch.tmp"));
+        run(command_ids::uncheck_all);
+        WSC_CHECK(!driver.state().check_undos.empty());
+        std::filesystem::rename(workspace / L"scratch.tmp", folder.path() / L"previous.tmp");
+        write_file(workspace / L"scratch.tmp" / L"item.bin", "data");
+        run(command_ids::rescan);
+        WSC_CHECK(pump_until(driver, ready));
+        const artifact_row* const replacement { find_row(driver.state(), u8"scratch.tmp") };
+        WSC_CHECK(replacement != nullptr && replacement->rule_id == u8"US-1" && replacement->checkable && !replacement->manual_only);
+        WSC_CHECK(!driver.state().check_undos.empty());
+        if (!driver.state().check_undos.empty())
+            driver.handle(luil::app_message { toast_action_intent { driver.state().check_undos.back().toast } });
+        WSC_CHECK(driver.state().checked == keys({ u8".vs" }));
         driver.stop_workers();
     }
 

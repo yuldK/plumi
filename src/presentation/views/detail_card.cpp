@@ -106,6 +106,8 @@ namespace wsc {
                 return u8"CMake";
             case workspace_kind::visual_studio:
                 return u8"Visual Studio";
+            case workspace_kind::project:
+                return tr(u8"workspace.project");
             case workspace_kind::repository:
                 return tr(u8"detail.repository");
             }
@@ -385,7 +387,7 @@ namespace wsc {
             title->add_fit(make_label(u8"detail-name", state.workspace_name, 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
             title->add_fit(make_neutral_badge(u8"detail-badge-mode", tr(u8"detail.multiple")));
             std::u8string kinds {};
-            constexpr std::array<workspace_kind, 3> order { workspace_kind::cmake, workspace_kind::visual_studio, workspace_kind::repository };
+            constexpr std::array order { workspace_kind::cmake, workspace_kind::visual_studio, workspace_kind::project, workspace_kind::repository };
             for (const workspace_kind kind : order)
             {
                 const std::size_t count { overview.kind_counts[static_cast<std::size_t>(kind)] };
@@ -614,6 +616,8 @@ namespace wsc {
                     ? tr(u8"detail.uncheck_candidate", { { u8"name", owner_name } })
                     : owner.handwritten_suspect
                     ? tr(u8"detail.review_tip")
+                    : owner.manual_only
+                    ? tr(u8"detail.manual_only")
                     : (split
                         ? tr(u8"detail.mark_split", { { u8"name", owner_name } })
                         : tr(u8"detail.mark_whole", { { u8"name", owner_name } }))
@@ -797,7 +801,7 @@ namespace wsc {
             check.label = tr(u8"detail.check");
             check.checked = state.checked.contains(row->key);
             check.toggle = luil::make_message_action(toggle_check_intent { row->key });
-            check.tooltip = check.checked ? tr(u8"detail.uncheck") : tr(u8"detail.mark");
+            check.tooltip = check.checked ? tr(u8"detail.uncheck") : (row->manual_only ? tr(u8"detail.manual_only") : tr(u8"detail.mark"));
             title->set_trailing(labeled_check(std::move(check), tr(u8"detail.check_name", { { u8"name", item.name } })), title_trailing_gap);
         }
         column->add(std::move(title), title_height);

@@ -87,12 +87,19 @@ namespace wsc {
         bool checkable { false };
         // 수동 파일 의심 표시(verdict::handwritten_suspect)다. 묶음 체크(모두·분류별·반전)가 새로 체크하지 않는다 — 한 행씩만 체크한다.
         bool handwritten_suspect { false };
+        // 매번 직접 확인해야 하는 항목이다. 다시 스캔하면 같은 경로라도 체크를 되살리지 않는다.
+        bool manual_only { false };
         // 폴더 열기(여러 작업 영역)에서 이 행이 든 작업 영역 루트의 키다. 작업 영역 밖이거나 작업 영역 하나로 열었으면 비어 있다.
         std::u8string workspace {};
         // 그 작업 영역 루트 기준 경로다(묶음 표의 후보 행 이름). 작업 영역이 없으면 key와 같다.
         std::u8string workspace_label {};
         // 같은 스캔 결과에서 이미 옮겼거나 재검증에 실패한 경로와 겹친다.
         bool needs_rescan { false };
+
+        [[nodiscard]] bool requires_individual_check() const noexcept
+        {
+            return handwritten_suspect || manual_only;
+        }
     };
 
     // 표 행의 키 → 자리 색인이다. 행이 수만 개여도 칸을 지을 때·체크·선택이 키로 행을 찾는 일이 선형 탐색이 되지 않게
@@ -175,8 +182,8 @@ namespace wsc {
         // "작업 영역 밖 N곳"의 N(폴더만)과 그 크기(낱 파일 포함)다.
         std::size_t outside_count { 0 };
         std::uint64_t outside_bytes { 0 };
-        // 종류별 개수다(workspace_kind 순서: CMake · VS · 저장소).
-        std::array<std::size_t, 3> kind_counts {};
+        // workspace_kind 차례다. 마지막 종류인 저장소도 센다.
+        std::array<std::size_t, static_cast<std::size_t>(workspace_kind::repository) + 1> kind_counts {};
         // 사이드바 막대 길이의 기준(가장 큰 작업 영역의 크기)이다.
         std::uint64_t largest_bytes { 0 };
         // 체크한 항목이 있는 작업 영역 수다(요약 막대의 "작업 영역 8곳").

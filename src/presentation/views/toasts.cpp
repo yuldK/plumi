@@ -260,10 +260,13 @@ namespace wsc {
         return placement;
     }
 
-    std::u8string held_back_toast_text(const std::size_t count)
+    std::u8string held_back_toast_text(const std::size_t count, const bool manual_only)
     {
+        if (manual_only)
+            return tr(u8"toast.manual_only", { { u8"count", format_count(count) } });
         return tr(u8"toast.suspected", { { u8"count", format_count(count) } });
     }
+
     bool toast_action_blocked(const app_state& state, const toast_action action) noexcept
     {
         // 표가 있어야 쓸 수 있는 동작이다. 재스캔 중 누르면 알림과 되돌리기 사본만 사라진다.

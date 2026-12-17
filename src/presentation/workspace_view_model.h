@@ -118,7 +118,7 @@ namespace wsc {
     //  - 작업 영역 밖의 보호 행은 맨 아래 "작업 영역 밖" 묶음이다.
     [[nodiscard]] std::vector<luil::virtual_list_item> group_visible_items(const app_state& state, const std::vector<const artifact_row*>& sorted);
 
-    // 묶음 행의 세 상태다. 그 작업 영역의 보이는 체크 가능 행을 본다. 의심 행은 "모두"를 셀 때 빼고(묶음이 체크하지 않는다),
+    // 묶음 행의 세 상태다. 그 작업 영역의 보이는 체크 가능 행을 본다. 한 행씩 확인할 항목은 "모두"를 셀 때 빼고,
     // 체크한 행이 하나도 없으면 비었다.
     [[nodiscard]] luil::check_state group_check_state(const app_state& state, std::u8string_view workspace);
 
@@ -149,12 +149,14 @@ namespace wsc {
     //  - 사라졌거나 이제 체크할 수 없는 행은 뺀다.
     //  - 지금 수동 파일 의심이 섰는데 담을 때(suspects)는 없던 행은 체크하지 않는다. 체크했을 때는 없던 경고라
     //    사용자가 보지 못한 채 휴지통으로 가면 안 된다.
+    //  - 매번 직접 체크하는 행은 이번 스캔에서 직접 고른 적이 있을 때만 되돌리기로 되살린다. 재스캔이면 individual_checks가 비어 있다.
     //  - 손으로 바꾼 표시(manual)는 아직 있는 행에만 남긴다.
     [[nodiscard]] carried_checks restore_checks(
         const std::vector<artifact_row>& rows
         , const std::set<std::u8string>& checked
         , const std::set<std::u8string>& manual
         , const std::set<std::u8string>& suspects
+        , const std::set<std::u8string>& individual_checks = {}
     );
 
     // 한 단위라도 옮겼거나 재검증에서 건너뛴 행은 체크를 푼다. 실패·취소만 있는 행은 다시 시도할 수 있게 둔다.
@@ -185,16 +187,16 @@ namespace wsc {
         std::set<std::u8string> checked {};
         // 묶음이 다룬 행이다. 화면은 이 행들을 손으로 바꾼 행(manual_checks)으로 적는다. 건너뛴 의심 행은 들지 않는다.
         std::vector<std::u8string> touched {};
-        // 체크하려 했지만 수동 파일 의심(artifact_row::handwritten_suspect)이라 건너뛴 행 수다. 0이 아니면 화면이 알린다.
+        // 한 행씩 확인해야 해서 건너뛴 행 수다. 0이 아니면 화면이 알린다.
         std::size_t held_back { 0 };
-        // 건너뛴 의심 행의 키다(행 순서). 알림의 [보기]가 이 행들을 표에서 골라 보여 준다.
+        // 건너뛴 행의 키다(행 순서). 알림의 [보기]가 이 행들을 표에서 골라 보여 준다.
         std::vector<std::u8string> held_back_keys {};
     };
 
     // 묶음 체크를 계산한다. 순수 함수다.
     //  - 모두 체크·반전은 지금 표에 보이는 체크 가능 행만(접은 묶음의 행 포함), 분류별 체크는 그 분류의 체크 가능 행 전부를
     //    다룬다. 작업 영역 하나를 보고 있으면 어느 쪽이든 그 작업 영역의 행만이다.
-    //  - 수동 파일 의심 행은 새로 체크하지 않는다(held_back). 이미 체크된 의심 행은 반전·분류별 해제가 해제한다.
+    //  - 한 행씩 확인할 항목은 새로 체크하지 않는다(held_back). 이미 체크된 행은 반전·분류별 해제가 해제한다.
     //    한 행씩 체크(Space·클릭·"선택한 항목 체크")는 막지 않는다.
     //  - 기본 체크로 되돌리기는 여기를 거치지 않는다. 의심 행은 기본 체크가 늘 꺼져 있다(분류기 decide_*_default_checked).
     //  - uncheck_class는 분류별 체크에서 그 분류를 해제할 때 참이다(class_fully_checked가 참일 때 메뉴가 해제로 일한다).

@@ -69,7 +69,7 @@ namespace wsc {
         open_mode mode { open_mode::workspace };
     };
 
-    // 창에 폴더를 끌어 놓았다. 방식은 driver가 디스크를 보고 정한다 — 바로 아래에 CMakeLists.txt·*.sln·*.slnx가
+    // 창에 폴더를 끌어 놓았다. 방식은 driver가 디스크를 보고 정한다 — 바로 아래에 프로젝트 파일·솔루션·.git이
     // 있으면 작업 영역, 없으면 폴더 열기(여러 작업 영역)다. 폴더가 아니면 알림만 띄운다.
     struct drop_folder_intent
     {

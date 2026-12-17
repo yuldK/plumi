@@ -267,6 +267,29 @@ namespace wsc {
             WSC_CHECK(find_verdict(single, app_tree) != nullptr && find_verdict(single, app_tree)->grade == confidence::certain);
         }
 
+        WSC_TEST("workspaces: 링크·클라우드·접근 불가 파일은 새 프로젝트 표지로 쓰지 않는다")
+        {
+            tree_builder tree { L"C:\\ws" };
+            tree.set_flags(tree.file(0, u8"package.json"), node_flag::reparse_point);
+            tree.set_flags(tree.file(0, u8"App.csproj"), node_flag::cloud_placeholder);
+            tree.set_flags(tree.file(0, u8"go.mod"), node_flag::access_denied);
+            const node_index loose { tree.directory(0, u8"loose") };
+            tree.set_flags(tree.file(loose, u8"App.vbproj"), node_flag::reparse_point);
+            tree.set_flags(tree.file(loose, u8"pyproject.toml"), node_flag::cloud_placeholder);
+            const node_index project { tree.directory(loose, u8"rust") };
+            tree.file(project, u8"Cargo.toml");
+            const scan_result result { tree.build() };
+            WSC_CHECK(effective_open_mode(result, open_mode::folder_of_workspaces) == open_mode::folder_of_workspaces);
+            const classification output { classify(result, folder_options(), {}) };
+            check_invariants(result, output);
+            WSC_CHECK_EQ(std::size_t { 1 }, output.workspaces.size());
+            if (!output.workspaces.empty())
+            {
+                WSC_CHECK(output.workspaces.front().node == project);
+                WSC_CHECK(output.workspaces.front().kind == workspace_kind::project);
+            }
+        }
+
         WSC_TEST("workspaces: 찾은 작업 영역 안으로는 더 찾지 않고 재분석 지점으로 들어가지 않는다")
         {
             tree_builder tree { L"C:\\ws" };

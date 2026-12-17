@@ -247,6 +247,7 @@ namespace wsc::classifier_test {
             WSC_CHECK(!value.rule_id.empty());
             // 수동 파일 의심 표시가 선 판정은 처음부터 체크되지 않는다. 기본 체크·되돌리기·다시 판정이 의심 행을 고르지 않는 근거다.
             WSC_CHECK(!(value.handwritten_suspect && value.default_checked));
+            WSC_CHECK(!(value.manual_only && value.default_checked));
             WSC_CHECK(value.handwritten_names.size() <= 5);
             const artifact_rule* const rule { find_rule(value.rule_id) };
             if (rule != nullptr)

@@ -1,5 +1,6 @@
 #include "test_support.h"
 
+#include "domain/size_format.h"
 #include "infrastructure/win32/settings_store.h"
 #include "presentation/app_state.h"
 #include "presentation/cleaner_driver.h"
@@ -313,10 +314,12 @@ namespace wsc {
         WSC_CHECK_EQ(std::size_t { 1 }, summary.conditions_off);
         WSC_CHECK_EQ(std::size_t { 1 }, summary.exclusions);
         WSC_CHECK_EQ(std::size_t { 0 }, summary.exclusions_off);
-        WSC_CHECK_EQ(std::size_t { 19 }, summary.builtin);
+        const std::size_t total { builtin_rules().size() };
+        const std::size_t fixed { static_cast<std::size_t>(std::ranges::count(builtin_rules(), confidence::protected_, &artifact_rule::base_confidence)) };
+        WSC_CHECK_EQ(total, summary.builtin);
         // 보호 규칙(PR-01)은 끌 수 없으므로 꺼진 수에 들지 않는다.
         WSC_CHECK_EQ(std::size_t { 1 }, summary.builtin_off);
-        WSC_CHECK_EQ(std::size_t { 14 }, summary.builtin_switchable);
+        WSC_CHECK_EQ(total - fixed, summary.builtin_switchable);
 
         cleaner_driver driver { options };
         set_window(driver, 1280.0f, 800.0f);
@@ -331,8 +334,12 @@ namespace wsc {
                 const luil::ui_element* const exclusions { frame->tree->find({ kind_button, u8"settings-summary-exclusions" }) };
                 WSC_CHECK(exclusions != nullptr && exclusions->accessibility().name == u8"1개 예외 폴더");
                 const luil::ui_element* const builtin { frame->tree->find({ kind_button, u8"settings-summary-builtin" }) };
-                WSC_CHECK(builtin != nullptr && builtin->accessibility().name == u8"19개 기본 규칙 · 1개 꺼짐");
-                WSC_CHECK(builtin != nullptr && builtin->tooltip() == u8"기본 규칙 19개 가운데 18개가 켜져 있습니다. 끌 수 있는 규칙은 14개이고 보호(P) 규칙 5개는 늘 켜져 있습니다");
+                WSC_CHECK(builtin != nullptr && builtin->accessibility().name == format_count(total) + u8"개 기본 규칙 · 1개 꺼짐");
+                const std::u8string hint {
+                    u8"기본 규칙 " + format_count(total) + u8"개 가운데 " + format_count(total - 1) + u8"개가 켜져 있습니다. 끌 수 있는 규칙은 "
+                    + format_count(total - fixed) + u8"개이고 보호(P) 규칙 " + format_count(fixed) + u8"개는 늘 켜져 있습니다"
+                };
+                WSC_CHECK(builtin != nullptr && builtin->tooltip() == hint);
             }
         }
 
@@ -346,6 +353,11 @@ namespace wsc {
         open_settings(driver);
         WSC_CHECK(click(driver, { kind_button, u8"settings-summary-builtin" }));
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->tab == rules_tab::builtin);
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const luil::ui_element* const tab { frame != nullptr && frame->tree != nullptr ? frame->tree->find({ luil::ui_element_kind::tab, u8"builtin" }) : nullptr };
+            WSC_CHECK(tab != nullptr && tab->accessibility().name.find(format_count(total - fixed) + u8"개 가운데 1개") != std::u8string::npos);
+        }
         driver.handle(luil::app_message { rules_close_intent { rules_close::cancel } });
 
         // "관리…"는 마지막에 본 탭(기본 규칙)으로 연다 — Ctrl+Shift+R과 같다.

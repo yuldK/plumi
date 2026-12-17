@@ -7,6 +7,7 @@
 #include "domain/scan_model.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,6 +49,8 @@ namespace wsc {
         boundary,
         link,
         unknown,
+        cache,
+        temporary,
     };
 
     // 화면의 분류(색)다. 트리맵·범례·표가 같은 표를 쓴다.
@@ -109,6 +112,8 @@ namespace wsc {
         std::vector<node_index> blockers {};
         // 처음에 체크해 둘지다. C·H → true, 단 R2와 다른 저장소 소속은 false.
         bool default_checked { false };
+        // 임시 파일과 도구를 특정할 수 없는 캐시는 사용자 확인 없이 자동·일괄 체크하지 않는다.
+        bool manual_only { false };
         // CMake 빌드 트리면 그 안의 CMakeCache.txt 상대 경로다. 삭제 직전 재검증에 쓴다.
         std::u8string expected_marker {};
         // 수동 파일 의심 때문에 등급이 내려갔거나 기본 체크에서 빠진 후보다. 화면의 묶음 체크(모두·분류별·반전)는 이 행을
@@ -141,7 +146,8 @@ namespace wsc {
     enum class workspace_kind : std::uint8_t
     {
         cmake,          // 바로 아래에 CMakeLists.txt가 있다
-        visual_studio,  // 바로 아래에 *.sln·*.slnx가 있다
+        visual_studio,  // 솔루션 또는 .NET 프로젝트 파일이 있다
+        project,        // 다른 개발 환경의 프로젝트 파일이 있다
         repository,     // 바로 아래에 .git(폴더 또는 파일)만 있다
     };
 
@@ -183,6 +189,7 @@ namespace wsc {
         std::vector<discovered_workspace> workspaces {};
     };
 
+    [[nodiscard]] std::span<const artifact_rule> builtin_rules() noexcept;
     // 정적 카탈로그에서 규칙을 찾는다. 없으면 nullptr이다.
     [[nodiscard]] const artifact_rule* find_rule(std::u8string_view id) noexcept;
 

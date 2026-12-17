@@ -1,5 +1,7 @@
 #include "presentation/path_text.h"
 
+#include "infrastructure/win32/workspace_scanner.h"
+
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -91,37 +93,6 @@ namespace wsc {
 
     open_mode open_mode_for_drop(const std::u8string_view directory)
     {
-        // 파일 이름은 ASCII만 견주므로 대소문자도 ASCII만 접는다.
-        const auto folded = [](std::wstring text)
-        {
-            for (wchar_t& value : text)
-            {
-                if (value >= L'A'
-                    && value <= L'Z')
-                    value = static_cast<wchar_t>(value - L'A' + L'a');
-            }
-            return text;
-        };
-        try
-        {
-            std::error_code error {};
-            std::filesystem::directory_iterator entry { std::filesystem::path { directory }, error };
-            for (; !error && entry != std::filesystem::directory_iterator {}; entry.increment(error))
-            {
-                std::error_code type_error {};
-                if (entry->is_directory(type_error))
-                    continue;
-                const std::filesystem::path& path { entry->path() };
-                const std::wstring extension { folded(path.extension().wstring()) };
-                if (folded(path.filename().wstring()) == L"cmakelists.txt"
-                    || extension == L".sln"
-                    || extension == L".slnx")
-                    return open_mode::workspace;
-            }
-        }
-        catch (...)
-        {
-        }
-        return open_mode::folder_of_workspaces;
+        return folder_has_workspace_marker(to_wide(directory)) ? open_mode::workspace : open_mode::folder_of_workspaces;
     }
 }

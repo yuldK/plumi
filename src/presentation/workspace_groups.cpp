@@ -167,6 +167,8 @@ namespace wsc {
             return luil::codicons::icon_tools;
         case workspace_kind::visual_studio:
             return luil::codicons::icon_layers;
+        case workspace_kind::project:
+            return luil::codicons::icon_code;
         case workspace_kind::repository:
             return luil::codicons::icon_repo;
         }
@@ -181,6 +183,8 @@ namespace wsc {
             return u8"CMake";
         case workspace_kind::visual_studio:
             return u8"VS";
+        case workspace_kind::project:
+            return tr(u8"workspace.project");
         case workspace_kind::repository:
             return tr(u8"workspace.repository");
         }
@@ -195,6 +199,8 @@ namespace wsc {
             return tr(u8"workspace.cmake");
         case workspace_kind::visual_studio:
             return tr(u8"workspace.visual_studio");
+        case workspace_kind::project:
+            return tr(u8"workspace.project");
         case workspace_kind::repository:
             return tr(u8"workspace.repository");
         }

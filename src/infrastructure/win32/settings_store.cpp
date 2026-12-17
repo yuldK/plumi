@@ -159,6 +159,8 @@ namespace wsc {
             , { artifact_category::generated_source, "generated_source" }
             , { artifact_category::test_output, "test_output" }
             , { artifact_category::package, "package" }
+            , { artifact_category::cache, "cache" }
+            , { artifact_category::temporary, "temporary" }
             , { artifact_category::user_settings, "user_settings" }
             , { artifact_category::source, "source" }
             , { artifact_category::container, "container" }

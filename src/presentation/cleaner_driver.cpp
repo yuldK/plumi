@@ -2590,6 +2590,7 @@ namespace wsc {
         restore_checks_.reset();
         judgment_pending_.reset();
         retired_keys_.clear();
+        individual_checks_.clear();
         enter_welcome();
     }
 
@@ -2747,7 +2748,17 @@ namespace wsc {
 
         const bool same_result { state_.result == finished.result };
         if (same_result == false)
+        {
             retired_keys_.clear();
+            // 같은 경로에 다른 규칙의 후보가 생길 수도 있다. 앞 스캔에서 직접 체크한 항목은 복원 사본에서도 뺀다.
+            for (const std::u8string& key : individual_checks_)
+            {
+                carried_checked_.erase(key);
+                carried_manual_.erase(key);
+                keep_hand_check_in_undos(key, false);
+            }
+            individual_checks_.clear();
+        }
         const auto rows { std::make_shared<const std::vector<artifact_row>>(build_artifact_rows(*finished.result, *finished.classes, state_.settings.basis, retired_keys_)) };
 
         if (state_.result != nullptr && state_.result->root_identity != finished.result->root_identity)
@@ -2767,7 +2778,7 @@ namespace wsc {
         else if (restore_checks_.has_value())
         {
             // 되돌리기다. 바꾸기 전의 체크를 되살린다. 이제 체크할 수 없는 행과 그 사이 수동 파일 의심이 새로 선 행은 뺀다.
-            carried_checks restored { restore_checks(*rows, restore_checks_->checked, restore_checks_->manual_checks, restore_checks_->suspects) };
+            carried_checks restored { restore_checks(*rows, restore_checks_->checked, restore_checks_->manual_checks, restore_checks_->suspects, individual_checks_) };
             state_.checked = std::move(restored.checked);
             state_.manual_checks = std::move(restored.manual);
             restore_checks_.reset();
@@ -2995,7 +3006,13 @@ namespace wsc {
         std::set<std::u8string> checked { state_.checked };
         const bool now_checked { checked.erase(row->key) == 0 };
         if (now_checked)
+        {
             checked.insert(row->key);
+            if (row->manual_only)
+                individual_checks_.insert(row->key);
+        }
+        else
+            individual_checks_.erase(row->key);
         set_checks(std::move(checked), { row->key });
         keep_hand_check_in_undos(row->key, now_checked);
     }
@@ -3014,9 +3031,8 @@ namespace wsc {
         const artifact_row* const row { enclosing_candidate_row(state_, key) };
         if (row == nullptr || row->checkable == false)
             return;
-        // 안쪽 칸에서 후보 전체를 체크하는 것은 사용자가 그 후보를 보지 않고 하는 일이다. 수동 파일 의심 후보는 이 길로 새로
-        // 체크하지 않고 알림의 [보기]로 그 행을 보인다 — 체크는 표·카드에서 그 행을 보고 한다. 푸는 것은 막지 않는다.
-        if (row->handwritten_suspect && state_.checked.contains(row->key) == false)
+        // 후보 전체를 직접 확인해야 하는 행은 안쪽 칸에서 새로 체크하지 않는다. 알림의 [보기]로 그 행을 보인다.
+        if (row->requires_individual_check() && state_.checked.contains(row->key) == false)
         {
             notify_held_back({ row->key });
             return;
@@ -3070,6 +3086,14 @@ namespace wsc {
     {
         if (keys.empty())
             return;
+        // 임시 파일처럼 한 행씩 체크하는 항목이 섞여 있으면 모두 수동 파일 의심으로 안내하지 않는다.
+        const bool manual_only { std::ranges::any_of(keys, [this](const std::u8string& key)
+            {
+                const artifact_row* const row { find_row(state_, key) };
+                return row != nullptr && row->manual_only;
+            })
+        };
+
         // 같은 행들의 알림이 아직 떠 있으면 새로 쌓지 않고 그 알림의 시각만 새로 한다. 같은 안쪽 칸을 거듭 눌러 알림이 세 장을
         // 채우면 앞서 뜬 [되돌리기] 알림(규칙 저장·일괄 체크)이 밀려나 되돌리기까지 사라진다.
         for (const held_back_reveal& reveal : state_.held_back_reveals)
@@ -3079,11 +3103,11 @@ namespace wsc {
             const auto shown { std::ranges::find_if(state_.toasts, [&reveal](const app_toast& item) { return item.id == reveal.toast; }) };
             if (shown == state_.toasts.end())
                 continue;
+            shown->text = held_back_toast_text(keys.size(), manual_only);
             shown->shown_at = std::chrono::steady_clock::now();
             return;
         }
-        // 글은 [보기]와 함께 한 줄(높이 40)에 들게 짧게 쓴다. "한 행씩 확인하고 체크하세요"는 단추 [보기]가 대신한다 — 누르면 그 행들을 골라 보인다.
-        const std::uint64_t toast { push_toast(held_back_toast_text(keys.size()), luil::ui_severity::warning, tr(u8"driver.show"), toast_action::reveal_held_back, toast_long) };
+        const std::uint64_t toast { push_toast(held_back_toast_text(keys.size(), manual_only), luil::ui_severity::warning, tr(u8"driver.show"), toast_action::reveal_held_back, toast_long) };
         state_.held_back_reveals.push_back({ .toast = toast, .keys = keys });
     }
 
@@ -3097,11 +3121,11 @@ namespace wsc {
         state_.held_back_reveals.erase(found);
         if (table_ready() == false || state_.stage != app_stage::main)
             return;
-        // 아직 있는 의심 행만이다. 다시 판정·다시 스캔으로 사라졌거나 더는 의심 행이 아닌 행은 고르지 않는다.
+        // 다시 판정·다시 스캔한 뒤에도 직접 체크해야 하는 행만 고른다.
         std::vector<const artifact_row*> rows {};
         for (const std::u8string& key : keys)
         {
-            if (const artifact_row* const row { find_row(state_, key) }; row != nullptr && row->handwritten_suspect)
+            if (const artifact_row* const row { find_row(state_, key) }; row != nullptr && row->requires_individual_check())
                 rows.push_back(row);
         }
         if (rows.empty())
@@ -3180,7 +3204,7 @@ namespace wsc {
             const bool any { state_.rows != nullptr && std::ranges::any_of(reveal.keys, [this](const std::u8string& key)
                 {
                     const artifact_row* const row { find_row(state_, key) };
-                    return row != nullptr && row->handwritten_suspect;
+                    return row != nullptr && row->requires_individual_check();
                 })
             };
             if (any == false)
@@ -6286,7 +6310,7 @@ namespace wsc {
         if (state_.rows == nullptr || state_.stage != app_stage::main)
             return;
         // 그 사이 판정이 바뀌었거나 다시 스캔했을 수 있다. 아직 체크할 수 있고 새로 의심이 서지 않은 행만 되살린다.
-        carried_checks restored { restore_checks(*state_.rows, undo.checked, undo.manual_checks, undo.suspects) };
+        carried_checks restored { restore_checks(*state_.rows, undo.checked, undo.manual_checks, undo.suspects, individual_checks_) };
         state_.checked = std::move(restored.checked);
         state_.manual_checks = std::move(restored.manual);
         refresh_totals();

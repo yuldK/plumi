@@ -802,7 +802,7 @@ namespace wsc {
                 builtin.badge = luil::tab_badge {
                     .text = tr(u8"rules.disabled_count", { { u8"count", format_count(builtin_off) } })
                     , .tone = luil::badge_tone::warning
-                    , .description = tr(u8"rules.disabled_info", { { u8"count", format_count(builtin_off) } })
+                    , .description = tr(u8"rules.disabled_info", { { u8"count", format_count(builtin_off) }, { u8"optional", format_count(summary.builtin_switchable) } })
                 };
             }
             config.items = { std::move(conditions), std::move(exclusions), std::move(builtin) };
@@ -1793,7 +1793,7 @@ namespace wsc {
                 if (query.empty() == false
                     && fold(id).find(query) == std::u8string::npos
                     && fold(rule->name).find(query) == std::u8string::npos
-                    && fold(builtin_rule_description(id)).find(query) == std::u8string::npos)
+                    && fold(rule->summary).find(query) == std::u8string::npos)
                     continue;
                 rows->push_back({ .key = id, .label = id + u8" " + std::u8string { rule->name } });
             }
@@ -1879,7 +1879,7 @@ namespace wsc {
                     return found != models->end() ? found->second.caught.text : std::u8string {};
                 }
                 if (column.key == u8"summary")
-                    return std::u8string { builtin_rule_description(item.key) };
+                    return std::u8string { rule->summary };
                 return {};
             };
             const std::u8string table_owner { rules_builtin_table_owner };
@@ -1973,8 +1973,8 @@ namespace wsc {
                 if (column.key == u8"summary")
                 {
                     // 칸은 한 줄로 줄인다. 툴팁이 전체 글이다.
-                    auto cell { std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, std::u8string { builtin_rule_description(item.key) }, 11.0f, luil::text_align::start, secondary_color()) };
-                    cell->set_tooltip(std::u8string { builtin_rule_description(item.key) });
+                    auto cell { std::make_unique<colored_text>(luil::ui_element_id { kind_cell, id }, std::u8string { rule->summary }, 11.0f, luil::text_align::start, secondary_color()) };
+                    cell->set_tooltip(std::u8string { rule->summary });
                     cell->set_tooltip_passthrough(true);
                     return cell;
                 }
@@ -2166,13 +2166,15 @@ namespace wsc {
                 luil::menu_config menu {};
                 menu.owner = u8"rules-category-menu";
                 // design.md 조건 폼의 분류 목록과 그 순서다.
-                constexpr std::array<artifact_category, 9> categories {
+                constexpr std::array categories {
                     artifact_category::intermediate
                     , artifact_category::final_output
                     , artifact_category::build_tree
                     , artifact_category::install_output
                     , artifact_category::ide_cache
                     , artifact_category::dependency_cache
+                    , artifact_category::cache
+                    , artifact_category::temporary
                     , artifact_category::generated_source
                     , artifact_category::test_output
                     , artifact_category::package

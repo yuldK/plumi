@@ -444,6 +444,8 @@ namespace wsc {
             config.owner = u8"artifact-check:" + row.key;
             config.checked = checked;
             config.tooltip = row.label;
+            if (row.manual_only && !checked)
+                config.tooltip += u8"\n" + tr(u8"detail.manual_only");
             config.toggle = luil::make_message_action(toggle_check_intent { row.key });
             auto check { std::make_unique<luil::check_element>(std::move(config)) };
             // 이름은 "<상대 경로> 체크"다(design.md 보조 기술 이름). 툴팁(행 이름)이 이름이 되면 체크 상자가 행과 같은 이름으로 읽힌다.
@@ -937,7 +939,7 @@ namespace wsc {
                     const bool is_checked { checked->contains(row.key) };
                     auto& [any_checked, any_open] { marks[&cell] };
                     any_checked = any_checked || is_checked;
-                    if (row.handwritten_suspect == false && is_checked == false)
+                    if (row.requires_individual_check() == false && is_checked == false)
                         any_open = true;
                 }
             }

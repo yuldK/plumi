@@ -67,6 +67,6 @@ namespace wsc {
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_toast_stack(std::vector<luil::toast_config> toasts, const toast_placement& placement);
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_toast_stack(const app_state& state, const toast_placement& placement = {});
 
-    // 묶음 체크가 건너뛴 수동 파일 의심 행의 알림 글이다. 단추 [보기]와 함께 한 줄에 든다.
-    [[nodiscard]] std::u8string held_back_toast_text(std::size_t count);
+    // 묶음 체크가 건너뛴 행의 알림 글이다. 단추 [보기]와 함께 한 줄에 든다.
+    [[nodiscard]] std::u8string held_back_toast_text(std::size_t count, bool manual_only = false);
 }

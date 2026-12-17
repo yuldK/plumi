@@ -6,7 +6,6 @@
 #include "presentation/workspace_view_model.h"
 
 #include <algorithm>
-#include <array>
 #include <filesystem>
 #include <initializer_list>
 #include <iterator>
@@ -35,39 +34,6 @@ namespace wsc {
                     ++count;
             }
             return count;
-        }
-
-        // 기본 규칙 표의 설명이다(시안 RulesBuiltin, docs/design/generator/rules.py BUILTIN). 카탈로그 요약은 했다체라 따로 둔다.
-        struct builtin_description
-        {
-            std::u8string_view id {};
-            std::u8string_view text {};
-        };
-
-        [[nodiscard]] const std::array<builtin_description, 19>& builtin_descriptions()
-        {
-            static const std::array<builtin_description, 19> descriptions {
-                builtin_description { u8"CM-01", tr(u8"editor.builtin.cm_01") }
-                , builtin_description { u8"CM-02", tr(u8"editor.builtin.cm_02") }
-                , builtin_description { u8"CM-03", tr(u8"editor.builtin.cm_03") }
-                , builtin_description { u8"CM-04", tr(u8"editor.builtin.cm_04") }
-                , builtin_description { u8"CM-06", tr(u8"editor.builtin.cm_06") }
-                , builtin_description { u8"CM-07", tr(u8"editor.builtin.cm_07") }
-                , builtin_description { u8"CM-11", tr(u8"editor.builtin.cm_11") }
-                , builtin_description { u8"CM-12", tr(u8"editor.builtin.cm_12") }
-                , builtin_description { u8"VS-01", tr(u8"editor.builtin.vs_01") }
-                , builtin_description { u8"VS-03", tr(u8"editor.builtin.vs_03") }
-                , builtin_description { u8"VS-04", tr(u8"editor.builtin.vs_04") }
-                , builtin_description { u8"VS-07", tr(u8"editor.builtin.vs_07") }
-                , builtin_description { u8"VS-08", tr(u8"editor.builtin.vs_08") }
-                , builtin_description { u8"OT-08", tr(u8"editor.builtin.ot_08") }
-                , builtin_description { u8"OT-09", tr(u8"editor.builtin.ot_09") }
-                , builtin_description { u8"PR-01", tr(u8"editor.builtin.pr_01") }
-                , builtin_description { u8"PR-02", tr(u8"editor.builtin.pr_02") }
-                , builtin_description { u8"PR-05", tr(u8"editor.builtin.pr_05") }
-                , builtin_description { u8"PR-07", tr(u8"editor.builtin.pr_07") }
-            };
-            return descriptions;
         }
 
         [[nodiscard]] std::u8string normalized_path(std::u8string_view path)
@@ -903,16 +869,6 @@ namespace wsc {
         return { .ok = true, .pattern = std::move(relative), .workspace = root };
     }
 
-    std::u8string_view builtin_rule_description(const std::u8string_view id) noexcept
-    {
-        for (const builtin_description& entry : builtin_descriptions())
-        {
-            if (entry.id == id)
-                return entry.text;
-        }
-        return {};
-    }
-
     bool builtin_rule_is_guess(const std::u8string_view id) noexcept
     {
         return user_rule_overrides_builtin(id);
@@ -924,8 +880,9 @@ namespace wsc {
             []()
             {
                 std::vector<std::u8string> list {};
-                for (const builtin_description& entry : builtin_descriptions())
-                    list.emplace_back(entry.id);
+                list.reserve(builtin_rules().size());
+                for (const artifact_rule& rule : builtin_rules())
+                    list.emplace_back(rule.id);
                 return list;
             }()
         };

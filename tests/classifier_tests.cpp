@@ -1015,14 +1015,10 @@ namespace wsc {
 
         WSC_TEST("카탈로그와 이름 함수")
         {
-            constexpr std::u8string_view used_ids[] {
-                u8"CM-01", u8"CM-02", u8"CM-03", u8"CM-04", u8"CM-06", u8"CM-07", u8"CM-11", u8"CM-12"
-                , u8"VS-03", u8"VS-04", u8"VS-07", u8"VS-08", u8"OT-08", u8"OT-09", u8"PR-01", u8"PR-02", u8"PR-05"
-            };
-            for (const std::u8string_view id : used_ids)
+            for (const artifact_rule& rule : builtin_rules())
             {
-                const artifact_rule* const rule { find_rule(id) };
-                WSC_CHECK(rule != nullptr && rule->id == id && !rule->name.empty() && !rule->summary.empty());
+                WSC_CHECK(find_rule(rule.id) == &rule);
+                WSC_CHECK(!rule.name.empty() && !rule.summary.empty());
             }
             WSC_CHECK(find_rule(u8"XX-99") == nullptr);
             WSC_CHECK(find_rule(u8"PR-02")->base_confidence == confidence::protected_);

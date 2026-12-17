@@ -676,6 +676,68 @@ WSC_TEST("scanner: 폴더 열기는 조상에 작업 영역이 없는 표지 폴
     }
 }
 
+WSC_TEST("scanner: 개발 프로젝트 표지를 찾아 분류하되 의존성과 빌드 결과의 매니페스트는 세지 않는다")
+{
+    const wsc::find_scratch folder { L"wsc-scan-manifests" };
+    struct marker
+    {
+        const char8_t* directory;
+        const char8_t* file;
+        wsc::workspace_kind kind;
+    };
+    constexpr marker cases[] {
+        { u8"web", u8"PACKAGE.JSON", wsc::workspace_kind::project }
+        , { u8"python", u8"pyproject.toml", wsc::workspace_kind::project }
+        , { u8"rust", u8"Cargo.toml", wsc::workspace_kind::project }
+        , { u8"maven", u8"pom.xml", wsc::workspace_kind::project }
+        , { u8"gradle", u8"build.gradle", wsc::workspace_kind::project }
+        , { u8"kotlin", u8"build.gradle.kts", wsc::workspace_kind::project }
+        , { u8"go", u8"go.mod", wsc::workspace_kind::project }
+        , { u8"dotnet\\cs", u8"Web.CSPROJ", wsc::workspace_kind::visual_studio }
+        , { u8"dotnet\\fs", u8"App.fsproj", wsc::workspace_kind::visual_studio }
+        , { u8"dotnet\\vb", u8"App.vbproj", wsc::workspace_kind::visual_studio }
+        , { u8"build\\repo", u8".git", wsc::workspace_kind::repository }
+        , { u8"target\\native", u8"CMakeLists.txt", wsc::workspace_kind::cmake }
+        , { u8"dist\\ide", u8"App.slnx", wsc::workspace_kind::visual_studio }
+    };
+    std::map<std::u8string, wsc::workspace_kind> expected {};
+    for (const marker& item : cases)
+    {
+        const std::filesystem::path directory { item.directory };
+        folder.put(directory / item.file, "{}");
+        WSC_CHECK(wsc::folder_has_workspace_marker((folder.path() / directory).native()));
+        expected.emplace(item.directory, item.kind);
+    }
+    folder.put(L"web\\.git\\HEAD", "ref: refs/heads/main");
+    folder.put(L"web\\nested\\Cargo.toml", "[package]");
+    folder.put(L"dotnet\\cs\\package.json", "{}");
+    folder.put(L"loose\\node_modules\\pkg\\package.json", "{}");
+    folder.put(L"loose\\.venv\\Lib\\site-packages\\lib\\pyproject.toml", "[project]");
+    folder.put(L"loose\\target\\vendor\\Cargo.toml", "[package]");
+    folder.put(L"dist\\package.json", "{}");
+    folder.put(L"build\\child\\pom.xml", "<project />");
+    folder.put(L"out\\app\\App.csproj", "<Project />");
+    folder.put(L"plain\\package.json\\child.txt", "folder");
+    folder.put(L"plain\\App.csproj.user", "settings");
+    folder.put(L"plain\\App.vcxproj", "<Project />");
+    folder.put(L"plain\\old.gradle", "backup");
+    WSC_CHECK(wsc::folder_has_workspace_marker((folder.path() / L"plain").native()) == false);
+
+    for (const unsigned threads : { 1U, 8U })
+    {
+        wsc::scan_progress progress {};
+        std::stop_source source {};
+        wsc::scan_options options { folder.path().native(), threads };
+        options.find_workspaces = true;
+        const wsc::scan_result result { wsc::scan_workspace(options, progress, source.get_token()) };
+        WSC_CHECK(wsc::kinds_of(progress.workspaces_since(0)) == expected);
+        wsc::classify_options judge {};
+        judge.mode = wsc::open_mode::folder_of_workspaces;
+        WSC_CHECK(wsc::kinds_of(result, wsc::classify(result, judge, {})) == expected);
+        WSC_CHECK(wsc::node_at(result, u8"loose\\node_modules\\pkg\\package.json").logical_bytes == 2);
+    }
+}
+
 WSC_TEST("scanner: 연 폴더 자신이 작업 영역이면 찾는 중 목록을 쌓지 않고 표시만 하며, 끄면 아무것도 쌓지 않는다")
 {
     const wsc::find_scratch folder { L"wsc-scan-find-root" };

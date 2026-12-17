@@ -4,7 +4,26 @@
 
 - **폴더 열기**(`Ctrl+O`)로 원하는 폴더를 스캔합니다. 일반 폴더도 하나의 작업 영역으로 열 수 있습니다.
 - **규칙 ▸ 정리 조건 추가**에서 폴더 이름이나 경로 등으로 자주 정리하는 항목을 지정합니다. 보관할 폴더는 예외로 등록하세요.
-- **여러 작업 영역 찾기**(`Ctrl+Shift+O`)로 상위 폴더에 있는 프로젝트를 한눈에 살펴봅니다. 기본 규칙은 CMake·Visual Studio 빌드 산출물, 개발 도구 캐시, 내려받은 의존성 등을 찾습니다.
+- **여러 작업 영역 찾기**(`Ctrl+Shift+O`)로 상위 폴더에 있는 프로젝트를 한눈에 살펴봅니다.
+
+## 기본 정리 규칙
+
+**규칙 ▸ 기본 규칙**에서 도구별로 탐색을 켜고 끌 수 있습니다. **규칙 ▸ 규칙·예외 관리 ▸ 기본 규칙**에서는 각 규칙이 찾은 항목 수와 크기, 판정 근거를 확인할 수 있습니다. 전체 30개 중 25개를 변경할 수 있으며 보호 규칙 5개는 항상 켜져 있습니다.
+
+| 대상 | 확인하는 내용 |
+| --- | --- |
+| CMake · Visual Studio | 빌드 트리, 중간 산출물, IDE 캐시, 의존성 |
+| Node.js · 웹 | 패키지 파일 옆 `node_modules`, 생성 흔적이 있는 `.next`·`.nuxt`·`.svelte-kit`·`.parcel-cache`, TypeScript의 `*.tsbuildinfo` |
+| Python | `__pycache__`, 프로젝트 파일이나 도구 표식을 확인한 `.pytest_cache`·`.mypy_cache`·`.ruff_cache` |
+| Rust · Java · Kotlin | Cargo와 Maven의 `target`, Gradle의 `build`에서 프로젝트 파일과 내부 빌드 흔적을 함께 확인 |
+| .NET | C#·F#·Visual Basic 프로젝트의 `bin`·`obj`에서 빌드 결과나 NuGet 복원 정보 확인 |
+| 임시 파일 · 캐시 | `*.tmp`·`*.temp`, Windows의 `Thumbs.db`·`ehthumbs.db`, [CACHEDIR.TAG](https://bford.info/cachedir/spec.html) 서명이 있는 캐시 폴더 |
+
+일반 폴더는 **폴더 열기**로 스캔하세요. **여러 작업 영역 찾기**는 프로젝트와 저장소 안에서만 후보를 찾습니다. `package.json`, `pyproject.toml`, `Cargo.toml`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod`, `*.csproj`·`*.fsproj`·`*.vbproj`도 프로젝트 표지로 인식합니다.
+
+- **임시 파일(FS-01)과 일반 캐시 폴더(FS-03)**는 스캔할 때마다 직접 체크해야 합니다. 자동 체크와 일괄 체크에서 제외됩니다. 작업 중인 앱이 있을 수 있으니 파일 이름과 경로, 내용을 먼저 확인하세요.
+- `node_modules`를 정리한 뒤에는 의존성을 다시 설치해야 합니다. 다시 받기(R2) 항목은 기본 설정에서 체크되지 않습니다.
+- `Temp`, `Cache`, `Downloads` 같은 이름만으로 폴더 전체를 정리하지 않습니다. 보관할 자료가 있는 경로는 예외로 등록하세요.
 
 ## 표시 언어
 

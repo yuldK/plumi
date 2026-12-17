@@ -204,7 +204,7 @@ namespace wsc {
         // 닫거나 바꾼 작업 영역의 판(노드 수백만이면 수백 MB)을 다음 폴더 열기 판정이 끝날 때까지 쥔다.
         void clear_overview_cache();
         void set_checks(std::set<std::u8string> checked, const std::vector<std::u8string>& touched);
-        // 묶음 체크가 수동 파일 의심 행을 건너뛰었으면 알린다. [보기]가 그 행들을 표에서 골라 보인다(`reveal_held_back`).
+        // 묶음 체크가 건너뛴 행을 알린다. [보기]가 그 행들을 표에서 골라 보인다.
         void notify_held_back(const std::vector<std::u8string>& keys);
         void reveal_held_back(std::uint64_t toast);
         // 다시 판정·다시 스캔 뒤 건너뛴 행이 모두 사라진 [보기]를 거둔다.
@@ -356,6 +356,8 @@ namespace wsc {
         // 다시 스캔하기 전의 체크다. 결과가 오면 남아 있는 키만 되살린다.
         std::set<std::u8string> carried_checked_ {};
         std::set<std::u8string> carried_manual_ {};
+        // 이번 스캔에서 직접 체크한 manual_only 행이다. 같은 스캔 안에서만 알림의 [되돌리기]가 다시 체크할 수 있다.
+        std::set<std::u8string> individual_checks_ {};
         // 지금 판에서 옮겼거나 재검증을 통과하지 못한 행의 키다. 다시 스캔하지 않은 채 다시 판정하면(결과 화면 동안 기본 규칙·기본
         // 체크를 바꾸기) 판은 옮기기 전 그대로라 옮긴 행이 처음 체크로 되살아난다 — 디스크에 없는 행이 확인 목록에 다시 든다.
         // 같은 판의 판정이 오면 이 키를 체크에서 뺀다. 새 판(다시 스캔·다른 곳)이 오거나 닫으면 비운다.

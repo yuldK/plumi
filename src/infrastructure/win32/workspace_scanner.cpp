@@ -31,9 +31,8 @@ namespace wsc {
             node_index node { no_node };
             // `\\?\` 접두를 붙인 절대 경로다. 끝 구분자는 없다.
             std::wstring path {};
-            // 조상(또는 연 폴더)이 작업 영역이다. 판정의 작업 영역 찾기가 찾은 작업 영역 안으로 내려가지 않으므로 그 아래의
-            // 표지 폴더는 "찾는 중" 목록에 세우지 않는다. 공유 상태 없이 부모에서 자식 작업으로 값으로 물려준다.
-            bool inside_workspace { false };
+            // 표지 탐색만 멈춘다. 작업 영역 안의 의존성과 빌드 폴더도 크기는 모두 센다.
+            workspace_search search { workspace_search::none };
         };
 
         // 워커가 함께 쓰는 상태다. 노드 벡터와 작업 큐를 한 mutex로 지킨다. 잠금은 디렉터리 하나를 다 열거한 뒤
@@ -50,8 +49,9 @@ namespace wsc {
             std::vector<scan_failure> failures {};
             std::uint64_t cluster_size { 4096 };
             scan_progress* progress { nullptr };
-            // scan_options::find_workspaces다. 찾은 폴더의 상대 경로는 연 폴더의 `\\?\` 경로 길이 뒤를 잘라 얻는다.
-            bool find_workspaces { false };
+            // 연 폴더 자체의 표지는 모두 보되, 그 아래에는 하위 폴더와 같은 탐색 기준을 쓴다.
+            workspace_search root_search { workspace_search::none };
+            // 찾은 폴더의 상대 경로는 연 폴더의 `\\?\` 경로 길이 뒤를 잘라 얻는다.
             std::size_t root_length { 0 };
         };
 
@@ -337,6 +337,7 @@ namespace wsc {
         {
             std::size_t local_index { 0 };
             std::wstring name {};
+            workspace_search search { workspace_search::none };
         };
 
         void process_directory(scan_state& state, const directory_task& task, const std::stop_token& stop)
@@ -360,9 +361,8 @@ namespace wsc {
             std::vector<scan_node> children {};
             std::vector<descend_entry> descend {};
             std::uint32_t marker_flags { 0 };
-            // *.sln·*.slnx는 플래그가 없는 작업 영역 표지다. 찾을 때만, 작업 영역 밖에서만 본다.
-            const bool look_for_workspace { state.find_workspaces && !task.inside_workspace };
-            bool has_solution { false };
+            const workspace_search child_search { task.node == 0 ? state.root_search : task.search };
+            workspace_files files {};
             bool cancelled { false };
             do
             {
@@ -408,7 +408,7 @@ namespace wsc {
                     // 재분석 지점은 대상이 작업 영역 밖(다른 드라이브)일 수 있어 내려가지 않는다. 클라우드 폴더는
                     // 열거만으로도 원격 목록을 받아 올 수 있어 내려가지 않는다 [결정].
                     if (!reparse && !cloud)
-                        descend.push_back({ children.size(), std::wstring { name } });
+                        descend.push_back({ children.size(), std::wstring { name }, workspace_search_in(child_search, node.name) });
                 }
                 else
                 {
@@ -421,9 +421,8 @@ namespace wsc {
                             node.allocated_bytes = allocated_size_of(data, task.path, state.cluster_size);
                     }
                     state.progress->add_file(node.allocated_bytes);
-                    if (look_for_workspace
-                        && !has_solution)
-                        has_solution = is_solution_file_name(node.name);
+                    if (task.search != workspace_search::none)
+                        files.observe(node, task.search);
                 }
                 children.push_back(std::move(node));
             } while (FindNextFileW(find.get(), &data));
@@ -432,16 +431,14 @@ namespace wsc {
             if (cancelled)
                 return;
 
-            // 판정의 작업 영역 찾기와 같은 판단이다(classifier.h workspace_kind_of). 이 폴더가 작업 영역이면 그 아래는 모두 안쪽이다.
+            // 판정과 같은 표지로 고른다. 작업 영역이 하나 나오면 그 아래에서는 더 찾지 않는다.
             std::optional<workspace_kind> found_kind {};
-            if (look_for_workspace)
+            if (task.search != workspace_search::none)
             {
-                found_kind = workspace_kind_of((marker_flags & node_flag::has_git_marker) != 0
+                found_kind = files.kind((marker_flags & node_flag::has_git_marker) != 0
                     , (marker_flags & node_flag::has_cmake_lists) != 0
-                    , has_solution
                 );
             }
-            const bool children_inside { task.inside_workspace || found_kind.has_value() };
 
             std::size_t pushed { 0 };
             {
@@ -484,7 +481,8 @@ namespace wsc {
                 );
                 for (descend_entry& entry : descend)
                 {
-                    state.queue.push_back({ static_cast<node_index>(base + entry.local_index), task.path + L"\\" + entry.name, children_inside });
+                    const workspace_search search { found_kind.has_value() ? workspace_search::none : entry.search };
+                    state.queue.push_back({ static_cast<node_index>(base + entry.local_index), task.path + L"\\" + entry.name, search });
                     ++state.pending;
                     ++pushed;
                 }
@@ -702,29 +700,40 @@ namespace wsc {
         const std::wstring normalized { normalize_root(root_path) };
         if (normalized.empty())
             return false;
-        const std::wstring base { to_extended(normalized) };
-        const DWORD git { GetFileAttributesW((base + L"\\.git").c_str()) };
-        const DWORD lists { GetFileAttributesW((base + L"\\CMakeLists.txt").c_str()) };
-        bool has_solution { false };
-        // `*.sln*`은 .sln·.slnx와 그 밖의 이름(.sln.bak)도 맞으므로 스캔과 같은 이름 판정으로 거른다.
-        WIN32_FIND_DATAW data {};
-        const find_handle find { FindFirstFileExW((base + L"\\*.sln*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0) };
-        if (find.valid())
+        const std::wstring base { to_extended(normalized) + L"\\" };
+        if (GetFileAttributesW((base + L".git").c_str()) != INVALID_FILE_ATTRIBUTES)
+            return true;
+        const auto is_file = [&base](const std::wstring& name, const DWORD ignored)
         {
+            const DWORD attributes { GetFileAttributesW((base + name).c_str()) };
+            return attributes != INVALID_FILE_ATTRIBUTES && (attributes & (FILE_ATTRIBUTE_DIRECTORY | ignored)) == 0;
+        };
+        if (is_file(L"CMakeLists.txt", 0))
+            return true;
+        constexpr DWORD ignored { FILE_ATTRIBUTE_REPARSE_POINT | cloud_attributes };
+        for (const std::u8string_view marker : project_manifest_names)
+        {
+            if (is_file(std::wstring { marker.begin(), marker.end() }, ignored))
+                return true;
+        }
+
+        // *.sln*과 *.*proj는 확장자가 다른 파일도 찾으므로 스캔과 같은 이름 판정으로 거른다.
+        for (const auto* const pattern : { L"*.sln*", L"*.*proj" })
+        {
+            WIN32_FIND_DATAW data {};
+            const find_handle find { FindFirstFileExW((base + pattern).c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0) };
+            if (find.valid() == false)
+                continue;
             do
             {
-                if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0
-                    && is_solution_file_name(to_utf8(data.cFileName)))
-                {
-                    has_solution = true;
-                    break;
-                }
+                if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                    continue;
+                const std::u8string name { to_utf8(data.cFileName) };
+                if (is_solution_file_name(name) || ((data.dwFileAttributes & ignored) == 0 && is_project_manifest_name(name)))
+                    return true;
             } while (FindNextFileW(find.get(), &data));
         }
-        return workspace_kind_of(git != INVALID_FILE_ATTRIBUTES
-            , lists != INVALID_FILE_ATTRIBUTES && (lists & FILE_ATTRIBUTE_DIRECTORY) == 0
-            , has_solution
-        ).has_value();
+        return false;
     }
 
     scan_result scan_workspace(const scan_options& options, scan_progress& progress, const std::stop_token stop)
@@ -768,10 +777,11 @@ namespace wsc {
         scan_state state {};
         state.cluster_size = result.cluster_size;
         state.progress = &progress;
-        state.find_workspaces = options.find_workspaces;
+        const workspace_search search { options.find_workspaces ? workspace_search::all : workspace_search::none };
+        state.root_search = workspace_search_in(search, root.name);
         state.root_length = extended_root.size();
         state.nodes.push_back(std::move(root));
-        state.queue.push_back({ 0, extended_root });
+        state.queue.push_back({ 0, extended_root, search });
         state.pending = 1;
 
         {

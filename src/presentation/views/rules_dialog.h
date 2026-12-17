@@ -2,8 +2,8 @@
 
 // S10 규칙·예외 관리 모달이다(시안 Rules·RulesLight·RulesExclusions·RulesBuiltin, design.md "규칙·예외 관리").
 //
-// 탭 셋(산출물 조건 · 예외 폴더 · 기본 규칙)과 꼬리(상태 글, 취소, 저장)다. 조건·예외 탭은 목록 │ 편집 폼 │ 미리 보기 3열이고,
-// 기본 규칙 탭은 19개 규칙 표다. 화면은 `app_state::rules`(사본)만 읽고 조작은 rules_* intent로 driver에 넘긴다.
+// 탭 셋(정리 조건 · 예외 폴더 · 기본 규칙)과 꼬리(상태 글, 취소, 저장)다. 조건·예외 탭은 목록 │ 편집 폼 │ 미리 보기 3열이고,
+// 기본 규칙 탭은 도메인 카탈로그를 표로 보여 준다. 화면은 `app_state::rules`(사본)만 읽고 조작은 rules_* intent로 driver에 넘긴다.
 
 #include "presentation/app_state.h"
 

@@ -92,6 +92,7 @@ namespace wsc {
             row.kind = display_class_of(value);
             row.checkable = value.grade != confidence::protected_ && value.unit != delete_unit_kind::none;
             row.handwritten_suspect = row.checkable && value.handwritten_suspect;
+            row.manual_only = row.checkable && value.manual_only;
             if (row.checkable == false && under_protected(result, classes, value.node))
                 continue;
             if (row.checkable && needs_rescan(retired, row.key))
@@ -155,7 +156,7 @@ namespace wsc {
         std::set<std::u8string> keys {};
         for (const artifact_row& row : rows)
         {
-            if (row.checkable && classes.verdicts[row.verdict_index].default_checked)
+            if (row.checkable && !row.manual_only && classes.verdicts[row.verdict_index].default_checked)
                 keys.insert(row.key);
         }
         return keys;
@@ -518,8 +519,8 @@ namespace wsc {
                 continue;
             const bool checked { state.checked.contains(row.key) };
             any_checked = any_checked || checked;
-            // 묶음이 체크할 수 있는 행이 비어 있으면 아직 "모두"가 아니다. 의심 행은 묶음이 체크하지 않으므로 세지 않는다(class_fully_checked와 같다).
-            if (row.handwritten_suspect == false && checked == false)
+            // 한 행씩만 체크하는 항목은 묶음의 "모두" 판정에서 뺀다(class_fully_checked와 같다).
+            if (row.requires_individual_check() == false && checked == false)
                 any_open = true;
         }
         if (any_checked == false)
@@ -578,7 +579,7 @@ namespace wsc {
                 ++summary.checkable;
             if (checked)
                 ++summary.checked;
-            if (row->checkable && checked == false && row->handwritten_suspect == false)
+            if (row->checkable && checked == false && row->requires_individual_check() == false)
                 ++summary.open;
             if (state.result == nullptr || row->node >= state.result->nodes.size())
                 continue;
@@ -609,8 +610,8 @@ namespace wsc {
                 continue;
             const bool checked { state.checked.contains(row.key) };
             any_checked = any_checked || checked;
-            // 의심 행은 머리 체크 상자가 체크하지 않으므로 "모두"를 셀 때 뺀다(group_check_state와 같다).
-            if (row.handwritten_suspect == false && checked == false)
+            // 머리 체크 상자로 체크할 수 없는 항목은 "모두"를 셀 때 뺀다(group_check_state와 같다).
+            if (row.requires_individual_check() == false && checked == false)
                 any_open = true;
         }
         if (any_checked == false)
@@ -669,7 +670,9 @@ namespace wsc {
                     && then.rule_id == now.rule_id
                     && then.unit == now.unit
                     && then.split_units == now.split_units
-                    && then.handwritten_suspect == now.handwritten_suspect;
+                    && then.handwritten_suspect == now.handwritten_suspect
+                    && then.manual_only == now.manual_only
+                ;
             }
             if (same && manual.contains(row.key))
             {
@@ -678,7 +681,7 @@ namespace wsc {
                     carried.checked.insert(row.key);
                 continue;
             }
-            if (now.default_checked)
+            if (!now.manual_only && now.default_checked)
                 carried.checked.insert(row.key);
         }
         return carried;
@@ -700,6 +703,7 @@ namespace wsc {
         , const std::set<std::u8string>& checked
         , const std::set<std::u8string>& manual
         , const std::set<std::u8string>& suspects
+        , const std::set<std::u8string>& individual_checks
     )
     {
         // 행이 수만 개일 수 있다. 키마다 행을 선형으로 찾지 않고 한 번 색인을 짓는다.
@@ -713,6 +717,8 @@ namespace wsc {
             const auto found { index.find(key) };
             if (found == index.end() || found->second->checkable == false)
                 continue;
+            if (found->second->manual_only && !individual_checks.contains(key))
+                continue;
             // 체크했을 때는 없던 경고다. 사용자가 보지 못한 채 휴지통으로 가면 안 된다.
             if (found->second->handwritten_suspect && suspects.contains(key) == false)
                 continue;
@@ -720,7 +726,8 @@ namespace wsc {
         }
         for (const std::u8string& key : manual)
         {
-            if (index.contains(key))
+            const auto found { index.find(key) };
+            if (found != index.end() && (!found->second->manual_only || individual_checks.contains(key)))
                 restored.manual.insert(key);
         }
         return restored;
@@ -818,10 +825,10 @@ namespace wsc {
                 want = uncheck_class == false;
                 break;
             }
-            // 수동 파일 의심 행은 묶음으로 새로 체크하지 않는다. 해제는 한다(덜 지우는 쪽).
+            // 한 행씩 확인할 항목은 묶음으로 새로 체크하지 않는다. 해제는 한다(덜 지우는 쪽).
             if (want
                 && was_checked == false
-                && row.handwritten_suspect)
+                && row.requires_individual_check())
             {
                 ++output.held_back;
                 output.held_back_keys.push_back(row.key);
@@ -874,8 +881,7 @@ namespace wsc {
                 continue;
             const bool checked { state.checked.contains(row.key) };
             any_checked = any_checked || checked;
-            // 묶음이 체크할 수 있는 행이 하나라도 비어 있으면 아직 "모두"가 아니다. 의심 행은 묶음이 체크하지 않으므로 세지 않는다.
-            if (row.handwritten_suspect == false && checked == false)
+            if (row.requires_individual_check() == false && checked == false)
                 return false;
         }
         return any_checked;

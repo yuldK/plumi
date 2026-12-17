@@ -600,6 +600,57 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("rules dialog: the catalog drives the list and each switchable rule belongs to one menu group")
+    {
+        const std::vector<std::u8string>& ids { builtin_rule_ids() };
+        WSC_CHECK(std::ranges::equal(ids, builtin_rules(), {}, {}, &artifact_rule::id));
+        std::set<std::u8string_view> grouped {};
+        std::set<char32_t> access_keys {};
+        user_rule_set rules {};
+        for (const builtin_rule_group& group : builtin_rule_groups())
+        {
+            WSC_CHECK(find_builtin_rule_group(group.key) == &group);
+            WSC_CHECK(access_keys.insert(group.access_key).second);
+            WSC_CHECK(group.rules.empty() == false);
+            for (const std::u8string_view id : group.rules)
+            {
+                WSC_CHECK(can_disable_builtin_rule(id));
+                WSC_CHECK(grouped.insert(id).second);
+            }
+            WSC_CHECK(toggle_builtin_group(rules, group) == false);
+        }
+        for (const artifact_rule& rule : builtin_rules())
+            WSC_CHECK(grouped.contains(rule.id) == can_disable_builtin_rule(rule.id));
+        WSC_CHECK_EQ(grouped.size(), summarize_rules(rules).builtin_off);
+        for (const builtin_rule_group& group : builtin_rule_groups())
+            WSC_CHECK(toggle_builtin_group(rules, group));
+        WSC_CHECK(rules.disabled_rules.empty());
+    }
+
+    WSC_TEST("rules dialog: cleanup conditions can match cache and temporary items")
+    {
+        app_state state {};
+        state.modal = modal_kind::rules;
+        rules_editor_state& editor { state.rules.emplace() };
+        editor.tab = rules_tab::conditions;
+        editor.draft.rules.push_back(condition(u8"US-1", user_match_kind::folder_name, u8"scratch"));
+        editor.selected_rule = u8"US-1";
+        editor.category_open = true;
+        constexpr luil::rect_f bounds { 0.0f, 0.0f, 1280.0f, 800.0f };
+        const luil::ui_tree tree { luil::make_arranged_tree(build_rules_dialog(state, 1280.0f, 800.0f), bounds, 1.0f) };
+        const std::vector<luil::ui_popup> popups { build_rules_popups(state, tree, 1.0f, bounds) };
+        const auto menu { std::ranges::find(popups, u8"rules-category-popup", &luil::ui_popup::id) };
+        WSC_CHECK(menu != popups.end() && menu->tree != nullptr);
+        if (menu == popups.end() || menu->tree == nullptr)
+            return;
+        for (const artifact_category category : { artifact_category::cache, artifact_category::temporary })
+        {
+            const std::u8string key { format_count(static_cast<std::uint64_t>(category)) };
+            const luil::ui_element* const item { menu->tree->find({ luil::ui_element_kind::menu_item, key }) };
+            WSC_CHECK(item != nullptr && item->accessibility().name == category_name(category));
+        }
+    }
+
     WSC_TEST("driver: the rules dialog keeps protected built-in rules on, reorders, and undoes a delete")
     {
         const rules_scratch folder { L"wsc-rules-builtin" };
@@ -622,7 +673,6 @@ namespace wsc {
         driver.handle(luil::app_message { rules_enable_all_builtin_intent {} });
         WSC_CHECK(driver.state().rules->draft.disabled_rules.empty());
         WSC_CHECK(can_disable_builtin_rule(u8"PR-07") == false);
-        WSC_CHECK_EQ(std::size_t { 19 }, builtin_rule_ids().size());
         WSC_CHECK(builtin_rule_is_guess(u8"CM-06") && builtin_rule_is_guess(u8"CM-07") && builtin_rule_is_guess(u8"CM-01") == false);
 
         // 조건 셋을 만들고 고른 것을 위로 옮긴다. 옮김은 변경 하나다.

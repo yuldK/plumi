@@ -145,17 +145,30 @@ namespace wsc {
                 ;
         }
 
-        [[nodiscard]] bool has_solution_file(const scan_result& result, const node_index index)
+        constexpr std::u8string_view dotnet_extensions[] { u8".csproj", u8".fsproj", u8".vbproj" };
+
+        [[nodiscard]] bool named_manifest(const std::u8string_view name) noexcept
+        {
+            return std::ranges::any_of(project_manifest_names, [name](const std::u8string_view marker) { return equals_ascii_nocase(name, marker); });
+        }
+
+        [[nodiscard]] std::optional<workspace_kind> directory_kind(const scan_result& result, const node_index index, const workspace_search search)
         {
             const scan_node& parent { result.nodes[index] };
+            if (search == workspace_search::none || parent.is_directory() == false)
+                return std::nullopt;
+            workspace_files files {};
+            if (parent.has(node_flag::has_cmake_lists))
+                return workspace_kind::cmake;
             for (std::uint32_t position { 0 }; position < parent.child_count; ++position)
             {
                 const scan_node& value { result.nodes[result.child(parent, position)] };
-                if (!value.is_directory()
-                    && is_solution_file_name(value.name))
-                    return true;
+                if (value.is_directory() == false)
+                    files.observe(value, search);
+                if (files.visual_studio)
+                    break;
             }
-            return false;
+            return files.kind(parent.has(node_flag::has_git_marker), false);
         }
 
         [[nodiscard]] bool starts_with_ascii_nocase(const std::u8string_view text, const std::u8string_view prefix) noexcept
@@ -297,6 +310,9 @@ namespace wsc {
             constexpr std::u8string_view exact[] {
                 u8"CMakeLists.txt", u8"CMakePresets.json", u8"CMakeUserPresets.json", u8"vcpkg.json"
                 , u8"vcpkg-configuration.json", u8"tasks.vs.json", u8"launch.vs.json", u8".env"
+                , u8"package-lock.json", u8"pnpm-lock.yaml", u8"yarn.lock", u8"bun.lock", u8"bun.lockb", u8"tsconfig.json"
+                , u8"Cargo.lock", u8"requirements.txt", u8"poetry.lock", u8"uv.lock", u8"go.sum", u8"gradle.properties"
+                , u8"settings.gradle", u8"settings.gradle.kts", u8"setup.py", u8"setup.cfg"
             };
             constexpr std::u8string_view extensions[] {
                 u8".sln", u8".slnx", u8".vcxproj", u8".vcxproj.filters", u8".user", u8".suo", u8".rsuser", u8".local.json"
@@ -308,6 +324,7 @@ namespace wsc {
                 {
                     return equals_ascii_nocase(name, item);
                 })
+                || is_project_manifest_name(name)
                 || has_extension(name, extensions)
                 || (check_build_scripts && has_extension(name, scripts))
                 || starts_with_ascii_nocase(name, u8"conanfile.")
@@ -825,29 +842,26 @@ namespace wsc {
             void walk_outside_workspaces(std::vector<discovered_workspace>& workspaces, std::unordered_set<node_index>& skipped)
             {
                 begin_scope(0);
-                std::vector<node_index> pending {};
+                std::vector<std::pair<node_index, workspace_search>> pending {};
                 const scan_node& root { node_at(0) };
+                const workspace_search root_search { workspace_search_in(workspace_search::all, root.name) };
                 for (std::uint32_t position { root.child_count }; position > 0; --position)
-                    pending.push_back(result_.child(root, position - 1));
+                    pending.emplace_back(result_.child(root, position - 1), root_search);
 
                 while (!pending.empty() && !cancel_.stop_requested())
                 {
-                    const node_index index { pending.back() };
+                    const auto [index, parent_search] { pending.back() };
                     pending.pop_back();
                     const scan_node& current { node_at(index) };
-                    const bool workspace {
-                        current.is_directory()
-                        && !current.has(node_flag::reparse_point)
-                        && !name_is(index, u8".git")
-                        && is_workspace_root(index)
-                    };
-                    if (workspace)
-                        workspaces.push_back(describe_workspace(index));
+                    const workspace_search search { current.is_directory() ? workspace_search_in(parent_search, current.name) : workspace_search::none };
+                    const auto workspace { current.has(node_flag::reparse_point) ? std::nullopt : directory_kind(result_, index, search) };
+                    if (workspace.has_value())
+                        workspaces.push_back({ .node = index, .kind = *workspace, .has_git = current.has(node_flag::has_git_marker) });
 
                     if (const user_exclusion* const item { matching_exclusion(index) }; item != nullptr)
                     {
                         add_exclusion_verdict(index, *item);
-                        if (workspace)
+                        if (workspace.has_value())
                             skipped.insert(index);
                         continue;
                     }
@@ -862,11 +876,11 @@ namespace wsc {
                         add_link_verdict(index);
                         continue;
                     }
-                    if (workspace
-                        || !current.is_directory())
+                    // 작업 영역을 찾지 않는 곳에서도 예외와 링크 보호는 계속 검사한다.
+                    if (workspace.has_value() || !current.is_directory())
                         continue;
                     for (std::uint32_t position { current.child_count }; position > 0; --position)
-                        pending.push_back(result_.child(current, position - 1));
+                        pending.emplace_back(result_.child(current, position - 1), search);
                 }
             }
 
@@ -874,17 +888,6 @@ namespace wsc {
             [[nodiscard]] bool is_workspace_root(const node_index index) const
             {
                 return wsc::is_workspace_root(result_, index);
-            }
-
-            [[nodiscard]] discovered_workspace describe_workspace(const node_index index) const
-            {
-                discovered_workspace value {};
-                value.node = index;
-                value.has_git = node_at(index).has(node_flag::has_git_marker);
-                // 스캔 중 사이드바(스캐너)와 같은 종류 차례를 쓴다. 이 자리는 이미 작업 영역 루트로 판단한 곳이다.
-                value.kind = workspace_kind_of(value.has_git, node_at(index).has(node_flag::has_cmake_lists), has_solution_file(result_, index))
-                    .value_or(workspace_kind::repository);
-                return value;
             }
 
             [[nodiscard]] const scan_node& node_at(const node_index index) const noexcept
@@ -1132,6 +1135,153 @@ namespace wsc {
                     ;
             }
 
+            // 새 규칙은 열거된 일반 파일·폴더만 표식으로 쓴다. 링크나 클라우드 파일을 따라가서 확인하지 않는다.
+            [[nodiscard]] bool usable_marker(const node_index index, const bool directory) const noexcept
+            {
+                if (index == no_node)
+                    return false;
+                const scan_node& item { node_at(index) };
+                return item.is_directory() == directory
+                    && !item.has(node_flag::reparse_point | node_flag::cloud_placeholder | node_flag::access_denied);
+            }
+
+            [[nodiscard]] bool has_marker(const node_index index, const std::u8string_view name, const bool directory = false) const noexcept
+            {
+                return usable_marker(find_child(index, name), directory);
+            }
+
+            [[nodiscard]] bool has_file_ending(const node_index index, const std::span<const std::u8string_view> suffixes) const
+            {
+                const scan_node& folder { node_at(index) };
+                for (std::uint32_t position { 0 }; position < folder.child_count; ++position)
+                {
+                    const node_index child { result_.child(folder, position) };
+                    if (usable_marker(child, false) && has_extension(name_of(child), suffixes))
+                        return true;
+                }
+                return false;
+            }
+
+            [[nodiscard]] bool dotnet_project(const node_index parent) const
+            {
+                return parent != no_node && has_file_ending(parent, dotnet_extensions);
+            }
+
+            // bin/Debug/net8.0 같은 기본 배치까지만 확인한다. bin이라는 이름만으로 실행 파일을 지우지 않는다.
+            [[nodiscard]] bool dotnet_output(const node_index index) const
+            {
+                constexpr std::u8string_view outputs[] { u8".dll", u8".deps.json", u8".runtimeconfig.json", u8".AssemblyInfo.cs" };
+                if (has_file_ending(index, outputs))
+                    return true;
+                const scan_node& folder { node_at(index) };
+                for (std::uint32_t position { 0 }; position < folder.child_count; ++position)
+                {
+                    const node_index child { result_.child(folder, position) };
+                    if (usable_marker(child, true) && starts_with_ascii_nocase(name_of(child), u8"net") && has_file_ending(child, outputs))
+                        return true;
+                }
+                return false;
+            }
+
+            [[nodiscard]] bool gradle_project(const node_index parent) const noexcept
+            {
+                return has_marker(parent, u8"build.gradle") || has_marker(parent, u8"build.gradle.kts");
+            }
+
+            [[nodiscard]] bool node_project(const node_index parent) const noexcept
+            {
+                return has_marker(parent, u8"package.json") || has_marker(parent, u8"package-lock.json")
+                    || has_marker(parent, u8"pnpm-lock.yaml") || has_marker(parent, u8"yarn.lock")
+                    || has_marker(parent, u8"bun.lock") || has_marker(parent, u8"bun.lockb");
+            }
+
+            [[nodiscard]] bool cache_tag(const node_index index) const
+            {
+                const node_index tag { find_child(index, u8"CACHEDIR.TAG") };
+                if (!usable_marker(tag, false) || node_at(tag).logical_bytes > 64 * 1024 || matching_exclusion(tag) != nullptr)
+                    return false;
+                // Cache Directory Tagging Specification의 첫 43바이트다. 파일명만 같거나 서명 앞에 공백이 있어도 인정하지 않는다.
+                const auto contents { read_text(absolute_path(tag)) };
+                return contents && contents->starts_with("Signature: 8a477f597d28d172789f06886806bc55");
+            }
+
+            [[nodiscard]] const artifact_rule* match_project_output(const node_index index) const
+            {
+                const node_index parent { parent_of(index) };
+                if (parent == no_node || is_unseen(index) || subtree_has_cmake_cache_[index] != 0)
+                    return nullptr;
+                if (name_is(index, u8"node_modules") && node_project(parent))
+                    return &rule_of(u8"JS-01");
+
+                if ((name_is(index, u8".next") && (has_marker(index, u8"cache", true) || has_marker(index, u8"BUILD_ID") || has_marker(index, u8"static", true)))
+                    || (name_is(index, u8".nuxt") && (has_marker(index, u8"tsconfig.json") || has_marker(index, u8"dist", true)))
+                    || (name_is(index, u8".svelte-kit") && (has_marker(index, u8"generated", true) || has_marker(index, u8"output", true)))
+                    || (name_is(index, u8".parcel-cache") && has_marker(index, u8"data.mdb")))
+                {
+                    if (has_marker(parent, u8"package.json"))
+                        return &rule_of(u8"JS-02");
+                }
+
+                if (name_is(index, u8".pytest_cache") || name_is(index, u8".mypy_cache") || name_is(index, u8".ruff_cache"))
+                {
+                    if (has_marker(parent, u8"pyproject.toml") || has_marker(parent, u8"setup.py") || has_marker(parent, u8"requirements.txt")
+                        || (name_is(index, u8".pytest_cache") && has_marker(index, u8"v", true)) || cache_tag(index))
+                        return &rule_of(u8"PY-01");
+                }
+
+                if (name_is(index, u8"target"))
+                {
+                    if (has_marker(parent, u8"Cargo.toml"))
+                    {
+                        if (has_marker(index, u8".rustc_info.json") || cache_tag(index))
+                            return &rule_of(u8"RS-01");
+                        for (const auto config : { u8"debug", u8"release" })
+                        {
+                            const node_index profile { find_child(index, config) };
+                            if (usable_marker(profile, true) && (has_marker(profile, u8".fingerprint", true) || has_marker(profile, u8"deps", true)))
+                                return &rule_of(u8"RS-01");
+                        }
+                    }
+                    if (has_marker(parent, u8"pom.xml")
+                        && (has_marker(index, u8"classes", true) || has_marker(index, u8"test-classes", true)
+                            || has_marker(index, u8"maven-status", true) || has_marker(index, u8"maven-archiver", true)
+                            || has_marker(index, u8"surefire-reports", true)))
+                        return &rule_of(u8"JV-01");
+                }
+                if (name_is(index, u8"build") && gradle_project(parent)
+                    && (has_marker(index, u8"classes", true) || has_marker(index, u8"libs", true)
+                        || has_marker(index, u8"intermediates", true) || has_marker(index, u8"test-results", true)))
+                    return &rule_of(u8"JV-02");
+
+                if ((name_is(index, u8"obj") || name_is(index, u8"bin")) && dotnet_project(parent))
+                {
+                    if (name_is(index, u8"obj") && (has_marker(index, u8"project.assets.json") || has_marker(index, u8"project.nuget.cache")))
+                        return &rule_of(u8"DN-01");
+                    for (const auto config : { u8"Debug", u8"Release" })
+                    {
+                        const node_index profile { find_child(index, config) };
+                        if (usable_marker(profile, true) && dotnet_output(profile))
+                            return &rule_of(u8"DN-01");
+                    }
+                }
+                return nullptr;
+            }
+
+            [[nodiscard]] const artifact_rule* match_file_rule(const node_index index) const
+            {
+                if (!usable_marker(index, false))
+                    return nullptr;
+                const std::u8string_view name { name_of(index) };
+                if (ends_with_ascii_nocase(name, u8".tsbuildinfo"))
+                    return enabled_or_null(&rule_of(u8"JS-03"));
+                if (name_is(index, u8"Thumbs.db") || name_is(index, u8"ehthumbs.db"))
+                    return enabled_or_null(&rule_of(u8"FS-02"));
+                if ((name.size() > 4 && ends_with_ascii_nocase(name, u8".tmp"))
+                    || (name.size() > 5 && ends_with_ascii_nocase(name, u8".temp")))
+                    return enabled_or_null(&rule_of(u8"FS-01"));
+                return nullptr;
+            }
+
             // 이름 규칙 중 빌드 트리 밖에서만 쓰는 것이다. 흡수 근거와 새 후보가 같은 표를 쓰게 한 곳에 둔다.
             // 사용자가 끈 규칙은 맞지 않은 것으로 돌려준다 — 그러면 그 폴더 안을 이어서 판정한다.
             [[nodiscard]] const artifact_rule* match_name_rule(const node_index index) const
@@ -1152,8 +1302,17 @@ namespace wsc {
                 if (is_prepared_download(index))
                     return &rule_of(u8"OT-08");
                 if (is_vs_output_name(index))
+                {
+                    // .NET과 Cargo의 출력 규칙을 꺼도 내부 Debug·Release가 VS 규칙으로 다시 나타나지 않게 한다.
+                    const node_index parent { parent_of(index) };
+                    const node_index project { parent == no_node ? no_node : parent_of(parent) };
+                    if (project != no_node
+                        && (((name_is(parent, u8"bin") || name_is(parent, u8"obj")) && dotnet_project(project))
+                            || (name_is(parent, u8"target") && has_marker(project, u8"Cargo.toml"))))
+                        return nullptr;
                     return has_platform_parent(index) ? &rule_of(u8"VS-07") : &rule_of(u8"VS-08");
-                return nullptr;
+                }
+                return match_project_output(index);
             }
 
             // 후보 안에서 다시 만난 후보다. 따로 행을 만들지 않고 바깥 후보의 근거로 흡수한다.
@@ -1168,7 +1327,10 @@ namespace wsc {
                     return &rule_of(u8"CM-11");
                 if (name_is(index, u8"vcpkg_installed"))
                     return &rule_of(u8"CM-12");
-                // 빌드 트리 안의 Debug·Release·x64 같은 폴더는 생성기가 늘 만드는 것이라 근거로 적으면 소음만 된다.
+                // 별도 행을 끈 경우에도 상위 후보를 지우면 의존성을 다시 설치해야 한다.
+                if (name_is(index, u8"node_modules") && node_project(parent_of(index)))
+                    return &rule_of(u8"JS-01");
+                // 빌드 트리 안의 Debug·Release 같은 폴더는 생성기가 늘 만드는 것이라 흡수 근거에서 뺀다.
                 if (inside_build_tree)
                     return nullptr;
                 return match_name_rule(index);
@@ -1297,8 +1459,8 @@ namespace wsc {
             }
 
             // 범위가 빈 예외의 상대 경로는 "작업 영역 루트 기준"이다. 작업 영역들의 상위 폴더를 한 작업 영역으로 열면 판정 루트가
-            // 달라져 예외가 맞지 않았다. 폴더 열기와 같은 표지(.git·CMakeLists.txt·솔루션)를 기준으로도 맞춘다.
-            // 솔루션을 찾느라 형제를 거듭 훑지 않도록 범위 없는 상대 경로 예외를 쓸 때만 결과를 기억한다.
+            // 달라져 예외가 맞지 않았다. 폴더 열기와 같은 프로젝트·솔루션·저장소 표지를 기준으로도 맞춘다.
+            // 표지를 찾느라 형제를 거듭 훑지 않도록 범위 없는 상대 경로 예외를 쓸 때만 결과를 기억한다.
             [[nodiscard]] bool matches_from_inner_workspace(const user_exclusion& item, const node_index anchor, const node_index index) const
             {
                 if (!item.workspace.empty())
@@ -1396,9 +1558,12 @@ namespace wsc {
                     // 프로젝트 정의·사용자 설정 파일과 설정 폴더(.vscode 같은 것) 안의 파일은 넓은 조건("*", "**")이 잡아도
                     // 후보로 내지 않는다(spec 8.3-3).
                     if (is_project_or_settings_file(current.name)
+                        || name_is(index, u8"CACHEDIR.TAG")
                         || inside_settings_folder(index))
                         return;
-                    if (const user_artifact_rule* const rule { matching_user_rule(index) }; rule != nullptr)
+                    if (const artifact_rule* const builtin { match_file_rule(index) }; builtin != nullptr)
+                        add_name_candidate(index, *builtin, visit.boundary);
+                    else if (const user_artifact_rule* const rule { matching_user_rule(index) }; rule != nullptr)
                         add_user_candidate(index, *rule, visit.boundary);
                     return;
                 }
@@ -1427,9 +1592,14 @@ namespace wsc {
                     }
                 }
 
-                if (const artifact_rule* const rule { match_name_rule(index) }; rule != nullptr)
+                // 전용 규칙을 끈 폴더를 일반 캐시로 다시 잡지 않는다. 파일 내용은 직접 후보로 올릴 때만 읽는다.
+                const artifact_rule* builtin { match_builtin_name_rule(index) };
+                if (builtin == nullptr && !is_unseen(index) && subtree_has_cmake_cache_[index] == 0
+                    && !is_settings_folder_name(current.name) && cache_tag(index))
+                    builtin = &rule_of(u8"FS-03");
+                if (enabled_or_null(builtin) != nullptr)
                 {
-                    add_name_candidate(index, *rule, visit.boundary);
+                    add_name_candidate(index, *builtin, visit.boundary);
                     return;
                 }
 
@@ -1471,7 +1641,8 @@ namespace wsc {
                     return;
                 }
 
-                push_children(index, visit.boundary, is_container(index));
+                const bool gradle_build { name_is(index, u8"build") && current.parent != no_node && gradle_project(current.parent) };
+                push_children(index, visit.boundary, is_container(index) && !gradle_build);
             }
 
             // yielded는 조건에 자리를 내준 짐작 판정(CM-06·CM-07)이다. 근거에 남겨 왜 기본 규칙이 아닌지 보이게 한다.
@@ -1878,6 +2049,11 @@ namespace wsc {
                         value.evidence.push_back(tr(u8"domain.evidence.msbuild_unconfirmed"));
                     }
                 }
+                else
+                {
+                    value.manual_only = rule.id == u8"FS-01" || rule.id == u8"FS-03";
+                    value.evidence.emplace_back(rule.summary);
+                }
                 add_candidate(std::move(value), boundary, false);
             }
 
@@ -1911,6 +2087,8 @@ namespace wsc {
                     || value.rule_id == u8"VS-07"
                     || value.rule_id == u8"VS-08"
                     || value.rule_id == u8"CM-06"
+                    || value.rule_id == u8"JS-02" || value.rule_id == u8"PY-01" || value.rule_id == u8"RS-01"
+                    || value.rule_id.starts_with(u8"JV-") || value.rule_id == u8"DN-01" || value.rule_id == u8"FS-03"
                     || (is_build_tree && !confirmed_tree)
                 };
                 const bool deep_check { check_headers || value.rule_id == u8"CM-07" };
@@ -2001,7 +2179,7 @@ namespace wsc {
                     const bool generated {
                         entry.generated
                         || confirmed_inner
-                        || (download && rule->id == u8"OT-08")
+                        || (download && (rule->id == u8"OT-08" || rule->id == u8"JS-01"))
                     };
 
                     // 스캐너가 파일 노드를 남기지 않았을 때를 위해 폴더의 플래그와 설정 폴더 이름도 본다.
@@ -2312,6 +2490,8 @@ namespace wsc {
             {
                 constexpr std::u8string_view sources[] {
                     u8".cpp", u8".c", u8".cc", u8".cxx", u8".ixx", u8".cppm"
+                    , u8".rs", u8".java", u8".kt", u8".kts", u8".scala", u8".go", u8".cs", u8".fs", u8".vb"
+                    , u8".js", u8".mjs", u8".cjs", u8".ts", u8".tsx", u8".jsx", u8".vue", u8".svelte"
                 };
                 constexpr std::u8string_view loose[] {
                     u8".h", u8".hpp", u8".hh", u8".hxx", u8".inl", u8".ipp", u8".md", u8".ps1", u8".py"
@@ -2394,6 +2574,7 @@ namespace wsc {
                 if (value.grade == confidence::protected_
                     || value.unit == delete_unit_kind::none
                     || other_repository
+                    || value.manual_only
                     || (handwritten && value.grade != confidence::certain))
                     return false;
                 if ((value.cost == regen_cost::r2_redownload || value.contains_redownload)
@@ -2621,19 +2802,62 @@ namespace wsc {
         if (index >= result.nodes.size())
             return false;
         const scan_node& value { result.nodes[index] };
-        // workspace_kind_of와 같은 표지 셋이다. 플래그 둘이 먼저 답하면 자식을 훑지 않는다(폴더 열기의 걸음은 노드마다 묻는다).
         return value.has(node_flag::has_git_marker)
             || value.has(node_flag::has_cmake_lists)
-            || has_solution_file(result, index)
+            || directory_kind(result, index, workspace_search::all).has_value()
             ;
     }
 
-    std::optional<workspace_kind> workspace_kind_of(const bool has_git, const bool has_cmake_lists, const bool has_solution) noexcept
+    bool is_project_manifest_name(const std::u8string_view name) noexcept
+    {
+        return named_manifest(name) || has_extension(name, dotnet_extensions);
+    }
+
+    workspace_search workspace_search_in(const workspace_search parent, const std::u8string_view directory) noexcept
+    {
+        if (parent == workspace_search::none)
+            return parent;
+        // 의존성 저장소와 가상 환경은 패키지마다 원래 프로젝트 표지까지 들어 있다.
+        constexpr std::u8string_view dependencies[] {
+            u8".git", u8"node_modules", u8".pnpm-store", u8".yarn", u8".venv", u8"venv", u8"site-packages"
+            , u8".tox", u8".nox", u8".gradle", u8".nuget", u8"_deps", u8"vcpkg_installed"
+        };
+        const auto matches = [directory](const std::u8string_view name) { return equals_ascii_nocase(directory, name); };
+        if (std::ranges::any_of(dependencies, matches))
+            return workspace_search::none;
+
+        // build 같은 이름은 소스 폴더에도 쓴다. 기존 저장소·솔루션·CMake 탐색은 남긴다.
+        constexpr std::u8string_view outputs[] {
+            u8"build", u8"out", u8"target", u8"dist", u8"bin", u8"obj", u8".next", u8".nuxt", u8".output", u8".cache"
+        };
+        if (std::ranges::any_of(outputs, matches))
+            return workspace_search::without_manifests;
+        return parent;
+    }
+
+    void workspace_files::observe(const scan_node& file, const workspace_search search) noexcept
+    {
+        if (visual_studio || search == workspace_search::none)
+            return;
+        if (is_solution_file_name(file.name))
+            visual_studio = true;
+        else if (search == workspace_search::all && !file.has(node_flag::reparse_point | node_flag::cloud_placeholder | node_flag::access_denied))
+        {
+            if (has_extension(file.name, dotnet_extensions))
+                visual_studio = true;
+            else if (!project)
+                project = named_manifest(file.name);
+        }
+    }
+
+    std::optional<workspace_kind> workspace_files::kind(const bool has_git, const bool has_cmake_lists) const noexcept
     {
         if (has_cmake_lists)
             return workspace_kind::cmake;
-        if (has_solution)
+        if (visual_studio)
             return workspace_kind::visual_studio;
+        if (project)
+            return workspace_kind::project;
         if (has_git)
             return workspace_kind::repository;
         return std::nullopt;
