@@ -1,10 +1,25 @@
-# Plumi
+<h1 align="center">
+  <img src="assets/plumi.svg" alt="" width="21%" align="middle">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/plumi-title-dark.svg">
+    <img src="assets/plumi-title.svg" alt="Plumi" width="42%" align="middle">
+  </picture>
+</h1>
 
-[English](README.en.md) · [사용 설명서](docs/wiki/Home.md) · [빌드 및 실행](#빌드-및-실행)
+<p align="center">Windows용 디스크 공간 정리 도구</p>
 
-**Plumi 0.2.0**은 Windows에서 폴더별 디스크 사용량을 살펴보고 임시 파일, 브라우저 캐시, 개발 도구의 산출물을 정리하는 앱입니다. 크기 지도에서 큰 파일을 찾고, 목록에서 정리 후보가 된 이유와 다시 만드는 데 드는 비용을 확인할 수 있습니다.
+<p align="center">
+  <a href="README.en.md">English</a> ·
+  <a href="docs/wiki/Home.md">사용 설명서</a> ·
+  <a href="#빌드-및-실행">빌드 및 실행</a>
+</p>
 
-![Atlas 예시 폴더의 크기 지도와 정리 후보 목록](docs/wiki/images/ko/main.png)
+Plumi의 크기 지도에서 공간을 많이 차지하는 폴더를 찾아보세요. 임시 파일, 브라우저 캐시, 빌드 산출물이 정리 후보에 오른 이유를 확인하고 원하는 항목만 휴지통으로 옮길 수 있습니다.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/wiki/images/ko/main-dark.png">
+  <img src="docs/wiki/images/ko/main.png" alt="Plumi에서 Atlas 폴더를 스캔한 결과와 크기 지도, 정리 후보 목록">
+</picture>
 
 ## 어디부터 정리할까요?
 
@@ -29,23 +44,25 @@
 
 ## 빌드 및 실행
 
-Windows x64, Visual Studio 2022 또는 2026(MSVC 19.40 이상), Windows SDK 10.0.22621.0 이상과 CMake 4.2 이상이 필요합니다. 아래 예시는 Visual Studio 2026을 사용합니다. Visual Studio 2022에서는 프리셋과 경로의 `vs2026`을 `vs2022`로 바꾸세요.
+Windows x64에서 Visual Studio의 C++ 데스크톱 개발 도구, Windows SDK와 CMake를 준비하세요. [빌드 요구 사항](CMakeLists.txt)을 확인한 뒤, 아래 목록에서 설치한 Visual Studio에 맞는 기본 프리셋을 선택하세요. 이름 끝에 `-tests`나 `-analysis`가 붙지 않은 항목입니다.
 
 ```powershell
 git clone --recurse-submodules https://github.com/yuldk/plumi.git
 Set-Location plumi
 .\third_party\luil\scripts\fetch_skia.ps1 -Target win-x64 -Configuration Debug,Release
-cmake --preset vs2026
-cmake --build --preset vs2026-release
-.\build\vs2026\src\Release\Plumi.exe
+cmake --list-presets
+$preset = Read-Host "기본 프리셋 이름"
+cmake --preset $preset
+cmake --build --preset "$preset-release"
+& ".\build\$preset\src\Release\Plumi.exe"
 ```
 
-이미 복제했다면 `git submodule update --init --recursive`로 [luil](https://github.com/yuldk/luil)을 준비하세요. 빌드 프리셋은 [CMakePresets.json](CMakePresets.json)에 있습니다.
+이미 복제했다면 `git submodule update --init --recursive`로 [luil](https://github.com/yuldk/luil)을 준비하세요. 같은 PowerShell 창에서 다음 명령으로 [테스트 프리셋](CMakePresets.json)을 실행할 수 있습니다.
 
 ```powershell
-cmake --preset vs2026-tests
-cmake --build --preset vs2026-tests-release
-ctest --preset vs2026-tests-release
+cmake --preset "$preset-tests"
+cmake --build --preset "$preset-tests-release"
+ctest --preset "$preset-tests-release"
 .\scripts\check_source_style.ps1
 ```
 

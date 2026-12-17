@@ -1,10 +1,25 @@
-# Plumi
+<h1 align="center">
+  <img src="assets/plumi.svg" alt="" width="21%" align="middle">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/plumi-title-dark.svg">
+    <img src="assets/plumi-title.svg" alt="Plumi" width="42%" align="middle">
+  </picture>
+</h1>
 
-[한국어](README.md) · [User guide](docs/wiki/Home.md) · [Build and run](#build-and-run)
+<p align="center">Disk cleanup for Windows</p>
 
-**Plumi 0.2.0** helps you see what takes up space on Windows and clean up temporary files, browser caches and build output. Use the treemap to find large folders. Select a candidate to see why Plumi flagged it and what it would take to recreate it.
+<p align="center">
+  <a href="README.md">한국어</a> ·
+  <a href="docs/wiki/Home.md">User guide</a> ·
+  <a href="#build-and-run">Build and run</a>
+</p>
 
-![Treemap and cleanup candidates for the sample Atlas project](docs/wiki/images/en/main.png)
+Use Plumi’s treemap to find the folders taking up the most space. See why Plumi flagged temporary files, browser caches and build output, then move only the items you choose to the Recycle Bin.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/wiki/images/en/main-dark.png">
+  <img src="docs/wiki/images/en/main.png" alt="Plumi showing the treemap and cleanup candidates for the Atlas folder">
+</picture>
 
 ## Choose a starting point
 
@@ -29,23 +44,25 @@ See [Settings and troubleshooting](docs/wiki/Settings-EN.md) for administrator a
 
 ## Build and run
 
-Use Windows x64, Visual Studio 2022 or 2026 with MSVC 19.40 or newer, Windows SDK 10.0.22621.0 or newer, and CMake 4.2 or newer. For Visual Studio 2022, replace `vs2026` with `vs2022` in the presets and paths below.
+On Windows x64, install the Visual Studio Desktop development with C++ workload, the Windows SDK and CMake. Check the [build requirements](CMakeLists.txt). When prompted, enter the base preset for your Visual Studio installation, without the `-tests` or `-analysis` suffix.
 
 ```powershell
 git clone --recurse-submodules https://github.com/yuldk/plumi.git
 Set-Location plumi
 .\third_party\luil\scripts\fetch_skia.ps1 -Target win-x64 -Configuration Debug,Release
-cmake --preset vs2026
-cmake --build --preset vs2026-release
-.\build\vs2026\src\Release\Plumi.exe
+cmake --list-presets
+$preset = Read-Host "Base preset name"
+cmake --preset $preset
+cmake --build --preset "$preset-release"
+& ".\build\$preset\src\Release\Plumi.exe"
 ```
 
-For an existing checkout, run `git submodule update --init --recursive` to get [luil](https://github.com/yuldk/luil). See [CMakePresets.json](CMakePresets.json) for all build configurations.
+For an existing checkout, run `git submodule update --init --recursive` to get [luil](https://github.com/yuldk/luil). Run the [test presets](CMakePresets.json) in the same PowerShell session.
 
 ```powershell
-cmake --preset vs2026-tests
-cmake --build --preset vs2026-tests-release
-ctest --preset vs2026-tests-release
+cmake --preset "$preset-tests"
+cmake --build --preset "$preset-tests-release"
+ctest --preset "$preset-tests-release"
 .\scripts\check_source_style.ps1
 ```
 
