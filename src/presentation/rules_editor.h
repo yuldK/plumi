@@ -98,7 +98,7 @@ namespace wsc {
         std::size_t count { 0 };
         std::uint64_t bytes { 0 };
         // 묶음의 단위 말이다. 후보 묶음은 "개", 나머지는 "곳"이다.
-        std::u8string unit { u8"곳" };
+        bool count_items { false };
         // 보일 줄이다. 묶음마다 앞의 `rules_preview_row_limit`줄만 든다. 나머지는 count가 센다.
         std::vector<rules_preview_row> rows {};
         bool dim { false };
@@ -297,9 +297,6 @@ namespace wsc {
     [[nodiscard]] std::u8string rule_display_name(const user_artifact_rule& rule);
 
     // 꼬리의 상태 글이다(design.md "규칙·예외 관리" 꼬리). 기본 규칙 탭이면 끝에 "보호(P) 규칙은 끌 수 없습니다."를 붙인다.
-    // 목적격 조사("을"/"를")다. 끝 글자의 받침으로 고른다("US-3을", "설치 위치를").
-    [[nodiscard]] std::u8string_view object_particle(std::u8string_view word) noexcept;
-
     [[nodiscard]] std::u8string rules_footer_text(const user_rule_set& saved, const user_rule_set& draft, rules_tab tab, std::u8string_view skip = {});
 
     // 사본에 더할 새 조건·예외의 ID다. 사본·저장본·방금 지운 항목 가운데 가장 큰 번호의 다음이다.

@@ -1,9 +1,9 @@
 #include "presentation/views/welcome_view.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "presentation/app_style.h"
 #include "presentation/commands.h"
-#include "presentation/help_content.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
 #include "presentation/ui/app_icon.h"
@@ -149,12 +149,12 @@ namespace wsc {
         model.scanned = recent.total_bytes > 0;
         model.pinned = recent.pinned;
         if (model.folder)
-            model.badge = recent.workspace_count > 0 ? u8"작업 영역 " + format_count(recent.workspace_count) + u8"개" : std::u8string { u8"여러 작업 영역" };
+            model.badge = recent.workspace_count > 0 ? tr(u8"menu.workspace_count", { { u8"count", format_count(recent.workspace_count) } }) : tr(u8"menu.multiple_workspaces");
         // 폴더가 없어진 곳의 지난 크기는 이제 맞지 않는다. 크기는 "—"이고 산출물 칸은 그 사실을 말한다(WelcomeV2).
         model.size = model.scanned && model.missing == false ? format_bytes(recent.total_bytes) : std::u8string { u8"—" };
         if (model.missing)
         {
-            model.artifact = u8"폴더를 찾을 수 없습니다";
+            model.artifact = tr(u8"welcome.missing");
         }
         else if (model.scanned)
         {
@@ -163,7 +163,7 @@ namespace wsc {
         }
         else
         {
-            model.artifact = u8"아직 스캔하지 않았습니다";
+            model.artifact = tr(u8"welcome.not_scanned");
         }
         model.date = recent_date_text(recent.last_opened, now);
         return model;
@@ -175,9 +175,9 @@ namespace wsc {
         {
             std::u8string label { model.name };
             if (model.pinned)
-                label += u8", 고정됨";
+                label += tr(u8"welcome.pinned_status");
             if (model.missing)
-                label += u8", 폴더를 찾을 수 없음";
+                label += tr(u8"welcome.missing_status");
             if (model.badge.empty() == false)
                 label += u8", " + model.badge;
             label += u8", " + model.path;
@@ -398,17 +398,17 @@ namespace wsc {
                 const recent_columns columns { columns_for(box, scale) };
                 const luil::text_font font { .size = 11.0f };
                 const luil::ui_color color { context.palette.secondary_foreground };
-                draw_cell_text(context, u8"이름", columns.name, column_name * scale, box, font, color);
-                draw_cell_text(context, u8"경로", columns.path, columns.path_width, box, font, color);
-                draw_cell_text(context, u8"마지막 크기", columns.size, column_size * scale, box, font, color, luil::text_align::end);
-                draw_cell_text(context, u8"산출물", columns.artifact, column_artifact * scale, box, font, color);
-                draw_cell_text(context, u8"연 날짜", columns.date, column_date * scale, box, font, color);
+                draw_cell_text(context, tr(u8"welcome.name"), columns.name, column_name * scale, box, font, color);
+                draw_cell_text(context, tr(u8"welcome.path"), columns.path, columns.path_width, box, font, color);
+                draw_cell_text(context, tr(u8"welcome.size"), columns.size, column_size * scale, box, font, color, luil::text_align::end);
+                draw_cell_text(context, tr(u8"welcome.artifact"), columns.artifact, column_artifact * scale, box, font, color);
+                draw_cell_text(context, tr(u8"welcome.opened"), columns.date, column_date * scale, box, font, color);
                 context.canvas.drawRect(SkRect::MakeXYWH(box.x, box.y + box.height - scale, box.width, scale), luil::solid_paint(context.palette.divider));
             }
 
             [[nodiscard]] luil::access_info accessibility() const override
             {
-                return { .role = luil::access_role::static_text, .name = u8"이름 · 경로 · 마지막 크기 · 산출물 · 연 날짜" };
+                return { .role = luil::access_role::static_text, .name = tr(u8"welcome.columns") };
             }
         };
 
@@ -469,7 +469,7 @@ namespace wsc {
         private:
             [[nodiscard]] static std::u8string_view text() noexcept
             {
-                return u8"폴더를 창에 끌어 놓아도 됩니다";
+                return tr(u8"welcome.drop");
             }
         };
 
@@ -479,7 +479,7 @@ namespace wsc {
             row->add(make_app_icon(u8"welcome-icon"), { .length = app_icon_size, .cross_length = app_icon_size });
             auto names { make_column(u8"welcome-names", 0.0f) };
             names->add(make_app_title(u8"welcome-title", title_surface::window), { .length = app_title_height, .cross_length = app_title_width(app_title_height) });
-            names->add(make_label(u8"welcome-description", u8"C++ 빌드 산출물을 찾아 휴지통으로 정리합니다", 12.0f, luil::label_color_role::dim), description_height);
+            names->add(make_label(u8"welcome-description", tr(u8"app.description"), 12.0f, luil::label_color_role::dim), description_height);
             row->add_flexible(std::move(names));
             return row;
         }
@@ -508,22 +508,22 @@ namespace wsc {
         {
             auto row { make_row(u8"welcome-actions", action_spacing) };
             row->add(make_action_column(u8"welcome-open-column"
-                    , make_text_button(u8"welcome-open", u8"작업 영역 열기…", luil::text_button_visual::accent, luil::codicons::icon_folder_opened
+                    , make_text_button(u8"welcome-open", tr(u8"menu.open"), luil::text_button_visual::accent, luil::codicons::icon_folder_opened
                         , luil::make_message_action(run_command_intent { std::u8string { command_ids::open } }), true, true
                     )
-                    , make_action_hint(u8"welcome-open-hint", u8"폴더 하나를 판정합니다", u8"Ctrl+O")
+                    , make_action_hint(u8"welcome-open-hint", tr(u8"welcome.open_hint"), u8"Ctrl+O")
                 ), { .weight = 1.0f, .cross_length = action_height + hint_gap + hint_height, .maximum = action_maximum_width }
             );
             row->add(make_action_column(u8"welcome-open-folder-column"
-                    , make_text_button(u8"welcome-open-folder", u8"폴더 열기(여러 작업 영역)…", luil::text_button_visual::normal, luil::codicons::icon_folder_library
+                    , make_text_button(u8"welcome-open-folder", tr(u8"menu.open_folder"), luil::text_button_visual::normal, luil::codicons::icon_folder_library
                         , luil::make_message_action(run_command_intent { std::u8string { command_ids::open_folder } })
                     )
-                    , make_action_hint(u8"welcome-open-folder-hint", u8"아래의 작업 영역을 모두 찾습니다", u8"Ctrl+Shift+O")
+                    , make_action_hint(u8"welcome-open-folder-hint", tr(u8"welcome.open_folder_hint"), u8"Ctrl+Shift+O")
                 ), { .weight = 1.0f, .cross_length = action_height + hint_gap + hint_height, .maximum = action_maximum_width }
             );
             row->add(make_action_column(u8"welcome-drop-column"
                     , std::make_unique<drop_zone>()
-                    , make_action_hint(u8"welcome-drop-hint", u8"CMakeLists.txt·*.sln이 있으면 작업 영역으로 엽니다", {})
+                    , make_action_hint(u8"welcome-drop-hint", tr(u8"welcome.drop_hint"), {})
                 ), { .weight = 1.0f, .cross_length = action_height + hint_gap + hint_height }
             );
             return row;
@@ -532,19 +532,19 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_recents_title(const app_state& state)
         {
             auto row { make_row(u8"welcome-recents-title", 8.0f) };
-            row->add_fit(make_label(u8"welcome-recents-heading", u8"최근 작업 영역", 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
+            row->add_fit(make_label(u8"welcome-recents-heading", tr(u8"menu.recent"), 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
             if (state.settings.recents.empty() == false)
-                row->add_fit(make_label(u8"welcome-recents-count", format_count(state.settings.recents.size()) + u8"곳", 11.0f, luil::label_color_role::dim));
+                row->add_fit(make_label(u8"welcome-recents-count", tr(u8"welcome.recent_count", { { u8"count", format_count(state.settings.recents.size()) } }), 11.0f, luil::label_color_role::dim));
             row->add_flexible_gap();
             if (state.settings.recents.empty() == false)
             {
                 const command_status clear { evaluate_command(state, command_ids::recent_clear) };
                 auto button {
-                    make_text_button(u8"welcome-recents-clear", u8"목록 지우기", luil::text_button_visual::link, 0
+                    make_text_button(u8"welcome-recents-clear", tr(u8"menu.recent_clear"), luil::text_button_visual::link, 0
                         , luil::make_message_action(run_command_intent { std::u8string { command_ids::recent_clear } }), clear.enabled
                     )
                 };
-                button->set_tooltip(clear.enabled ? std::u8string { u8"고정하지 않은 항목을 목록에서 뺍니다(폴더는 그대로입니다)" } : clear.reason);
+                button->set_tooltip(clear.enabled ? tr(u8"welcome.clear_hint") : clear.reason);
                 row->add_fit(std::move(button));
             }
             return row;
@@ -566,8 +566,8 @@ namespace wsc {
                 return element;
             };
             auto column { make_column(u8"welcome-recents-empty", 4.0f, luil::edge_insets::symmetric(0.0f, 12.0f)) };
-            column->add(centered(u8"welcome-recents-empty-title", u8"아직 연 작업 영역이 없습니다", 13.0f, luil::label_color_role::primary, luil::font_weight::semibold), 20.0f);
-            column->add(centered(u8"welcome-recents-empty-text", u8"작업 영역을 열면 여기에 최근 목록이 쌓입니다. 자주 여는 곳은 고정해 둘 수 있습니다.", 12.0f, luil::label_color_role::dim, luil::font_weight::regular), 18.0f);
+            column->add(centered(u8"welcome-recents-empty-title", tr(u8"welcome.no_workspaces"), 13.0f, luil::label_color_role::primary, luil::font_weight::semibold), 20.0f);
+            column->add(centered(u8"welcome-recents-empty-text", tr(u8"welcome.empty_hint"), 12.0f, luil::label_color_role::dim, luil::font_weight::regular), 18.0f);
             return column;
         }
 
@@ -586,7 +586,7 @@ namespace wsc {
             row->add(std::make_unique<glyph_mark>(owner + u8"-glyph", pinned ? luil::codicons::icon_pinned : luil::codicons::icon_history, 13.0f, theme_color {})
                 , { .length = 16.0f, .cross_length = 16.0f }
             );
-            row->add_fit(make_label(owner + u8"-text", pinned ? u8"고정" : u8"최근", 11.0f, luil::label_color_role::dim, luil::font_weight::semibold));
+            row->add_fit(make_label(owner + u8"-text", pinned ? tr(u8"welcome.pinned") : tr(u8"welcome.recent"), 11.0f, luil::label_color_role::dim, luil::font_weight::semibold));
             row->add_flexible_gap();
             return row;
         }
@@ -615,7 +615,7 @@ namespace wsc {
             {
                 buttons->add(std::make_unique<row_button>(pin_owner
                         , model.pinned ? luil::codicons::icon_pinned : luil::codicons::icon_pin
-                        , model.pinned ? u8"고정 풀기" : u8"고정"
+                        , model.pinned ? tr(u8"welcome.unpin") : tr(u8"welcome.pin")
                         , luil::make_message_action(pin_recent_intent { model.path, model.pinned == false })
                         , group, cursor_row, model.pinned, model.pinned
                     ), { .length = row_button_size, .cross_length = row_button_size }
@@ -624,13 +624,13 @@ namespace wsc {
             auto forget {
                 std::make_unique<row_button>(forget_owner
                     , luil::codicons::icon_close
-                    , u8"목록에서 빼기"
+                    , tr(u8"welcome.remove")
                     , luil::make_message_action(forget_recent_intent { model.path })
                     , group, cursor_row, model.missing, false
                 )
             };
             // 툴팁은 시안대로 키를 함께 알린다 — 목록의 Delete가 커서 행을 뺀다(make_recent_list). 접근 이름은 단추 이름 그대로다.
-            forget->set_tooltip(u8"목록에서 빼기 (Delete)");
+            forget->set_tooltip(tr(u8"welcome.remove_hint"));
             buttons->add(std::move(forget), { .length = row_button_size, .cross_length = row_button_size });
             buttons->add_flexible_gap();
             row->add(std::move(buttons), column_buttons);
@@ -674,7 +674,7 @@ namespace wsc {
             config.scroll_to = [](const float offset) { return luil::make_app_action(recent_scroll_to_intent { offset }); };
             auto list { std::make_unique<luil::virtual_list_element>(std::move(config)) };
             // 보조 기술의 영역 이름이다(design.md 보조 기술 이름). 머리의 "최근 작업 영역" 글과 같다.
-            list->set_access_name(u8"최근 작업 영역");
+            list->set_access_name(tr(u8"menu.recent"));
             // Delete는 커서 항목을 목록에서 뺀다(폴더는 그대로). 수식 키가 붙은 Delete는 명령 표(Ctrl+Shift+Delete 등)의 것이다.
             list->set_key_handler([cursor](const luil::key_pressed_event& event) -> std::optional<std::vector<luil::input_action>>
             {
@@ -693,24 +693,24 @@ namespace wsc {
                 ), { .length = 16.0f, .cross_length = 16.0f }
             );
             // 안전 원칙 한 줄이다. 도움말 ▸ 정보와 같은 글이다(후보 H도 처음 체크하므로 "확실한 것만"이라고 하지 않는다, spec 3.1).
-            row->add_fit(make_label(u8"welcome-footer-text", std::u8string { help_principle_text }, 11.0f, luil::label_color_role::dim));
+            row->add_fit(make_label(u8"welcome-footer-text", tr(u8"help.principle"), 11.0f, luil::label_color_role::dim));
             const command_status judgment { evaluate_command(state, command_ids::judgment) };
             // 닫으면 초점이 이 링크로 돌아온다(design.md "시작 화면 링크로 열었으면 그 링크").
             auto link {
-                make_text_button(u8"welcome-judgment", u8"판정 방식 보기", luil::text_button_visual::link, 0
+                make_text_button(u8"welcome-judgment", tr(u8"help.view_classification"), luil::text_button_visual::link, 0
                     , luil::make_message_action(open_help_intent { help_tab::judgment, { kind_button, u8"welcome-judgment" } }), judgment.enabled
                 )
             };
-            link->set_tooltip(judgment.enabled ? std::u8string { u8"도움말의 판정 방식 탭을 엽니다" } : judgment.reason);
+            link->set_tooltip(judgment.enabled ? tr(u8"welcome.classification_hint") : judgment.reason);
             row->add_fit(std::move(link));
             row->add_flexible_gap();
             return row;
         }
 
-        [[nodiscard]] std::u8string digits(const int value, const bool pad)
+        [[nodiscard]] std::u8string two_digits(const int value)
         {
             std::string text { std::to_string(value) };
-            if (pad && text.size() < 2)
+            if (text.size() < 2)
                 text.insert(text.begin(), '0');
             return std::u8string(text.begin(), text.end());
         }
@@ -724,14 +724,17 @@ namespace wsc {
             return sys_days { year { value.tm_year + 1900 } / month { static_cast<unsigned>(value.tm_mon + 1) } / day { static_cast<unsigned>(value.tm_mday) } };
         };
         const auto difference { (day_of(today) - day_of(when)).count() };
-        if (difference == 0)
-            return u8"오늘 " + digits(when.tm_hour, true) + u8":" + digits(when.tm_min, true);
-        if (difference == 1)
-            return u8"어제 " + digits(when.tm_hour, true) + u8":" + digits(when.tm_min, true);
-        const std::u8string month_day { digits(when.tm_mon + 1, false) + u8"월 " + digits(when.tm_mday, false) + u8"일" };
+        if (difference == 0 || difference == 1)
+        {
+            const std::u8string time { two_digits(when.tm_hour) + u8":" + two_digits(when.tm_min) };
+            if (difference == 0)
+                return tr(u8"welcome.today", { { u8"time", time } });
+            return tr(u8"welcome.yesterday", { { u8"time", time } });
+        }
+        const int month_number { when.tm_mon + 1 };
         if (when.tm_year == today.tm_year)
-            return month_day;
-        return digits(when.tm_year + 1900, false) + u8"년 " + month_day;
+            return tr(u8"welcome.month_day", { { u8"month", month_number }, { u8"day", when.tm_mday } });
+        return tr(u8"welcome.full_date", { { u8"year", when.tm_year + 1900 }, { u8"month", month_number }, { u8"day", when.tm_mday } });
     }
 
     std::u8string recent_date_text(const std::int64_t seconds, const std::chrono::system_clock::time_point now)
@@ -778,13 +781,13 @@ namespace wsc {
                     {
                         header = true;
                         const std::u8string_view key { pinned ? recent_group_pinned_key : recent_group_recent_key };
-                        items.push_back({ .key = std::u8string { key }, .label = pinned ? u8"고정" : u8"최근", .height = group_row_height, .enabled = false });
+                        items.push_back({ .key = std::u8string { key }, .label = pinned ? tr(u8"welcome.pinned") : tr(u8"welcome.recent"), .height = group_row_height, .enabled = false });
                         entries->push_back({ .group = true, .pinned_group = pinned });
                     }
                     recent_row_model model { make_recent_row_model(state, recent, now) };
                     // 행 툴팁은 "<경로> 열기"다(시안 WelcomeV2). 고정한 행·폴더가 없어진 행도 같다 — 누르면 여는 것은 같고, 없어진
                     // 곳은 열려 할 때 알림이 말한다. 행 자신의 툴팁이라 누름을 가로채지 않고, 단추 위에서는 단추의 툴팁이 선다.
-                    items.push_back({ .key = recent.path, .label = row_label(model), .height = recent_row_height, .tooltip = model.path + u8" 열기" });
+                    items.push_back({ .key = recent.path, .label = row_label(model), .height = recent_row_height, .tooltip = tr(u8"welcome.open_path", { { u8"path", model.path } }) });
                     entries->push_back({ .model = std::move(model) });
                 }
             }

@@ -1,4 +1,5 @@
 #include "presentation/cleaner_driver.h"
+#include "domain/text_catalog.h"
 
 #include "presentation/commands.h"
 #include "presentation/element_kinds.h"
@@ -50,7 +51,6 @@ namespace wsc {
         constexpr std::chrono::milliseconds toast_short { 3000 };
         constexpr std::chrono::milliseconds toast_with_action { 6000 };
         constexpr std::chrono::milliseconds toast_long { 8000 };
-        constexpr std::u8string_view folder_is_workspace_toast { u8"이 폴더는 작업 영역입니다 — 작업 영역 하나로 열었습니다" };
         constexpr std::size_t toast_limit { 3 };
         // 규칙·예외 관리 미리 보기는 마지막 입력 뒤 이만큼 기다렸다 센다(칠 때마다 세지 않는다).
         constexpr std::chrono::milliseconds rules_delete_undo_duration { std::chrono::seconds { 6 } };
@@ -184,9 +184,9 @@ namespace wsc {
                     notices.push_back({
                         .key = u8"no-workspaces"
                         , .severity = luil::ui_severity::warning
-                        , .title = u8"이 폴더 아래에서 작업 영역을 찾지 못했습니다."
-                        , .message = u8"CMakeLists.txt · *.sln · .git이 있는 폴더를 찾습니다."
-                        , .action_label = u8"작업 영역으로 열기"
+                        , .title = tr(u8"driver.none")
+                        , .message = tr(u8"driver.markers")
+                        , .action_label = tr(u8"driver.open_single")
                         , .action = notice_action::open_as_workspace
                     });
                 }
@@ -196,8 +196,8 @@ namespace wsc {
                 notices.push_back({
                     .key = u8"not-cmake"
                     , .severity = luil::ui_severity::info
-                    , .title = u8"CMake 작업 영역이 아닙니다"
-                    , .message = u8"크기만 보고, 산출물은 마커가 있는 빌드 트리만 판정합니다."
+                    , .title = tr(u8"driver.disk_overview")
+                    , .message = tr(u8"driver.disk_overview_hint")
                 });
             }
             if (classes.in_source_build)
@@ -205,8 +205,8 @@ namespace wsc {
                 notices.push_back({
                     .key = u8"in-source"
                     , .severity = luil::ui_severity::warning
-                    , .title = u8"인소스 빌드를 감지했습니다"
-                    , .message = u8"작업 영역 루트에 CMakeCache.txt가 있습니다. 인소스 빌드는 다음 판에서 파일 단위로 정리합니다."
+                    , .title = tr(u8"driver.in_source")
+                    , .message = tr(u8"driver.in_source_hint")
                 });
             }
             if (result.error_count > 0)
@@ -215,19 +215,19 @@ namespace wsc {
                 const std::size_t count { result.failures.empty() ? result.error_count : result.failures.size() };
                 const bool listed { result.failures.empty() == false };
                 const auto denied { std::ranges::count(result.failures, error_access_denied, &scan_failure::code) };
-                std::u8string message { u8"폴더 " + format_count(count) + u8"개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다." };
+                std::u8string message { tr(u8"driver.unreadable_count", { { u8"n", format_count(count) } }) };
                 if (denied > 0 && static_cast<std::size_t>(denied) == count)
-                    message = u8"접근 권한이 없어 폴더 " + format_count(count) + u8"개를 합계에서 제외했습니다.";
+                    message = tr(u8"driver.denied", { { u8"n", format_count(count) } });
                 else if (denied > 0)
-                    message = u8"폴더 " + format_count(count) + u8"개를 합계에서 제외했습니다. 이 중 " + format_count(static_cast<std::size_t>(denied)) + u8"개는 접근 권한이 없습니다.";
+                    message = tr(u8"driver.mixed", { { u8"n", format_count(count) }, { u8"denied", format_count(static_cast<std::size_t>(denied)) } });
                 notices.push_back({
                     .key = u8"access-denied"
                     , .severity = luil::ui_severity::warning
-                    , .title = u8"일부 폴더를 열지 못했습니다"
+                    , .title = tr(u8"driver.unreadable")
                     , .message = std::move(message)
-                    , .action_label = listed ? std::u8string { u8"목록 보기" } : std::u8string {}
+                    , .action_label = listed ? std::u8string { tr(u8"driver.list") } : std::u8string {}
                     , .action = listed ? notice_action::show_unreadable : notice_action::none
-                    , .action_tooltip = listed ? std::u8string { u8"열지 못한 폴더와 이유를 봅니다" } : std::u8string {}
+                    , .action_tooltip = listed ? std::u8string { tr(u8"driver.list_hint") } : std::u8string {}
                     , .access_denied = denied > 0
                 });
             }
@@ -237,8 +237,8 @@ namespace wsc {
                 notices.push_back({
                     .key = u8"not-fixed-drive"
                     , .severity = luil::ui_severity::warning
-                    , .title = u8"고정 드라이브가 아닙니다"
-                    , .message = u8"휴지통을 쓸 수 없는 드라이브라 \"휴지통으로 이동\"을 껐습니다."
+                    , .title = tr(u8"driver.not_fixed")
+                    , .message = tr(u8"driver.no_bin")
                 });
             }
             return notices;
@@ -492,6 +492,7 @@ namespace wsc {
                     target = after;
             };
             keep(file.theme, started.theme, now.theme);
+            keep(file.language, started.language, now.language);
             keep(file.basis, started.basis, now.basis);
             keep(file.check_medium_by_default, started.check_medium_by_default, now.check_medium_by_default);
             keep(file.check_redownload_by_default, started.check_redownload_by_default, now.check_redownload_by_default);
@@ -658,9 +659,9 @@ namespace wsc {
                 return;
             state_.elevation_pending = false;
             if (finished->error == error_cancelled)
-                push_toast(u8"관리자 권한 요청을 취소했습니다", luil::ui_severity::info);
+                push_toast(tr(u8"driver.cancelled"), luil::ui_severity::info);
             else if (finished->error != 0)
-                push_toast(u8"관리자 권한으로 다시 시작하지 못했습니다 (오류 " + format_count(finished->error) + u8")", luil::ui_severity::error);
+                push_toast(tr(u8"driver.restart_error", { { u8"code", finished->error } }), luil::ui_severity::error);
             return;
         }
         // UAC에 답하기 전이거나 새 창을 연 뒤 기존 창이 닫히기를 기다린다.
@@ -846,7 +847,7 @@ namespace wsc {
             const std::optional<std::u8string> directory { existing_directory(drop->path) };
             if (directory.has_value() == false)
             {
-                push_toast(u8"폴더만 열 수 있습니다 — " + drop->path, luil::ui_severity::warning);
+                push_toast(tr(u8"driver.folders_only", { { u8"path", drop->path } }), luil::ui_severity::warning);
                 return;
             }
             open_workspace(*directory, open_mode_for_drop(*directory));
@@ -1370,6 +1371,15 @@ namespace wsc {
             close_settings();
             return true;
         }
+        if (const auto* const language { message.get<settings_language_intent>() }; language != nullptr)
+        {
+            if (open && state_.settings.language != language->language)
+            {
+                state_.settings.language = language->language;
+                persist();
+            }
+            return true;
+        }
         if (const auto* const theme { message.get<settings_theme_intent>() }; theme != nullptr)
         {
             if (open)
@@ -1438,9 +1448,9 @@ namespace wsc {
             if (shared == false || state_.settings_path.empty())
                 return true;
             if (options_.shell.copy(state_.settings_path))
-                push_toast(u8"경로를 복사했습니다", luil::ui_severity::success);
+                push_toast(tr(u8"driver.copied"), luil::ui_severity::success);
             else
-                push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.copy_failed"), luil::ui_severity::error);
             return true;
         }
         if (message.get<settings_open_logs_intent>() != nullptr)
@@ -1616,15 +1626,15 @@ namespace wsc {
         };
         if (unchanged || (added == 0 && removed == 0))
             return;
-        const std::u8string label { judgment_last_ == settings_switch::check_medium_by_default ? u8"검토(M) 항목 " : u8"다시 받아야 하는(R2) 항목 " };
+        const std::u8string label { judgment_last_ == settings_switch::check_medium_by_default ? tr(u8"driver.medium") : tr(u8"driver.download") };
         std::u8string text {};
         if (removed == 0)
-            text = label + format_count(added) + u8"개를 체크했습니다";
+            text = label + tr(u8"driver.checked", { { u8"n", format_count(added) } });
         else if (added == 0)
-            text = label + format_count(removed) + u8"개의 체크를 풀었습니다";
+            text = label + tr(u8"driver.cleared", { { u8"n", format_count(removed) } });
         else
-            text = u8"체크를 바꿨습니다 — " + format_count(added) + u8"개 체크, " + format_count(removed) + u8"개 해제";
-        undo.toast = push_toast(std::move(text), luil::ui_severity::info, u8"되돌리기", toast_action::undo_judgment, toast_with_action);
+            text = tr(u8"driver.changed", { { u8"add", format_count(added) }, { u8"remove", format_count(removed) } });
+        undo.toast = push_toast(std::move(text), luil::ui_severity::info, tr(u8"driver.undo"), toast_action::undo_judgment, toast_with_action);
         state_.judgment_undos.push_back(std::move(undo));
     }
 
@@ -1649,7 +1659,7 @@ namespace wsc {
             };
         }
         reclassify();
-        push_toast(u8"기본 체크 설정을 되돌렸습니다", luil::ui_severity::info);
+        push_toast(tr(u8"driver.defaults_restored"), luil::ui_severity::info);
     }
 
     void cleaner_driver::clear_recents()
@@ -1670,7 +1680,7 @@ namespace wsc {
         state_.recent_scroll = 0.0f;
         persist();
         const std::size_t count { removed.size() };
-        const std::uint64_t toast { push_toast(u8"최근 목록 " + format_count(count) + u8"곳을 비웠습니다", luil::ui_severity::info, u8"되돌리기", toast_action::undo_recents_clear, toast_with_action) };
+        const std::uint64_t toast { push_toast(tr(u8"driver.recents_removed", { { u8"n", format_count(count) } }), luil::ui_severity::info, tr(u8"driver.undo"), toast_action::undo_recents_clear, toast_with_action) };
         state_.recents_undos.push_back({ .toast = toast, .removed = std::move(removed) });
     }
 
@@ -1695,7 +1705,7 @@ namespace wsc {
         persist();
         if (state_.stage == app_stage::welcome)
             enter_welcome();
-        push_toast(u8"최근 목록 " + format_count(restored) + u8"곳을 되살렸습니다", luil::ui_severity::info);
+        push_toast(tr(u8"driver.recents_restored", { { u8"n", format_count(restored) } }), luil::ui_severity::info);
     }
 
     void cleaner_driver::apply_settings_trouble(const settings_load_result& loaded)
@@ -1759,11 +1769,11 @@ namespace wsc {
         switch (settings_busy_reason())
         {
         case settings_busy::scanning:
-            return u8"스캔하는 동안에는 다시 읽을 수 없습니다";
+            return tr(u8"driver.reload_scan");
         case settings_busy::judging:
-            return u8"판정하는 동안에는 다시 읽을 수 없습니다";
+            return tr(u8"driver.reload_judge");
         case settings_busy::deleting:
-            return u8"휴지통으로 옮기는 동안에는 다시 읽을 수 없습니다";
+            return tr(u8"driver.reload_recycle");
         case settings_busy::none:
             break;
         }
@@ -1775,11 +1785,11 @@ namespace wsc {
         switch (settings_busy_reason())
         {
         case settings_busy::scanning:
-            return std::u8string { settings_close_scanning_text };
+            return std::u8string { settings_close_scanning_text() };
         case settings_busy::judging:
-            return std::u8string { settings_close_judging_text };
+            return std::u8string { settings_close_judging_text() };
         case settings_busy::deleting:
-            return std::u8string { settings_close_deleting_text };
+            return std::u8string { settings_close_deleting_text() };
         case settings_busy::none:
             break;
         }
@@ -1824,7 +1834,7 @@ namespace wsc {
         {
             if (settings_file_.save(options_.settings_path, next) == false)
             {
-                push_toast(std::u8string { settings_warning_close_failed_text }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
+                push_toast(std::u8string { settings_warning_close_failed_text() }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
                 return;
             }
             if (state_.settings_save_error.empty() == false)
@@ -1842,7 +1852,7 @@ namespace wsc {
         settings_write_blocked_ = false;
         // 처음 체크를 켠 옵션으로 다시 판정한다(주 화면에 결과가 있을 때). 다시 판정하지 않으면 판정 게이트가 판정이 낡았다고 막는다.
         reclassify();
-        push_toast(std::u8string { settings_warning_closed_toast_text }, luil::ui_severity::success);
+        push_toast(std::u8string { settings_warning_closed_toast_text() }, luil::ui_severity::success);
         // 막대가 걷혀 X에 돌아갈 초점이 사라진다. 시작 화면이면 [작업 영역 열기…], 주 화면이면 표로 간다(시안 SettingsCarryClose).
         // 확인 창이 닫히며 settle_dialog_focus가 이 차례로 초점을 청한다.
         if (state_.stage == app_stage::welcome)
@@ -1890,18 +1900,18 @@ namespace wsc {
         settings_load_result loaded { settings_file_.load(options_.settings_path) };
         if (loaded.found == false)
         {
-            push_toast(u8"설정 파일이 없어 다시 읽지 못했습니다", luil::ui_severity::warning, {}, toast_action::none, toast_long);
+            push_toast(tr(u8"driver.no_settings"), luil::ui_severity::warning, {}, toast_action::none, toast_long);
             return;
         }
         if (loaded.ok == false)
         {
             // 아직 잠겨 있으면 그대로다. 그 사이 깨졌으면 까닭만 바뀐다(옮겼으면 [설정 폴더 열기], 못 옮겼으면 저장하지 않음).
             apply_settings_trouble(loaded);
-            std::u8string text { u8"설정 파일을 아직 읽지 못했습니다 — 막대를 그대로 둡니다" };
+            std::u8string text { tr(u8"driver.unreadable_settings") };
             if (state_.settings_issue == settings_trouble::damaged_moved)
-                text = u8"설정 파일이 깨져 원본을 " + state_.settings_bad_name + u8"로 옮겼습니다";
+                text = tr(u8"driver.backup", { { u8"path", state_.settings_bad_name } });
             else if (state_.settings_issue == settings_trouble::damaged_kept)
-                text = u8"설정 파일이 깨졌습니다 — 원본을 두려고 저장하지 않습니다";
+                text = tr(u8"driver.damaged");
             push_toast(std::move(text), luil::ui_severity::warning, {}, toast_action::none, toast_long);
             return;
         }
@@ -1925,9 +1935,9 @@ namespace wsc {
         // 읽은 파일에 깨진 설정을 옮긴 표시가 있으면 unreviewed다. 규칙·예외는 되살렸지만 처음 체크는 아직 꺼 두므로 성공이라
         // 말하지 않는다(T7).
         if (state_.settings_issue == settings_trouble::unreviewed)
-            push_toast(std::u8string { settings_reloaded_unreviewed_toast_text }, luil::ui_severity::info);
+            push_toast(std::u8string { settings_reloaded_unreviewed_toast_text() }, luil::ui_severity::info);
         else
-            push_toast(std::u8string { settings_reloaded_toast_text }, luil::ui_severity::success);
+            push_toast(std::u8string { settings_reloaded_toast_text() }, luil::ui_severity::success);
         // 막대가 걷히면서 그 [다시 읽기]에 있던 초점이 사라진다(luil은 사라진 요소의 초점을 거두기만 한다). 묻는 상자를 거친 길과
         // 같은 차례로 초점을 청한다(dialog_defaults): 막대 단추 → 크기 지도 → 표 → 설정 단추(시작 화면). 막대가 걷혔으면 맨 앞이
         // 없어 크기 지도부터 본다. 묻는 상자를 거쳤으면 닫을 때 settle_dialog_focus가 한다.
@@ -1951,11 +1961,11 @@ namespace wsc {
             const std::filesystem::path folder { std::filesystem::path { options_.settings_path }.parent_path() };
             if (folder_exists(folder.native()) == false)
             {
-                push_toast(u8"설정 폴더를 찾지 못했습니다", luil::ui_severity::warning);
+                push_toast(tr(u8"driver.no_settings_dir"), luil::ui_severity::warning);
                 return;
             }
             if (options_.shell.open_folder(to_utf8(folder.native())) == false)
-                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.explorer_failed"), luil::ui_severity::error);
             return;
         }
         const std::filesystem::path bad { settings_bad_path_ };
@@ -1963,16 +1973,16 @@ namespace wsc {
         if (std::filesystem::is_regular_file(file, error))
         {
             if (options_.shell.reveal(to_utf8(file.native())) == false)
-                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.explorer_failed"), luil::ui_severity::error);
             return;
         }
         if (folder_exists(file.parent_path().native()))
         {
             if (options_.shell.open_folder(to_utf8(file.parent_path().native())) == false)
-                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.explorer_failed"), luil::ui_severity::error);
             return;
         }
-        push_toast(u8"설정 폴더를 찾지 못했습니다", luil::ui_severity::warning);
+        push_toast(tr(u8"driver.no_settings_dir"), luil::ui_severity::warning);
     }
 
     void cleaner_driver::open_settings_location()
@@ -1985,16 +1995,16 @@ namespace wsc {
         if (std::filesystem::is_regular_file(file, error))
         {
             if (options_.shell.reveal(state_.settings_path) == false)
-                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.explorer_failed"), luil::ui_severity::error);
             return;
         }
         if (folder_exists(file.parent_path().native()))
         {
             if (options_.shell.open_folder(to_utf8(file.parent_path().native())) == false)
-                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.explorer_failed"), luil::ui_severity::error);
             return;
         }
-        push_toast(u8"아직 설정 파일이 없습니다 — 설정을 바꾸면 만듭니다", luil::ui_severity::info);
+        push_toast(tr(u8"driver.no_file"), luil::ui_severity::info);
     }
 
     void cleaner_driver::restart_elevated()
@@ -2003,7 +2013,7 @@ namespace wsc {
             return;
         if (settings_write_blocked_ && count_rule_changes(startup_settings_.user_rules, state_.settings.user_rules) != 0)
         {
-            push_toast(u8"저장하지 못한 규칙과 예외가 있어 다시 시작하지 않았습니다", luil::ui_severity::warning);
+            push_toast(tr(u8"driver.unsaved"), luil::ui_severity::warning);
             return;
         }
         state_.menu_bar = {};
@@ -2028,7 +2038,7 @@ namespace wsc {
         if ((arguments.empty() == false && parameters.empty())
             || relay_.post_app_ui_command({ .command = restart_elevated_command, .argument = std::move(parameters) }) == false)
         {
-            push_toast(u8"관리자 권한 요청을 시작하지 못했습니다", luil::ui_severity::error);
+            push_toast(tr(u8"driver.admin_failed"), luil::ui_severity::error);
             return;
         }
         state_.elevation_pending = true;
@@ -2111,7 +2121,7 @@ namespace wsc {
         if (id == ids::reveal_root)
         {
             if (options_.shell.open_folder(state_.workspace_path) == false)
-                push_toast(u8"탐색기를 열지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.explorer_failed"), luil::ui_severity::error);
             return;
         }
         if (id == ids::close_workspace)
@@ -2367,7 +2377,7 @@ namespace wsc {
         state_.file_dialog = luil::file_dialog_request {
             .id = ++dialog_revision_
             , .kind = luil::file_dialog_kind::folder
-            , .title = folder ? u8"폴더 열기(여러 작업 영역)" : u8"작업 영역 열기"
+            , .title = folder ? tr(u8"driver.open_folder") : tr(u8"driver.open_workspace")
             , .initial_folder = state_.settings.last_browse_folder.empty() ? state_.workspace_path : state_.settings.last_browse_folder
         };
     }
@@ -2387,7 +2397,7 @@ namespace wsc {
         {
             state_.missing_recents.insert(stored);
             std::erase_if(state_.toasts, [&stored](const app_toast& toast) { return toast.action == toast_action::forget_recent && toast.target == stored; });
-            push_toast(u8"폴더를 찾을 수 없습니다 — " + stored, luil::ui_severity::warning, u8"빼기", toast_action::forget_recent, {}, stored);
+            push_toast(tr(u8"driver.missing_recent", { { u8"path", stored } }), luil::ui_severity::warning, tr(u8"driver.remove"), toast_action::forget_recent, {}, stored);
             return;
         }
         open_workspace(stored, mode);
@@ -2481,7 +2491,7 @@ namespace wsc {
         const std::optional<std::u8string> directory { existing_directory(path) };
         if (directory.has_value() == false)
         {
-            push_toast(u8"폴더를 찾지 못했습니다: " + std::u8string { path }, luil::ui_severity::error);
+            push_toast(tr(u8"driver.missing", { { u8"path", path } }), luil::ui_severity::error);
             return;
         }
         if (*directory != state_.workspace_path || mode != state_.mode)
@@ -2708,9 +2718,9 @@ namespace wsc {
             state_.notices.push_back({
                 .key = u8"scan-failed"
                 , .severity = luil::ui_severity::error
-                , .title = u8"스캔하지 못했습니다"
-                , .message = finished.error.empty() ? std::u8string { u8"결과를 받지 못했습니다." } : finished.error
-                , .action_label = retry ? std::u8string { u8"다시 시도" } : std::u8string {}
+                , .title = tr(u8"driver.scan_failed")
+                , .message = finished.error.empty() ? std::u8string { tr(u8"driver.no_results") } : finished.error
+                , .action_label = retry ? std::u8string { tr(u8"driver.retry") } : std::u8string {}
                 , .action = retry ? notice_action::retry_scan : notice_action::none
             });
             return;
@@ -2732,7 +2742,7 @@ namespace wsc {
                 touch_recent(state_.settings, entry);
                 persist();
             }
-            push_toast(std::u8string { folder_is_workspace_toast }, luil::ui_severity::info, {}, toast_action::none, toast_long);
+            push_toast(tr(u8"driver.single"), luil::ui_severity::info, {}, toast_action::none, toast_long);
         }
 
         const bool same_result { state_.result == finished.result };
@@ -2752,7 +2762,7 @@ namespace wsc {
                 if (row.checkable)
                     state_.manual_checks.insert(row.key);
             }
-            push_toast(u8"작업 영역이 같은 폴더인지 확인할 수 없어 체크를 모두 풀었습니다", luil::ui_severity::warning, {}, toast_action::none, toast_long);
+            push_toast(tr(u8"driver.identity_changed"), luil::ui_severity::warning, {}, toast_action::none, toast_long);
         }
         else if (restore_checks_.has_value())
         {
@@ -2859,7 +2869,7 @@ namespace wsc {
                     static_cast<std::size_t>(std::ranges::count_if(finished.classes->verdicts, [this](const verdict& value) { return value.rule_id == saved_rules_count_id_; }))
                 };
                 if (taken > 0)
-                    text = saved_rules_text_ + u8" — " + format_count(taken) + u8"곳이 새로 잡혔습니다";
+                    text = tr(u8"driver.new_matches", { { u8"rule", saved_rules_text_ }, { u8"n", format_count(taken) } });
             }
             else
             {
@@ -2870,7 +2880,7 @@ namespace wsc {
                         ++fresh;
                 }
                 if (fresh > 0)
-                    text = u8"규칙을 저장했습니다 — 후보 " + format_count(fresh) + u8"곳이 새로 잡혔습니다";
+                    text = tr(u8"driver.saved_matches", { { u8"n", format_count(fresh) } });
             }
             const std::uint64_t toast { saved_rules_toast_ };
             if (const auto found { std::ranges::find_if(state_.toasts, [toast](const app_toast& item) { return item.id == toast; }) }; found != state_.toasts.end() && text.empty() == false)
@@ -2894,7 +2904,7 @@ namespace wsc {
             {
                 if (quick_rule_has_typed(*state_.quick))
                 {
-                    state_.quick->save_error = std::u8string { quick_target_gone_text };
+                    state_.quick->save_error = std::u8string { quick_target_gone_text() };
                 }
                 else
                 {
@@ -2906,7 +2916,7 @@ namespace wsc {
             else
             {
                 // 스캔 중에 저장을 눌러 기다리라고 했던 글은 대상이 남아 있으니 걷는다. 다시 누르면 저장된다.
-                if (state_.quick->save_error == quick_wait_scan_text)
+                if (state_.quick->save_error == quick_wait_scan_text())
                     state_.quick->save_error.clear();
                 schedule_rules_preview(true);
             }
@@ -2916,7 +2926,7 @@ namespace wsc {
         {
             const auto tenths { (state_.last_scan_duration.count() + 50) / 100 };
             std::u8string seconds { format_count(static_cast<std::uint64_t>(tenths / 10)) + u8"." + format_count(static_cast<std::uint64_t>(tenths % 10)) };
-            push_toast(u8"스캔을 마쳤습니다 — " + seconds + u8"초", luil::ui_severity::success);
+            push_toast(tr(u8"driver.complete", { { u8"time", seconds } }), luil::ui_severity::success);
         }
 
         // 스캔·판정하는 사이 판정 옵션이 바뀌었으면 새 옵션으로 다시 판정한다. 값으로 견준다(classify_options::operator==).
@@ -3073,7 +3083,7 @@ namespace wsc {
             return;
         }
         // 글은 [보기]와 함께 한 줄(높이 40)에 들게 짧게 쓴다. "한 행씩 확인하고 체크하세요"는 단추 [보기]가 대신한다 — 누르면 그 행들을 골라 보인다.
-        const std::uint64_t toast { push_toast(held_back_toast_text(keys.size()), luil::ui_severity::warning, u8"보기", toast_action::reveal_held_back, toast_long) };
+        const std::uint64_t toast { push_toast(held_back_toast_text(keys.size()), luil::ui_severity::warning, tr(u8"driver.show"), toast_action::reveal_held_back, toast_long) };
         state_.held_back_reveals.push_back({ .toast = toast, .keys = keys });
     }
 
@@ -3261,8 +3271,8 @@ namespace wsc {
         judgment_pending_.reset();
         persist();
         // 묶음 이름 끝이 받침 유무가 제각각이라("캐시(VS-01·03·04)") 조사를 붙이지 않는 꼴로 쓴다.
-        const std::u8string text { (enabled ? u8"기본 규칙을 켰습니다: " : u8"기본 규칙을 껐습니다: ") + group_label(*group) };
-        undo.toast = push_toast(text, luil::ui_severity::info, u8"되돌리기", toast_action::undo_builtin_rules, toast_with_action);
+        const std::u8string text { enabled ? tr(u8"driver.enabled", { { u8"rule", group_label(*group) } }) : tr(u8"driver.disabled", { { u8"rule", group_label(*group) } }) };
+        undo.toast = push_toast(text, luil::ui_severity::info, tr(u8"driver.undo"), toast_action::undo_builtin_rules, toast_with_action);
         state_.rule_undos.push_back(std::move(undo));
         reclassify();
     }
@@ -3278,7 +3288,7 @@ namespace wsc {
         const bool whole { undo.rules.has_value() };
         std::u8string undone { std::move(undo.undone_text) };
         if (undone.empty())
-            undone = whole ? u8"규칙을 저장 전으로 되돌렸습니다" : u8"기본 규칙을 되돌렸습니다";
+            undone = whole ? tr(u8"driver.rules_restored") : tr(u8"driver.builtin_restored");
         if (whole)
             state_.settings.user_rules = *undo.rules;
         else
@@ -3351,9 +3361,9 @@ namespace wsc {
         }
         if (state_.confirm->hidden_count != 0)
         {
-            std::u8string warning { u8"표에서 보이지 않는 체크 항목 " + format_count(state_.confirm->hidden_count) + u8"개도 포함됩니다" };
+            std::u8string warning { tr(u8"driver.hidden", { { u8"n", format_count(state_.confirm->hidden_count) } }) };
             if (others.empty() == false)
-                warning += u8" · 다른 작업 영역 " + format_count(others.size()) + u8"곳 포함";
+                warning += tr(u8"driver.other", { { u8"n", format_count(others.size()) } });
             state_.confirm->warnings.insert(state_.confirm->warnings.begin(), std::move(warning));
         }
         // 사용자 규칙·예외 없이 시작한 실행이다. 예외로 지키던 폴더가 손·묶음 체크로 목록에 들었을 수 있다. 경고 절 맨 앞에 두고
@@ -3364,14 +3374,14 @@ namespace wsc {
             state_.confirm->settings_missing = true;
             state_.confirm->warnings.insert(state_.confirm->warnings.begin()
                 , state_.settings_issue == settings_trouble::unreviewed
-                    ? std::u8string { settings_unreviewed_delete_text }
-                    : std::u8string { u8"사용자 규칙·예외를 읽지 못한 실행입니다 — 예외로 지키던 폴더가 목록에 없는지 확인하세요" }
+                    ? std::u8string { settings_unreviewed_delete_text() }
+                    : std::u8string { tr(u8"driver.missing_settings") }
             );
         }
         if (state_.is_elevated)
         {
             state_.confirm->elevated = true;
-            state_.confirm->warnings.insert(state_.confirm->warnings.begin(), u8"관리자 권한으로 실행 중입니다. 이 계정의 예외 규칙과 정리할 항목을 확인하세요.");
+            state_.confirm->warnings.insert(state_.confirm->warnings.begin(), tr(u8"driver.admin_check"));
         }
         state_.modal = modal_kind::confirm_delete;
     }
@@ -3444,7 +3454,7 @@ namespace wsc {
     {
         state_.confirm.reset();
         state_.modal = modal_kind::none;
-        push_toast(std::u8string { stale_confirm_text }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
+        push_toast(std::u8string { stale_confirm_text() }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
     }
 
     void cleaner_driver::finish_delete(const delete_finished_intent& finished)
@@ -3455,7 +3465,7 @@ namespace wsc {
         state_.modal = modal_kind::none;
         state_.deleting = {};
         if (finished.log_error.empty() == false)
-            push_toast(u8"삭제 기록을 남기지 못했습니다: " + finished.log_error, luil::ui_severity::warning, {}, toast_action::none, toast_with_action);
+            push_toast(tr(u8"driver.log_error", { { u8"error", finished.log_error } }), luil::ui_severity::warning, {}, toast_action::none, toast_with_action);
         if (state_.result == nullptr || finished.report == nullptr)
             return;
         state_.delete_result = make_result_view(*state_.result, *finished.report, state_.workspace_path, state_.settings.basis);
@@ -3671,7 +3681,7 @@ namespace wsc {
     {
         // 같은 실패를 겹쳐 쌓지 않는다. 앞 알림을 새 것으로 바꾼다.
         std::erase_if(state_.toasts, [](const app_toast& toast) { return toast.action == toast_action::retry_save; });
-        push_toast(u8"설정을 저장하지 못했습니다 — " + state_.settings_save_error, luil::ui_severity::error, u8"재시도", toast_action::retry_save, toast_long);
+        push_toast(tr(u8"driver.save_failed", { { u8"error", state_.settings_save_error } }), luil::ui_severity::error, tr(u8"driver.retry_save"), toast_action::retry_save, toast_long);
     }
 
     void cleaner_driver::open_palette(const std::u8string_view query)
@@ -3835,18 +3845,18 @@ namespace wsc {
         // 설정 파일 없이 돌면 로그를 남기지 않는다. "아직 기록이 없다"는 틀린 까닭이라 화면 단추의 툴팁과 같은 글을 쓴다.
         if (options_.settings_path.empty())
         {
-            push_toast(u8"설정 파일 위치를 몰라 로그를 남기지 못합니다", luil::ui_severity::info);
+            push_toast(tr(u8"driver.no_log_path"), luil::ui_severity::info);
             return;
         }
         const std::wstring directory { delete_log_directory(options_.settings_path) };
         // 없는 폴더를 만들어 열지 않는다. 빈 폴더를 여는 것보다 아직 기록이 없다고 말하는 쪽이 맞다.
         if (folder_exists(directory) == false)
         {
-            push_toast(u8"아직 삭제 기록이 없습니다", luil::ui_severity::info);
+            push_toast(tr(u8"driver.no_logs"), luil::ui_severity::info);
             return;
         }
         if (options_.shell.open_folder(to_utf8(directory)) == false)
-            push_toast(u8"로그 폴더를 열지 못했습니다", luil::ui_severity::error);
+            push_toast(tr(u8"driver.logs_failed"), luil::ui_severity::error);
     }
 
     void cleaner_driver::copy_selected_path()
@@ -3863,21 +3873,21 @@ namespace wsc {
                 text += absolute_path(row->key);
             }
             if (options_.shell.copy(text))
-                push_toast(u8"경로 " + format_count(rows.size()) + u8"개를 복사했습니다", luil::ui_severity::success);
+                push_toast(tr(u8"driver.copied_multiple", { { u8"n", format_count(rows.size()) } }), luil::ui_severity::success);
             else
-                push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.copy_failed"), luil::ui_severity::error);
             return;
         }
         if (options_.shell.copy(absolute_path(state_.selected)))
-            push_toast(u8"경로를 복사했습니다", luil::ui_severity::success);
+            push_toast(tr(u8"driver.copied"), luil::ui_severity::success);
         else
-            push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+            push_toast(tr(u8"driver.copy_failed"), luil::ui_severity::error);
     }
 
     void cleaner_driver::reveal_selected()
     {
         if (options_.shell.reveal(absolute_path(state_.selected)) == false)
-            push_toast(u8"탐색기에서 보지 못했습니다", luil::ui_severity::error);
+            push_toast(tr(u8"driver.reveal_failed"), luil::ui_severity::error);
     }
 
     void cleaner_driver::open_path_menu(path_menu_state menu)
@@ -3937,14 +3947,14 @@ namespace wsc {
             if (selected.item == path_menu_copy_key)
             {
                 if (options_.shell.copy(absolute_path(selected.key)))
-                    push_toast(u8"경로를 복사했습니다", luil::ui_severity::success);
+                    push_toast(tr(u8"driver.copied"), luil::ui_severity::success);
                 else
-                    push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+                    push_toast(tr(u8"driver.copy_failed"), luil::ui_severity::error);
             }
             else if (selected.item == path_menu_reveal_key)
             {
                 if (options_.shell.reveal(absolute_path(selected.key)) == false)
-                    push_toast(u8"탐색기에서 보지 못했습니다", luil::ui_severity::error);
+                    push_toast(tr(u8"driver.reveal_failed"), luil::ui_severity::error);
             }
             return;
         }
@@ -4055,7 +4065,7 @@ namespace wsc {
             return;
         }
         // 메모리의 값은 되돌리지 않는다. 화면은 바꾼 대로 두고 다음 저장(재시도·다음 변경)이 같은 값을 쓴다.
-        state_.settings_save_error = error.empty() ? std::u8string { u8"알 수 없는 오류" } : std::move(error);
+        state_.settings_save_error = error.empty() ? std::u8string { tr(u8"driver.unknown") } : std::move(error);
         // 설정 대화상자가 떠 있으면 본문 위 오류 막대가 알린다. 알림까지 띄우면 같은 말이 두 번 선다(닫을 때 알림으로 넘긴다).
         if (state_.modal == modal_kind::settings)
             return;
@@ -4304,7 +4314,7 @@ namespace wsc {
         state_.file_dialog = luil::file_dialog_request {
             .id = ++dialog_revision_
             , .kind = luil::file_dialog_kind::folder
-            , .title = u8"예외로 둘 폴더 고르기"
+            , .title = tr(u8"driver.choose_exclusion")
             , .initial_folder = start
         };
     }
@@ -4317,7 +4327,7 @@ namespace wsc {
         const relative_pick pick { exclusion_pick(state_, chosen) };
         if (pick.ok == false)
         {
-            push_toast(std::u8string { exclusion_outside_text }, luil::ui_severity::warning);
+            push_toast(std::u8string { exclusion_outside_text() }, luil::ui_severity::warning);
             return;
         }
         open_rules(rules_tab::exclusions, {});
@@ -4490,9 +4500,9 @@ namespace wsc {
             if (count == 0)
                 return true;
             if (options_.shell.copy(text))
-                push_toast(count == 1 ? std::u8string { u8"경로를 복사했습니다" } : u8"경로 " + format_count(count) + u8"개를 복사했습니다", luil::ui_severity::success);
+                push_toast(count == 1 ? std::u8string { tr(u8"driver.copied") } : tr(u8"driver.copied_multiple", { { u8"n", format_count(count) } }), luil::ui_severity::success);
             else
-                push_toast(u8"경로를 복사하지 못했습니다", luil::ui_severity::error);
+                push_toast(tr(u8"driver.copy_failed"), luil::ui_severity::error);
             return true;
         }
         return false;
@@ -5341,7 +5351,7 @@ namespace wsc {
         }
         // 먼저 파일에 쓴다. 쓰지 못하면 대화상자와 사본을 그대로 두고 꼬리에 알린다(바꾼 것을 잃지 않는다).
         std::u8string error {};
-        if (commit_rules(editor.draft, u8"규칙을 저장했습니다", {}, {}, &error) == false)
+        if (commit_rules(editor.draft, tr(u8"driver.saved"), {}, {}, &error) == false)
         {
             editor.save_error = std::move(error);
             return;
@@ -5363,7 +5373,7 @@ namespace wsc {
             if (settings_file_.save(options_.settings_path, next, &reason) == false)
             {
                 if (error != nullptr)
-                    *error = u8"설정을 저장하지 못했습니다 — " + (reason.empty() ? std::u8string { u8"알 수 없는 오류입니다" } : reason);
+                    *error = tr(u8"driver.save_failed", { { u8"error", reason.empty() ? tr(u8"driver.unknown_detail") : reason } });
                 return false;
             }
         }
@@ -5382,11 +5392,11 @@ namespace wsc {
         state_.settings = std::move(next);
         state_.settings_save_error.clear();
         std::erase_if(state_.toasts, [](const app_toast& toast) { return toast.action == toast_action::retry_save; });
-        undo.toast = push_toast(toast_text, luil::ui_severity::success, u8"되돌리기", toast_action::undo_rules_save, toast_with_action);
+        undo.toast = push_toast(toast_text, luil::ui_severity::success, tr(u8"driver.undo"), toast_action::undo_rules_save, toast_with_action);
         const std::uint64_t toast { undo.toast };
         // 저장이 막힌 실행이다(settings_write_blocked_). 바꾼 규칙이 이 실행의 메모리에만 있다고 말한다.
         if (settings_write_blocked_)
-            push_toast(std::u8string { settings_unsaved_toast_text }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
+            push_toast(std::u8string { settings_unsaved_toast_text() }, luil::ui_severity::warning, {}, toast_action::none, toast_long);
         state_.rule_undos.push_back(std::move(undo));
         if (state_.stage == app_stage::main && state_.result != nullptr && state_.rows != nullptr)
         {
@@ -5538,7 +5548,7 @@ namespace wsc {
             user_artifact_rule copy { *at };
             copy.id = fresh_rule_id(state_.settings.user_rules, editor);
             if (copy.name.empty() == false)
-                copy.name += u8" 사본";
+                copy.name += tr(u8"driver.copy_suffix");
             editor.selected_rule = copy.id;
             editor.draft.rules.insert(at + 1, std::move(copy));
         }
@@ -5654,7 +5664,7 @@ namespace wsc {
         state_.file_dialog = luil::file_dialog_request {
             .id = ++dialog_revision_
             , .kind = luil::file_dialog_kind::folder
-            , .title = u8"예외로 둘 폴더 고르기"
+            , .title = tr(u8"driver.choose_exclusion")
             , .initial_folder = start
         };
     }
@@ -5671,7 +5681,7 @@ namespace wsc {
         {
             // 작업 영역 밖이다. 새로 더하려던 것이면 빈 예외를 남기지 않고 꼬리에 알리고, 고치던 예외면 그 패턴 칸 아래에 둔다.
             // 고르는 사이 다시 스캔이 시작됐으면(폴더 열기는 찾은 작업 영역이 있어야 안·밖을 안다) 밖이라고 하지 않는다.
-            const std::u8string_view outside { add_exclusion_available(state_) ? exclusion_outside_text : exclusion_wait_scan_text };
+            const std::u8string_view outside { add_exclusion_available(state_) ? exclusion_outside_text() : exclusion_wait_scan_text() };
             if (new_item)
             {
                 editor.save_error = std::u8string { outside };
@@ -5938,7 +5948,7 @@ namespace wsc {
         std::optional<quick_rule_state> quick { make_quick_rule(state_, kind, choice, &error) };
         if (quick.has_value() == false)
         {
-            push_toast((kind == quick_rule_kind::artifact ? u8"산출물로 지정할 수 없습니다 — " : u8"예외로 지정할 수 없습니다 — ") + error, luil::ui_severity::warning);
+            push_toast(kind == quick_rule_kind::artifact ? tr(u8"driver.artifact_error", { { u8"error", error } }) : tr(u8"driver.exclusion_error", { { u8"error", error } }), luil::ui_severity::warning);
             return;
         }
         state_.menu.reset();
@@ -6095,7 +6105,7 @@ namespace wsc {
             // 앱이 그대로 꺼져 글이 사라진다. 대화상자에 남겨 까닭을 알린다(settle_window_close가 닫기를 거둔다).
             //  - 스캔 중이면 대상이 사라졌는지 아직 모른다. 끝나면(finish_scan) 대상을 다시 보고 이 글을 걷거나 "사라졌습니다"로 바꾼다.
             const bool waiting { state_.result != nullptr && state_.stage != app_stage::main };
-            quick.save_error = std::u8string { waiting ? quick_wait_scan_text : quick_target_gone_text };
+            quick.save_error = std::u8string { waiting ? quick_wait_scan_text() : quick_target_gone_text() };
             quick.confirm_close = false;
             return;
         }
@@ -6105,8 +6115,8 @@ namespace wsc {
         const std::u8string text { quick_rule_saved_text(quick) };
         const std::u8string undone {
             quick.kind == quick_rule_kind::artifact
-                ? u8"조건 " + quick.item_id + std::u8string { object_particle(quick.item_id) } + u8" 만들기 전으로 되돌렸습니다"
-                : std::u8string { u8"예외 지정을 되돌렸습니다 — " } + quick_rule_pattern(quick)
+                ? tr(u8"driver.undo_condition", { { u8"id", quick.item_id } })
+                : tr(u8"driver.undo_exclusion", { { u8"pattern", quick_rule_pattern(quick) } })
         };
         std::u8string error {};
         if (commit_rules(next, text, undone, quick.kind == quick_rule_kind::artifact ? quick.item_id : std::u8string {}, &error) == false)
@@ -6249,11 +6259,11 @@ namespace wsc {
             return;
         std::u8string text {};
         if (removed == 0)
-            text = format_count(added) + u8"개를 체크했습니다";
+            text = tr(u8"driver.checked", { { u8"n", format_count(added) } });
         else if (added == 0)
-            text = format_count(removed) + u8"개의 체크를 풀었습니다";
+            text = tr(u8"driver.cleared", { { u8"n", format_count(removed) } });
         else
-            text = u8"체크를 바꿨습니다 — " + format_count(added) + u8"개 체크, " + format_count(removed) + u8"개 해제";
+            text = tr(u8"driver.changed", { { u8"add", format_count(added) }, { u8"remove", format_count(removed) } });
         check_undo undo {
             .checked = before
             , .manual_checks = before_manual
@@ -6262,7 +6272,7 @@ namespace wsc {
         // 앞선 되돌리기는 이 묶음 전의 체크·규칙을 통째로 든다. 누르면 이 묶음까지 덮으므로 거둔다(B3).
         retire_check_undos();
         judgment_pending_.reset();
-        undo.toast = push_toast(std::move(text), luil::ui_severity::info, u8"되돌리기", toast_action::undo_checks, toast_with_action);
+        undo.toast = push_toast(std::move(text), luil::ui_severity::info, tr(u8"driver.undo"), toast_action::undo_checks, toast_with_action);
         state_.check_undos.push_back(std::move(undo));
     }
 

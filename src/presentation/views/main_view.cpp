@@ -1,4 +1,5 @@
 #include "presentation/views/main_view.h"
+#include "domain/text_catalog.h"
 
 #include "domain/size_format.h"
 #include "presentation/commands.h"
@@ -171,7 +172,7 @@ namespace wsc {
                 , current_ { current }
                 , glyph_ { glyph }
             {
-                set_tooltip(current_ ? label_ : label_ + u8"로 이동");
+                set_tooltip(current_ ? label_ : tr(u8"view.go", { { u8"label", label_ } }));
                 // 조각 우클릭은 경로 복사 · 탐색기에서 보기다(지금 자리도 연다).
                 if (menu)
                 {
@@ -230,7 +231,7 @@ namespace wsc {
 
             [[nodiscard]] luil::access_info accessibility() const override
             {
-                return { .role = luil::access_role::link, .name = current_ ? label_ + u8" · 현재 위치" : label_ };
+                return { .role = luil::access_role::link, .name = current_ ? label_ + tr(u8"view.current") : label_ };
             }
 
         private:
@@ -247,8 +248,8 @@ namespace wsc {
             config.icon_size = path_separator_glyph;
             config.corner_radius = path_item_corner;
             auto chevron { std::make_unique<luil::button_element>(luil::ui_element_id { kind_button, std::u8string { path_root_chevron_owner } }, std::move(config)) };
-            chevron->set_tooltip(root_name + u8" · 하위 폴더");
-            chevron->set_access_name(root_name + u8" · 하위 폴더");
+            chevron->set_tooltip(root_name + tr(u8"view.children"));
+            chevron->set_access_name(root_name + tr(u8"view.children"));
             chevron->set_tab_stop(true);
             chevron->set_action(luil::ui_trigger::left_click, luil::make_message_action(path_menu_intent { path_menu_state { .kind = path_menu_kind::children } }));
             return chevron;
@@ -356,7 +357,7 @@ namespace wsc {
             // 루트 조각과 나머지 막대를 한 랜드마크로 묶는다. 루트만 있을 때(확대하지 않았을 때)도 경로 막대가 보조 기술에 선다.
             [[nodiscard]] luil::access_info accessibility() const override
             {
-                return { .role = luil::access_role::navigation, .name = u8"경로" };
+                return { .role = luil::access_role::navigation, .name = tr(u8"view.path") };
             }
 
         private:
@@ -409,11 +410,11 @@ namespace wsc {
                     , strong ? luil::font_weight::semibold : luil::font_weight::regular
                 ));
             };
-            add(u8"head-workspaces-label", u8"작업 영역 ", false);
-            add(u8"head-workspaces", format_count(state.overview->workspaces.size()) + u8"개", true);
-            add(u8"head-total-label", u8" · 전체 ", false);
+            add(u8"head-workspaces-label", tr(u8"view.workspaces"), false);
+            add(u8"head-workspaces", tr(u8"view.workspace_count", { { u8"count", format_count(state.overview->workspaces.size()) } }), true);
+            add(u8"head-total-label", tr(u8"view.total"), false);
             add(u8"head-total", format_bytes(state.totals.total_bytes), true);
-            add(u8"head-artifacts-label", u8" · 산출물 ", false);
+            add(u8"head-artifacts-label", tr(u8"view.artifacts"), false);
             add(u8"head-artifacts", format_bytes(state.totals.artifact_bytes), true);
             return row;
         }
@@ -421,7 +422,7 @@ namespace wsc {
         // 확대 요약이다: "지금 폴더 크기 · 전체의 N%"(11px 보조 글자).
         [[nodiscard]] std::u8string zoom_summary_text(const app_state& state)
         {
-            return format_bytes(state.zoom_info.bytes) + u8" · 전체의 " + percent_text(state.zoom_info.bytes, state.zoom_info.total_bytes);
+            return tr(u8"view.share", { { u8"size", format_bytes(state.zoom_info.bytes) }, { u8"percent", percent_text(state.zoom_info.bytes, state.zoom_info.total_bytes) } });
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_path_bar(const app_state& state)
@@ -439,10 +440,10 @@ namespace wsc {
                 luil::breadcrumb_config crumbs {};
                 crumbs.owner = std::u8string { path_bar_owner };
                 crumbs.segments = std::move(rest);
-                crumbs.name = u8"확대한 경로";
-                crumbs.current_label = u8"현재 위치";
-                crumbs.children_label = u8"하위 폴더";
-                crumbs.collapsed_label = u8"접힌 상위 폴더";
+                crumbs.name = tr(u8"view.zoom_path");
+                crumbs.current_label = tr(u8"view.current_location");
+                crumbs.children_label = tr(u8"view.subfolders");
+                crumbs.collapsed_label = tr(u8"view.collapsed");
                 crumbs.navigate = [](const std::u8string& key)
                 {
                     return luil::make_app_action(navigate_intent { key });
@@ -478,12 +479,12 @@ namespace wsc {
                 auto summary { make_label(u8"navigation-zoom-summary", zoom_summary_text(state), 11.0f, luil::label_color_role::dim) };
                 // 툴팁이 서야 하므로 포인터를 받는다(보통 라벨은 받지 않고 흘린다).
                 summary->set_hit_opaque(true);
-                summary->set_tooltip(u8"지금 보는 폴더의 크기와 작업 영역에서 차지하는 비율");
+                summary->set_tooltip(tr(u8"view.share_hint"));
                 tail = std::move(summary);
             }
             else
             {
-                tail = make_label(u8"navigation-hint", main ? std::u8string { u8"하위 폴더를 두 번 누르거나 Enter로 들어갑니다" } : state.workspace_path, 12.0f, luil::label_color_role::dim);
+                tail = make_label(u8"navigation-hint", main ? std::u8string { tr(u8"view.drill") } : state.workspace_path, 12.0f, luil::label_color_role::dim);
                 elides = true;
                 gap = path_hint_gap;
             }
@@ -530,11 +531,11 @@ namespace wsc {
                 chip.shortcut = u8"Ctrl+" + format_count(index + 1);
                 // 스캔 중에는 칩이 자리만 지킨다. 꺼진 단추로 서서 왜 꺼졌는지 툴팁이 말한다(StatesV2).
                 if (state.stage == app_stage::scanning)
-                    chip.disabled_reason = u8"스캔이 끝나면 크기가 보입니다";
+                    chip.disabled_reason = tr(u8"view.size_pending");
                 row->add_fit(std::make_unique<legend_item>(u8"legend-" + std::u8string { display_class_name(kind) }, kind, std::u8string { display_class_name(kind) }, std::move(size), std::move(chip)));
             }
             // 칩 여섯을 보조 기술의 묶음 하나("분류 강조")로 세운다. stack은 이름을 주어도 접혀 칩이 창 바로 아래에 선다.
-            return make_region(u8"legend-region", luil::access_role::group, u8"분류 강조", std::move(row));
+            return make_region(u8"legend-region", luil::access_role::group, tr(u8"view.highlight"), std::move(row));
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_navigation(const app_state& state)
@@ -556,15 +557,15 @@ namespace wsc {
             const std::u8string forward_place { state.zoom_forward.empty() ? std::u8string {} : place_name(state, state.zoom_forward.back()) };
             const std::u8string up_place { place_name(state, parent_of(state.zoom)) };
             const luil::stack_item button { .length = navigation_button, .cross_length = navigation_button };
-            row->add(std::make_unique<tool_button>(u8"navigate-back", luil::codicons::icon_arrow_left, u8"뒤로", tip(u8"뒤로", back_place, u8"Alt+←", back)
+            row->add(std::make_unique<tool_button>(u8"navigate-back", luil::codicons::icon_arrow_left, tr(u8"view.back"), tip(tr(u8"view.back"), back_place, u8"Alt+←", back)
                     , luil::make_message_action(run_command_intent { std::u8string { command_ids::back } }), main && back.enabled, std::nullopt
                 ), button
             );
-            row->add(std::make_unique<tool_button>(u8"navigate-forward", luil::codicons::icon_arrow_right, u8"앞으로", tip(u8"앞으로", forward_place, u8"Alt+→", forward)
+            row->add(std::make_unique<tool_button>(u8"navigate-forward", luil::codicons::icon_arrow_right, tr(u8"view.forward"), tip(tr(u8"view.forward"), forward_place, u8"Alt+→", forward)
                     , luil::make_message_action(run_command_intent { std::u8string { command_ids::forward } }), main && forward.enabled, std::nullopt
                 ), button
             );
-            row->add(std::make_unique<tool_button>(u8"navigate-up", luil::codicons::icon_arrow_up, u8"위로", tip(u8"위로", up_place, u8"Alt+↑, Backspace", up)
+            row->add(std::make_unique<tool_button>(u8"navigate-up", luil::codicons::icon_arrow_up, tr(u8"view.up"), tip(tr(u8"view.up"), up_place, u8"Alt+↑, Backspace", up)
                     , luil::make_message_action(navigate_up_intent {}), main && up.enabled, std::nullopt
                 ), button
             );
@@ -597,7 +598,7 @@ namespace wsc {
                 config.main_alignment = luil::stack_main_alignment::center;
                 config.cross_alignment = luil::stack_alignment::center;
                 auto empty { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"treemap-empty-slot" }, config) };
-                empty->add_fit(make_label(u8"treemap-empty", u8"크기가 있는 항목이 없습니다", 12.0f, luil::label_color_role::dim));
+                empty->add_fit(make_label(u8"treemap-empty", tr(u8"view.empty"), 12.0f, luil::label_color_role::dim));
                 return empty;
             }
 
@@ -609,7 +610,7 @@ namespace wsc {
             view.highlight = state.highlight;
             // 작업 영역 칸 툴팁의 셋째 줄 끝 "· 체크 크기"다. 체크는 배치 캐시의 키가 아니라 여기서 붙인다.
             if (const workspace_summary* const hovered { find_workspace(state, state.tooltip_tile) }; hovered != nullptr)
-                view.tooltip_suffix = u8" · 체크 " + (hovered->checked_count > 0 ? format_bytes(hovered->checked_bytes) : std::u8string { u8"없음" });
+                view.tooltip_suffix = tr(u8"view.selected", { { u8"size", hovered->checked_count > 0 ? format_bytes(hovered->checked_bytes) : tr(u8"view.none") } });
             view.checked.resize(model->cells.size(), 0);
             for (std::size_t index = 0; index < model->cells.size(); ++index)
             {
@@ -696,8 +697,8 @@ namespace wsc {
             split.finish = [] { return luil::make_app_action(panel_resize_finished_intent {}); };
             split.resting_divider = true;
             auto handle { std::make_unique<luil::split_handle_element>(luil::ui_element_id { kind_layout, u8"panel-split" }, std::move(split)) };
-            handle->set_access_name(u8"오른쪽 패널 폭");
-            handle->set_tooltip(u8"끌어서 패널 폭 조절 · 두 번 눌러 처음 폭으로");
+            handle->set_access_name(tr(u8"view.panel_width"));
+            handle->set_tooltip(tr(u8"view.panel_hint"));
             content->add(std::move(handle), split_width);
             content->add(make_right_panel(state, panel_width, content_height), panel_width);
             return content;
@@ -723,7 +724,7 @@ namespace wsc {
             config.action = luil::make_message_action(notice_action_intent { notice.key });
             config.action_tooltip = notice.action_tooltip;
         }
-        config.close_tooltip = notice.close_tooltip.empty() ? std::u8string { u8"닫기" } : notice.close_tooltip;
+        config.close_tooltip = notice.close_tooltip.empty() ? std::u8string { tr(u8"view.close") } : notice.close_tooltip;
         return config;
     }
 
@@ -762,12 +763,12 @@ namespace wsc {
         luil::message_box_config config {};
         config.owner = u8"settings-reload-confirm";
         config.severity = luil::ui_severity::warning;
-        config.title = u8"설정 파일을 다시 읽을까요?";
+        config.title = tr(u8"view.reload_prompt");
         config.body = settings_reload_body(state.settings_reload_changes);
         // 이번 실행의 규칙을 버리는 쪽이다. 첫 초점과 Enter가 [취소]에 가게 destructive로 둔다(삭제 확인 창의 기본 단추와 같다).
         // 넣는 차례는 거절, 긍정 순이다(luil message_box, 시안 SettingsTrouble).
-        config.buttons.push_back({ .key = u8"keep", .text = u8"취소", .role = luil::message_box_role::reject });
-        config.buttons.push_back({ .key = u8"reload", .text = u8"다시 읽기", .role = luil::message_box_role::destructive });
+        config.buttons.push_back({ .key = u8"keep", .text = tr(u8"view.cancel"), .role = luil::message_box_role::reject });
+        config.buttons.push_back({ .key = u8"reload", .text = tr(u8"view.reload"), .role = luil::message_box_role::destructive });
         config.result = [](const std::u8string_view key)
         {
             return luil::make_app_action(settings_reload_answer_intent { key == u8"reload" });
@@ -782,8 +783,7 @@ namespace wsc {
     {
         // 처음 체크가 어떻게 되었는지는 결과 알림(성공 또는 "처음 체크는 아직 꺼 둡니다")이 말한다 — 다시 읽은 파일에 깨진 설정을
         // 옮긴 표시가 있으면 처음 체크는 그대로 꺼져 있다.
-        return u8"이번 실행에서 바꾼 규칙 " + format_count(changes)
-            + u8"개는 버려집니다. 파일의 사용자 규칙·예외로 다시 판정하고 저장을 되살립니다.";
+        return tr(u8"view.reload_warning", { { u8"count", format_count(changes) } });
     }
 
     std::unique_ptr<luil::ui_element> build_settings_warning_close_confirm(const app_state& state)
@@ -793,12 +793,12 @@ namespace wsc {
         luil::message_box_config config {};
         config.owner = std::u8string { settings_close_confirm_owner };
         config.severity = luil::ui_severity::warning;
-        config.title = u8"경고를 닫고 처음 체크를 켤까요?";
+        config.title = tr(u8"view.restore_prompt");
         config.body = settings_warning_close_body(state.settings_bad_name);
         // 닫으면 .bad에만 남은 예외가 지키던 폴더가 처음 체크될 수 있다. 첫 초점·Enter·Esc·바깥 누름이 모두 [취소]에 가게
         // [경고 닫기]는 destructive로 두고, 거절, 긍정 순으로 넣는다.
-        config.buttons.push_back({ .key = std::u8string { settings_close_cancel_key }, .text = u8"취소", .role = luil::message_box_role::reject });
-        config.buttons.push_back({ .key = std::u8string { settings_close_accept_key }, .text = u8"경고 닫기", .role = luil::message_box_role::destructive });
+        config.buttons.push_back({ .key = std::u8string { settings_close_cancel_key }, .text = tr(u8"view.cancel"), .role = luil::message_box_role::reject });
+        config.buttons.push_back({ .key = std::u8string { settings_close_accept_key }, .text = tr(u8"view.dismiss"), .role = luil::message_box_role::destructive });
         config.result = [](const std::u8string_view key)
         {
             return luil::make_app_action(settings_warning_close_answer_intent { key == settings_close_accept_key });
@@ -811,9 +811,8 @@ namespace wsc {
 
     std::u8string settings_warning_close_body(const std::u8string_view bad_name)
     {
-        const std::u8string name { bad_name.empty() ? std::u8string { settings_unknown_bad_text } : std::u8string { bad_name } };
-        return u8"닫으면 처음 체크가 바로 켜지고 다음 실행부터 이 경고가 나오지 않습니다. " + name
-            + u8"에만 남은 예외로 지키던 폴더도 체크될 수 있으니, 필요한 예외는 닫기 전에 규칙·예외 관리에 다시 넣으세요.";
+        const std::u8string name { bad_name.empty() ? std::u8string { settings_unknown_bad_text() } : std::u8string { bad_name } };
+        return tr(u8"view.restore_warning", { { u8"file", name } });
     }
 
     std::optional<workspace_notice> settings_trouble_notice(const app_state& state)
@@ -828,36 +827,36 @@ namespace wsc {
         // 대신 줄이 바뀌는 본문에 두어, 창이 더 좁거나 옮긴 파일 이름이 길어도 뜻을 잃지 않는다(막대가 높아질 뿐이다).
         if (state.settings_issue == settings_trouble::unreadable)
         {
-            notice.message = u8"설정 파일을 읽지 못해 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 이번 실행은 저장하지 않습니다.";
-            notice.action_label = u8"다시 읽기";
+            notice.message = tr(u8"view.unreadable_settings");
+            notice.action_label = tr(u8"view.reload");
             notice.action = notice_action::reload_settings;
             notice.action_blocked = state.settings_reload_block;
             return notice;
         }
-        notice.action_label = u8"설정 폴더 열기";
+        notice.action_label = tr(u8"view.settings_folder");
         notice.action = notice_action::open_settings_folder;
         if (state.settings_issue == settings_trouble::damaged_kept)
         {
-            notice.message = u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본을 두려고 저장하지 않습니다.";
+            notice.message = tr(u8"view.damaged");
             return notice;
         }
         // 깨져서 옮겼다(그 실행 또는 앞 실행). 사용자가 X → [경고 닫기]로 닫기 전까지 다음 실행도 이 막대를 이어 간다.
         //  - X는 확인 창을 연다. 스캔·판정·휴지통 이동 중에는 꺼지고 툴팁이 까닭을 말한다(접근 이름은 그대로).
         notice.closable = true;
         notice.close_confirms = true;
-        notice.close_tooltip = std::u8string { settings_warning_close_tooltip_text };
+        notice.close_tooltip = std::u8string { settings_warning_close_tooltip_text() };
         notice.close_blocked = state.settings_close_block;
         if (state.settings_issue == settings_trouble::damaged_moved)
         {
-            notice.message = u8"설정 파일이 깨져 사용자 규칙·예외 없이 시작했습니다. 처음 체크를 껐고 원본은 " + state.settings_bad_name + u8"로 옮겼습니다.";
+            notice.message = tr(u8"view.damaged_moved", { { u8"file", state.settings_bad_name } });
             return notice;
         }
         // unreviewed다. 단정하지 않는다 — 이 실행들은 저장을 막지 않아 다시 넣은 예외가 설정 파일에도 있을 수 있다.
-        const std::u8string name { state.settings_bad_name.empty() ? std::u8string { settings_unknown_bad_text } : state.settings_bad_name };
-        notice.message = u8"깨져서 옮긴 설정의 사용자 규칙·예외가 빠져 있을 수 있습니다(원본은 " + name + u8"). 경고를 닫을 때까지 처음 체크를 꺼 둡니다.";
+        const std::u8string name { state.settings_bad_name.empty() ? std::u8string { settings_unknown_bad_text() } : state.settings_bad_name };
+        notice.message = tr(u8"view.missing_rules", { { u8"file", name } });
         // 이름을 모르면 [설정 폴더 열기]는 파일을 고르지 못하고 폴더만 연다. 그렇게 말해 둔다.
         if (state.settings_bad_name.empty())
-            notice.action_tooltip = std::u8string { settings_folder_tooltip_text };
+            notice.action_tooltip = std::u8string { settings_folder_tooltip_text() };
         return notice;
     }
 
@@ -917,7 +916,7 @@ namespace wsc {
         );
         if (folders.empty())
         {
-            items.push_back({ .key = std::u8string { path_menu_more_key }, .label = u8"하위 폴더가 없습니다", .enabled = false });
+            items.push_back({ .key = std::u8string { path_menu_more_key }, .label = tr(u8"view.no_folders"), .enabled = false });
             return items;
         }
         const std::u8string prefix { key.empty() ? std::u8string {} : std::u8string { key } + u8"\\" };
@@ -939,7 +938,7 @@ namespace wsc {
         {
             luil::menu_item_config more {};
             more.key = std::u8string { path_menu_more_key };
-            more.label = format_count(folders.size() - shown) + u8"개 더…";
+            more.label = tr(u8"view.more", { { u8"n", format_count(folders.size() - shown) } });
             more.separator_above = true;
             items.push_back(std::move(more));
         }
@@ -995,7 +994,7 @@ namespace wsc {
             {
                 luil::menu_item_config more {};
                 more.key = path_collapsed_more_key(hidden);
-                more.label = u8"위 단계 " + format_count(hidden) + u8"개…";
+                more.label = tr(u8"view.ancestors", { { u8"n", format_count(hidden) } });
                 more.icon = luil::codicons::icon_ellipsis;
                 menu.items.push_back(std::move(more));
             }
@@ -1012,8 +1011,8 @@ namespace wsc {
             break;
         }
         case path_menu_kind::segment:
-            menu.items.push_back({ .key = std::u8string { path_menu_copy_key }, .label = u8"경로 복사", .icon = luil::codicons::icon_copy });
-            menu.items.push_back({ .key = std::u8string { path_menu_reveal_key }, .label = u8"탐색기에서 보기", .icon = luil::codicons::icon_link_external });
+            menu.items.push_back({ .key = std::u8string { path_menu_copy_key }, .label = tr(u8"view.copy_path"), .icon = luil::codicons::icon_copy });
+            menu.items.push_back({ .key = std::u8string { path_menu_reveal_key }, .label = tr(u8"view.show_in_explorer"), .icon = luil::codicons::icon_link_external });
             popup.x = open.x / scale;
             popup.y = open.y / scale;
             break;

@@ -76,6 +76,7 @@ namespace wsc {
         {
             saved_settings settings {};
             settings.theme = theme_choice::dark;
+            settings.language = language_preference::english;
             settings.basis = size_basis::logical;
             settings.check_medium_by_default = true;
             settings.check_redownload_by_default = true;
@@ -200,6 +201,7 @@ namespace wsc {
         void check_same(const saved_settings& expected, const saved_settings& actual)
         {
             WSC_CHECK(expected.theme == actual.theme);
+            WSC_CHECK(expected.language == actual.language);
             WSC_CHECK(expected.basis == actual.basis);
             WSC_CHECK_EQ(expected.check_medium_by_default, actual.check_medium_by_default);
             WSC_CHECK_EQ(expected.check_redownload_by_default, actual.check_redownload_by_default);
@@ -398,6 +400,7 @@ namespace wsc {
                 return;
 
             WSC_CHECK(parsed->theme == theme_choice::light);
+            WSC_CHECK(parsed->language == language_preference::system);
             WSC_CHECK(!parsed->unreviewed_bad_file);
             WSC_CHECK(error.empty());
             WSC_CHECK(parsed->window.valid);
@@ -414,7 +417,7 @@ namespace wsc {
         WSC_TEST("settings: a key with the wrong type falls back alone")
         {
             const std::string text {
-                R"({"theme": 3, "basis": "logical", "check_medium_by_default": "yes", "hide_protected_rows": true,)"
+                R"({"theme": 3, "language": "unknown", "basis": "logical", "check_medium_by_default": "yes", "hide_protected_rows": true,)"
                 R"( "rescan_after_delete": null, "panel_width": "wide", "sidebar_width": -3, "sort_column": 7, "panel_visible": false,)"
                 R"( "window": {"valid": true, "x": "1", "y": 5, "width": 5000000000, "height": -1.5},)"
                 R"( "last_browse_folder": ["S:\\"],)"
@@ -428,6 +431,7 @@ namespace wsc {
 
             const saved_settings defaults {};
             WSC_CHECK(parsed->theme == defaults.theme);
+            WSC_CHECK(parsed->language == defaults.language);
             WSC_CHECK(parsed->basis == size_basis::logical);
             WSC_CHECK_EQ(defaults.check_medium_by_default, parsed->check_medium_by_default);
             WSC_CHECK(parsed->hide_protected_rows);

@@ -6,6 +6,7 @@
 // 색은 값이 아니라 (팔레트, 테마) 선택자로 받는다 — 분류 색의 알파가 테마마다 달라 팔레트만으로는 정할 수 없다.
 
 #include "domain/artifact_model.h"
+#include "domain/text_catalog.h"
 #include "presentation/element_kinds.h"
 #include "presentation/help_content.h"
 
@@ -314,9 +315,18 @@ namespace wsc {
     };
 
     // 판정 우선순위다. 규칙·예외 관리의 우선순위 줄과 도움말 판정 방식 탭이 같은 글을 쓴다.
-    inline constexpr std::u8string_view priority_tip { u8"앞의 것이 뒤의 것을 이깁니다. 예외 폴더는 무엇보다 먼저입니다. 산출물 조건은 다른 규칙이 판정하지 않은 곳과, 기본 규칙이 마커 없이 짐작만 한 곳(CM-06 검토 · CM-07 설치 위치)을 잡습니다." };
-    inline constexpr std::u8string_view priority_name { u8"우선순위: 예외 폴더, 보호 규칙, 기본 규칙, 산출물 조건 순으로 이깁니다. 기본 규칙이 짐작만 한 곳(CM-06, CM-07)은 산출물 조건이 이깁니다" };
-    inline constexpr std::array<std::u8string_view, 4> priority_parts { u8"예외 폴더", u8"보호 규칙", u8"기본 규칙", u8"산출물 조건" };
+    [[nodiscard]] inline std::u8string_view priority_tip()
+    {
+        return tr(u8"priority.hint");
+    }
+    [[nodiscard]] inline std::u8string_view priority_name()
+    {
+        return tr(u8"priority.accessible");
+    }
+    [[nodiscard]] inline std::array<std::u8string_view, 4> priority_parts()
+    {
+        return { tr(u8"priority.folders"), tr(u8"priority.protect"), tr(u8"priority.builtin"), tr(u8"priority.conditions") };
+    }
 
     // 우선순위 조각을 줄에 더한다: 알약 조각(input_background 바탕, 11px) 사이 chevron_right 12. current 색인의 조각만 옅은
     // accent로 칠한다(없으면 -1). owner는 조각마다 "<owner>-<색인>", 화살표는 "<owner>-<색인>-arrow"다.

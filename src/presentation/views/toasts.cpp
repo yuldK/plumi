@@ -1,4 +1,5 @@
 #include "presentation/views/toasts.h"
+#include "domain/text_catalog.h"
 
 #include "presentation/intents.h"
 
@@ -261,7 +262,7 @@ namespace wsc {
 
     std::u8string held_back_toast_text(const std::size_t count)
     {
-        return u8"수동 파일 의심 항목 " + format_count(count) + u8"개는 체크하지 않았습니다";
+        return tr(u8"toast.suspected", { { u8"count", format_count(count) } });
     }
     bool toast_action_blocked(const app_state& state, const toast_action action) noexcept
     {

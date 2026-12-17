@@ -1,6 +1,7 @@
 #include "presentation/views/scan_errors_dialog.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "presentation/commands.h"
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
@@ -76,7 +77,7 @@ namespace wsc {
 
         [[nodiscard]] std::u8string code_suffix(const std::uint32_t code)
         {
-            return code == 0 ? std::u8string {} : u8" (오류 " + format_count(code) + u8")";
+            return code == 0 ? std::u8string {} : tr(u8"scan_errors.code", { { u8"code", format_count(code) } });
         }
 
         // 목록 한 줄이다: 경고 글리프 · 경로(고정폭, 가운데 줄임) / 까닭(11px 흐리게) · 경로 복사 단추.
@@ -94,7 +95,7 @@ namespace wsc {
             text->add(std::move(reason), 16.0f);
             text->add_flexible_gap();
             line->add_flexible(std::move(text));
-            line->add(make_icon_button(u8"scan-errors-copy:" + row.path, luil::codicons::icon_copy, u8"경로 복사", u8"경로 복사"
+            line->add(make_icon_button(u8"scan-errors-copy:" + row.path, luil::codicons::icon_copy, tr(u8"menu.copy_path"), tr(u8"menu.copy_path")
                     , luil::make_message_action(scan_errors_copy_intent { row.path, false })
                 ), { .length = row_button_size, .cross_length = row_button_size }
             );
@@ -104,18 +105,21 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_footer(const std::size_t count, std::unique_ptr<luil::ui_element> rescan)
         {
             auto row { make_row(u8"scan-errors-footer", 8.0f, luil::edge_insets::symmetric(padding_x, 0.0f)) };
-            auto copy_all { make_text_button(u8"scan-errors-copy-all", u8"경로 모두 복사", luil::text_button_visual::normal, luil::codicons::icon_copy
+            auto copy_all { make_text_button(u8"scan-errors-copy-all", tr(u8"scan_errors.copy_all"), luil::text_button_visual::normal, luil::codicons::icon_copy
                 , luil::make_message_action(scan_errors_copy_intent { {}, true }), count > 0
             )
             };
-            copy_all->set_tooltip(u8"경로 " + format_count(count) + u8"개를 한 줄에 하나씩 복사합니다");
+            copy_all->set_tooltip(count == 1
+                ? tr(u8"scan_errors.copy_hint_one", { { u8"count", format_count(count) } })
+                : tr(u8"scan_errors.copy_hint", { { u8"count", format_count(count) } })
+            );
             row->add_fit(std::move(copy_all));
             row->add_flexible_gap();
             if (rescan != nullptr)
                 row->add_fit(std::move(rescan));
             // 보통 단추다 — 확정할 것이 없다. 초점이 서 있으면 Enter도 닫는다.
-            auto close { make_text_button(u8"scan-errors-close", u8"닫기", luil::text_button_visual::normal, 0, luil::make_message_action(close_scan_errors_intent {})) };
-            close->set_tooltip(u8"닫기 (Esc)");
+            auto close { make_text_button(u8"scan-errors-close", tr(u8"help.close"), luil::text_button_visual::normal, 0, luil::make_message_action(close_scan_errors_intent {})) };
+            close->set_tooltip(tr(u8"help.close_hint"));
             row->add_fit(std::move(close));
             return bordered(u8"scan-errors-footer-panel", std::move(row), { .top = true, .right = false, .bottom = false, .left = false });
         }
@@ -125,12 +129,12 @@ namespace wsc {
     {
         const command_status status { evaluate_command(state, command_ids::restart_elevated) };
         auto button {
-            make_text_button(owner, u8"관리자 권한으로 다시 스캔", luil::text_button_visual::normal, luil::codicons::icon_shield
+            make_text_button(owner, tr(u8"scan_errors.rescan_elevated"), luil::text_button_visual::normal, luil::codicons::icon_shield
                 , luil::make_message_action(run_command_intent { .id = std::u8string { command_ids::restart_elevated }, .origin = { kind_button, owner } })
                 , status.enabled
             )
         };
-        button->set_tooltip(status.enabled ? u8"Plumi를 관리자 권한으로 다시 시작하고 열린 폴더 전체를 스캔합니다. 정리할 항목은 다시 선택해 주세요." : status.reason);
+        button->set_tooltip(status.enabled ? tr(u8"scan_errors.rescan_elevated_hint") : status.reason);
         return button;
     }
 
@@ -139,18 +143,18 @@ namespace wsc {
         switch (kind)
         {
         case scan_failure_kind::too_many_items:
-            return u8"항목이 너무 많아 그 아래를 건너뛰었습니다";
+            return tr(u8"scan_errors.limit");
         case scan_failure_kind::unexpected:
-            return u8"읽는 중 오류가 나 건너뛰었습니다";
+            return tr(u8"scan_errors.read_error");
         case scan_failure_kind::enumeration_cut:
             if (code == error_access_denied)
-                return u8"권한이 없어 목록을 끝까지 읽지 못했습니다";
-            return u8"목록을 끝까지 읽지 못했습니다" + code_suffix(code);
+                return tr(u8"scan_errors.access_incomplete");
+            return tr(u8"scan_errors.incomplete") + code_suffix(code);
         case scan_failure_kind::root_missing:
             if (code == error_directory)
-                return u8"폴더가 아닙니다";
+                return tr(u8"scan_errors.not_directory");
             if (code == error_file_not_found || code == error_path_not_found)
-                return u8"폴더를 찾을 수 없습니다";
+                return tr(u8"welcome.missing");
             break;
         case scan_failure_kind::open_failed:
             break;
@@ -158,27 +162,27 @@ namespace wsc {
         switch (code)
         {
         case error_access_denied:
-            return u8"권한이 없습니다";
+            return tr(u8"scan_errors.denied");
         case error_file_not_found:
         case error_path_not_found:
-            return u8"스캔하는 사이 폴더가 사라졌습니다";
+            return tr(u8"scan_errors.disappeared");
         case error_sharing_violation:
         case error_lock_violation:
-            return u8"다른 프로그램이 쓰고 있습니다";
+            return tr(u8"scan_errors.busy");
         case error_not_ready:
-            return u8"드라이브가 준비되지 않았습니다";
+            return tr(u8"scan_errors.not_ready");
         case error_bad_netpath:
         case error_unexpected_network:
         case error_netname_deleted:
-            return u8"네트워크 연결이 끊겼습니다";
+            return tr(u8"scan_errors.network");
         case error_invalid_name:
         case error_filename_too_long:
-            return u8"경로 이름을 읽을 수 없습니다";
+            return tr(u8"scan_errors.invalid_path");
         case error_cant_access_file:
         case error_cant_resolve_filename:
-            return u8"링크를 따라갈 수 없습니다";
+            return tr(u8"scan_errors.link");
         default:
-            return u8"열지 못했습니다" + code_suffix(code);
+            return tr(u8"scan_errors.open_failed") + code_suffix(code);
         }
     }
 
@@ -204,7 +208,7 @@ namespace wsc {
 
         luil::modal_host_config config {};
         config.owner = std::u8string { scan_errors_dialog_owner };
-        config.name = u8"열지 못한 폴더";
+        config.name = tr(u8"scan_errors.title");
         // 읽는 화면이라 잃을 것이 없다. 바깥 누름·Esc·닫기 단추가 모두 같은 닫기다.
         config.outside = luil::make_message_action(close_scan_errors_intent {});
         config.dismiss = luil::make_message_action(close_scan_errors_intent {});
@@ -220,11 +224,11 @@ namespace wsc {
 
         luil::dialog_caption_config caption {};
         caption.owner = u8"scan-errors-caption";
-        caption.title = u8"열지 못한 폴더 " + format_count(count) + u8"개";
+        caption.title = tr(u8"scan_errors.title_count", { { u8"count", format_count(count) } });
         caption.title_font_size = 13.0f;
         caption.close = luil::make_message_action(close_scan_errors_intent {});
         // 머리 닫기 단추는 툴팁이 곧 접근 이름이다(luil dialog_caption). 이름은 동작만 말하고, Esc는 꼬리 "닫기"의 툴팁이 알린다.
-        caption.close_tooltip = u8"닫기";
+        caption.close_tooltip = tr(u8"help.close");
         const float caption_height { luil::dialog_caption_element::height_for(caption) };
 
         // 높이는 줄 수를 따르되(많아야 8줄) 창 안에 든다.
@@ -241,9 +245,9 @@ namespace wsc {
         std::unique_ptr<luil::ui_element> rescan {};
         if (state.is_elevated == false && std::ranges::any_of(state.notices, &workspace_notice::access_denied))
             rescan = make_elevated_rescan_button(state, u8"scan-errors-rescan-elevated");
-        const auto* const explanation { rescan != nullptr
-            ? u8"이 폴더들 아래 크기는 합계에서 빠졌습니다. 관리자 권한으로 다시 스캔하면 Plumi가 다시 시작됩니다."
-            : u8"이 폴더들 아래 크기는 합계에서 빠졌습니다. 까닭을 고친 뒤 다시 스캔(F5)하세요."
+        const auto& explanation { rescan != nullptr
+            ? tr(u8"scan_errors.elevated_hint")
+            : tr(u8"scan_errors.hint")
         };
         auto intro { make_row(u8"scan-errors-intro", 6.0f, luil::edge_insets::symmetric(padding_x, 0.0f)) };
         intro->add(std::make_unique<glyph_mark>(u8"scan-errors-intro-glyph", luil::codicons::icon_info, 14.0f, secondary_color()), { .length = 14.0f, .cross_length = 16.0f });
@@ -273,7 +277,7 @@ namespace wsc {
         list.scroll = [](const float delta) { return luil::make_app_action(scan_errors_scroll_intent { delta, false }); };
         list.scroll_to = [](const float offset) { return luil::make_app_action(scan_errors_scroll_intent { offset, true }); };
         auto element { std::make_unique<luil::virtual_list_element>(std::move(list)) };
-        element->set_access_name(u8"열지 못한 폴더");
+        element->set_access_name(tr(u8"scan_errors.title"));
         auto list_column { make_column(u8"scan-errors-list-column", 0.0f, luil::edge_insets { .left = 4.0f, .top = 0.0f, .right = 4.0f, .bottom = 8.0f }) };
         list_column->add(std::move(element), list_height);
         outer->add(std::move(list_column), list_height + 8.0f);

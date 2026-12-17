@@ -1,5 +1,7 @@
 #include "infrastructure/win32/settings_store.h"
 
+#include "domain/text_catalog.h"
+
 #include <windows.h>
 #include <objbase.h>
 #include <shlobj.h>
@@ -11,7 +13,6 @@
 
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -96,8 +97,6 @@ namespace wsc {
             bool acquired_ { false };
         };
 
-        constexpr std::u8string_view settings_busy_text { u8"설정 파일을 사용 중입니다. 잠시 뒤 다시 시도하세요." };
-
         template <typename value_type>
         struct enum_name
         {
@@ -109,6 +108,12 @@ namespace wsc {
             { theme_choice::system, "system" }
             , { theme_choice::light, "light" }
             , { theme_choice::dark, "dark" }
+        };
+
+        constexpr enum_name<language_preference> language_names[] {
+            { language_preference::system, "system" }
+            , { language_preference::korean, "ko" }
+            , { language_preference::english, "en" }
         };
 
         constexpr enum_name<size_basis> basis_names[] {
@@ -230,9 +235,7 @@ namespace wsc {
 
         [[nodiscard]] std::u8string with_code(const std::u8string_view text, const DWORD code)
         {
-            char buffer[32] {};
-            std::snprintf(buffer, sizeof(buffer), " (오류 %lu)", static_cast<unsigned long>(code));
-            return std::u8string { text } + utf8(buffer);
+            return tr(u8"infra.error_code", { { u8"message", text }, { u8"code", code } });
         }
 
         void set_error(std::u8string* const error, std::u8string text)
@@ -325,6 +328,7 @@ namespace wsc {
             json output = json::object();
             output["version"] = settings_format_version;
             put_enum(output, "theme", theme_names, settings.theme);
+            put_enum(output, "language", language_names, settings.language);
             put_enum(output, "basis", basis_names, settings.basis);
             output["check_medium_by_default"] = settings.check_medium_by_default;
             output["check_redownload_by_default"] = settings.check_redownload_by_default;
@@ -578,6 +582,7 @@ namespace wsc {
         {
             saved_settings settings {};
             read_enum(object, "theme", theme_names, settings.theme);
+            read_enum(object, "language", language_names, settings.language);
             read_enum(object, "basis", basis_names, settings.basis);
             read_bool(object, "check_medium_by_default", settings.check_medium_by_default);
             read_bool(object, "check_redownload_by_default", settings.check_redownload_by_default);
@@ -667,7 +672,7 @@ namespace wsc {
                 if (code == ERROR_FILE_NOT_FOUND
                     || code == ERROR_PATH_NOT_FOUND)
                     return read_status::not_found;
-                error = with_code(u8"설정 파일을 열지 못했습니다.", code);
+                error = with_code(tr(u8"infra.settings.open"), code);
                 return read_status::failed;
             }
 
@@ -675,7 +680,8 @@ namespace wsc {
             LARGE_INTEGER size {};
             if (GetFileSizeEx(file, &size) == FALSE)
             {
-                error = with_code(u8"설정 파일의 크기를 읽지 못했습니다.", GetLastError());
+                const DWORD code { GetLastError() };
+                error = with_code(tr(u8"infra.settings.size"), code);
                 status = read_status::failed;
             }
             else if (static_cast<std::uint64_t>(size.QuadPart) > settings_size_limit)
@@ -690,13 +696,14 @@ namespace wsc {
                     const DWORD chunk { static_cast<DWORD>(contents.size() - total) };
                     if (ReadFile(file, contents.data() + total, chunk, &read, nullptr) == FALSE)
                     {
-                        error = with_code(u8"설정 파일을 읽지 못했습니다.", GetLastError());
+                        const DWORD code { GetLastError() };
+                        error = with_code(tr(u8"infra.settings.read"), code);
                         status = read_status::failed;
                         break;
                     }
                     if (read == 0)
                     {
-                        error = u8"설정 파일을 끝까지 읽지 못했습니다.";
+                        error = tr(u8"infra.settings.incomplete");
                         status = read_status::failed;
                         break;
                     }
@@ -736,6 +743,19 @@ namespace wsc {
         return base + L"workspace-cleaner\\settings.json";
     }
 
+    language_preference read_language_preference(const std::wstring& path)
+    {
+        language_preference preference { language_preference::system };
+        std::string contents {};
+        std::u8string ignored {};
+        if (path.empty() || read_file(path, contents, ignored) != read_status::ok)
+            return preference;
+        const auto root { json::parse(contents, nullptr, false) };
+        if (root.is_object())
+            read_enum(root, "language", language_names, preference);
+        return preference;
+    }
+
     std::string settings_to_json(const saved_settings& settings)
     {
         // 깨진 UTF-8(짝 없는 서로게이트를 옮긴 경로 등)은 던지지 않고 U+FFFD로 바꾼다. 설정 한 칸 때문에 저장 전체를 잃지 않게 한다.
@@ -752,7 +772,7 @@ namespace wsc {
         // JSON 파서는 NUL에서 입력이 끝난 것으로 본다. 그 뒤에 남은 예외 목록을 조용히 버리지 않는다.
         if (json_text.find('\0') != std::string_view::npos)
         {
-            set_error(error, u8"설정 파일에 잘못된 NUL 문자가 있습니다.");
+            set_error(error, tr(u8"infra.settings.invalid_nul"));
             return std::nullopt;
         }
 
@@ -791,13 +811,13 @@ namespace wsc {
         }
         catch (const json::exception& exception)
         {
-            set_error(error, u8"설정 파일이 올바른 JSON이 아닙니다: " + utf8(exception.what()));
+            set_error(error, tr(u8"infra.settings.invalid_json", { { u8"error", exception.what() } }));
             return std::nullopt;
         }
 
         if (!document.is_object())
         {
-            set_error(error, u8"설정 파일의 최상위가 객체가 아닙니다.");
+            set_error(error, tr(u8"infra.settings.not_object"));
             return std::nullopt;
         }
 
@@ -807,7 +827,7 @@ namespace wsc {
         {
             if (!settings.unreviewed_bad_file)
                 settings.unreviewed_bad_file = std::u8string {};
-            set_error(error, duplicate_key ? u8"설정 파일에 중복된 키가 있습니다." : u8"사용자 규칙·예외를 모두 읽지 못했습니다.");
+            set_error(error, duplicate_key ? tr(u8"infra.settings.duplicate") : tr(u8"infra.settings.incomplete_rules"));
         }
         return settings;
     }
@@ -818,7 +838,7 @@ namespace wsc {
         if (to_utf8(path).empty())
         {
             result.ok = false;
-            result.error = path.empty() ? u8"설정 파일 경로가 정해지지 않았습니다." : u8"설정 파일 경로를 올바른 UTF-8로 바꿀 수 없습니다.";
+            result.error = path.empty() ? tr(u8"infra.settings.missing_path") : tr(u8"infra.settings.path_encoding");
             return result;
         }
 
@@ -840,7 +860,7 @@ namespace wsc {
         std::u8string parse_error {};
         std::optional<saved_settings> recovered {};
         if (status == read_status::too_large)
-            parse_error = u8"설정 파일이 너무 큽니다.";
+            parse_error = tr(u8"infra.settings.oversized");
         else
             recovered = settings_from_json(contents, &parse_error);
         if (recovered && parse_error.empty())
@@ -868,7 +888,8 @@ namespace wsc {
             };
             if (target == INVALID_HANDLE_VALUE)
             {
-                result.error += with_code(u8" 설정 파일을 교체할 수 없습니다.", GetLastError());
+                const DWORD code { GetLastError() };
+                result.error += with_code(tr(u8"infra.settings.replace"), code);
                 return result;
             }
             BY_HANDLE_FILE_INFORMATION info {};
@@ -876,7 +897,7 @@ namespace wsc {
             CloseHandle(target);
             if (!writable)
             {
-                result.error += u8" 설정 파일을 교체할 수 없습니다.";
+                result.error += tr(u8"infra.settings.replace");
                 return result;
             }
         }
@@ -913,7 +934,7 @@ namespace wsc {
             if (move_error != ERROR_ALREADY_EXISTS && move_error != ERROR_FILE_EXISTS)
                 break;
         }
-        result.error += with_code(u8" 깨진 파일을 .bad로 옮기지 못했습니다.", move_error);
+        result.error += with_code(tr(u8"infra.settings.backup"), move_error);
         return result;
     }
 
@@ -925,7 +946,7 @@ namespace wsc {
         const std::u8string destination { to_utf8(path) };
         if (destination.empty())
         {
-            set_error(error, path.empty() ? u8"설정 파일 경로가 정해지지 않았습니다." : u8"설정 파일 경로를 올바른 UTF-8로 바꿀 수 없습니다.");
+            set_error(error, path.empty() ? tr(u8"infra.settings.missing_path") : tr(u8"infra.settings.path_encoding"));
             return false;
         }
 
@@ -937,7 +958,7 @@ namespace wsc {
             std::filesystem::create_directories(target.parent_path(), folder_error);
             if (folder_error)
             {
-                set_error(error, u8"설정 폴더를 만들지 못했습니다: " + to_utf8(target.parent_path().native()));
+                set_error(error, tr(u8"infra.settings.mkdir", { { u8"path", to_utf8(target.parent_path().native()) } }));
                 return false;
             }
         }
@@ -952,21 +973,21 @@ namespace wsc {
             user_rule_set validated {};
             if (!read_user_rules(document, validated) || validated.rules != settings.user_rules.rules)
             {
-                set_error(error, u8"잘못된 규칙이나 예외가 있어 설정을 저장하지 못했습니다.");
+                set_error(error, tr(u8"infra.settings.invalid_rule"));
                 return false;
             }
             text.push_back('\n');
         }
         catch (const json::exception& exception)
         {
-            set_error(error, u8"설정을 JSON으로 바꾸지 못했습니다: " + utf8(exception.what()));
+            set_error(error, tr(u8"infra.settings.json", { { u8"error", exception.what() } }));
             return false;
         }
 
         // 다음 실행이 크기 제한으로 읽지 못할 파일로 기존 예외 목록을 덮지 않는다.
         if (text.size() > settings_size_limit)
         {
-            set_error(error, u8"설정 파일이 16 MiB를 넘어 저장하지 못했습니다.");
+            set_error(error, tr(u8"infra.settings.save_limit"));
             return false;
         }
 
@@ -974,7 +995,7 @@ namespace wsc {
         const luil::platform_result written { luil::replace_file_atomically(destination, bytes) };
         if (!written.ok())
         {
-            set_error(error, u8"설정 파일을 쓰지 못했습니다: " + written.error);
+            set_error(error, tr(u8"infra.settings.write", { { u8"error", written.error } }));
             return false;
         }
         return true;
@@ -1000,7 +1021,7 @@ namespace wsc {
         // 읽기 도중 깨진 파일을 따로 보관하고 복구본을 쓸 수도 있다.
         const settings_lock lock { path };
         if (lock.acquired() == false)
-            return { .found = true, .ok = false, .error = std::u8string { settings_busy_text } };
+            return { .found = true, .ok = false, .error = tr(u8"infra.settings.busy") };
         settings_load_result result { load_settings(path) };
         if (result.ok || result.moved_to.empty() == false)
         {
@@ -1028,7 +1049,7 @@ namespace wsc {
         const settings_lock lock { path };
         if (lock.acquired() == false)
         {
-            set_error(error, std::u8string { settings_busy_text });
+            set_error(error, tr(u8"infra.settings.busy"));
             return false;
         }
         return matches_file(path, error, verified);
@@ -1066,7 +1087,7 @@ namespace wsc {
                 return true;
             }
         }
-        set_error(error, u8"설정 파일이 변경되었습니다. 앱을 다시 열어 규칙과 예외를 확인하세요.");
+        set_error(error, tr(u8"infra.settings.changed"));
         return false;
     }
 
@@ -1075,7 +1096,7 @@ namespace wsc {
         const settings_lock lock { path };
         if (lock.acquired() == false)
         {
-            set_error(error, std::u8string { settings_busy_text });
+            set_error(error, tr(u8"infra.settings.busy"));
             return false;
         }
         if (matches_file(path, error) == false || save_settings(path, settings, error) == false)

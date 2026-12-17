@@ -540,7 +540,7 @@ namespace wsc {
         }
 
         // 메뉴 막대 줄·탐색 막대·상세 카드·사이드바의 모든 단추 이름에는 단축키·꺼진 까닭이 들지 않는다(그것은 툴팁의 몫이다).
-        // 글자 단추의 이름은 보이는 글 그대로라 "…"가 남는다("산출물로 지정…"). 아이콘 단추(도구 단추)는 위에서 따로 본다.
+        // 글자 단추의 이름은 보이는 글 그대로라 "…"가 남는다("정리 후보로 지정…"). 아이콘 단추(도구 단추)는 위에서 따로 본다.
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             std::u8string offenders {};
@@ -901,7 +901,7 @@ namespace wsc {
         close_with_escape();
         WSC_CHECK(requested_focus(driver) == luil::ui_element_id(kind_button, u8"tool-settings"));
 
-        // 상세 카드의 "산출물로 지정…"으로 열었다 → 그 단추.
+        // 상세 카드의 "정리 후보로 지정…"으로 열었다 → 그 단추.
         driver.handle(luil::app_message { select_node_intent { u8"src" } });
         WSC_CHECK(click(driver, { kind_button, u8"detail-mark-artifact" }));
         WSC_CHECK(driver.state().modal == modal_kind::quick_rule);

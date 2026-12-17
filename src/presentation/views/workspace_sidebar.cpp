@@ -1,4 +1,5 @@
 #include "presentation/views/workspace_sidebar.h"
+#include "domain/text_catalog.h"
 
 #include "domain/size_format.h"
 #include "presentation/app_style.h"
@@ -260,7 +261,7 @@ namespace wsc {
                 {
                     set_cursor(luil::ui_cursor::hand);
                     set_action(luil::ui_trigger::left_click, luil::make_message_action(toggle_outside_emphasis_intent {}));
-                    set_tooltip(pressed ? u8"크기 지도의 강조를 풉니다" : u8"크기 지도에서 작업 영역 밖 폴더만 또렷하게 봅니다");
+                    set_tooltip(pressed ? tr(u8"sidebar.clear") : tr(u8"sidebar.outside_hint"));
                 }
             }
 
@@ -304,7 +305,7 @@ namespace wsc {
             {
                 // 누를 때마다 켜고 끄는 단추다(토글). 고르기(selected)로 말하면 보조 기술이 누를 길을 잃는다.
                 // 스캔 중의 "…"는 보조 기술이 말줄임표로 읽는다. 행과 같은 말("찾는 중")로 읽힌다.
-                luil::access_info info { .role = luil::access_role::button, .name = text_ + u8", " + (size_ == finding_size_text ? std::u8string { u8"찾는 중" } : size_) };
+                luil::access_info info { .role = luil::access_role::button, .name = text_ + u8", " + (size_ == finding_size_text ? std::u8string { tr(u8"sidebar.finding") } : size_) };
                 info.checked = pressed_;
                 return info;
             }
@@ -339,7 +340,7 @@ namespace wsc {
 
             [[nodiscard]] luil::access_info accessibility() const override
             {
-                return { .role = luil::access_role::pane, .name = u8"작업 영역 목록" };
+                return { .role = luil::access_role::pane, .name = tr(u8"sidebar.title") };
             }
 
         private:
@@ -350,7 +351,7 @@ namespace wsc {
         {
             row_values values {};
             values.glyph = luil::codicons::icon_folder_library;
-            values.name = u8"전체";
+            values.name = tr(u8"sidebar.all");
             values.tag = state.workspace_path;
             // 다시 스캔 중에는 앞 결과의 합계가 남아 있다. 새 스캔의 행과 섞어 보이지 않는다.
             if (sidebar_finding(state))
@@ -364,7 +365,7 @@ namespace wsc {
             values.bar = 1.0f;
             values.has_artifacts = totals.artifact_bytes > 0;
             values.share = totals.total_bytes > 0 ? static_cast<float>(static_cast<double>(totals.artifact_bytes) / static_cast<double>(totals.total_bytes)) : 0.0f;
-            values.share_text = values.has_artifacts ? u8"산출물 " + percent_text(totals.artifact_bytes, totals.total_bytes) : std::u8string { u8"산출물 없음" };
+            values.share_text = values.has_artifacts ? tr(u8"sidebar.share") + percent_text(totals.artifact_bytes, totals.total_bytes) : std::u8string { tr(u8"sidebar.none") };
             if (totals.selected_count > 0)
                 values.checked = format_bytes(totals.selected_bytes);
             return values;
@@ -380,7 +381,7 @@ namespace wsc {
             values.bar = largest > 0 ? static_cast<float>(static_cast<double>(summary.total_bytes) / static_cast<double>(largest)) : 0.0f;
             values.share = workspace_artifact_share(summary);
             values.has_artifacts = summary.artifact_bytes > 0;
-            values.share_text = values.has_artifacts ? u8"산출물 " + percent_text(summary.artifact_bytes, summary.total_bytes) : std::u8string { u8"산출물 없음" };
+            values.share_text = values.has_artifacts ? tr(u8"sidebar.share") + percent_text(summary.artifact_bytes, summary.total_bytes) : std::u8string { tr(u8"sidebar.none") };
             if (summary.checked_count > 0)
                 values.checked = format_bytes(summary.checked_bytes);
             return values;
@@ -400,12 +401,12 @@ namespace wsc {
         [[nodiscard]] std::u8string all_access_name(const app_state& state)
         {
             if (sidebar_finding(state))
-                return u8"전체, " + state.workspace_path + u8", 찾는 중";
+                return tr(u8"sidebar.all_name") + state.workspace_path + tr(u8"sidebar.searching");
             const workspace_totals& totals { state.totals };
-            std::u8string name { u8"전체, " + state.workspace_path + u8", 전체 " + format_bytes(totals.total_bytes) };
-            name += u8", 산출물 " + format_bytes(totals.artifact_bytes) + u8" " + percent_text(totals.artifact_bytes, totals.total_bytes);
+            std::u8string name { tr(u8"sidebar.all_name") + state.workspace_path + tr(u8"sidebar.total") + format_bytes(totals.total_bytes) };
+            name += tr(u8"sidebar.artifact_size") + format_bytes(totals.artifact_bytes) + u8" " + percent_text(totals.artifact_bytes, totals.total_bytes);
             if (totals.selected_count > 0)
-                name += u8", 체크 " + format_bytes(totals.selected_bytes);
+                name += tr(u8"sidebar.selected") + format_bytes(totals.selected_bytes);
             return name;
         }
 
@@ -414,26 +415,26 @@ namespace wsc {
         [[nodiscard]] std::u8string workspace_tooltip(const app_state& state, const workspace_summary& summary)
         {
             return workspace_absolute_path(state, summary.key) + u8" — " + std::u8string { workspace_kind_long(summary.kind) }
-                + u8" · 후보 " + format_count(summary.candidate_count) + u8"개"
+                + tr(u8"sidebar.candidates", { { u8"count", format_count(summary.candidate_count) } })
             ;
         }
 
         // "전체" 행의 툴팁이다. 스캔 중에도 같다 — 고르면 모든 작업 영역을 함께 보는 것은 스캔 전후가 같다.
         [[nodiscard]] std::u8string all_tooltip(const app_state& state)
         {
-            return state.workspace_path + u8" — 모든 작업 영역의 후보를 함께 봅니다";
+            return state.workspace_path + tr(u8"sidebar.all_hint");
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_header(const app_state& state)
         {
             auto row { make_row(u8"sidebar-head", 6.0f, luil::edge_insets { .left = header_padding_x, .top = 0.0f, .right = 6.0f, .bottom = 0.0f }) };
-            row->add_fit(make_label(u8"sidebar-title", u8"작업 영역", 12.0f, luil::label_color_role::primary, luil::font_weight::bold));
+            row->add_fit(make_label(u8"sidebar-title", tr(u8"sidebar.workspace"), 12.0f, luil::label_color_role::primary, luil::font_weight::bold));
             const bool finding { sidebar_finding(state) };
             const std::size_t count { state.overview != nullptr ? state.overview->workspaces.size() : 0 };
             std::u8string count_text { state.overview != nullptr ? format_count(count) : std::u8string { u8"—" } };
             // 스캔 중에는 지금까지 찾은 수다. 찾기 글로 거른 수가 아니라 찾은 수 전부다(끝난 뒤의 배지와 같다).
             if (finding)
-                count_text = u8"찾는 중 " + format_count(state.progress.found.size()) + u8"곳";
+                count_text = tr(u8"sidebar.progress", { { u8"count", format_count(state.progress.found.size()) } });
             auto badge { make_neutral_badge(u8"sidebar-count", std::move(count_text)) };
             auto badge_column { make_column(u8"sidebar-count-column", 0.0f) };
             badge_column->add_flexible_gap();
@@ -446,12 +447,12 @@ namespace wsc {
             if (finding == false)
             {
                 const bool ready { state.overview != nullptr && count > 1 };
-                row->add(make_icon_button(std::u8string { sidebar_sort_owner }, luil::codicons::icon_sort_precedence, u8"정렬", u8"정렬"
+                row->add(make_icon_button(std::u8string { sidebar_sort_owner }, luil::codicons::icon_sort_precedence, tr(u8"sidebar.sort"), tr(u8"sidebar.sort")
                         , luil::make_message_action(sidebar_sort_menu_intent { state.sidebar_sort_open == false }), ready
                     ), { .length = header_button_size, .cross_length = header_button_size }
                 );
             }
-            row->add(make_icon_button(u8"sidebar-collapse", luil::codicons::icon_layout_sidebar_left, u8"작업 영역 목록 접기", u8"작업 영역 목록 접기 (Ctrl+Shift+B)"
+            row->add(make_icon_button(u8"sidebar-collapse", luil::codicons::icon_layout_sidebar_left, tr(u8"sidebar.collapse"), tr(u8"sidebar.collapse_hint")
                     , luil::make_message_action(run_command_intent { std::u8string { command_ids::sidebar } })
                 ), { .length = header_button_size, .cross_length = header_button_size }
             );
@@ -461,17 +462,17 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_search(const app_state& state)
         {
             luil::text_input_config search {};
-            search.placeholder = u8"작업 영역 찾기";
+            search.placeholder = tr(u8"sidebar.search");
             search.leading_glyph = luil::codicons::icon_search;
             luil::text_input_view search_view { luil::make_text_input_view(state.sidebar_search, state.sidebar_search_composition, target_sidebar_search) };
             // 지울 글이 있을 때만 지우기 단추를 세운다(시안 WorkspacesV2: 빈 칸에는 없다, 표·도움말 찾기 칸과 같다).
             if (search_view.displayed_text().empty() == false)
             {
                 search.clear = luil::make_message_action(text_edit_intent { luil::text_edit_request { .target = target_sidebar_search, .command = luil::text::text_edit_command::clear } });
-                search.clear_tooltip = u8"찾기 지우기 (Esc)";
+                search.clear_tooltip = tr(u8"sidebar.clear_search");
             }
             auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_sidebar_search, std::u8string { sidebar_search_owner } }, std::move(search_view), std::move(search)) };
-            field->set_access_name(u8"작업 영역 찾기");
+            field->set_access_name(tr(u8"sidebar.search"));
             auto column { make_column(u8"sidebar-search-row", 0.0f, luil::edge_insets { .left = search_padding_x, .top = 0.0f, .right = search_padding_x, .bottom = search_padding_bottom }) };
             column->add(std::move(field), search_height);
             return column;
@@ -504,7 +505,7 @@ namespace wsc {
             for (const found_workspace* item : shown)
             {
                 // 찾는 중 행에는 툴팁을 달지 않는다(시안 StatesV2). 후보 수를 아직 모르고, 끝나면 판정의 행이 툴팁과 함께 선다.
-                items->push_back({ .key = item->key, .label = item->name + u8", 찾는 중", .height = row_height });
+                items->push_back({ .key = item->key, .label = item->name + tr(u8"sidebar.searching"), .height = row_height });
                 values->emplace_back(found_values(*item), item->key);
             }
             const auto all { std::make_shared<const row_values>(all_values(state)) };
@@ -547,14 +548,14 @@ namespace wsc {
             list.scroll = [](const float delta) { return luil::make_app_action(sidebar_scroll_intent { delta }); };
             list.scroll_to = [](const float offset) { return luil::make_app_action(sidebar_scroll_to_intent { offset }); };
             auto element { std::make_unique<luil::virtual_list_element>(std::move(list)) };
-            element->set_access_name(u8"작업 영역");
+            element->set_access_name(tr(u8"sidebar.workspace"));
 
             if (shown.empty())
             {
                 auto column { make_column(u8"sidebar-list-column", 0.0f) };
                 column->add(std::move(element), row_height + separator_height);
                 const bool searching { sidebar_query(state).empty() == false && state.progress.found.empty() == false };
-                column->add_flexible(make_empty(searching ? u8"맞는 작업 영역이 없습니다" : u8"작업 영역을 찾는 중입니다"));
+                column->add_flexible(make_empty(searching ? tr(u8"sidebar.no_matches") : tr(u8"sidebar.searching_workspaces")));
                 return column;
             }
             return element;
@@ -616,7 +617,7 @@ namespace wsc {
             list.scroll = [](const float delta) { return luil::make_app_action(sidebar_scroll_intent { delta }); };
             list.scroll_to = [](const float offset) { return luil::make_app_action(sidebar_scroll_to_intent { offset }); };
             auto element { std::make_unique<luil::virtual_list_element>(std::move(list)) };
-            element->set_access_name(u8"작업 영역");
+            element->set_access_name(tr(u8"sidebar.workspace"));
 
             if (shown.empty())
             {
@@ -624,7 +625,7 @@ namespace wsc {
                 auto column { make_column(u8"sidebar-list-column", 0.0f) };
                 column->add(std::move(element), row_height + separator_height);
                 const bool searching { sidebar_query(state).empty() == false };
-                column->add_flexible(make_empty(searching ? u8"맞는 작업 영역이 없습니다" : u8"찾은 작업 영역이 없습니다"));
+                column->add_flexible(make_empty(searching ? tr(u8"sidebar.no_matches") : tr(u8"sidebar.empty")));
                 return column;
             }
             return element;
@@ -634,12 +635,12 @@ namespace wsc {
         {
             // 작업 영역 밖은 판정이 끝나야 안다. 행과 같이 크기 자리를 "…"로 두고 누를 수 없다.
             if (sidebar_finding(state))
-                return std::make_unique<outside_row_element>(u8"작업 영역 밖", std::u8string { finding_size_text }, false, false);
+                return std::make_unique<outside_row_element>(tr(u8"sidebar.outside"), std::u8string { finding_size_text }, false, false);
             const workspace_overview* const overview { state.overview.get() };
             const std::size_t count { overview != nullptr ? overview->outside_count : 0 };
             const std::uint64_t bytes { overview != nullptr ? overview->outside_bytes : 0 };
             const bool enabled { overview != nullptr && overview->outside_keys.empty() == false };
-            return std::make_unique<outside_row_element>(u8"작업 영역 밖 " + format_count(count) + u8"곳", format_bytes(bytes), state.outside_emphasis && enabled, enabled);
+            return std::make_unique<outside_row_element>(tr(u8"sidebar.outside_count", { { u8"count", format_count(count) } }), format_bytes(bytes), state.outside_emphasis && enabled, enabled);
         }
     }
 
@@ -668,13 +669,13 @@ namespace wsc {
 
     std::u8string workspace_access_name(const workspace_summary& summary)
     {
-        std::u8string name { summary.name + u8", " + std::u8string { workspace_kind_long(summary.kind) } + u8", 전체 " + format_bytes(summary.total_bytes) };
+        std::u8string name { summary.name + u8", " + std::u8string { workspace_kind_long(summary.kind) } + tr(u8"sidebar.total") + format_bytes(summary.total_bytes) };
         if (summary.artifact_bytes > 0)
-            name += u8", 산출물 " + format_bytes(summary.artifact_bytes) + u8" " + percent_text(summary.artifact_bytes, summary.total_bytes);
+            name += tr(u8"sidebar.artifact_size") + format_bytes(summary.artifact_bytes) + u8" " + percent_text(summary.artifact_bytes, summary.total_bytes);
         else
-            name += u8", 산출물 없음";
+            name += tr(u8"sidebar.no_artifacts");
         if (summary.checked_count > 0)
-            name += u8", 체크 " + format_bytes(summary.checked_bytes);
+            name += tr(u8"sidebar.selected") + format_bytes(summary.checked_bytes);
         return name;
     }
 
@@ -695,7 +696,7 @@ namespace wsc {
         config.collapsed = sidebar_shown(state) == false;
         config.resize = [](const float delta) { return luil::make_app_action(sidebar_resize_intent { delta }); };
         config.resize_finish = [] { return luil::make_app_action(sidebar_resize_finished_intent {}); };
-        config.handle_access_name = u8"작업 영역 목록 폭";
+        config.handle_access_name = tr(u8"sidebar.width");
         return std::make_unique<sidebar_region>(std::make_unique<luil::sidebar_element>(std::move(config), std::move(column)));
     }
 
@@ -712,12 +713,12 @@ namespace wsc {
             std::u8string_view key;
             std::u8string_view label;
         };
-        constexpr std::array<choice, 5> choices {
-            choice { sidebar_sort::size, u8"size", u8"크기" }
-            , choice { sidebar_sort::name, u8"name", u8"이름" }
-            , choice { sidebar_sort::artifacts, u8"artifacts", u8"산출물 크기" }
-            , choice { sidebar_sort::checked, u8"checked", u8"체크한 크기" }
-            , choice { sidebar_sort::kind, u8"kind", u8"종류" }
+        const std::array<choice, 5> choices {
+            choice { sidebar_sort::size, u8"size", tr(u8"sidebar.size") }
+            , choice { sidebar_sort::name, u8"name", tr(u8"sidebar.name") }
+            , choice { sidebar_sort::artifacts, u8"artifacts", tr(u8"sidebar.sort_artifacts") }
+            , choice { sidebar_sort::checked, u8"checked", tr(u8"sidebar.sort_selection") }
+            , choice { sidebar_sort::kind, u8"kind", tr(u8"sidebar.type") }
         };
         luil::menu_config menu {};
         menu.owner = u8"sidebar-sort-menu";

@@ -9,6 +9,13 @@ set(wsc_app_icon "${PROJECT_SOURCE_DIR}/assets/plumi.ico")
 file(TO_CMAKE_PATH "${wsc_manifest_file}" WSC_MANIFEST_PATH)
 file(TO_CMAKE_PATH "${wsc_resource_ids_file}" WSC_RESOURCE_IDS_PATH)
 file(TO_CMAKE_PATH "${wsc_app_icon}" WSC_APP_ICON_PATH)
+set(WSC_LOCALE_KO "${PROJECT_SOURCE_DIR}/assets/locales/ko.json")
+set(WSC_LOCALE_EN "${PROJECT_SOURCE_DIR}/assets/locales/en.json")
+# Visual Studio도 JSON만 바꿨을 때 resource를 다시 컴파일하도록 입력의 해시를 스크립트에 남긴다.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WSC_LOCALE_KO}" "${WSC_LOCALE_EN}")
+file(SHA256 "${WSC_LOCALE_KO}" WSC_KO_HASH)
+file(SHA256 "${WSC_LOCALE_EN}" WSC_EN_HASH)
+configure_file("${wsc_resource_directory}/locales.rc.in" "${WSC_LOCALE_RESOURCE}" @ONLY)
 configure_file(
     "${wsc_manifest_template}"
     "${wsc_manifest_file}"
@@ -66,6 +73,10 @@ wsc_add_source_filter(wsc_lib_files "domain/delete"
     domain/delete_plan.h)
 
 wsc_add_source_filter(wsc_lib_files "domain/view"
+    domain/korean_josa.cpp
+    domain/korean_josa.h
+    domain/text_catalog.cpp
+    domain/text_catalog.h
     domain/size_format.cpp
     domain/size_format.h
     domain/treemap_layout.cpp
@@ -80,6 +91,12 @@ wsc_add_source_filter(wsc_lib_files "application"
     application/saved_settings.h)
 
 # infrastructure: 파일 시스템 열거, 휴지통, 설정 파일, 삭제 기록이다. 화면은 모르고, 설정 파일은 luil의 원자적 쓰기와 JSON만 빌린다.
+wsc_add_source_filter(wsc_lib_files "infrastructure"
+    infrastructure/json_text_catalog.cpp
+    infrastructure/json_text_catalog.h)
+wsc_add_source_filter(wsc_lib_files "platform/win32"
+    platform/win32/win32_locale.cpp
+    platform/win32/win32_locale.h)
 wsc_add_source_filter(wsc_lib_files "infrastructure/win32"
     infrastructure/win32/delete_log.cpp
     infrastructure/win32/delete_log.h
@@ -201,6 +218,7 @@ set(wsc_app_files)
 wsc_add_source_filter(wsc_app_files "app"
     platform/win32/main.cpp)
 wsc_add_source_filter(wsc_app_files "resource"
+    "${WSC_LOCALE_RESOURCE}"
     "${WSC_GENERATED_LUIL_RESOURCE}"
     "${WSC_GENERATED_RESOURCE}")
 add_executable(${PROJECT_NAME} WIN32 ${wsc_app_files})

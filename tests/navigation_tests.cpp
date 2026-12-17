@@ -496,7 +496,7 @@ namespace wsc {
             }
             WSC_CHECK(group != nullptr && group->shortcut_text == u8"CM-01~03" && group->trailing_kind == luil::menu_trailing_kind::detail);
         }
-        // 파일 ▸ 최근 작업 영역: 부모 폴더다.
+        // 파일 ▸ 최근 폴더: 부모 폴더다.
         open_submenu(menu_file, command_ids::recent);
         {
             const std::u8string id { std::u8string { command_ids::recent_prefix } + u8"0" };
@@ -1034,7 +1034,7 @@ namespace wsc {
         WSC_CHECK(driver.state().checked.contains(u8".git") == false);
         WSC_CHECK(driver.state().selected == u8"src");
 
-        // 산출물 안쪽 칸은 따로 체크하는 단위가 아니다. Ctrl+누르기는 그것을 품은 후보(.vs)의 체크를 뒤집고, 안쪽 키는 체크에 들지 않는다.
+        // 정리 후보 안쪽 칸은 따로 체크하는 단위가 아니다. Ctrl+누르기는 그것을 품은 후보(.vs)의 체크를 뒤집고, 안쪽 키는 체크에 들지 않는다.
         const luil::ui_element* const inner { frame->tree->find({ kind_tile, u8".vs\\Browse.VC.db" }) };
         WSC_CHECK(inner != nullptr);
         if (inner != nullptr)
@@ -1357,7 +1357,7 @@ namespace wsc {
         {
             // 품은 후보(.vs)가 체크돼 있으면 안쪽 칸도 그것을 말한다.
             const std::u8string tail { driver.state().checked.contains(u8".vs") ? u8", 후보 체크됨" : u8"" };
-            WSC_CHECK(tile->accessibility().name == u8"ipch " + format_bytes(node_bytes(*driver.state().result, inner_key)) + u8", 산출물 안쪽, .vs에 포함" + tail);
+            WSC_CHECK(tile->accessibility().name == u8"ipch " + format_bytes(node_bytes(*driver.state().result, inner_key)) + u8", 정리 후보 안쪽, .vs에 포함" + tail);
         }
 
         // 누르기: 그 안쪽 폴더를 고르고, 표는 그것을 품은 후보 행을 고른다.
@@ -1371,12 +1371,12 @@ namespace wsc {
         WSC_CHECK(driver.state().table_selection.keys == std::vector<std::u8string> { u8".vs" });
         WSC_CHECK(driver.state().table_selection.cursor == u8".vs");
 
-        // 상세 카드: 이름·경로·크기·파일 수, "산출물 후보 .vs 안" 줄, 후보의 체크 상자(".vs 체크"), [후보 고르기].
+        // 상세 카드: 이름·경로·크기·파일 수, "정리 후보 .vs 안" 줄, 후보의 체크 상자(".vs 체크"), [후보 고르기].
         frame = driver.make_frame();
         const luil::ui_element* const check { frame->tree->find({ luil::ui_element_kind::check, u8"detail-check" }) };
         WSC_CHECK(check != nullptr && check->accessibility().name == u8".vs 체크");
         const luil::ui_element* const line { frame->tree->find({ kind_label, u8"detail-inner-text" }) };
-        WSC_CHECK(line != nullptr && line->accessibility().name == u8"산출물 후보 .vs 안 — 후보와 함께 정리됩니다");
+        WSC_CHECK(line != nullptr && line->accessibility().name == u8"정리 후보 .vs 안 — 후보와 함께 정리됩니다");
         WSC_CHECK(frame->tree->find({ kind_label, u8"detail-name" }) != nullptr && frame->tree->find({ kind_label, u8"detail-name" })->accessibility().name == u8"ipch");
         WSC_CHECK(frame->tree->find({ kind_label, u8"detail-files-value" }) != nullptr && frame->tree->find({ kind_label, u8"detail-files-value" })->accessibility().name == u8"2개");
         WSC_CHECK(frame->tree->find({ kind_button, u8"detail-pick-candidate" }) != nullptr);

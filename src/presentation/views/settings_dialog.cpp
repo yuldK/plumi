@@ -1,4 +1,5 @@
 #include "presentation/views/settings_dialog.h"
+#include "domain/text_catalog.h"
 
 #include "domain/size_format.h"
 #include "presentation/commands.h"
@@ -53,7 +54,7 @@ namespace wsc {
         constexpr float nav_hint_height { 64.0f };
         // 절 머리(13px 굵게, 줄 높이 20 + 아래 2)와 절 사이(7 + 1px 가름줄 + 7)다.
         constexpr float section_title_height { 22.0f };
-        constexpr float section_gap { 7.0f };
+        constexpr float section_gap { 4.0f };
         constexpr float section_rule_height { 1.0f };
         // 항목 줄이다. 설명이 있으면 36 이상, 없으면 32다. 라벨·설명 줄 높이는 16이다.
         constexpr float row_height { 36.0f };
@@ -339,7 +340,7 @@ namespace wsc {
             auto row { make_row(owner + u8"-row", 8.0f) };
             row->add_fit(make_label(owner, std::move(text), 13.0f, next_version ? luil::label_color_role::dim : luil::label_color_role::primary, luil::font_weight::bold));
             if (next_version)
-                row->add_fit(soft_badge(owner + u8"-badge", u8"다음 판에서"));
+                row->add_fit(soft_badge(owner + u8"-badge", tr(u8"settings.later")));
             row->add_flexible_gap();
             return row;
         }
@@ -373,26 +374,45 @@ namespace wsc {
         {
             const app_state& state { *context.state };
             const saved_settings& settings { state.settings };
-            section_builder section { u8"settings-general", u8"일반" };
+            section_builder section { u8"settings-general", tr(u8"settings.general") };
 
-            row_parts rescan { .owner = u8"settings-rescan", .label = u8"삭제 뒤 다시 스캔" };
-            rescan.description = u8"휴지통으로 옮긴 뒤 바로 다시 스캔합니다. 확인 대화상자의 \"끝나면 다시 스캔\"이 이 값으로 시작합니다.";
-            rescan.controls.push_back(make_switch(u8"settings-rescan-switch", u8"삭제 뒤 다시 스캔", settings_switch::rescan_after_delete, settings.rescan_after_delete));
+            luil::choice_group_config language {};
+            language.owner = u8"settings-language";
+            language.style = luil::choice_style::toggle;
+            language.name = tr(u8"settings.language");
+            language.items = {
+                { .value = u8"system", .label = tr(u8"settings.language_system") }
+                , { .value = u8"ko", .label = tr(u8"settings.language_ko") }
+                , { .value = u8"en", .label = tr(u8"settings.language_en") }
+            };
+            language.selected = language_preference_name(settings.language);
+            language.select = [](const std::u8string& value)
+            {
+                return luil::make_app_action(settings_language_intent { parse_language_preference(value).value_or(language_preference::system) });
+            };
+            row_parts language_row { .owner = u8"settings-language-row", .label = language.name, .description = tr(u8"settings.language_restart") };
+            language_row.controls.push_back(std::make_unique<luil::choice_group_element>(std::move(language)));
+            language_row.controls_estimate = 254.0f;
+            section.add(make_setting_row(context, std::move(language_row)));
+
+            row_parts rescan { .owner = u8"settings-rescan", .label = tr(u8"settings.rescan") };
+            rescan.description = tr(u8"settings.rescan_hint");
+            rescan.controls.push_back(make_switch(u8"settings-rescan-switch", tr(u8"settings.rescan"), settings_switch::rescan_after_delete, settings.rescan_after_delete));
             rescan.controls_estimate = luil::check_switch_width;
             section.add(make_setting_row(context, std::move(rescan)));
 
             // 비울 것(고정하지 않은 항목)이 없으면 꺼진다. 툴팁이 꺼진 이유다.
             const std::size_t clearable { static_cast<std::size_t>(std::ranges::count_if(settings.recents, [](const recent_workspace& item) { return item.pinned == false; })) };
-            row_parts recents { .owner = u8"settings-recents", .label = u8"최근 목록", .description = recents_description(settings) };
+            row_parts recents { .owner = u8"settings-recents", .label = tr(u8"settings.recents"), .description = recents_description(settings) };
             auto clear {
-                make_text_button(u8"settings-clear-recents", u8"최근 목록 비우기", luil::text_button_visual::normal, luil::codicons::icon_trash
+                make_text_button(u8"settings-clear-recents", tr(u8"settings.clear"), luil::text_button_visual::normal, luil::codicons::icon_trash
                     , luil::make_message_action(settings_clear_recents_intent {})
                     , clearable > 0
                 )
             };
             clear->set_tooltip(clearable > 0
-                ? u8"고정하지 않은 최근 작업 영역 " + format_count(clearable) + u8"곳을 목록에서 뺍니다"
-                : std::u8string { u8"비울 최근 항목이 없습니다" }
+                ? tr(u8"settings.clear_hint", { { u8"count", format_count(clearable) } })
+                : std::u8string { tr(u8"settings.no_recents") }
             );
             recents.controls.push_back(std::move(clear));
             recents.controls_estimate = 140.0f;
@@ -400,23 +420,23 @@ namespace wsc {
 
             // 설정 파일이 없으면(테스트처럼 경로 없이 띄운 때) 두 단추를 끈다.
             const bool has_file { state.settings_path.empty() == false };
-            row_parts file { .owner = u8"settings-file", .label = u8"설정 파일" };
-            file.description = has_file ? local_display_path(state.settings_path) : std::u8string { u8"설정 파일 없이 실행 중입니다 — 바꾼 값은 저장하지 않습니다" };
+            row_parts file { .owner = u8"settings-file", .label = tr(u8"settings.file") };
+            file.description = has_file ? local_display_path(state.settings_path) : std::u8string { tr(u8"settings.no_save") };
             file.mono_description = has_file;
             auto open {
-                make_text_button(u8"settings-open-location", u8"위치 열기", luil::text_button_visual::normal, luil::codicons::icon_folder_opened
+                make_text_button(u8"settings-open-location", tr(u8"settings.location"), luil::text_button_visual::normal, luil::codicons::icon_folder_opened
                     , luil::make_message_action(settings_open_location_intent {})
                     , has_file
                 )
             };
-            open->set_tooltip(u8"탐색기에서 설정 파일이 있는 폴더를 엽니다");
+            open->set_tooltip(tr(u8"settings.location_hint"));
             auto copy {
-                make_text_button(u8"settings-copy-path", u8"경로 복사", luil::text_button_visual::normal, luil::codicons::icon_copy
+                make_text_button(u8"settings-copy-path", tr(u8"settings.copy"), luil::text_button_visual::normal, luil::codicons::icon_copy
                     , luil::make_message_action(settings_copy_path_intent {})
                     , has_file
                 )
             };
-            copy->set_tooltip(has_file ? u8"설정 파일 경로를 클립보드에 복사합니다 — " + state.settings_path : std::u8string { u8"설정 파일이 없습니다" });
+            copy->set_tooltip(has_file ? tr(u8"settings.copy_hint", { { u8"path", state.settings_path } }) : std::u8string { tr(u8"settings.no_file") });
             file.controls.push_back(std::move(open));
             file.controls.push_back(std::move(copy));
             file.controls_estimate = 220.0f;
@@ -427,16 +447,16 @@ namespace wsc {
         [[nodiscard]] built_section make_display(const section_context& context)
         {
             const saved_settings& settings { context.state->settings };
-            section_builder section { u8"settings-display", u8"표시" };
+            section_builder section { u8"settings-display", tr(u8"settings.display") };
 
             luil::choice_group_config theme {};
             // 고르는 항목의 id가 값이다(choice_group_element.cpp:28). 다른 선택 묶음과 겹치지 않게 앞에 이름을 붙인다.
             theme.owner = u8"settings-theme";
             theme.style = luil::choice_style::toggle;
             theme.items = {
-                { .value = u8"settings-theme-system", .label = u8"시스템 설정" }
-                , { .value = u8"settings-theme-light", .label = u8"라이트" }
-                , { .value = u8"settings-theme-dark", .label = u8"다크" }
+                { .value = u8"settings-theme-system", .label = tr(u8"settings.system") }
+                , { .value = u8"settings-theme-light", .label = tr(u8"settings.light") }
+                , { .value = u8"settings-theme-dark", .label = tr(u8"settings.dark") }
             };
             // 명령줄 --theme로 띄웠으면 그 값이 화면의 테마다. 고르는 순간 그것이 풀린다(보기 ▸ 테마와 같다).
             const theme_choice shown { effective_theme(*context.state) };
@@ -446,8 +466,8 @@ namespace wsc {
                 const theme_choice choice { value == u8"settings-theme-light" ? theme_choice::light : (value == u8"settings-theme-dark" ? theme_choice::dark : theme_choice::system) };
                 return luil::make_app_action(settings_theme_intent { choice });
             };
-            theme.name = u8"테마";
-            row_parts theme_row { .owner = u8"settings-theme-row", .label = u8"테마" };
+            theme.name = tr(u8"settings.theme");
+            row_parts theme_row { .owner = u8"settings-theme-row", .label = tr(u8"settings.theme") };
             theme_row.controls.push_back(std::make_unique<luil::choice_group_element>(std::move(theme)));
             section.add(make_setting_row(context, std::move(theme_row)));
 
@@ -455,24 +475,24 @@ namespace wsc {
             basis.owner = u8"settings-basis";
             basis.style = luil::choice_style::toggle;
             basis.items = {
-                { .value = u8"settings-basis-allocated", .label = u8"할당 크기" }
-                , { .value = u8"settings-basis-logical", .label = u8"논리 크기" }
+                { .value = u8"settings-basis-allocated", .label = tr(u8"settings.allocated") }
+                , { .value = u8"settings-basis-logical", .label = tr(u8"settings.logical") }
             };
             basis.selected = settings.basis == size_basis::logical ? u8"settings-basis-logical" : u8"settings-basis-allocated";
             basis.select = [](const std::u8string& value)
             {
                 return luil::make_app_action(settings_basis_intent { value == u8"settings-basis-logical" ? size_basis::logical : size_basis::allocated });
             };
-            basis.name = u8"크기 기준";
-            row_parts basis_row { .owner = u8"settings-basis-row", .label = u8"크기 기준" };
-            basis_row.description = u8"할당 크기는 디스크에서 실제로 차지하는 양입니다(지우면 비는 공간).";
+            basis.name = tr(u8"settings.basis");
+            row_parts basis_row { .owner = u8"settings-basis-row", .label = tr(u8"settings.basis") };
+            basis_row.description = tr(u8"settings.basis_hint");
             basis_row.controls.push_back(std::make_unique<luil::choice_group_element>(std::move(basis)));
             basis_row.controls_estimate = 170.0f;
             section.add(make_setting_row(context, std::move(basis_row)));
 
-            row_parts hide { .owner = u8"settings-hide-protected", .label = u8"보호 행 숨기기" };
-            hide.description = u8"산출물 표에서 보호(P) 행을 감춥니다. 크기 지도에는 그대로 보입니다.";
-            hide.controls.push_back(make_switch(u8"settings-hide-protected-switch", u8"보호 행 숨기기", settings_switch::hide_protected_rows, settings.hide_protected_rows));
+            row_parts hide { .owner = u8"settings-hide-protected", .label = tr(u8"settings.protect") };
+            hide.description = tr(u8"settings.protect_hint");
+            hide.controls.push_back(make_switch(u8"settings-hide-protected-switch", tr(u8"settings.protect"), settings_switch::hide_protected_rows, settings.hide_protected_rows));
             hide.controls_estimate = luil::check_switch_width;
             section.add(make_setting_row(context, std::move(hide)));
             return section.take();
@@ -481,23 +501,23 @@ namespace wsc {
         [[nodiscard]] built_section make_judgment(const section_context& context)
         {
             const saved_settings& settings { context.state->settings };
-            section_builder section { u8"settings-judgment", u8"판정" };
+            section_builder section { u8"settings-judgment", tr(u8"settings.classification") };
 
-            row_parts medium { .owner = u8"settings-medium", .label = u8"검토(M) 항목도 처음부터 체크" };
+            row_parts medium { .owner = u8"settings-medium", .label = tr(u8"settings.medium") };
             medium.description = context.state->is_elevated
-                ? u8"관리자 창에서는 처음 체크가 꺼집니다. 이 설정은 일반 권한으로 열 때 적용됩니다."
-                : u8"이름만 맞는 후보까지 체크해 둡니다. 판단할 수 없는 항목(A)과 손으로 쓴 파일이 의심되는 항목은 늘 체크하지 않습니다."
+                ? tr(u8"settings.admin_hint")
+                : tr(u8"settings.medium_hint")
             ;
-            medium.controls.push_back(make_switch(u8"settings-medium-switch", u8"검토(M) 항목도 처음부터 체크", settings_switch::check_medium_by_default, settings.check_medium_by_default));
+            medium.controls.push_back(make_switch(u8"settings-medium-switch", tr(u8"settings.medium"), settings_switch::check_medium_by_default, settings.check_medium_by_default));
             medium.controls_estimate = luil::check_switch_width;
             section.add(make_setting_row(context, std::move(medium)));
 
-            row_parts redownload { .owner = u8"settings-redownload", .label = u8"다시 받아야 하는(R2) 항목도 처음부터 체크" };
+            row_parts redownload { .owner = u8"settings-redownload", .label = tr(u8"settings.download") };
             redownload.description = context.state->is_elevated
-                ? u8"일반 권한으로 열 때 다시 받아야 하는 폴더도 처음부터 체크합니다."
-                : u8"_deps, vcpkg_installed처럼 지우면 네트워크에서 다시 받는 폴더입니다."
+                ? tr(u8"settings.admin_download_hint")
+                : tr(u8"settings.download_hint")
             ;
-            redownload.controls.push_back(make_switch(u8"settings-redownload-switch", u8"다시 받아야 하는(R2) 항목도 처음부터 체크", settings_switch::check_redownload_by_default, settings.check_redownload_by_default));
+            redownload.controls.push_back(make_switch(u8"settings-redownload-switch", tr(u8"settings.download"), settings_switch::check_redownload_by_default, settings.check_redownload_by_default));
             redownload.controls_estimate = luil::check_switch_width;
             section.add(make_setting_row(context, std::move(redownload)));
             return section.take();
@@ -506,49 +526,47 @@ namespace wsc {
         [[nodiscard]] built_section make_rules(const section_context& context)
         {
             const rules_summary summary { summarize_rules(context.state->settings.user_rules) };
-            section_builder section { u8"settings-rules", u8"규칙·예외" };
+            section_builder section { u8"settings-rules", tr(u8"settings.rules") };
 
             const auto caption = [](const std::u8string_view name, const std::size_t off)
             {
                 std::u8string text { name };
                 if (off > 0)
-                    text += u8" · " + format_count(off) + u8"개 꺼짐";
+                    text += tr(u8"settings.disabled", { { u8"n", format_count(off) } });
                 return text;
             };
             const auto count_tooltip = [](const std::u8string_view name, const std::size_t count, const std::size_t off)
             {
                 if (count == 0)
-                    return std::u8string { name } + u8"이 없습니다 — 눌러 규칙·예외 관리에서 만듭니다";
-                return std::u8string { name } + u8" " + format_count(count) + u8"개 가운데 " + format_count(count - off) + u8"개가 켜져 있습니다 — 눌러 규칙·예외 관리에서 엽니다";
+                    return tr(u8"settings.rule_empty", { { u8"name", name } });
+                return tr(u8"settings.rule_count", { { u8"name", name }, { u8"total", format_count(count) }, { u8"on", format_count(count - off) } });
             };
 
             auto tiles { make_row(u8"settings-rules-summary", stats_gap) };
-            tiles->set_access_name(u8"규칙·예외 요약");
+            tiles->set_access_name(tr(u8"settings.summary"));
             tiles->add_flexible(std::make_unique<summary_tile>(u8"settings-summary-conditions"
-                , format_count(summary.conditions) + u8"개", caption(u8"산출물 조건", summary.conditions_off)
-                , count_tooltip(u8"산출물 조건", summary.conditions, summary.conditions_off)
+                , tr(u8"settings.count", { { u8"n", format_count(summary.conditions) } }), caption(tr(u8"settings.conditions"), summary.conditions_off)
+                , count_tooltip(tr(u8"settings.conditions"), summary.conditions, summary.conditions_off)
                 , luil::make_message_action(open_rules_intent { rules_tab::conditions, {} })
             ));
             tiles->add_flexible(std::make_unique<summary_tile>(u8"settings-summary-exclusions"
-                , format_count(summary.exclusions) + u8"개", caption(u8"예외 폴더", summary.exclusions_off)
-                , count_tooltip(u8"예외 폴더", summary.exclusions, summary.exclusions_off)
+                , tr(u8"settings.count", { { u8"n", format_count(summary.exclusions) } }), caption(tr(u8"settings.exclusions"), summary.exclusions_off)
+                , count_tooltip(tr(u8"settings.exclusions"), summary.exclusions, summary.exclusions_off)
                 , luil::make_message_action(open_rules_intent { rules_tab::exclusions, {} })
             ));
             const std::size_t protected_count { summary.builtin - summary.builtin_switchable };
             tiles->add_flexible(std::make_unique<summary_tile>(u8"settings-summary-builtin"
-                , format_count(summary.builtin) + u8"개", caption(u8"기본 규칙", summary.builtin_off)
-                , u8"기본 규칙 " + format_count(summary.builtin) + u8"개 가운데 " + format_count(summary.builtin - summary.builtin_off)
-                    + u8"개가 켜져 있습니다. 끌 수 있는 규칙은 " + format_count(summary.builtin_switchable) + u8"개이고 보호(P) 규칙 "
-                    + format_count(protected_count) + u8"개는 늘 켜져 있습니다"
+                , tr(u8"settings.count", { { u8"n", format_count(summary.builtin) } }), caption(tr(u8"settings.builtin"), summary.builtin_off)
+                , tr(u8"settings.builtin_hint", { { u8"total", format_count(summary.builtin) }, { u8"enabled", format_count(summary.builtin - summary.builtin_off) }, { u8"optional", format_count(summary.builtin_switchable) }, { u8"fixed", format_count(protected_count) } })
                 , luil::make_message_action(open_rules_intent { rules_tab::builtin, {} })
             ));
 
             auto manage {
-                make_text_button(u8"settings-manage-rules", u8"관리…", luil::text_button_visual::normal, luil::codicons::icon_law
+                make_text_button(u8"settings-manage-rules", tr(u8"settings.manage"), luil::text_button_visual::normal, luil::codicons::icon_law
                     , luil::make_message_action(settings_manage_rules_intent {})
                 )
             };
-            manage->set_tooltip(u8"설정을 닫고 규칙·예외 관리를 엽니다 (" + command_shortcut_text(command_ids::manage_rules) + u8")");
+            manage->set_tooltip(tr(u8"settings.manage_hint", { { u8"key", command_shortcut_text(command_ids::manage_rules) } }));
 
             auto row { make_row(u8"settings-rules-row", control_gap) };
             row->add(std::move(tiles), { .weight = 1.0f, .cross_length = stats_row_height - 8.0f });
@@ -559,18 +577,18 @@ namespace wsc {
 
         [[nodiscard]] built_section make_ai(const section_context& context)
         {
-            section_builder section { u8"settings-ai", u8"AI 보조", true };
+            section_builder section { u8"settings-ai", tr(u8"settings.ai"), true };
             // 다음 판의 자리다. 쓸 수 없는 칸(API 키·모델)은 늘어놓지 않고, 꺼진 드롭다운 하나로 무엇이 올지만 보인다.
             luil::dropdown_config dropdown {};
             dropdown.owner = u8"settings-ai-mode";
-            dropdown.text = u8"사용 안 함";
+            dropdown.text = tr(u8"settings.off");
             auto element { std::make_unique<luil::dropdown_element>(std::move(dropdown)) };
             // 보조 기술 이름은 줄의 라벨이고 도움말은 꺼진 까닭(툴팁)이다. 값이 늘 있어 placeholder를 두지 않는다.
-            element->set_access_name(u8"AI에게 판정 묻기");
+            element->set_access_name(tr(u8"settings.ask_ai"));
             element->set_enabled(false);
-            element->set_tooltip(u8"다음 판에서 켭니다");
-            row_parts ai { .owner = u8"settings-ai-row", .label = u8"AI에게 판정 묻기" };
-            ai.description = u8"검토(A) 항목의 제안만 받습니다. 파일 내용은 보내지 않습니다.";
+            element->set_tooltip(tr(u8"settings.future"));
+            row_parts ai { .owner = u8"settings-ai-row", .label = tr(u8"settings.ask_ai") };
+            ai.description = tr(u8"settings.ai_hint");
             ai.controls.push_back(dimmed(u8"settings-ai-mode-dim", std::move(element)));
             ai.control_widths.push_back(ai_dropdown_width);
             ai.controls_estimate = ai_dropdown_width;
@@ -581,7 +599,7 @@ namespace wsc {
 
         [[nodiscard]] built_section make_about(const section_context& context)
         {
-            section_builder section { u8"settings-about", u8"정보" };
+            section_builder section { u8"settings-about", tr(u8"settings.about") };
             auto row { make_row(u8"settings-about-row", control_gap) };
             auto version { make_row(u8"settings-version", 4.0f) };
             version->add(make_app_icon(u8"settings-icon"), { .length = app_icon_size, .cross_length = app_icon_size });
@@ -592,27 +610,27 @@ namespace wsc {
             //  - 줄을 따로 두지 않고 판 줄에 붙인다. 1280×800에서 모든 절이 한 번에 보이는 높이(design.md "설정")를 지킨다.
             version->add_gap(12.0f);
             auto judgment {
-                make_text_button(u8"settings-open-judgment", u8"판정 방식 보기", luil::text_button_visual::link, 0
+                make_text_button(u8"settings-open-judgment", tr(u8"settings.how"), luil::text_button_visual::link, 0
                     , luil::make_message_action(open_help_intent { help_tab::judgment, {} })
                 )
             };
-            judgment->set_tooltip(u8"설정을 닫고 도움말의 판정 방식 탭을 엽니다");
+            judgment->set_tooltip(tr(u8"settings.how_hint"));
             version->add_fit(std::move(judgment));
             version->add_flexible_gap();
             row->add_flexible(std::move(version));
 
             auto controls { make_row(u8"settings-about-controls", button_gap) };
             auto logs {
-                make_text_button(u8"settings-open-logs", u8"로그 폴더 열기", luil::text_button_visual::normal, luil::codicons::icon_folder_opened
+                make_text_button(u8"settings-open-logs", tr(u8"settings.logs"), luil::text_button_visual::normal, luil::codicons::icon_folder_opened
                     , luil::make_message_action(settings_open_logs_intent {})
                     , context.state->settings_path.empty() == false
                 )
             };
-            logs->set_tooltip(u8"설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다");
+            logs->set_tooltip(tr(u8"settings.logs_hint"));
             controls->add_fit(std::move(logs));
             // 함께 배포할 제3자 고지 파일이 아직 없다. 자리만 두고 끈다(꺼진 이유는 툴팁).
-            auto notices { make_text_button(u8"settings-third-party", u8"제3자 고지 열기", luil::text_button_visual::normal, luil::codicons::icon_link_external, {}, false) };
-            notices->set_tooltip(std::u8string { dialog_not_ready_reason });
+            auto notices { make_text_button(u8"settings-third-party", tr(u8"settings.notices"), luil::text_button_visual::normal, luil::codicons::icon_link_external, {}, false) };
+            notices->set_tooltip(std::u8string { dialog_not_ready_reason() });
             controls->add_fit(std::move(notices));
             row->add_fit(std::move(controls));
             section.add({ std::move(row), row_height_small });
@@ -626,12 +644,12 @@ namespace wsc {
             list.owner = u8"settings-nav";
             list.row_height = nav_row_height;
             list.items = {
-                { .key = category_key(settings_category::general), .label = u8"일반", .icon = luil::codicons::icon_settings_gear }
-                , { .key = category_key(settings_category::display), .label = u8"표시", .icon = luil::codicons::icon_eye }
-                , { .key = category_key(settings_category::judgment), .label = u8"판정", .icon = luil::codicons::icon_checklist }
-                , { .key = category_key(settings_category::rules), .label = u8"규칙·예외", .icon = luil::codicons::icon_law }
-                , { .key = category_key(settings_category::ai), .label = u8"AI 보조", .icon = luil::codicons::icon_sparkle }
-                , { .key = category_key(settings_category::about), .label = u8"정보", .icon = luil::codicons::icon_info }
+                { .key = category_key(settings_category::general), .label = tr(u8"settings.general"), .icon = luil::codicons::icon_settings_gear }
+                , { .key = category_key(settings_category::display), .label = tr(u8"settings.display"), .icon = luil::codicons::icon_eye }
+                , { .key = category_key(settings_category::judgment), .label = tr(u8"settings.classification"), .icon = luil::codicons::icon_checklist }
+                , { .key = category_key(settings_category::rules), .label = tr(u8"settings.rules"), .icon = luil::codicons::icon_law }
+                , { .key = category_key(settings_category::ai), .label = tr(u8"settings.ai"), .icon = luil::codicons::icon_sparkle }
+                , { .key = category_key(settings_category::about), .label = tr(u8"settings.about"), .icon = luil::codicons::icon_info }
             };
             list.selected = category_key(state.settings_view.category);
             list.select = [tops, maximum](const std::u8string& key)
@@ -645,13 +663,13 @@ namespace wsc {
                 return luil::make_app_action(settings_category_intent { static_cast<settings_category>(index), tops[index], maximum });
             };
             auto element { std::make_unique<luil::list_element>(std::move(list)) };
-            element->set_access_name(u8"설정 범주");
+            element->set_access_name(tr(u8"settings.categories"));
 
             // "AI 보조" 행 끝의 "다음 판" 배지다. luil 목록 행은 글 뒤에 배지를 둘 자리가 없어 같은 자리에 겹쳐 놓는다.
             const std::size_t ai_index { static_cast<std::size_t>(settings_category::ai) };
             auto layer { std::make_unique<luil::layer_element>(luil::ui_element_id { kind_layout, u8"settings-nav-layer" }) };
             layer->add(std::move(element));
-            layer->add(soft_badge(u8"settings-nav-ai-badge", u8"다음 판"), {
+            layer->add(soft_badge(u8"settings-nav-ai-badge", tr(u8"settings.badge")), {
                 .horizontal = luil::layout_alignment::end
                 , .vertical = luil::layout_alignment::start
                 , .height = pill_badge::height() - 2.0f
@@ -662,7 +680,7 @@ namespace wsc {
             column->add(std::move(layer), nav_row_height * static_cast<float>(settings_category_count));
             column->add_flexible_gap();
             luil::label_config hint {};
-            hint.text = u8"이 PC의 이 사용자에게만 저장합니다. 연 작업 영역 안에는 아무것도 쓰지 않습니다.";
+            hint.text = tr(u8"settings.local");
             hint.font_size = 11.0f;
             hint.color = luil::label_color_role::dim;
             hint.wrap = true;
@@ -677,11 +695,11 @@ namespace wsc {
             row->add(std::make_unique<glyph_mark>(u8"settings-footer-glyph", luil::codicons::icon_check, 14.0f
                 , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
             ), { .length = 14.0f, .cross_length = 16.0f });
-            row->add_fit(make_label(u8"settings-footer-text", u8"바꾸면 바로 적용하고 저장합니다.", 11.0f, luil::label_color_role::dim));
+            row->add_fit(make_label(u8"settings-footer-text", tr(u8"settings.save"), 11.0f, luil::label_color_role::dim));
             row->add_flexible_gap();
             // 보통 단추다 — 바꾼 값은 이미 저장됐고 확정할 것이 없다. 초점이 서 있으면 Enter도 닫는다.
-            auto close { make_text_button(u8"settings-close", u8"닫기", luil::text_button_visual::normal, 0, luil::make_message_action(close_settings_intent {})) };
-            close->set_tooltip(u8"닫기 (Esc)");
+            auto close { make_text_button(u8"settings-close", tr(u8"settings.close"), luil::text_button_visual::normal, 0, luil::make_message_action(close_settings_intent {})) };
+            close->set_tooltip(tr(u8"settings.close_hint"));
             row->add_fit(std::move(close));
 
             luil::panel_config panel {};
@@ -740,10 +758,10 @@ namespace wsc {
         const std::size_t total { settings.recents.size() };
         const std::size_t pinned { static_cast<std::size_t>(std::ranges::count_if(settings.recents, [](const recent_workspace& item) { return item.pinned; })) };
         if (total == 0)
-            return u8"기억하는 작업 영역이 없습니다.";
-        std::u8string text { format_count(total) + u8"곳을 기억하고 있습니다." };
+            return tr(u8"settings.empty");
+        std::u8string text { tr(u8"settings.recent_count", { { u8"n", format_count(total) } }) };
         if (pinned > 0)
-            text += u8" 고정한 " + format_count(pinned) + u8"곳은 비워도 남습니다.";
+            text += tr(u8"settings.pinned", { { u8"n", format_count(pinned) } });
         return text;
     }
 
@@ -751,7 +769,7 @@ namespace wsc {
     {
         luil::modal_host_config config {};
         config.owner = u8"settings";
-        config.name = u8"설정";
+        config.name = tr(u8"settings.title");
         // 바꾼 값은 이미 저장됐다. 바깥 누름·Esc·닫기 단추가 모두 같은 닫기다.
         config.outside = luil::make_message_action(close_settings_intent {});
         config.dismiss = luil::make_message_action(close_settings_intent {});
@@ -771,12 +789,12 @@ namespace wsc {
         auto outer { make_column(u8"settings-outer", 0.0f) };
         luil::dialog_caption_config caption {};
         caption.owner = u8"settings-caption";
-        caption.title = u8"설정";
+        caption.title = tr(u8"settings.title");
         caption.title_font_size = 13.0f;
         set_caption_glyph(caption, luil::codicons::icon_settings_gear);
         caption.close = luil::make_message_action(close_settings_intent {});
         // 머리 닫기 단추는 툴팁이 곧 접근 이름이다(luil dialog_caption). 이름은 동작만 말하고, Esc는 꼬리 "닫기"의 툴팁이 알린다.
-        caption.close_tooltip = u8"닫기";
+        caption.close_tooltip = tr(u8"settings.close");
         const float caption_height { luil::dialog_caption_element::height_for(caption) };
         outer->add(std::make_unique<luil::dialog_caption_element>(std::move(caption)), caption_height);
 
@@ -785,7 +803,7 @@ namespace wsc {
         // 저장이 막힌 실행이다. 바꾸면 바로 저장하는 대화상자라 바꾼 값이 이 실행에만 남는다고 머리 아래에 둔다.
         const bool unsaved { settings_save_blocked(state.settings_issue) };
         if (unsaved)
-            outer->add(make_warning_line(u8"settings-unsaved", std::u8string { settings_unsaved_text }, { body_padding_x, 4.0f, body_padding_x, 4.0f }), warning_line_height);
+            outer->add(make_warning_line(u8"settings-unsaved", std::u8string { settings_unsaved_text() }, { body_padding_x, 4.0f, body_padding_x, 4.0f }), warning_line_height);
         const float body_height {
             config.content_height - caption_height - footer_height - body_padding_top - body_padding_bottom
             - (has_error ? error_bar_height + error_bar_gap : 0.0f)
@@ -828,7 +846,7 @@ namespace wsc {
         scroll.edges = { .shadows = true };
         auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
         area->set_content(items.take());
-        area->set_access_name(u8"설정 항목");
+        area->set_access_name(tr(u8"settings.options"));
 
         luil::stack_config body_config {};
         body_config.direction = luil::stack_direction::row;
@@ -845,8 +863,8 @@ namespace wsc {
             luil::info_bar_config bar {};
             bar.owner = u8"settings-save-error";
             bar.severity = luil::ui_severity::error;
-            bar.title = u8"설정을 저장하지 못했습니다 — " + state.settings_save_error;
-            bar.action_label = u8"다시 시도";
+            bar.title = tr(u8"driver.save_failed", { { u8"error", state.settings_save_error } });
+            bar.action_label = tr(u8"settings.retry");
             bar.action = luil::make_message_action(settings_retry_save_intent {});
             const std::u8string full_title { bar.title };
             auto error_bar { std::make_unique<luil::info_bar_element>(std::move(bar)) };

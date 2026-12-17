@@ -43,6 +43,8 @@ namespace wsc {
     [[nodiscard]] std::wstring absolute_settings_path(std::wstring_view path);
 
     [[nodiscard]] settings_load_result load_settings(const std::wstring& path);
+    // 창을 만들기 전에 언어만 확인한다. 깨진 파일의 복구나 이동은 원래 설정 읽기에서만 한다.
+    [[nodiscard]] language_preference read_language_preference(const std::wstring& path);
 
     // 원자적으로 쓴다. 폴더가 없으면 만든다. 실패하면 false이고 error에 이유를 적는다.
     [[nodiscard]] bool save_settings(const std::wstring& path, const saved_settings& settings, std::u8string* error = nullptr);

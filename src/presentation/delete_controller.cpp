@@ -1,4 +1,5 @@
 #include "presentation/delete_controller.h"
+#include "domain/text_catalog.h"
 
 #include "infrastructure/win32/delete_log.h"
 #include "infrastructure/win32/recycle_bin.h"
@@ -77,7 +78,7 @@ namespace wsc {
                         }
                         catch (...)
                         {
-                            error = u8"삭제 기록을 만들거나 쓰는 중 오류가 발생했습니다.";
+                            error = tr(u8"delete_error.save");
                         }
                         if (finished.log_error.empty())
                             finished.log_error = std::move(error);
@@ -95,11 +96,11 @@ namespace wsc {
                     }
                     catch (const std::exception&)
                     {
-                        finished.report = std::make_shared<const std::vector<delete_report_item>>(failed_report(*plan, u8"정리 작업이 예기치 않게 멈췄습니다."));
+                        finished.report = std::make_shared<const std::vector<delete_report_item>>(failed_report(*plan, tr(u8"delete_error.stopped")));
                     }
                     catch (...)
                     {
-                        finished.report = std::make_shared<const std::vector<delete_report_item>>(failed_report(*plan, u8"정리 작업이 알 수 없는 오류로 멈췄습니다."));
+                        finished.report = std::make_shared<const std::vector<delete_report_item>>(failed_report(*plan, tr(u8"delete_error.unknown")));
                     }
                     write_log([&]
                     {
@@ -108,7 +109,7 @@ namespace wsc {
                 }
                 else if (plan != nullptr)
                 {
-                    finished.report = std::make_shared<const std::vector<delete_report_item>>(failed_report(*plan, u8"계획을 만든 스캔 결과가 없습니다. 다시 스캔하세요."));
+                    finished.report = std::make_shared<const std::vector<delete_report_item>>(failed_report(*plan, tr(u8"delete_error.rescan")));
                 }
                 else
                 {

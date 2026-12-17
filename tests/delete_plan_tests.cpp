@@ -107,7 +107,7 @@ namespace wsc {
             classes.verdicts.push_back(split);                                                       // 3
 
             verdict foreign { make_verdict(sub_build_node, u8"CM-01", confidence::high) };
-            foreign.evidence.push_back(u8"다른 저장소 소속(third_party\\sub)");
+            foreign.foreign_repository = true;
             foreign.default_checked = false;
             classes.verdicts.push_back(foreign);                                                     // 4
 
@@ -225,12 +225,32 @@ WSC_TEST("delete_plan: 재다운로드와 다른 저장소 소속을 센다")
     WSC_CHECK_EQ(std::uint32_t { 1 }, plan.redownload_count);
     WSC_CHECK_EQ(std::uint32_t { 1 }, plan.foreign_repository_count);
 
-    // 근거 문자열이 없어도 조상에 .git 경계가 있으면 다른 저장소 소속으로 센다.
-    classes.verdicts[4].evidence.clear();
+    // 판정에 표시가 없어도 조상에 .git 경계가 있으면 다른 저장소 소속으로 센다.
+    classes.verdicts[4].foreign_repository = false;
     classes.verdicts[1].cost = wsc::regen_cost::r2_redownload;
     const wsc::delete_plan structural { wsc::make_delete_plan(scan, classes, { 1, 4 }) };
     WSC_CHECK_EQ(std::uint32_t { 1 }, structural.foreign_repository_count);
     WSC_CHECK_EQ(std::uint32_t { 1 }, structural.redownload_count);
+}
+
+WSC_TEST("delete_plan: 작업 영역 밖을 소스로 쓰는 빌드 트리는 근거 문구 없이도 다른 저장소 소속으로 센다")
+{
+    using namespace wsc;
+    using namespace wsc::classifier_test;
+
+    tree_builder tree { L"C:\\ws" };
+    const node_index build { tree.directory(0, u8"build", cmake_tree_flags) };
+    tree.file(build, u8"CMakeCache.txt");
+    const scan_result scan { tree.build() };
+    fake_files files {};
+    files.add(L"C:\\ws\\build\\CMakeCache.txt", make_cache("D:/other", "C:/ws/build"));
+    files.add(L"D:\\other\\CMakeLists.txt", "project(external)");
+    classification classes { classify(scan, {}, files.reader()) };
+    WSC_CHECK(classes.verdicts.size() == 1);
+    if (classes.verdicts.empty())
+        return;
+    classes.verdicts.front().evidence.clear();
+    WSC_CHECK_EQ(std::uint32_t { 1 }, make_delete_plan(scan, classes, { 0 }).foreign_repository_count);
 }
 
 WSC_TEST("delete_plan: 루트 끝 구분자와 대소문자가 달라도 루트 자신은 걸러진다")

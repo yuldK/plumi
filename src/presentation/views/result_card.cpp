@@ -1,6 +1,7 @@
 #include "presentation/views/result_card.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "presentation/intents.h"
 #include "presentation/views/delete_dialogs.h"
 #include "presentation/views/view_parts.h"
@@ -119,32 +120,35 @@ namespace wsc {
         // 빈 폴더도 옮길 수 있다. 바이트 수가 아닌 실제 결과로 성공과 취소·실패를 가른다.
         if (result.moved_count > 0)
         {
-            notice.title = format_count(result.moved_count) + u8"개(" + format_bytes(result.moved_bytes) + u8")를 휴지통으로 옮겼습니다";
-            notice.message = u8"휴지통을 비워야 이동한 항목의 디스크 공간이 확보됩니다.";
+            notice.title = result.moved_count == 1
+                ? tr(u8"result.moved_one", { { u8"count", format_count(result.moved_count) }, { u8"size", format_bytes(result.moved_bytes) } })
+                : tr(u8"result.moved", { { u8"count", format_count(result.moved_count) }, { u8"size", format_bytes(result.moved_bytes) } })
+            ;
+            notice.message = tr(u8"result.empty_bin");
         }
         else if (result.permanent_count == 0)
         {
-            notice.title = total == 0 ? u8"정리 결과를 확인할 수 없습니다" : u8"휴지통으로 옮긴 항목이 없습니다";
-            notice.message = u8"정리 결과와 원래 경로를 확인하세요.";
+            notice.title = total == 0 ? tr(u8"result.unknown") : tr(u8"result.none");
+            notice.message = tr(u8"result.check_location");
         }
         if (result.permanent_count > 0)
         {
             if (notice.title.empty() == false)
                 notice.title += u8" · ";
-            notice.title += u8"영구 삭제 " + format_count(result.permanent_count) + u8"개";
-            notice.message = u8"영구 삭제된 항목은 휴지통에서 되살릴 수 없습니다.";
+            notice.title += tr(u8"result.permanent", { { u8"count", format_count(result.permanent_count) } });
+            notice.message = tr(u8"result.permanent_warning");
         }
         if (result.failed_count > 0)
-            notice.title += u8" · 실패 " + format_count(result.failed_count) + u8"개";
+            notice.title += u8" · " + tr(u8"result.badge.failed", { { u8"count", format_count(result.failed_count) } });
         if (result.skipped_count > 0)
-            notice.title += u8" · 취소·건너뜀 " + format_count(result.skipped_count) + u8"개";
+            notice.title += u8" · " + tr(u8"result.skipped", { { u8"count", format_count(result.skipped_count) } });
         if (result.protection_unverified)
         {
             if (result.permanent_count == 0)
                 notice.message.clear();
             else
                 notice.message += u8" ";
-            notice.message += u8"보호 설정을 확인할 수 없어 중단했습니다. 앱을 다시 열어 규칙과 예외를 확인하세요.";
+            notice.message += tr(u8"result.protection");
         }
         return notice;
     }
@@ -157,32 +161,32 @@ namespace wsc {
         const delete_result_view& result { *state.delete_result };
 
         auto title { make_row(u8"result-title-row", 8.0f) };
-        title->add_fit(make_label(u8"result-title", u8"정리 결과", 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
-        title->add_fit(make_badge(u8"result-badge-moved", u8"이동 " + format_count(result.moved_count) + u8"개"
+        title->add_fit(make_label(u8"result-title", tr(u8"result.title"), 13.0f, luil::label_color_role::primary, luil::font_weight::bold));
+        title->add_fit(make_badge(u8"result-badge-moved", tr(u8"result.badge.moved", { { u8"count", format_count(result.moved_count) } })
             , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
         ));
         if (result.permanent_count > 0)
         {
-            title->add_fit(make_badge(u8"result-badge-permanent", u8"영구 삭제 " + format_count(result.permanent_count) + u8"개"
+            title->add_fit(make_badge(u8"result-badge-permanent", tr(u8"result.badge.permanent", { { u8"count", format_count(result.permanent_count) } })
                 , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
             ));
         }
         if (result.failed_count > 0)
         {
-            title->add_fit(make_badge(u8"result-badge-failed", u8"실패 " + format_count(result.failed_count) + u8"개"
+            title->add_fit(make_badge(u8"result-badge-failed", tr(u8"result.badge.failed", { { u8"count", format_count(result.failed_count) } })
                 , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.error_accent; }
             ));
         }
         if (result.skipped_count > 0)
         {
-            title->add_fit(make_badge(u8"result-badge-skipped", u8"취소·건너뜀 " + format_count(result.skipped_count) + u8"개"
+            title->add_fit(make_badge(u8"result-badge-skipped", tr(u8"result.badge.skipped", { { u8"count", format_count(result.skipped_count) } })
                 , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
             ));
         }
         title->add_flexible_gap();
         column->add(std::move(title), title_height);
         // 작업 영역 경로는 가운데를 줄여 작업 영역 이름(끝)을 남긴다(make_path_hint, 시작 화면·규칙 범위 안내와 같은 모양).
-        std::u8string prefix { result.moved_count > 0 && result.moved_count == result.outcomes.rows().size() ? u8"휴지통으로 이동" : u8"작업 영역" };
+        std::u8string prefix { result.moved_count > 0 && result.moved_count == result.outcomes.rows().size() ? tr(u8"result.recycled") : tr(u8"result.workspace") };
         if (result.workspace_path.empty() == false)
             prefix += u8" ·";
         column->add(make_path_hint(u8"result-subtitle", std::move(prefix), result.workspace_path), subtitle_height);
@@ -190,8 +194,8 @@ namespace wsc {
 
         auto header { make_row(u8"result-header", 6.0f) };
         header->add_gap(glyph_width);
-        header->add_flexible(make_label(u8"result-header-item", u8"항목", 11.0f, luil::label_color_role::dim));
-        header->add_fit(make_label(u8"result-header-size", u8"크기", 11.0f, luil::label_color_role::dim));
+        header->add_flexible(make_label(u8"result-header-item", tr(u8"result.item"), 11.0f, luil::label_color_role::dim));
+        header->add_fit(make_label(u8"result-header-size", tr(u8"result.size"), 11.0f, luil::label_color_role::dim));
         luil::panel_config header_panel {};
         header_panel.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
         header_panel.border_sides = { .top = false, .right = false, .bottom = true, .left = false };
@@ -203,13 +207,13 @@ namespace wsc {
         {
             return make_row_element((*rows)[index], index);
         };
-        column->add_flexible(make_review_list(review_section::result, u8"result-scroll", u8"정리한 항목"
+        column->add_flexible(make_review_list(review_section::result, u8"result-scroll", tr(u8"result.list")
             , result.outcomes.position, result.outcomes.items, row_height, build_row
         ));
 
         std::u8string permanent { result.permanent_count == 0
-            ? std::u8string { u8"영구 삭제로 처리된 항목 없음" }
-            : u8"영구 삭제로 처리된 항목 " + format_count(result.permanent_count) + u8"개 — 휴지통에서 되살릴 수 없습니다"
+            ? tr(u8"result.none_permanent")
+            : tr(u8"result.permanent_note", { { u8"count", format_count(result.permanent_count) } })
         };
         auto note { make_row(u8"result-note", 6.0f) };
         note->add(std::make_unique<glyph_mark>(u8"result-note-glyph", result.permanent_count == 0 ? luil::codicons::icon_info : luil::codicons::icon_warning, 14.0f
@@ -221,26 +225,26 @@ namespace wsc {
         // 단추 둘 옆에서는 이 문장이 잘리므로(패널 너비 420) 제 줄에 둔다.
         if (result.rescan_resolvable_count > 0)
         {
-            column->add(make_label(u8"result-rescan-hint", u8"건너뛴 " + format_count(result.rescan_resolvable_count) + u8"개는 다시 스캔하면 다시 고를 수 있습니다.", 11.0f, luil::label_color_role::dim)
+            column->add(make_label(u8"result-rescan-hint", tr(u8"result.rescan_hint", { { u8"count", format_count(result.rescan_resolvable_count) } }), 11.0f, luil::label_color_role::dim)
                 , note_height
             );
         }
 
         auto footer { make_row(u8"result-footer", 8.0f) };
-        std::u8string hint { result.rescanned ? std::u8string { u8"작업 영역을 다시 스캔했습니다." } : std::u8string { u8"닫으면 작업 영역을 다시 스캔합니다." } };
+        std::u8string hint { result.rescanned ? tr(u8"result.rescanned") : tr(u8"result.rescan_on_close") };
         if (result.rescan_resolvable_count > 0)
-            hint = result.rescanned ? std::u8string { u8"다시 스캔했습니다." } : std::u8string { u8"닫으면 다시 스캔합니다." };
+            hint = result.rescanned ? tr(u8"result.rescanned_short") : tr(u8"result.rescan_on_close_short");
         footer->add_flexible(make_label(u8"result-footer-hint", std::move(hint), 11.0f, luil::label_color_role::dim));
         // 다시 스캔하면 풀릴 까닭(새 항목·종류 바뀜·마커·링크 등)으로 건너뛴 것이 있을 때만 선다. 이미 다시 스캔했어도 누를 수 있다 —
         // 까닭을 손으로 고친 뒤(링크를 걷어 내는 등) 다시 보는 단추다.
         if (result.rescan_resolvable_count > 0)
         {
-            footer->add_fit(make_text_button(u8"result-rescan", u8"다시 스캔", luil::text_button_visual::normal, luil::codicons::icon_refresh
+            footer->add_fit(make_text_button(u8"result-rescan", tr(u8"result.rescan"), luil::text_button_visual::normal, luil::codicons::icon_refresh
                 , luil::make_message_action(rescan_from_result_intent {})
                 , state.stage != app_stage::scanning
             ));
         }
-        footer->add_fit(make_text_button(u8"result-close", u8"닫기", luil::text_button_visual::accent, 0
+        footer->add_fit(make_text_button(u8"result-close", tr(u8"result.close"), luil::text_button_visual::accent, 0
             , luil::make_message_action(close_result_intent {})
             , state.stage != app_stage::scanning
             // 모달이 떠 있으면 Enter의 자리는 모달의 기본 단추다. 뒤에 남은 이 단추가 기본을 겹쳐 쥐지 않게 한다.

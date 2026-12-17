@@ -1,5 +1,7 @@
 #include "domain/delete_plan.h"
 
+#include "domain/text_catalog.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -196,13 +198,8 @@ namespace wsc {
 
         [[nodiscard]] bool is_foreign_repository(const scan_result& result, const verdict& value, const workspace_roots& workspaces)
         {
-            // "다른 저장소의 경계"(PR-02 보호 근거)와 섞이지 않게 "소속"까지 맞춘다.
-            constexpr std::u8string_view foreign_prefix { u8"다른 저장소 소속" };
-            for (const std::u8string& evidence : value.evidence)
-            {
-                if (evidence.starts_with(foreign_prefix))
-                    return true;
-            }
+            if (value.foreign_repository)
+                return true;
 
             // 루트 자신의 .git은 작업 영역의 저장소이므로 세지 않는다. 그 아래의 .git은 PR-02 경계다.
             node_index current { result.nodes[value.node].parent };
@@ -425,17 +422,17 @@ namespace wsc {
         switch (value)
         {
         case delete_outcome::recycled:
-            return u8"휴지통으로 이동";
+            return tr(u8"domain.outcome.recycled");
         case delete_outcome::permanent_fallback:
-            return u8"영구 삭제됨";
+            return tr(u8"domain.outcome.permanent");
         case delete_outcome::failed:
-            return u8"실패";
+            return tr(u8"domain.outcome.failed");
         case delete_outcome::skipped_revalidation:
-            return u8"건너뜀(재검증 실패)";
+            return tr(u8"domain.outcome.skipped");
         case delete_outcome::cancelled:
-            return u8"취소됨";
+            return tr(u8"domain.outcome.cancelled");
         }
-        return u8"알 수 없음";
+        return tr(u8"domain.unknown");
     }
 
     std::string_view delete_skip_reason_key(const delete_skip_reason value) noexcept

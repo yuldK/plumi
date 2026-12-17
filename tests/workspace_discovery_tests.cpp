@@ -497,7 +497,7 @@ namespace wsc {
             }
         }
 
-        WSC_TEST("workspaces: .git 안을 직접 열어도 후보와 산출물 조건 미리 보기가 없다")
+        WSC_TEST("workspaces: .git 안을 직접 열어도 후보와 정리 조건 미리 보기가 없다")
         {
             for (const auto root : { L"C:\\ws\\.git", L"C:/ws/.GIT/objects", L"C:\\ws\\.github" })
             {

@@ -1,5 +1,7 @@
 #include "infrastructure/win32/delete_log.h"
 
+#include "domain/text_catalog.h"
+
 #include <windows.h>
 
 #include <nlohmann/json.hpp>
@@ -47,9 +49,7 @@ namespace wsc {
 
         [[nodiscard]] std::u8string with_code(const std::u8string_view text, const DWORD code)
         {
-            char buffer[32] {};
-            std::snprintf(buffer, sizeof(buffer), " (오류 %lu)", static_cast<unsigned long>(code));
-            return std::u8string { text } + ascii(buffer);
+            return tr(u8"infra.error_code", { { u8"message", text }, { u8"code", code } });
         }
 
         void set_error(std::u8string* const error, std::u8string text)
@@ -415,7 +415,7 @@ namespace wsc {
     {
         if (directory.empty())
         {
-            set_error(error, u8"로그 폴더가 정해지지 않았습니다.");
+            set_error(error, tr(u8"infra.log.missing_path"));
             return false;
         }
 
@@ -431,7 +431,7 @@ namespace wsc {
         std::filesystem::create_directories(std::filesystem::path { directory }, folder_error);
         if (folder_error)
         {
-            set_error(error, u8"로그 폴더를 만들지 못했습니다: " + to_utf8(directory));
+            set_error(error, tr(u8"infra.log.mkdir", { { u8"path", to_utf8(directory) } }));
             return false;
         }
 
@@ -442,7 +442,7 @@ namespace wsc {
         }
         catch (const nlohmann::json::exception& exception)
         {
-            set_error(error, u8"로그 줄을 만들지 못했습니다: " + ascii(exception.what()));
+            set_error(error, tr(u8"infra.log.entry", { { u8"error", exception.what() } }));
             return false;
         }
         line.push_back('\n');
@@ -450,7 +450,8 @@ namespace wsc {
         const append_handle file { path };
         if (!file.valid())
         {
-            set_error(error, with_code(u8"로그 파일을 열지 못했습니다: " + to_utf8(path), GetLastError()));
+            const DWORD code { GetLastError() };
+            set_error(error, with_code(tr(u8"infra.log.open", { { u8"path", to_utf8(path) } }), code));
             return false;
         }
 
@@ -458,12 +459,14 @@ namespace wsc {
         if (WriteFile(file.get(), line.data(), static_cast<DWORD>(line.size()), &written, nullptr) == FALSE
             || written != line.size())
         {
-            set_error(error, with_code(u8"로그 파일에 쓰지 못했습니다: " + to_utf8(path), GetLastError()));
+            const DWORD code { GetLastError() };
+            set_error(error, with_code(tr(u8"infra.log.write", { { u8"path", to_utf8(path) } }), code));
             return false;
         }
         if (FlushFileBuffers(file.get()) == FALSE)
         {
-            set_error(error, with_code(u8"로그 파일을 디스크에 내리지 못했습니다: " + to_utf8(path), GetLastError()));
+            const DWORD code { GetLastError() };
+            set_error(error, with_code(tr(u8"infra.log.flush", { { u8"path", to_utf8(path) } }), code));
             return false;
         }
         return true;

@@ -520,6 +520,7 @@ namespace wsc {
             if (boundary != nullptr)
             {
                 WSC_CHECK(boundary->rule_id == u8"PR-02");
+                WSC_CHECK(boundary->git_boundary == git_boundary_kind::submodule);
                 WSC_CHECK(boundary->category == artifact_category::boundary);
                 WSC_CHECK(boundary->grade == confidence::protected_);
                 WSC_CHECK(boundary->unit == delete_unit_kind::none);
@@ -583,7 +584,10 @@ namespace wsc {
             const verdict* const worktree_verdict { find_verdict(output, worktree) };
             WSC_CHECK(worktree_verdict != nullptr && worktree_verdict->rule_id == u8"PR-02");
             if (worktree_verdict != nullptr)
+            {
+                WSC_CHECK(worktree_verdict->git_boundary == git_boundary_kind::worktree);
                 WSC_CHECK(has_evidence(*worktree_verdict, u8"git worktree"));
+            }
             const verdict* const inner { find_verdict(output, worktree_tree) };
             WSC_CHECK(inner != nullptr);
             if (inner != nullptr)
@@ -704,6 +708,7 @@ namespace wsc {
 
             const verdict* const repo { find_verdict(output, nested_repo) };
             WSC_CHECK(repo != nullptr && repo->rule_id == u8"PR-02");
+            WSC_CHECK(repo != nullptr && repo->git_boundary == git_boundary_kind::repository);
             WSC_CHECK(output.node_classes[nested_repo] == display_class::protected_);
             // 루트 아래 판정은 빌드 트리와 경계 둘뿐이다.
             WSC_CHECK_EQ(std::size_t { 2 }, output.verdicts.size());
@@ -836,7 +841,7 @@ namespace wsc {
             WSC_CHECK(incomplete != nullptr && incomplete->handwritten_suspect && !incomplete->default_checked);
         }
 
-        WSC_TEST("중첩 흡수: 산출물 조건이 빌드 트리를 품어도 R2는 확인하고 생성한 소스는 의심하지 않는다")
+        WSC_TEST("중첩 흡수: 정리 조건이 빌드 트리를 품어도 R2는 확인하고 생성한 소스는 의심하지 않는다")
         {
             tree_builder tree { L"C:\\ws" };
             tree.set_flags(0, node_flag::has_cmake_lists);
@@ -1322,7 +1327,7 @@ namespace wsc {
             const node_index lib_out { tree.directory(lib, u8"out", cmake_tree_flags | node_flag::has_handwritten_file) };
             tree.file(lib_out, u8"probe.cpp", 10);
             tree.file(lib_out, u8"x.obj", 4000);
-            // 산출물 조건 후보 깊은 곳의 문서다. 조건 후보는 의심이 걸리면 늘 표시한다.
+            // 정리 조건 후보 깊은 곳의 문서다. 조건 후보는 의심이 걸리면 늘 표시한다.
             const node_index gen { tree.directory(0, u8"gen") };
             tree.file(gen, u8"out.bin", 2000);
             tree.file(tree.directory(gen, u8"sub"), u8"notes.md", 10);
@@ -1382,7 +1387,7 @@ namespace wsc {
                 WSC_CHECK(!(value.handwritten_suspect && value.default_checked));
         }
 
-        WSC_TEST("짐작 양보: 산출물 조건이 이긴 CM-06·CM-07을 yielded_rule_id로 남긴다")
+        WSC_TEST("짐작 양보: 정리 조건이 이긴 CM-06·CM-07을 yielded_rule_id로 남긴다")
         {
             tree_builder tree { L"C:\\ws\\proj" };
             tree.set_flags(0, node_flag::has_cmake_lists);

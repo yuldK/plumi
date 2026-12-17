@@ -1,6 +1,7 @@
 #include "presentation/commands.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "domain/user_rules.h"
 #include "presentation/path_text.h"
 #include "presentation/workspace_groups.h"
@@ -74,78 +75,68 @@ namespace wsc {
         constexpr std::array<std::u8string_view, 2> vs_output_rules { u8"VS-07", u8"VS-08" };
         constexpr std::array<std::u8string_view, 1> python_rules { u8"OT-09" };
 
-        const std::array<builtin_rule_group, 7> rule_groups {
-            builtin_rule_group { u8"cmake-tree", u8"CMake 빌드 트리", U'C', u8"CM-01~03", cmake_tree_rules }
-            , builtin_rule_group { u8"build-name", u8"빌드 폴더 이름 추정", U'B', u8"CM-06", build_name_rules }
-            , builtin_rule_group { u8"install", u8"설치 위치", U'I', u8"CM-07", install_rules }
-            , builtin_rule_group { u8"dependency", u8"의존성 캐시", U'D', u8"CM-11·12, OT-08", dependency_rules }
-            , builtin_rule_group { u8"vs-cache", u8"Visual Studio 캐시", U'V', u8"VS-01·03·04", vs_cache_rules }
-            , builtin_rule_group { u8"vs-output", u8"Visual Studio 출력", U'O', u8"VS-07·08", vs_output_rules }
-            , builtin_rule_group { u8"python", u8"Python 캐시", U'P', u8"OT-09", python_rules }
-        };
-
         // 메뉴 막대·팔레트가 쓰는 정적 명령이다. 하위 메뉴의 항목(분류·테마·기본 규칙 묶음)은 아래 `dynamic_specs`가 더한다.
         const std::vector<command_spec>& static_specs()
         {
             namespace id = command_ids;
             namespace ci = luil::codicons;
             static const std::vector<command_spec> specs {
-                { id::open, u8"작업 영역 열기…", U'O', chord(key_code::key_o, true), u8"Ctrl+O", ci::icon_folder_opened }
-                , { id::open_folder, u8"폴더 열기(여러 작업 영역)…", U'F', chord(key_code::key_o, true, true), u8"Ctrl+Shift+O", ci::icon_folder_library }
-                , { id::recent, u8"최근 작업 영역", U'R', {}, {}, ci::icon_history }
-                , { id::recent_clear, u8"목록 지우기", U'C' }
-                , { id::rescan, u8"다시 스캔", U'S', chord(key_code::f5), u8"F5", ci::icon_refresh }
-                , { id::stop_scan, u8"스캔 중지", U'T', chord(key_code::escape), u8"Esc", ci::icon_debug_stop }
-                , { id::recycle, u8"휴지통으로 이동…", U'D', chord(key_code::delete_forward, true, true), u8"Ctrl+Shift+Delete", ci::icon_trash }
-                , { id::reveal_root, u8"탐색기에서 열기", U'E', {}, {}, ci::icon_link_external }
-                , { id::close_workspace, u8"작업 영역 닫기", U'C', chord(key_code::key_w, true), u8"Ctrl+W" }
-                , { id::settings, u8"설정…", U'P', chord(key_code::comma, true), u8"Ctrl+,", ci::icon_settings_gear }
-                , { id::restart_elevated, u8"관리자 권한으로 다시 시작", U'A', {}, {}, ci::icon_shield }
+                { id::open, tr(u8"menu.open"), U'O', chord(key_code::key_o, true), u8"Ctrl+O", ci::icon_folder_opened }
+                , { id::open_folder, tr(u8"menu.open_folder"), U'F', chord(key_code::key_o, true, true), u8"Ctrl+Shift+O", ci::icon_folder_library }
+                , { id::recent, tr(u8"menu.recent"), U'R', {}, {}, ci::icon_history }
+                , { id::recent_clear, tr(u8"menu.recent_clear"), U'C' }
+                , { id::rescan, tr(u8"menu.rescan"), U'S', chord(key_code::f5), u8"F5", ci::icon_refresh }
+                , { id::stop_scan, tr(u8"menu.stop_scan"), U'T', chord(key_code::escape), u8"Esc", ci::icon_debug_stop }
+                , { id::recycle, tr(u8"menu.recycle"), U'D', chord(key_code::delete_forward, true, true), u8"Ctrl+Shift+Delete", ci::icon_trash }
+                , { id::reveal_root, tr(u8"menu.reveal_root"), U'E', {}, {}, ci::icon_link_external }
+                , { id::close_workspace, tr(u8"menu.close_workspace"), U'C', chord(key_code::key_w, true), u8"Ctrl+W" }
+                , { id::settings, tr(u8"menu.settings"), U'P', chord(key_code::comma, true), u8"Ctrl+,", ci::icon_settings_gear }
+                , { id::restart_elevated, tr(u8"menu.restart_elevated"), U'A', {}, {}, ci::icon_shield }
                 // Alt+F4는 OS가 먼저 받는 키라 글로만 보인다(`system_reserved_chord`). 단축키로 맞추지 않는다.
-                , { id::exit, u8"끝내기", U'X', {}, u8"Alt+F4" }
+                , { id::exit, tr(u8"menu.exit"), U'X', {}, u8"Alt+F4" }
 
-                , { id::check_selected, u8"선택한 항목 체크", U'K', chord(key_code::space), u8"Space" }
-                , { id::select_all, u8"모두 선택", U'A', chord(key_code::key_a, true), u8"Ctrl+A" }
-                , { id::check_all, u8"모두 체크", U'C', chord(key_code::key_a, true, true), u8"Ctrl+Shift+A", ci::icon_check_all }
-                , { id::uncheck_all, u8"모두 체크 해제", U'U', chord(key_code::key_d, true, true), u8"Ctrl+Shift+D", ci::icon_clear_all }
-                , { id::invert_checks, u8"체크 반전", U'I', chord(key_code::key_i, true, true), u8"Ctrl+Shift+I" }
-                , { id::check_class, u8"분류별 체크", U'G' }
-                , { id::reset_checks, u8"기본 체크로 되돌리기", U'R' }
-                , { id::copy_path, u8"경로 복사", U'P', chord(key_code::key_c, true, true), u8"Ctrl+Shift+C", ci::icon_copy }
-                , { id::reveal, u8"탐색기에서 보기", U'E', chord(key_code::key_e, true, true), u8"Ctrl+Shift+E", ci::icon_link_external }
-                , { id::find, u8"찾기", U'F', chord(key_code::key_f, true), u8"Ctrl+F", ci::icon_search }
+                , { id::check_selected, tr(u8"menu.check_selected"), U'K', chord(key_code::space), u8"Space" }
+                , { id::select_all, tr(u8"menu.select_all"), U'A', chord(key_code::key_a, true), u8"Ctrl+A" }
+                , { id::check_all, tr(u8"menu.check_all"), U'C', chord(key_code::key_a, true, true), u8"Ctrl+Shift+A", ci::icon_check_all }
+                , { id::uncheck_all, tr(u8"menu.uncheck_all"), U'U', chord(key_code::key_d, true, true), u8"Ctrl+Shift+D", ci::icon_clear_all }
+                , { id::invert_checks, tr(u8"menu.invert_checks"), U'I', chord(key_code::key_i, true, true), u8"Ctrl+Shift+I" }
+                , { id::check_class, tr(u8"menu.check_class"), U'G' }
+                , { id::reset_checks, tr(u8"menu.reset_checks"), U'R' }
+                , { id::copy_path, tr(u8"menu.copy_path"), U'P', chord(key_code::key_c, true, true), u8"Ctrl+Shift+C", ci::icon_copy }
+                , { id::reveal, tr(u8"menu.reveal"), U'E', chord(key_code::key_e, true, true), u8"Ctrl+Shift+E", ci::icon_link_external }
+                , { id::find, tr(u8"menu.find"), U'F', chord(key_code::key_f, true), u8"Ctrl+F", ci::icon_search }
                 // 여러 행 우클릭 메뉴의 둘이다. 단축키는 Space(선택한 항목 체크)가 같은 일을 하므로 글로만 보인다.
-                , { id::check_selection, u8"선택한 항목 체크", 0, {}, u8"Space" }
-                , { id::uncheck_selection, u8"선택한 항목 체크 해제", 0, {}, u8"Space" }
+                , { id::check_selection, tr(u8"menu.check_selected"), 0, {}, u8"Space" }
+                , { id::uncheck_selection, tr(u8"menu.uncheck_selected"), 0, {}, u8"Space" }
 
-                , { id::zoom, u8"선택한 폴더로 확대", U'Z', chord(key_code::enter), u8"Enter", ci::icon_zoom_in }
-                , { id::back, u8"뒤로", U'B', chord(key_code::arrow_left, false, false, true), u8"Alt+←", ci::icon_arrow_left }
-                , { id::forward, u8"앞으로", U'F', chord(key_code::arrow_right, false, false, true), u8"Alt+→", ci::icon_arrow_right }
-                , { id::up, u8"위로", U'U', chord(key_code::arrow_up, false, false, true), u8"Alt+↑", ci::icon_arrow_up, chord(key_code::backspace), false, u8"Backspace" }
-                , { id::home, u8"처음으로", U'H', chord(key_code::home, false, false, true), u8"Alt+Home", ci::icon_home }
-                , { id::highlight, u8"분류 강조", U'L', {}, {}, ci::icon_filter }
-                , { id::hide_protected, u8"보호 행 숨기기", U'P', chord(key_code::key_h, true), u8"Ctrl+H", 0, {}, true }
-                , { id::basis, u8"크기 기준", U'S' }
-                , { id::theme, u8"테마", U'T', {}, {}, ci::icon_color_mode }
-                , { id::panel, u8"오른쪽 패널", U'R', chord(key_code::key_b, true), u8"Ctrl+B", 0, {}, true }
-                , { id::sidebar, u8"작업 영역 목록", U'W', chord(key_code::key_b, true, true), u8"Ctrl+Shift+B", 0, {}, true }
+                , { id::zoom, tr(u8"menu.zoom"), U'Z', chord(key_code::enter), u8"Enter", ci::icon_zoom_in }
+                , { id::back, tr(u8"menu.back"), U'B', chord(key_code::arrow_left, false, false, true), u8"Alt+←", ci::icon_arrow_left }
+                , { id::forward, tr(u8"menu.forward"), U'F', chord(key_code::arrow_right, false, false, true), u8"Alt+→", ci::icon_arrow_right }
+                , { id::up, tr(u8"menu.up"), U'U', chord(key_code::arrow_up, false, false, true), u8"Alt+↑", ci::icon_arrow_up, chord(key_code::backspace), false, u8"Backspace" }
+                , { id::home, tr(u8"menu.home"), U'H', chord(key_code::home, false, false, true), u8"Alt+Home", ci::icon_home }
+                , { id::highlight, tr(u8"menu.highlight"), U'L', {}, {}, ci::icon_filter }
+                , { id::hide_protected, tr(u8"menu.hide_protected"), U'P', chord(key_code::key_h, true), u8"Ctrl+H", 0, {}, true }
+                , { id::basis, tr(u8"menu.basis"), U'S' }
+                , { id::theme, tr(u8"menu.theme"), U'T', {}, {}, ci::icon_color_mode }
+                , { id::panel, tr(u8"menu.panel"), U'R', chord(key_code::key_b, true), u8"Ctrl+B", 0, {}, true }
+                , { id::sidebar, tr(u8"menu.sidebar"), U'W', chord(key_code::key_b, true, true), u8"Ctrl+Shift+B", 0, {}, true }
 
-                , { id::add_rule, u8"산출물 조건 추가…", U'A', {}, {}, ci::icon_add }
-                , { id::add_exclusion, u8"예외 폴더 추가…", U'E', {}, {}, ci::icon_shield }
-                , { id::mark_artifact, u8"선택한 폴더를 산출물로 지정…", U'M', chord(key_code::key_m, true), u8"Ctrl+M" }
-                , { id::mark_same_name, u8"같은 이름 모두 산출물로…", U'N' }
-                , { id::mark_exclusion, u8"선택한 폴더를 예외로 지정…", U'X', chord(key_code::key_e, true), u8"Ctrl+E" }
-                , { id::manage_rules, u8"규칙·예외 관리…", U'R', chord(key_code::key_r, true, true), u8"Ctrl+Shift+R", ci::icon_law }
-                , { id::builtin, u8"기본 규칙", U'B' }
-                , { id::builtin_manage, u8"규칙별로 켜고 끄기…", U'R' }
-                , { id::builtin_note, u8"보호(P) 규칙은 끌 수 없습니다", 0, {}, {}, ci::icon_lock }
+                , { id::add_rule, tr(u8"menu.add_rule"), U'A', {}, {}, ci::icon_add }
+                , { id::add_exclusion, tr(u8"menu.add_exclusion"), U'E', {}, {}, ci::icon_shield }
+                , { id::mark_artifact, tr(u8"menu.mark_artifact"), U'M', chord(key_code::key_m, true), u8"Ctrl+M" }
+                , { id::mark_same_name, tr(u8"menu.mark_same_name"), U'N' }
+                , { id::mark_exclusion, tr(u8"menu.mark_exclusion"), U'X', chord(key_code::key_e, true), u8"Ctrl+E" }
+                , { id::manage_rules, tr(u8"menu.manage_rules"), U'R', chord(key_code::key_r, true, true), u8"Ctrl+Shift+R", ci::icon_law }
+                , { id::builtin, tr(u8"menu.builtin"), U'B' }
+                , { id::builtin_manage, tr(u8"menu.builtin_manage"), U'R' }
+                , { id::builtin_note, tr(u8"menu.builtin_note"), 0, {}, {}, ci::icon_lock }
 
-                , { id::shortcuts, u8"단축키", U'K', chord(key_code::f1), u8"F1", ci::icon_keyboard }
-                , { id::palette, u8"명령 찾기…", U'C', chord(key_code::key_p, true, true), u8"Ctrl+Shift+P" }
-                , { id::judgment, u8"판정 방식", U'J' }
-                , { id::open_logs, u8"로그 폴더 열기", U'L' }
-                , { id::about, u8"Plumi 정보", U'P', {}, {}, ci::icon_info }
-                , { id::ask_ai, u8"AI 판정 요청 (다음 판)", 0, {}, {}, ci::icon_sparkle }
+                , { id::shortcuts, tr(u8"menu.shortcuts"), U'K', chord(key_code::f1), u8"F1", ci::icon_keyboard }
+                , { id::palette, tr(u8"menu.palette"), U'C', chord(key_code::key_p, true, true), u8"Ctrl+Shift+P" }
+                , { id::judgment, tr(u8"menu.judgment"), U'J' }
+                , { id::open_logs, tr(u8"menu.open_logs"), U'L' }
+                , { id::about, tr(u8"menu.about"), U'P', {}, {}, ci::icon_info }
+                , { id::ask_ai, tr(u8"menu.ask_ai"), 0, {}, {}, ci::icon_sparkle }
             };
             return specs;
         }
@@ -182,7 +173,7 @@ namespace wsc {
                             , .kind = luil::menu_item_kind::check
                         });
                     }
-                    list.push_back({ .id = std::u8string { id::highlight_all }, .label = u8"모두 보이기", .access_key = U'0', .shortcut = chord(key_code::key_0, true), .shortcut_text = u8"Ctrl+0", .parent = id::highlight });
+                    list.push_back({ .id = std::u8string { id::highlight_all }, .label = tr(u8"menu.highlight_all"), .access_key = U'0', .shortcut = chord(key_code::key_0, true), .shortcut_text = u8"Ctrl+0", .parent = id::highlight });
                     for (std::size_t index = 0; index < class_entries.size(); ++index)
                     {
                         const class_entry& entry { class_entries[index] };
@@ -197,12 +188,12 @@ namespace wsc {
                             , .kind = luil::menu_item_kind::check
                         });
                     }
-                    list.push_back({ .id = std::u8string { id::basis_allocated }, .label = u8"할당 크기", .access_key = U'A', .parent = id::basis, .kind = luil::menu_item_kind::radio });
-                    list.push_back({ .id = std::u8string { id::basis_logical }, .label = u8"논리 크기", .access_key = U'L', .parent = id::basis, .kind = luil::menu_item_kind::radio });
-                    list.push_back({ .id = std::u8string { id::theme_system }, .label = u8"시스템 설정", .access_key = U'S', .parent = id::theme, .kind = luil::menu_item_kind::radio });
-                    list.push_back({ .id = std::u8string { id::theme_light }, .label = u8"라이트", .access_key = U'L', .parent = id::theme, .kind = luil::menu_item_kind::radio });
-                    list.push_back({ .id = std::u8string { id::theme_dark }, .label = u8"다크", .access_key = U'D', .parent = id::theme, .kind = luil::menu_item_kind::radio });
-                    for (const builtin_rule_group& group : rule_groups)
+                    list.push_back({ .id = std::u8string { id::basis_allocated }, .label = tr(u8"menu.basis_allocated"), .access_key = U'A', .parent = id::basis, .kind = luil::menu_item_kind::radio });
+                    list.push_back({ .id = std::u8string { id::basis_logical }, .label = tr(u8"menu.basis_logical"), .access_key = U'L', .parent = id::basis, .kind = luil::menu_item_kind::radio });
+                    list.push_back({ .id = std::u8string { id::theme_system }, .label = tr(u8"menu.theme_system"), .access_key = U'S', .parent = id::theme, .kind = luil::menu_item_kind::radio });
+                    list.push_back({ .id = std::u8string { id::theme_light }, .label = tr(u8"menu.theme_light"), .access_key = U'L', .parent = id::theme, .kind = luil::menu_item_kind::radio });
+                    list.push_back({ .id = std::u8string { id::theme_dark }, .label = tr(u8"menu.theme_dark"), .access_key = U'D', .parent = id::theme, .kind = luil::menu_item_kind::radio });
+                    for (const builtin_rule_group& group : builtin_rule_groups())
                     {
                         list.push_back({
                             .id = std::u8string { id::builtin_prefix } + std::u8string { group.key }
@@ -273,8 +264,6 @@ namespace wsc {
             return enterable ? state.selected : parent_key(state.selected);
         }
 
-        constexpr std::u8string_view one_item_reason { u8"여러 항목을 골랐습니다 — 하나만 고르면 켜집니다" };
-
         // 걸러서 보이는 행 가운데 체크할 수 있는 행이다.
         template <typename visit>
         void for_visible_checkable(const app_state& state, visit&& function)
@@ -303,8 +292,6 @@ namespace wsc {
             return enabled ? on() : off(std::u8string { reason });
         }
 
-        constexpr std::u8string_view no_result_reason { u8"작업 영역을 열고 스캔을 마치면 켜집니다" };
-
         // 파일 ▸ 최근 작업 영역의 오른쪽 글이다. 작업 영역은 부모 폴더, 폴더 열기로 연 곳은 찾은 작업 영역 수다(Menus 보드).
         // 최근 작업 영역 하위 메뉴의 글 길이 상한이다(글자 수). 이름 20 + 부모 경로 18이면 12px 글꼴에서 하위 메뉴가 300 안팎이다.
         constexpr std::size_t recent_label_limit { 20 };
@@ -313,7 +300,7 @@ namespace wsc {
         [[nodiscard]] std::u8string recent_detail_text(const recent_workspace& recent)
         {
             if (recent.mode == open_mode::folder_of_workspaces)
-                return recent.workspace_count > 0 ? u8"작업 영역 " + format_count(recent.workspace_count) + u8"개" : std::u8string { u8"여러 작업 영역" };
+                return recent.workspace_count > 0 ? tr(u8"menu.workspace_count", { { u8"count", format_count(recent.workspace_count) } }) : tr(u8"menu.multiple_workspaces");
             const std::size_t separator { recent.path.find_last_of(u8"\\/") };
             if (separator == std::u8string::npos)
                 return recent.path;
@@ -329,7 +316,7 @@ namespace wsc {
             {
                 const class_entry* const entry { find_class(id.substr(ids::check_class_prefix.size())) };
                 if (entry == nullptr || has_result(state) == false)
-                    return off(std::u8string { no_result_reason });
+                    return off(tr(u8"menu.no_result"));
                 std::size_t count { 0 };
                 std::uint64_t bytes { 0 };
                 // 작업 영역 하나를 보고 있으면 그 안의 행만 센다. 묶음 체크가 다루는 행과 같다(class_check_covers).
@@ -341,20 +328,20 @@ namespace wsc {
                     ++count;
                     bytes += row.bytes;
                 }
-                command_status status { when(count > 0, u8"그 분류의 후보가 없습니다") };
+                command_status status { when(count > 0, tr(u8"menu.no_candidates")) };
                 // 수동 파일 의심 행은 묶음이 체크하지 않으므로 "모두 체크됨"에 세지 않는다(class_fully_checked).
                 status.checked = count > 0 && class_fully_checked(state, entry->kind);
-                status.detail = format_count(count) + u8"개 · " + format_bytes(bytes);
+                status.detail = tr(u8"menu.category_detail", { { u8"count", format_count(count) }, { u8"size", format_bytes(bytes) } });
                 return status;
             }
             if (id == ids::highlight_all)
-                return when(has_result(state) && state.highlight != 0, u8"강조한 분류가 없습니다");
+                return when(has_result(state) && state.highlight != 0, tr(u8"menu.no_highlights"));
             if (id.starts_with(ids::highlight_prefix))
             {
                 const class_entry* const entry { find_class(id.substr(ids::highlight_prefix.size())) };
                 if (entry == nullptr)
                     return off();
-                command_status status { when(has_result(state), no_result_reason) };
+                command_status status { when(has_result(state), tr(u8"menu.no_result")) };
                 status.checked = (state.highlight & highlight_bit(entry->kind)) != 0;
                 return status;
             }
@@ -525,26 +512,27 @@ namespace wsc {
             return id.starts_with(u8"US-");
         }
 
-        // 폴더 열기(여러 작업 영역)에서 산출물 조건이 닿지 않는 자리인가. 찾은 작업 영역의 루트 자신은 판정 대상이 아니고(PR-07),
+        // 여러 작업 영역 찾기에서 정리 조건이 닿지 않는 자리인가. 찾은 작업 영역의 루트 자신은 판정 대상이 아니고(PR-07),
         // 어느 작업 영역에도 들지 않은 곳은 판정하지 않는다. 그런 곳의 "이 폴더만" 조건은 어디에도 맞지 않는다.
-        //  - 루트면 "작업 영역 루트입니다", 밖이면 "작업 영역 밖입니다"를, 닿으면 빈 글을 돌려준다.
-        [[nodiscard]] std::u8string_view outside_workspaces(const app_state& state, const node_index node)
+        enum class workspace_position { inside, root, outside };
+
+        [[nodiscard]] workspace_position locate_in_workspaces(const app_state& state, const node_index node)
         {
             if (state.mode != open_mode::folder_of_workspaces || has_result(state) == false)
-                return {};
+                return workspace_position::inside;
             const std::vector<discovered_workspace>& workspaces { state.classes->workspaces };
             const auto is_root = [&workspaces](const node_index index)
             {
                 return std::ranges::any_of(workspaces, [index](const discovered_workspace& workspace) { return workspace.node == index; });
             };
             if (is_root(node))
-                return u8"작업 영역 루트입니다";
+                return workspace_position::root;
             for (node_index index { state.result->nodes[node].parent }; index != no_node; index = state.result->nodes[index].parent)
             {
                 if (is_root(index))
-                    return {};
+                    return workspace_position::inside;
             }
-            return u8"작업 영역 밖입니다";
+            return workspace_position::outside;
         }
 
         // 보호 판정의 근거 규칙 ID다. 보호 경계 안이면 덮는 판정의 것이다.
@@ -556,14 +544,28 @@ namespace wsc {
         }
     }
 
+    const std::u8string& dialog_not_ready_reason()
+    {
+        return tr(u8"menu.not_ready");
+    }
+
     std::span<const builtin_rule_group> builtin_rule_groups() noexcept
     {
-        return rule_groups;
+        static const std::array<builtin_rule_group, 7> groups {
+            builtin_rule_group { u8"cmake-tree", tr(u8"menu.builtin_cmake"), U'C', u8"CM-01~03", cmake_tree_rules }
+            , builtin_rule_group { u8"build-name", tr(u8"menu.builtin_build_name"), U'B', u8"CM-06", build_name_rules }
+            , builtin_rule_group { u8"install", tr(u8"menu.builtin_install"), U'I', u8"CM-07", install_rules }
+            , builtin_rule_group { u8"dependency", tr(u8"menu.builtin_dependency"), U'D', u8"CM-11·12, OT-08", dependency_rules }
+            , builtin_rule_group { u8"vs-cache", tr(u8"menu.builtin_vs_cache"), U'V', u8"VS-01·03·04", vs_cache_rules }
+            , builtin_rule_group { u8"vs-output", tr(u8"menu.builtin_vs_output"), U'O', u8"VS-07·08", vs_output_rules }
+            , builtin_rule_group { u8"python", tr(u8"menu.builtin_python"), U'P', u8"OT-09", python_rules }
+        };
+        return groups;
     }
 
     const builtin_rule_group* find_builtin_rule_group(const std::u8string_view key) noexcept
     {
-        for (const builtin_rule_group& group : rule_groups)
+        for (const builtin_rule_group& group : builtin_rule_groups())
         {
             if (group.key == key)
                 return &group;
@@ -604,14 +606,12 @@ namespace wsc {
         quick_rule_availability result {};
         // 여러 행을 골랐으면 대상이 하나가 아니다. 선택이 없을 때와 같이 끈다(design.md 빠른 지정 표).
         const target_facts facts { multi_selected(state) ? target_facts {} : facts_of(state) };
-        const std::u8string artifact_head { u8"산출물로 지정할 수 없습니다 — " };
-        const std::u8string pick_folder { u8"작업 영역 안의 폴더 하나를 고르세요" };
 
         if (facts.node == no_node)
         {
-            result.mark_artifact_reason = artifact_head + pick_folder;
-            result.mark_same_name_reason = artifact_head + u8"작업 영역 안의 폴더나 파일 하나를 고르세요";
-            result.mark_exclusion_reason = u8"예외로 지정할 수 없습니다 — " + pick_folder;
+            result.mark_artifact_reason = tr(u8"menu.mark_pick_folder");
+            result.mark_same_name_reason = tr(u8"menu.mark_pick_item");
+            result.mark_exclusion_reason = tr(u8"menu.exclude_pick_folder");
             return result;
         }
 
@@ -620,31 +620,38 @@ namespace wsc {
         const std::u8string protector { protection_id(facts) };
         if (facts.kind == display_class::protected_ || protector.empty() == false)
         {
-            blocked = artifact_head + u8"보호하는 폴더입니다";
+            blocked = tr(u8"menu.mark_protected");
         }
         else if (facts.own != nullptr)
         {
             // 같은 노드의 판정: 짐작 판정(CM-06·CM-07)이면 조건이 이기고, 확인한 기본 판정이면 조건이 진다.
             if (is_user_rule_id(facts.own->rule_id))
-                blocked = artifact_head + u8"산출물 조건 " + facts.own->rule_id + u8"이 이미 잡았습니다";
+                blocked = tr(u8"menu.mark_user_rule", { { u8"rule", facts.own->rule_id } });
             else if (user_rule_overrides_builtin(facts.own->rule_id) == false)
-                blocked = artifact_head + u8"기본 규칙 " + facts.own->rule_id + u8"이 이미 판정했습니다";
+                blocked = tr(u8"menu.mark_builtin_rule", { { u8"rule", facts.own->rule_id } });
         }
         else if (facts.covering != nullptr)
         {
             // 다른 후보의 안쪽이다. 바깥 후보가 이미 통째로 지우므로 조건이 더할 것이 없다.
             const std::u8string& owner { facts.covering->rule_id };
-            blocked = artifact_head + (is_user_rule_id(owner) ? u8"산출물 조건 " : u8"기본 규칙 ") + owner + u8"이 판정한 후보 안입니다";
+            blocked = is_user_rule_id(owner)
+                ? tr(u8"menu.mark_inside_user", { { u8"rule", owner } })
+                : tr(u8"menu.mark_inside_builtin", { { u8"rule", owner } })
+            ;
         }
 
         // 같은 이름 모두는 범위가 모든 작업 영역이라 연 곳 밖의 폴더에서 시작해도 뜻이 있다. 이 폴더만은 없다.
-        const std::u8string_view unreachable { outside_workspaces(state, facts.node) };
+        const workspace_position position { locate_in_workspaces(state, facts.node) };
+        result.outside_workspaces = position == workspace_position::outside;
         if (facts.directory == false)
-            result.mark_artifact_reason = artifact_head + pick_folder;
+            result.mark_artifact_reason = tr(u8"menu.mark_pick_folder");
         else if (blocked.empty() == false)
             result.mark_artifact_reason = blocked;
-        else if (unreachable.empty() == false)
-            result.mark_artifact_reason = artifact_head + std::u8string { unreachable };
+        else if (position != workspace_position::inside)
+        {
+            const auto& reason { result.outside_workspaces ? tr(u8"menu.outside_workspace") : tr(u8"menu.workspace_root") };
+            result.mark_artifact_reason = tr(u8"menu.mark_unavailable", { { u8"reason", reason } });
+        }
         else
             result.mark_artifact = true;
 
@@ -655,7 +662,7 @@ namespace wsc {
 
         if (protector.empty() == false || facts.kind == display_class::protected_)
         {
-            result.mark_exclusion_reason = u8"이미 보호하는 폴더입니다";
+            result.mark_exclusion_reason = tr(u8"menu.already_protected");
             if (protector.empty() == false)
                 result.mark_exclusion_reason += u8" — " + protector;
             if (protector.starts_with(u8"EX-"))
@@ -663,13 +670,13 @@ namespace wsc {
         }
         else if (facts.directory == false)
         {
-            result.mark_exclusion_reason = u8"예외로 지정할 수 없습니다 — " + pick_folder;
+            result.mark_exclusion_reason = tr(u8"menu.exclude_pick_folder");
         }
         else if (exclusion_pick(state, to_utf8(node_absolute_path(*state.result, facts.node))).ok == false)
         {
             // 어느 작업 영역에도 들지 않고 작업 영역을 품지도 않은 밖 폴더다. 판정하지 않는 곳이라 예외가 지킬 것이 없다
             // (예외 폴더 추가·폴더 고르기와 같은 판단 — exclusion_pick). 밖 폴더 메뉴는 탐색기에서 보기·경로 복사만이다.
-            result.mark_exclusion_reason = u8"예외로 지정할 수 없습니다 — 작업 영역 밖은 판정하지 않습니다";
+            result.mark_exclusion_reason = tr(u8"menu.exclusion_outside");
         }
         else
         {
@@ -779,25 +786,25 @@ namespace wsc {
     {
         namespace ids = command_ids;
         if (state.elevation_pending)
-            return off(u8"관리자 권한 요청을 처리하고 있습니다");
+            return off(tr(u8"menu.elevation_pending"));
         if (id == ids::restart_elevated)
         {
             if (state.is_elevated)
-                return off(u8"이미 관리자 권한으로 실행 중입니다");
+                return off(tr(u8"menu.already_elevated"));
             if (state.file_dialog.has_value() || (state.modal != modal_kind::none && state.modal != modal_kind::scan_errors))
-                return off(u8"대화상자를 닫으면 켜집니다");
+                return off(tr(u8"menu.close_dialog"));
             if (state.modal == modal_kind::scan_errors && std::ranges::none_of(state.notices, &workspace_notice::access_denied))
-                return off(u8"권한 때문에 열지 못한 폴더가 없습니다");
+                return off(tr(u8"menu.no_permission_errors"));
             if (state.stage == app_stage::scanning || state.judging == judgment_state::running)
-                return off(u8"스캔과 판정이 끝나면 켜집니다");
-            return when(state.settings_save_error.empty(), u8"먼저 설정 저장을 다시 시도하세요");
+                return off(tr(u8"menu.wait_for_scan"));
+            return when(state.settings_save_error.empty(), tr(u8"menu.retry_settings"));
         }
         // 도움말이 떠 있으면 도움말 세 명령은 켜 둔다. 다시 고르면 대화상자를 닫지 않고 그 탭으로 옮긴다(design.md "도움말").
         if (state.modal == modal_kind::help && (id == ids::shortcuts || id == ids::judgment || id == ids::about))
             return on();
         // 모달이 떠 있으면 모달의 키만 받는다. 메뉴 막대도 꺼진다.
         if (state.modal != modal_kind::none)
-            return off(u8"대화상자를 닫으면 켜집니다");
+            return off(tr(u8"menu.close_dialog"));
 
         if (std::optional<command_status> dynamic { evaluate_dynamic(state, id) }; dynamic.has_value())
             return *dynamic;
@@ -809,59 +816,60 @@ namespace wsc {
         if (id == ids::open || id == ids::open_folder || id == ids::settings || id == ids::exit || id == ids::palette || id == ids::open_logs)
             return on();
         if (id == ids::recent)
-            return when(state.settings.recents.empty() == false, u8"최근에 연 작업 영역이 없습니다");
+            return when(state.settings.recents.empty() == false, tr(u8"menu.no_recent"));
         if (id == ids::recent_clear)
         {
             const bool any { std::ranges::any_of(state.settings.recents, [](const recent_workspace& item) { return item.pinned == false; }) };
-            return when(any, u8"비울 최근 항목이 없습니다");
+            return when(any, tr(u8"menu.nothing_to_clear"));
         }
         if (id == ids::rescan)
-            return when(opened && scanning == false, scanning ? u8"스캔하는 중입니다" : u8"연 작업 영역이 없습니다");
+            return when(opened && scanning == false, scanning ? tr(u8"menu.scanning") : tr(u8"menu.no_workspace"));
         if (id == ids::stop_scan)
-            return when(scanning, u8"스캔하는 중이 아닙니다");
+            return when(scanning, tr(u8"menu.not_scanning"));
         if (id == ids::recycle)
         {
             if (ready == false)
-                return off(std::u8string { no_result_reason });
+                return off(tr(u8"menu.no_result"));
             if (const std::u8string_view reason { recycle_location_error(state) }; reason.empty() == false)
                 return off(std::u8string { reason });
             if (state.judging != judgment_state::current)
                 return off(std::u8string { judgment_delete_text(state.judging) });
-            return when(state.totals.selected_count > 0, u8"표에서 지울 항목을 체크하면 켜집니다");
+            return when(state.totals.selected_count > 0, tr(u8"menu.check_before_cleanup"));
         }
         if (id == ids::reveal_root || id == ids::close_workspace)
-            return when(opened, u8"연 작업 영역이 없습니다");
+            return when(opened, tr(u8"menu.no_workspace"));
 
         if (id == ids::check_selected || id == ids::check_selection || id == ids::uncheck_selection)
         {
             if (ready == false)
-                return off(std::u8string { no_result_reason });
+                return off(tr(u8"menu.no_result"));
             if (multi_selected(state))
             {
                 // 여러 행이면 고른 행 모두에 같은 값을 준다. 다 체크돼 있으면(의심 행은 세지 않는다) 해제, 아니면 체크다.
                 const table_selection_summary& summary { state.selection_summary };
-                const std::u8string count { format_count(summary.rows) + u8"개 항목 " };
                 if (id == ids::check_selection)
                 {
-                    command_status status { when(summary.checkable > summary.checked, u8"고른 항목이 모두 체크돼 있습니다") };
-                    status.label = count + u8"체크";
+                    command_status status { when(summary.checkable > summary.checked, tr(u8"menu.all_checked")) };
+                    status.label = tr(u8"menu.check_count", { { u8"count", format_count(summary.rows) } });
                     return status;
                 }
                 if (id == ids::uncheck_selection)
                 {
-                    command_status status { when(summary.checked > 0, u8"고른 항목 가운데 체크한 것이 없습니다") };
-                    status.label = count + u8"체크 해제";
+                    command_status status { when(summary.checked > 0, tr(u8"menu.none_checked")) };
+                    status.label = tr(u8"menu.uncheck_count", { { u8"count", format_count(summary.rows) } });
+                    status.unchecks = true;
                     return status;
                 }
                 if (summary.checkable == 0)
-                    return off(u8"고른 항목은 체크할 수 없습니다");
+                    return off(tr(u8"menu.selection_unavailable"));
                 command_status status { on() };
-                if (summary.open == 0 && summary.checked > 0)
-                    status.label = u8"선택한 항목 체크 해제";
+                status.unchecks = summary.open == 0 && summary.checked > 0;
+                if (status.unchecks)
+                    status.label = tr(u8"menu.uncheck_selected");
                 return status;
             }
             if (id != ids::check_selected)
-                return off(u8"표에서 여러 항목을 고르면 켜집니다");
+                return off(tr(u8"menu.select_multiple"));
             // 표 커서가 묶음 행이면 Space는 그 묶음의 보이는 후보를 체크(모두 체크돼 있으면 해제)한다 — 묶음 체크 상자를 키보드로
             // 누르는 길이다. 묶음 체크와 같이 apply_bulk_check를 거쳐 의심 행은 새로 체크하지 않는다.
             if (const std::optional<std::u8string> group { selected_group(state) }; group.has_value())
@@ -877,67 +885,76 @@ namespace wsc {
                     }
                 }
                 if (any == false)
-                    return off(u8"이 작업 영역에 보이는 후보가 없습니다");
+                    return off(tr(u8"menu.no_visible_candidates"));
                 command_status status { on() };
-                status.label = group_check_state(state, *group) == luil::check_state::checked ? u8"이 작업 영역 후보 체크 해제" : u8"이 작업 영역 후보 모두 체크";
+                status.unchecks = group_check_state(state, *group) == luil::check_state::checked;
+                status.label = status.unchecks ? tr(u8"menu.uncheck_workspace") : tr(u8"menu.check_workspace");
                 return status;
             }
             // 산출물 안쪽을 골랐으면 품은 후보가 체크 대상이다(크기 지도 Space·Ctrl+누르기와 같다).
             const artifact_row* const row { check_target_row(state, state.selected) };
             if (row == nullptr || row->checkable == false)
-                return off(u8"선택한 항목은 체크할 수 없습니다");
+                return off(tr(u8"menu.item_unavailable"));
             command_status status { on() };
-            const bool checked { state.checked.contains(row->key) };
+            status.unchecks = state.checked.contains(row->key);
             // 의심 후보의 안쪽에서는 체크하지 않고 [보기] 알림만 띄운다(한 행씩 표에서 확인). 이름도 그 동작을 말한다.
             if (row->key != state.selected && state.result != nullptr && row->node < state.result->nodes.size())
-                status.label = u8"후보 " + state.result->nodes[row->node].name + (checked ? u8" 체크 해제" : (row->handwritten_suspect ? u8" 체크 — 표에서 확인" : u8" 체크"));
-            else if (checked)
-                status.label = u8"선택한 항목 체크 해제";
+            {
+                const auto& name { state.result->nodes[row->node].name };
+                if (status.unchecks)
+                    status.label = tr(u8"menu.uncheck_candidate", { { u8"name", name } });
+                else if (row->handwritten_suspect)
+                    status.label = tr(u8"menu.confirm_candidate", { { u8"name", name } });
+                else
+                    status.label = tr(u8"menu.check_candidate", { { u8"name", name } });
+            }
+            else if (status.unchecks)
+                status.label = tr(u8"menu.uncheck_selected");
             return status;
         }
         if (id == ids::select_all)
-            return when(ready && state.row_items != nullptr && state.row_items->empty() == false, ready ? u8"표에 보이는 행이 없습니다" : no_result_reason);
+            return when(ready && state.row_items != nullptr && state.row_items->empty() == false, ready ? tr(u8"menu.empty_table") : tr(u8"menu.no_result"));
         if (id == ids::check_all || id == ids::invert_checks)
         {
             if (ready == false)
-                return off(std::u8string { no_result_reason });
+                return off(tr(u8"menu.no_result"));
             bool any { false };
             for_visible_checkable(state, [&any](const artifact_row&) { any = true; });
-            return when(any, u8"표에 체크할 수 있는 행이 없습니다");
+            return when(any, tr(u8"menu.no_checkable_rows"));
         }
         if (id == ids::uncheck_all)
-            return when(ready && state.checked.empty() == false, u8"체크한 항목이 없습니다");
+            return when(ready && state.checked.empty() == false, tr(u8"menu.no_checks"));
         if (id == ids::check_class || id == ids::reset_checks || id == ids::highlight)
-            return when(ready, no_result_reason);
+            return when(ready, tr(u8"menu.no_result"));
         if (id == ids::copy_path)
-            return when(ready && (multi_selected(state) || selected_node(state) != no_node), u8"선택한 항목이 없습니다");
+            return when(ready && (multi_selected(state) || selected_node(state) != no_node), tr(u8"menu.no_selection"));
         if (id == ids::reveal)
         {
             if (ready && multi_selected(state))
-                return off(std::u8string { one_item_reason });
-            return when(ready && selected_node(state) != no_node, u8"선택한 항목이 없습니다");
+                return off(tr(u8"menu.single_only"));
+            return when(ready && selected_node(state) != no_node, tr(u8"menu.no_selection"));
         }
         if (id == ids::find)
         {
             if (state.delete_result.has_value())
-                return off(u8"정리 결과를 닫으면 표에서 찾을 수 있습니다");
-            return when(ready, no_result_reason);
+                return off(tr(u8"menu.close_results"));
+            return when(ready, tr(u8"menu.no_result"));
         }
 
         if (id == ids::zoom)
         {
             const std::optional<std::u8string> target { ready ? zoom_target(state) : std::nullopt };
-            return when(target.has_value() && *target != state.zoom, u8"선택한 폴더가 지금 자리입니다");
+            return when(target.has_value() && *target != state.zoom, tr(u8"menu.already_here"));
         }
         // 스캔 중에는 탐색 막대가 자리만 지킨다. 꺼진 까닭은 기록이 아니라 스캔이다(StatesV2 탐색 막대의 툴팁).
         if (scanning && (id == ids::back || id == ids::forward || id == ids::up || id == ids::home))
-            return off(u8"스캔하는 중입니다");
+            return off(tr(u8"menu.scanning"));
         if (id == ids::back)
-            return when(ready && state.zoom_back.empty() == false, u8"뒤로 갈 자리가 없습니다");
+            return when(ready && state.zoom_back.empty() == false, tr(u8"menu.no_back"));
         if (id == ids::forward)
-            return when(ready && state.zoom_forward.empty() == false, u8"앞으로 갈 자리가 없습니다");
+            return when(ready && state.zoom_forward.empty() == false, tr(u8"menu.no_forward"));
         if (id == ids::up || id == ids::home)
-            return when(ready && state.zoom.empty() == false, u8"작업 영역 루트입니다");
+            return when(ready && state.zoom.empty() == false, tr(u8"menu.workspace_root"));
         if (id == ids::hide_protected)
             return on(state.settings.hide_protected_rows);
         if (id == ids::basis || id == ids::theme || id == ids::builtin)
@@ -945,13 +962,13 @@ namespace wsc {
         if (id == ids::panel)
         {
             // 시작 화면에는 오른쪽 패널이 없다. 꺼진 단추가 눌린 모양으로 서면 "켜져 있다"로 읽히므로 체크도 내린다.
-            command_status status { when(state.stage != app_stage::welcome, u8"작업 영역을 열면 켜집니다") };
+            command_status status { when(state.stage != app_stage::welcome, tr(u8"menu.open_first")) };
             status.checked = status.enabled && right_panel_visible(state);
             return status;
         }
         if (id == ids::sidebar)
         {
-            command_status status { when(state.mode == open_mode::folder_of_workspaces && state.stage != app_stage::welcome, u8"폴더 열기(여러 작업 영역)로 연 화면에서만 켜집니다") };
+            command_status status { when(state.mode == open_mode::folder_of_workspaces && state.stage != app_stage::welcome, tr(u8"menu.folder_only")) };
             status.checked = status.enabled && state.settings.sidebar_visible;
             return status;
         }
@@ -986,10 +1003,10 @@ namespace wsc {
         {
             // 폴더를 먼저 고르고 연 곳의 작업 영역 루트 기준 상대 경로로 만든다. 연 곳이 없으면 기준이 없다.
             if (opened == false)
-                return off(u8"작업 영역을 열면 켜집니다 — 예외는 작업 영역 안의 폴더에 둡니다");
+                return off(tr(u8"menu.exclusion_required_workspace"));
             // 폴더 열기는 찾은 작업 영역이 있어야 어느 루트 기준인지 안다(스캔이 끝나야 찾는다).
             if (add_exclusion_available(state) == false)
-                return off(u8"스캔을 마치면 켜집니다 — 작업 영역을 찾은 뒤 고를 수 있습니다");
+                return off(tr(u8"menu.exclusion_wait"));
             return on();
         }
         if (id == ids::shortcuts || id == ids::judgment || id == ids::about)
@@ -1022,11 +1039,11 @@ namespace wsc {
     {
         const bool enabled { state.modal == modal_kind::none };
         return {
-            { .key = std::u8string { menu_file }, .label = u8"파일", .access_key = U'F', .enabled = enabled }
-            , { .key = std::u8string { menu_edit }, .label = u8"편집", .access_key = U'E', .enabled = enabled }
-            , { .key = std::u8string { menu_view }, .label = u8"보기", .access_key = U'V', .enabled = enabled }
-            , { .key = std::u8string { menu_rules }, .label = u8"규칙", .access_key = U'R', .enabled = enabled }
-            , { .key = std::u8string { menu_help }, .label = u8"도움말", .access_key = U'H', .enabled = enabled }
+            { .key = std::u8string { menu_file }, .label = tr(u8"menu.file"), .access_key = U'F', .enabled = enabled }
+            , { .key = std::u8string { menu_edit }, .label = tr(u8"menu.edit"), .access_key = U'E', .enabled = enabled }
+            , { .key = std::u8string { menu_view }, .label = tr(u8"menu.view"), .access_key = U'V', .enabled = enabled }
+            , { .key = std::u8string { menu_rules }, .label = tr(u8"menu.rules"), .access_key = U'R', .enabled = enabled }
+            , { .key = std::u8string { menu_help }, .label = tr(u8"menu.help"), .access_key = U'H', .enabled = enabled }
         };
     }
 
@@ -1153,7 +1170,7 @@ namespace wsc {
             items.push_back(item(ids::check_selection, {}, false));
             items.push_back(item(ids::uncheck_selection, {}, false));
             items.back().shortcut_text.clear();
-            items.push_back(item(ids::copy_path, u8"경로 " + format_count(state.selection_summary.rows) + u8"개 복사", true));
+            items.push_back(item(ids::copy_path, tr(u8"menu.copy_count", { { u8"count", format_count(state.selection_summary.rows) } }), true));
             return items;
         }
         items.push_back(item(ids::reveal, {}, false));
@@ -1190,13 +1207,13 @@ namespace wsc {
     {
         namespace ids = command_ids;
         if (id == ids::zoom)
-            return u8"여기로 확대";
+            return tr(u8"menu.zoom_here");
         if (id == ids::check_selected)
-            return evaluate_command(state, ids::check_selected).label.ends_with(u8"체크 해제") ? u8"체크 해제" : u8"체크";
+            return evaluate_command(state, ids::check_selected).unchecks ? tr(u8"menu.uncheck") : tr(u8"menu.check");
         if (id == ids::mark_exclusion)
-            return u8"예외로 지정…";
+            return tr(u8"menu.exclude");
         if (id == ids::mark_artifact)
-            return surface == command_surface::node_menu ? u8"이 폴더를 산출물로 지정…" : u8"산출물로 지정…";
+            return surface == command_surface::node_menu ? tr(u8"menu.mark_folder") : tr(u8"menu.mark");
         return command_label(state, id);
     }
 
@@ -1208,15 +1225,16 @@ namespace wsc {
             return status.reason;
         std::u8string text {};
         if (id == ids::mark_exclusion)
-            text = u8"이 폴더와 그 아래를 지우지 않게 보호합니다";
+            text = tr(u8"menu.protect_hint");
         else if (id == ids::zoom)
-            text = u8"이 폴더를 크기 지도에 크게 보입니다";
+            text = tr(u8"menu.zoom_hint");
         else if (id == ids::mark_artifact)
         {
-            text = u8"이 폴더를 산출물로 판정하는 조건을 만듭니다";
             const target_facts facts { facts_of(state) };
             if (facts.own != nullptr && user_rule_overrides_builtin(facts.own->rule_id))
-                text += u8" — " + facts.own->rule_id + u8"의 짐작보다 조건이 앞섭니다";
+                text = tr(u8"menu.mark_override_hint", { { u8"rule", facts.own->rule_id } });
+            else
+                text = tr(u8"menu.mark_hint");
         }
         else
             return command_tooltip_text(state, id);

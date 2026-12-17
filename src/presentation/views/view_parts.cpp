@@ -1,4 +1,5 @@
 #include "presentation/views/view_parts.h"
+#include "domain/text_catalog.h"
 
 #include "presentation/category_colors.h"
 #include "presentation/commands.h"
@@ -105,19 +106,19 @@ namespace wsc {
             switch (kind)
             {
             case display_class::certain:
-                return u8"마커로 확인한 빌드 트리";
+                return tr(u8"legend.confirmed");
             case display_class::candidate:
-                return u8"근거가 충분한 산출물";
+                return tr(u8"legend.artifact");
             case display_class::review:
-                return u8"직접 확인이 필요한 폴더";
+                return tr(u8"legend.review");
             case display_class::dependency:
-                return u8"다시 받아야 하는 캐시";
+                return tr(u8"legend.download");
             case display_class::protected_:
-                return u8"지우지 않는 곳";
+                return tr(u8"legend.protected");
             case display_class::other:
                 break;
             }
-            return u8"소스와 그 밖의 파일";
+            return tr(u8"legend.other");
         }
 
         [[nodiscard]] luil::ui_color pick(const theme_color& color, const luil::draw_context& context, const luil::ui_color fallback)
@@ -147,7 +148,7 @@ namespace wsc {
                 if (chord > 0)
                 {
                     x += key_or_gap;
-                    put(u8"또는", false);
+                    put(tr(u8"legend.or"), false);
                     x += key_or_gap;
                 }
                 const std::vector<help_key_part>& parts { chords[chord].parts };
@@ -664,10 +665,10 @@ namespace wsc {
             set_tooltip(std::move(tooltip));
             return;
         }
-        tooltip += highlighted_ ? u8". 다시 누르면 강조를 풉니다" : u8". 누르면 이 분류만 강조합니다";
+        tooltip += highlighted_ ? tr(u8"legend.clear") : tr(u8"legend.highlight");
         if (state.shortcut.empty() == false)
             tooltip += u8" (" + state.shortcut + u8")";
-        tooltip += u8" · Ctrl+누르기로 강조에 더하거나 뺍니다";
+        tooltip += tr(u8"legend.multiselect");
         set_tooltip(std::move(tooltip));
         set_cursor(luil::ui_cursor::hand);
         set_tab_stop(true);
@@ -739,7 +740,7 @@ namespace wsc {
         if (size_.empty() == false)
             name += u8" " + size_;
         if (clickable_ || disabled_)
-            return { .role = luil::access_role::button, .name = name + u8" 강조", .checked = highlighted_ };
+            return { .role = luil::access_role::button, .name = tr(u8"legend.highlight_name", { { u8"name", name } }), .checked = highlighted_ };
         return { .role = luil::access_role::static_text, .name = name };
     }
 

@@ -353,8 +353,8 @@ namespace wsc {
             const treemap_cell& inner { model->cells[model->by_owner.at(u8"build\\vs2026\\src\\obj")] };
             WSC_CHECK(inner.inner);
             WSC_CHECK(inner.container == u8"build\\vs2026");
-            WSC_CHECK(inner.tooltip_class == u8"산출물 안쪽 — vs2026(후보(H))에 포함");
-            WSC_CHECK(inner.access_name == u8"obj " + inner.size_text + u8", 산출물 안쪽, vs2026에 포함");
+            WSC_CHECK(inner.tooltip_class == u8"정리 후보 안쪽 — vs2026(후보(H))에 포함");
+            WSC_CHECK(inner.access_name == u8"obj " + inner.size_text + u8", 정리 후보 안쪽, vs2026에 포함");
             // 후보 칸 자신은 안쪽이 아니다.
             WSC_CHECK(model->cells[model->by_owner.at(u8"build\\vs2026")].container.empty());
         }
@@ -485,7 +485,7 @@ namespace wsc {
         for (const treemap_cell& cell : crowded->cells)
         {
             deepest = std::max(deepest, cell.tile.depth);
-            // "+N"은 산출물 안쪽 폴더(dirN)의 몫이다. 그 칸의 키는 묶인 칸들의 부모다.
+            // "+N"은 정리 후보 안쪽 폴더(dirN)의 몫이다. 그 칸의 키는 묶인 칸들의 부모다.
             if (cell.tile.is_other && cell.key.starts_with(u8"out\\dir"))
                 ++inner_others;
         }
@@ -995,9 +995,9 @@ namespace wsc {
         WSC_CHECK(!inside.mark_artifact && inside.mark_exclusion);
         WSC_CHECK(has_text(inside.mark_artifact_reason, u8"후보 안"));
 
-        // 산출물 조건이 이미 잡은 폴더다.
+        // 정리 조건이 이미 잡은 폴더다.
         const quick_rule_availability user { assess(u8"gen") };
-        WSC_CHECK(!user.mark_artifact && has_text(user.mark_artifact_reason, u8"산출물 조건 US-1"));
+        WSC_CHECK(!user.mark_artifact && has_text(user.mark_artifact_reason, u8"정리 조건 US-1"));
 
         // 보호: .git과 예외 폴더. 예외 폴더면 그 ID를 돌려준다.
         const quick_rule_availability guarded { assess(u8".git") };
@@ -1015,7 +1015,7 @@ namespace wsc {
         state.selected = u8".vs";
         WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).enabled == false);
         WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).reason == assess_quick_rules(state).mark_artifact_reason);
-        WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).reason != dialog_not_ready_reason);
+        WSC_CHECK(evaluate_command(state, command_ids::mark_artifact).reason != dialog_not_ready_reason());
         state.selected = u8".git";
         bool found { false };
         for (const luil::menu_item_config& item : node_menu_items(state))
@@ -1091,7 +1091,7 @@ namespace wsc {
         checked.insert(u8"build\\other");
         const std::set<std::u8string> manual { u8".vs", u8"build\\trial", u8"build\\other" };
 
-        // 판정을 바꾼다: *.log를 품은 폴더를 기본 체크하지 않는 산출물 조건으로 잡는다 → trial만 US-1로 바뀐다.
+        // 판정을 바꾼다: *.log를 품은 폴더를 기본 체크하지 않는 정리 조건으로 잡는다 → trial만 US-1로 바뀐다.
         user_rule_set rules {};
         rules.rules.push_back(quick_user_rule(u8"US-1", user_match_kind::contains_file, u8"*.log", confidence::medium, false));
         const classification after { classify(result, rules_options(rules), read_text_file {}) };
@@ -1566,7 +1566,7 @@ namespace wsc {
             std::ranges::replace(text, '\\', '/');
             return text;
         };
-        // ws-a: 빌드 트리 안에 중첩 작업 트리(wt\.git 파일)가 있어 나눠 지운다. ws-b: 손으로 쓴 글이 든 산출물 조건 후보(의심)와 .vs.
+        // ws-a: 빌드 트리 안에 중첩 작업 트리(wt\.git 파일)가 있어 나눠 지운다. ws-b: 손으로 쓴 글이 든 정리 조건 후보(의심)와 .vs.
         const std::filesystem::path alpha { root / L"ws-a" };
         const std::filesystem::path tree { alpha / L"build" / L"vs2026" };
         write_file(alpha / L"CMakeLists.txt", "project(a)");
@@ -2285,7 +2285,7 @@ namespace wsc {
         }
     }
     namespace {
-        // 수동 파일 의심 행 둘(x64\Debug의 main.cpp, 산출물 조건 gen 아래 notes.md)과 의심 없는 행(.vs)을 둔 손 트리다.
+        // 수동 파일 의심 행 둘(x64\Debug의 main.cpp, 정리 조건 gen 아래 notes.md)과 의심 없는 행(.vs)을 둔 손 트리다.
         [[nodiscard]] app_state suspect_state()
         {
             tree_builder tree { L"C:\\ws\\proj" };

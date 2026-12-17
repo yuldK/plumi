@@ -1,11 +1,13 @@
 #include "application/null_advisor.h"
 
+#include "domain/text_catalog.h"
+
 #include <utility>
 
 namespace wsc {
     std::u8string_view null_advisor::name() const
     {
-        return u8"사용 안 함";
+        return tr(u8"domain.ai.disabled");
     }
 
     bool null_advisor::available() const
@@ -22,6 +24,6 @@ namespace wsc {
     {
         if (done == nullptr)
             return;
-        done(ai_result { .ok = false, .items = {}, .error = u8"AI 보조를 쓰지 않습니다." });
+        done(ai_result { .ok = false, .items = {}, .error = tr(u8"domain.ai.not_enabled") });
     }
 }

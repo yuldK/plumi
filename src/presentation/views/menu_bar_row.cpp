@@ -1,5 +1,6 @@
 #include "presentation/views/menu_bar_row.h"
 
+#include "domain/text_catalog.h"
 #include "presentation/commands.h"
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
@@ -60,7 +61,7 @@ namespace wsc {
             config.state = state.menu_bar;
             config.set_state = [](const luil::menu_bar_state& next) { return luil::make_app_action(menu_bar_state_intent { next }); };
             config.enabled = state.modal == modal_kind::none;
-            config.access_name = u8"메뉴 막대";
+            config.access_name = tr(u8"menu.bar");
             return config;
         }
 
@@ -89,11 +90,11 @@ namespace wsc {
         {
             // 스캔 중에는 "N분 전 스캔" 자리가 도는 글리프 + "스캔하는 중… 12초"다(StatesV2). 경과는 진행 카드와 같은 값이다.
             //  - 매초 바뀌는 글이라 알림 영역(live)으로 두지 않는다. 진행 카드가 보조 기술에 진행을 말한다.
-            row->add(std::make_unique<luil::spinner_element>(luil::ui_element_id { kind_mark, u8"menu-bar-scan-spinner" }, luil::spinner_config { .name = u8"스캔하는 중", .size = 12.0f })
+            row->add(std::make_unique<luil::spinner_element>(luil::ui_element_id { kind_mark, u8"menu-bar-scan-spinner" }, luil::spinner_config { .name = tr(u8"scanning.active"), .size = 12.0f })
                 , { .length = 14.0f, .cross_length = 14.0f }
             );
             row->add_gap(4.0f);
-            row->add_fit(make_label(u8"menu-bar-scan-age", u8"스캔하는 중… " + scan_elapsed_text(state.progress.elapsed_seconds), 11.0f, luil::label_color_role::dim));
+            row->add_fit(make_label(u8"menu-bar-scan-age", tr(u8"menu.scan_elapsed", { { u8"elapsed", scan_elapsed_text(state.progress.elapsed_seconds) } }), 11.0f, luil::label_color_role::dim));
             row->add_gap(scan_age_gap);
         }
         else if (scan_age.empty() == false)
@@ -127,11 +128,11 @@ namespace wsc {
             return {};
         const auto minutes { std::chrono::duration_cast<std::chrono::minutes>(now - *state.last_scan_time).count() };
         if (minutes < 1)
-            return u8"방금 스캔";
+            return tr(u8"menu.scanned_now");
         if (minutes < 60)
-            return std::u8string { reinterpret_cast<const char8_t*>(std::to_string(minutes).c_str()) } + u8"분 전 스캔";
+            return tr(u8"menu.scanned_minutes", { { u8"minutes", minutes } });
         const auto hours { minutes / 60 };
-        return std::u8string { reinterpret_cast<const char8_t*>(std::to_string(hours).c_str()) } + u8"시간 전 스캔";
+        return tr(u8"menu.scanned_hours", { { u8"hours", hours } });
     }
 
     std::vector<luil::ui_popup> build_menu_bar_popups(const app_state& state, const luil::menu_bar_element& bar, const float scale, const luil::rect_f limit)
@@ -209,8 +210,8 @@ namespace wsc {
         config.owner = std::u8string { palette_popup_id };
         config.commands = palette_commands(state);
         config.query = luil::make_text_input_view(state.palette_query, state.palette_composition, target_palette);
-        config.placeholder = u8"명령 찾기";
-        config.empty_label = u8"일치하는 명령이 없습니다";
+        config.placeholder = tr(u8"menu.search");
+        config.empty_label = tr(u8"menu.no_results");
         config.run = run;
         config.close = luil::make_message_action(palette_close_intent {});
 

@@ -219,7 +219,7 @@ namespace wsc {
         {
             const std::u8string name { workspace_access_name(*alpha) };
             WSC_CHECK(name.starts_with(u8"alpha, CMake 작업 영역, 전체 "));
-            WSC_CHECK(name.find(u8", 산출물 ") != std::u8string::npos);
+            WSC_CHECK(name.find(u8", 정리 후보 ") != std::u8string::npos);
         }
         driver.stop_workers();
     }
@@ -777,7 +777,7 @@ namespace wsc {
         if (notice != driver.state().notices.end())
         {
             WSC_CHECK(notice->severity == luil::ui_severity::warning);
-            WSC_CHECK(notice->action_label == u8"작업 영역으로 열기");
+            WSC_CHECK(notice->action_label == u8"이 폴더만 스캔");
         }
         driver.handle(luil::app_message { metrics_intent { 1600.0f, 900.0f, 1.0f } });
         {

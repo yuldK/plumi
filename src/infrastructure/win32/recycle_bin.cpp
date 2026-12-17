@@ -1,6 +1,7 @@
 #include "infrastructure/win32/recycle_bin.h"
 
 #include "domain/classifier.h"
+#include "domain/text_catalog.h"
 
 #include <windows.h>
 #include <objbase.h>
@@ -130,16 +131,16 @@ namespace wsc {
         {
             if (hresult == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION)
                 || hresult == HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION))
-                return u8"다른 프로그램이 사용 중인 파일이 있어 옮기지 못했습니다.";
+                return tr(u8"infra.recycle.in_use");
             if (hresult == E_ACCESSDENIED)
-                return u8"권한이 없어 옮기지 못했습니다.";
+                return tr(u8"infra.recycle.access_denied");
             if (user_cancelled(hresult))
-                return u8"사용자가 취소했습니다.";
+                return tr(u8"infra.recycle.user_cancelled");
             if (hresult == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
                 || hresult == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)
                 || hresult == HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE))
-                return u8"경로를 찾지 못했거나 경로가 너무 깁니다.";
-            return u8"휴지통으로 보내지 못했습니다.";
+                return tr(u8"infra.recycle.invalid_path");
+            return tr(u8"infra.recycle.failed");
         }
 
         // 파일 시스템 함수에는 `\\?\` 접두를 붙여 MAX_PATH를 넘는 경로도 다룬다. 셸에는 접두 없는 경로를 준다.
@@ -586,7 +587,7 @@ namespace wsc {
             {
                 // 확인 자체에 실패해도 이 항목과 남은 항목은 모두 보호한다.
             }
-            return u8"보호 설정을 확인하지 못했습니다. 앱을 다시 열어 확인하세요.";
+            return tr(u8"infra.recycle.protection_unavailable");
         }
 
         void set_skipped(
@@ -643,7 +644,7 @@ namespace wsc {
             if (!stop.stop_requested())
                 return false;
             report.outcome = delete_outcome::cancelled;
-            report.message = u8"취소되어 실행하지 않았습니다.";
+            report.message = tr(u8"infra.recycle.cancelled");
             return true;
         }
 
@@ -672,7 +673,7 @@ namespace wsc {
                 const scan_node& directory { scan.nodes[index] };
                 if (directory.has(node_flag::access_denied) || directory.has(node_flag::cloud_placeholder))
                 {
-                    set_skipped(report, delete_skip_reason::other, u8"스캔 때 내용을 확인하지 못한 폴더입니다.");
+                    set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.unverified_folder"));
                     return false;
                 }
 
@@ -685,7 +686,7 @@ namespace wsc {
                     const node_index child { scan.child(directory, position) };
                     if (!children.emplace(scan.nodes[child].name, child).second)
                     {
-                        set_skipped(report, delete_skip_reason::other, u8"스캔한 항목의 이름을 구별할 수 없습니다.");
+                        set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.ambiguous_name"));
                         return false;
                     }
                 }
@@ -702,7 +703,7 @@ namespace wsc {
                     const DWORD error { GetLastError() };
                     if (error == ERROR_FILE_NOT_FOUND)
                         continue;
-                    set_skipped(report, delete_skip_reason::other, u8"폴더 안을 다시 읽지 못했습니다.", error, path);
+                    set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.read_failed"), error, path);
                     return false;
                 }
                 do
@@ -724,34 +725,34 @@ namespace wsc {
                     };
                     const DWORD attributes { data.dwFileAttributes };
                     if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
-                        return skip(delete_skip_reason::reparse_point, u8"하위에 정션·링크가 있어 지우지 않습니다.");
+                        return skip(delete_skip_reason::reparse_point, tr(u8"infra.recycle.child_link"));
                     if ((attributes & cloud_attributes) != 0)
-                        return skip(delete_skip_reason::other, u8"하위에 클라우드 전용 항목이 있어 지우지 않습니다.");
+                        return skip(delete_skip_reason::other, tr(u8"infra.recycle.child_cloud"));
 
                     // 대소문자를 구별하는 폴더에서도 새 파일을 기존 파일로 오인하지 않도록 원래 표기대로 비교한다.
                     const std::u8string text { to_utf8(name) };
                     if (text.empty())
-                        return skip(delete_skip_reason::other, u8"하위 항목의 이름을 대조하지 못했습니다.");
+                        return skip(delete_skip_reason::other, tr(u8"infra.recycle.child_name"));
                     const auto found { children.find(text) };
                     // 스캔 때부터 있던 FetchContent 클론의 .git은 분류기가 빌드 트리 안에 허용한다.
                     if (equals_ignore_case(name, L".git")
                         && (index == report.item.node || found == children.end() || !directory.has(node_flag::has_git_marker)))
-                        return skip(delete_skip_reason::git_appeared, u8"하위에 .git이 생겼습니다. 다른 저장소일 수 있어 지우지 않습니다.");
+                        return skip(delete_skip_reason::git_appeared, tr(u8"infra.recycle.child_git"));
                     if (found == children.end())
-                        return skip(delete_skip_reason::new_child, u8"스캔 뒤 새로 생긴 항목이 있습니다. 다시 스캔하세요.");
+                        return skip(delete_skip_reason::new_child, tr(u8"infra.recycle.child_added"));
 
                     const scan_node& child { scan.nodes[found->second] };
                     if (child.is_directory() != ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0))
-                        return skip(delete_skip_reason::kind_changed, u8"하위 항목의 폴더·파일 종류가 바뀌었습니다. 다시 스캔하세요.");
+                        return skip(delete_skip_reason::kind_changed, tr(u8"infra.recycle.child_kind_changed"));
                     if (child.is_directory())
                         pending.push_back(found->second);
                     else if (file_changed(child, data.nFileSizeHigh, data.nFileSizeLow, data.ftLastWriteTime))
-                        return skip(delete_skip_reason::file_changed, u8"하위 파일의 크기나 수정 시각이 바뀌었습니다. 다시 스캔하세요.");
+                        return skip(delete_skip_reason::file_changed, tr(u8"infra.recycle.child_file_changed"));
                 } while (FindNextFileW(find.get(), &data));
 
                 if (const DWORD error { GetLastError() }; error != ERROR_NO_MORE_FILES)
                 {
-                    set_skipped(report, delete_skip_reason::other, u8"폴더 안을 끝까지 확인하지 못했습니다.", error, path);
+                    set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.read_incomplete"), error, path);
                     return false;
                 }
             }
@@ -764,7 +765,7 @@ namespace wsc {
             HRESULT hresult { CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&operation)) };
             if (FAILED(hresult))
             {
-                set_failure(report, hresult, u8"셸 파일 작업을 만들지 못했습니다.");
+                set_failure(report, hresult, tr(u8"infra.recycle.shell_create"));
                 return;
             }
 
@@ -772,7 +773,7 @@ namespace wsc {
             hresult = operation->SetOperationFlags(FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT);
             if (FAILED(hresult))
             {
-                set_failure(report, hresult, u8"셸 파일 작업 설정에 실패했습니다.");
+                set_failure(report, hresult, tr(u8"infra.recycle.shell_setup"));
                 return;
             }
 
@@ -782,8 +783,8 @@ namespace wsc {
             {
                 const std::u8string_view text {
                     path.size() >= MAX_PATH
-                        ? std::u8string_view { u8"경로가 길어 셸이 항목을 열지 못했습니다." }
-                        : std::u8string_view { u8"셸이 항목을 열지 못했습니다." }
+                        ? tr(u8"infra.recycle.shell_path_length")
+                        : tr(u8"infra.recycle.shell_open")
                 };
                 set_failure(report, hresult, text);
                 return;
@@ -793,7 +794,7 @@ namespace wsc {
             hresult = operation->DeleteItem(item.Get(), sink.get());
             if (FAILED(hresult))
             {
-                set_failure(report, hresult, u8"삭제 작업을 등록하지 못했습니다.");
+                set_failure(report, hresult, tr(u8"infra.recycle.shell_queue"));
                 return;
             }
 
@@ -812,7 +813,7 @@ namespace wsc {
                 const HRESULT detail { FAILED(hresult) ? hresult : sink->result() };
                 set_failure(report, reason, FAILED(detail) && detail != reason
                     ? hint_for(detail)
-                    : u8"Windows에서 작업이 중단되었습니다."
+                    : tr(u8"infra.recycle.shell_aborted")
                 );
                 return;
             }
@@ -823,12 +824,12 @@ namespace wsc {
             }
             if (FAILED(aborted_result))
             {
-                set_failure(report, aborted_result, u8"셸 작업의 중단 여부를 확인하지 못했습니다. 원래 경로와 휴지통을 확인하세요.");
+                set_failure(report, aborted_result, tr(u8"infra.recycle.shell_status"));
                 return;
             }
             if (sink->calls() == 0)
             {
-                set_failure(report, E_UNEXPECTED, u8"셸이 삭제 결과를 알리지 않았습니다. 원래 경로와 휴지통을 확인하세요.");
+                set_failure(report, E_UNEXPECTED, tr(u8"infra.recycle.shell_no_result"));
                 return;
             }
             if (FAILED(sink->result()))
@@ -839,14 +840,14 @@ namespace wsc {
             const std::wstring extended { to_extended(path) };
             if (GetFileAttributesW(extended.c_str()) != INVALID_FILE_ATTRIBUTES)
             {
-                set_failure(report, E_FAIL, u8"작업은 끝났지만 대상이 아직 남아 있습니다.");
+                set_failure(report, E_FAIL, tr(u8"infra.recycle.still_present"));
                 return;
             }
             // 권한 오류 같은 조회 실패를 대상이 사라진 것으로 보고 성공 합계에 더하지 않는다.
             const DWORD error { GetLastError() };
             if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
             {
-                set_failure(report, HRESULT_FROM_WIN32(error), u8"작업 뒤 원래 경로를 확인하지 못했습니다. 휴지통을 확인하세요.");
+                set_failure(report, HRESULT_FROM_WIN32(error), tr(u8"infra.recycle.verify_original"));
                 return;
             }
 
@@ -854,12 +855,12 @@ namespace wsc {
             if (sink->recycled())
             {
                 report.outcome = delete_outcome::recycled;
-                report.message = u8"휴지통으로 옮겼습니다.";
+                report.message = tr(u8"infra.recycle.recycled");
             }
             else
             {
                 report.outcome = delete_outcome::permanent_fallback;
-                report.message = u8"휴지통에 들어가지 않고 영구 삭제되었습니다.";
+                report.message = tr(u8"infra.recycle.permanent");
             }
         }
 
@@ -919,7 +920,7 @@ namespace wsc {
 
             const auto unreadable = [&](const DWORD error)
             {
-                set_skipped(report, delete_skip_reason::other, u8"상위 폴더에서 사용자 예외를 확인하지 못했습니다.", error, path);
+                set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.parent_exclusion_check"), error, path);
                 return false;
             };
             // 형제 단위를 옮기는 사이에 표지가 생길 수 있어 앞선 결과를 기억하지 않는다. Windows의 짧은 이름과
@@ -949,7 +950,7 @@ namespace wsc {
                 {
                     if (match_wildcard(glob, text, false))
                     {
-                        set_skipped(report, delete_skip_reason::new_child, u8"상위 폴더에 사용자 예외와 맞는 항목이 있습니다. 다시 스캔하세요."
+                        set_skipped(report, delete_skip_reason::new_child, tr(u8"infra.recycle.parent_excluded")
                             , ERROR_SUCCESS, path + L"\\" + std::wstring { name }
                         );
                         return false;
@@ -975,7 +976,7 @@ namespace wsc {
                 const std::size_t slash { path.rfind(L'\\') };
                 if (slash == std::wstring::npos || current >= scan.nodes.size())
                 {
-                    set_skipped(report, delete_skip_reason::other, u8"스캔한 상위 경로를 확인하지 못했습니다.");
+                    set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.parent_unverified"));
                     return false;
                 }
                 path.resize(slash);
@@ -985,13 +986,13 @@ namespace wsc {
                     const std::wstring marker { to_extended(path) + L"\\.git" };
                     if (GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES)
                     {
-                        set_skipped(report, delete_skip_reason::git_appeared, u8"상위 폴더에 .git이 생겼습니다. 다시 스캔하세요.", ERROR_SUCCESS, path);
+                        set_skipped(report, delete_skip_reason::git_appeared, tr(u8"infra.recycle.parent_git_added"), ERROR_SUCCESS, path);
                         return false;
                     }
                     const DWORD error { GetLastError() };
                     if (error != ERROR_FILE_NOT_FOUND)
                     {
-                        set_skipped(report, delete_skip_reason::other, u8"상위 폴더의 .git 유무를 확인하지 못했습니다.", error, path);
+                        set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.parent_git_unknown"), error, path);
                         return false;
                     }
                 }
@@ -1013,7 +1014,7 @@ namespace wsc {
                 || item.expected_marker != node_absolute_path(scan, index)
                 || scan.nodes[index].is_directory())
             {
-                set_skipped(report, delete_skip_reason::marker_missing, u8"스캔 결과에서 마커 파일을 확인하지 못했습니다.");
+                set_skipped(report, delete_skip_reason::marker_missing, tr(u8"infra.recycle.marker_unverified"));
                 return false;
             }
 
@@ -1022,12 +1023,12 @@ namespace wsc {
             if (!marker.path
                 || (marker.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | cloud_attributes)) != 0)
             {
-                set_skipped(report, delete_skip_reason::marker_missing, u8"재검증 마커(CMakeCache.txt)가 없거나 일반 파일이 아닙니다.", marker.error);
+                set_skipped(report, delete_skip_reason::marker_missing, tr(u8"infra.recycle.marker_missing"), marker.error);
                 return false;
             }
             if (file_changed(scan.nodes[index], marker.size_high, marker.size_low, marker.modified))
             {
-                set_skipped(report, delete_skip_reason::file_changed, u8"스캔 뒤 빌드 트리의 마커 파일이 바뀌었습니다.", ERROR_SUCCESS, L"CMakeCache.txt");
+                set_skipped(report, delete_skip_reason::file_changed, tr(u8"infra.recycle.marker_changed"), ERROR_SUCCESS, L"CMakeCache.txt");
                 return false;
             }
             return true;
@@ -1045,12 +1046,12 @@ namespace wsc {
                 || !is_absolute(path) || path.starts_with(LR"(\\?\)") || has_bad_component(path)
                 || path != node_absolute_path(scan, report.item.node))
             {
-                set_skipped(report, delete_skip_reason::other, u8"스캔한 경로와 계획한 경로가 일치하지 않습니다.");
+                set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.plan_mismatch"));
                 return false;
             }
             if (!is_strictly_under(path, root))
             {
-                set_skipped(report, delete_skip_reason::outside_workspace, u8"작업 영역 밖의 경로나 루트 자신은 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::outside_workspace, tr(u8"infra.recycle.outside_or_root"));
                 return false;
             }
 
@@ -1059,28 +1060,28 @@ namespace wsc {
             const bool root_link { (scan.root().attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 };
             if (!scan.root_identity)
             {
-                set_skipped(report, delete_skip_reason::other, u8"스캔할 때 작업 영역 폴더의 식별자를 읽지 못했습니다.");
+                set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.workspace_identity"));
                 return false;
             }
             const final_path_result workspace { read_final_path(root, root_link, &*scan.root_identity) };
             if (!workspace.path || (workspace.attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
             {
-                set_skipped(report, delete_skip_reason::other, u8"작업 영역 루트의 실제 경로를 확인하지 못했습니다.", workspace.error);
+                set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.workspace_path"), workspace.error);
                 return false;
             }
             if ((workspace.attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
             {
-                set_skipped(report, delete_skip_reason::reparse_point, u8"작업 영역 루트가 정션·링크로 바뀌었습니다.");
+                set_skipped(report, delete_skip_reason::reparse_point, tr(u8"infra.recycle.workspace_link"));
                 return false;
             }
             if (workspace.changed_identity)
             {
-                set_skipped(report, delete_skip_reason::workspace_changed, u8"스캔한 작업 영역과 실제 폴더가 다릅니다. 다시 스캔하세요.");
+                set_skipped(report, delete_skip_reason::workspace_changed, tr(u8"infra.recycle.workspace_changed"));
                 return false;
             }
             if (!is_fixed_volume(*workspace.path))
             {
-                set_skipped(report, delete_skip_reason::other, u8"고정 드라이브가 아니라 지우지 않습니다(이동식·네트워크 드라이브).");
+                set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.non_fixed_drive"));
                 return false;
             }
 
@@ -1089,40 +1090,40 @@ namespace wsc {
             {
                 const bool missing { resolved.error == ERROR_FILE_NOT_FOUND || resolved.error == ERROR_PATH_NOT_FOUND };
                 set_skipped(report, missing ? delete_skip_reason::missing : delete_skip_reason::other
-                    , missing ? u8"대상이 더 이상 없습니다." : u8"대상을 열어 실제 경로를 확인하지 못했습니다."
+                    , missing ? tr(u8"infra.recycle.item_missing") : tr(u8"infra.recycle.item_unverified")
                     , resolved.error
                 );
                 return false;
             }
             if ((resolved.attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
             {
-                set_skipped(report, delete_skip_reason::reparse_point, u8"재분석 지점(정션·링크)은 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::reparse_point, tr(u8"infra.recycle.reparse_point"));
                 return false;
             }
             if ((resolved.attributes & cloud_attributes) != 0)
             {
-                set_skipped(report, delete_skip_reason::other, u8"클라우드 전용 항목은 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.cloud"));
                 return false;
             }
             if (!is_strictly_under(*resolved.path, *workspace.path))
             {
-                set_skipped(report, delete_skip_reason::outside_workspace, u8"실제 경로가 작업 영역 밖입니다.");
+                set_skipped(report, delete_skip_reason::outside_workspace, tr(u8"infra.recycle.outside_workspace"));
                 return false;
             }
             if (has_git_component(path) || has_git_component(*resolved.path))
             {
-                set_skipped(report, delete_skip_reason::other, u8"Git 메타데이터는 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.git_metadata"));
                 return false;
             }
             if (!equals_ignore_case(relative_part(*resolved.path, *workspace.path), relative_part(path, root)))
             {
-                set_skipped(report, delete_skip_reason::reparse_point, u8"실제 경로가 계획한 경로와 다릅니다. 중간 경로가 바뀌었을 수 있습니다.");
+                set_skipped(report, delete_skip_reason::reparse_point, tr(u8"infra.recycle.path_changed"));
                 return false;
             }
             const std::wstring profile { profile_final_path() };
             if (!profile.empty() && is_same_or_under(profile, *resolved.path))
             {
-                set_skipped(report, delete_skip_reason::other, u8"사용자 프로필 폴더는 지우지 않습니다.");
+                set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.user_profile"));
                 return false;
             }
 
@@ -1130,12 +1131,12 @@ namespace wsc {
             const bool directory { (resolved.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 };
             if (directory != node.is_directory())
             {
-                set_skipped(report, delete_skip_reason::kind_changed, u8"스캔 뒤 폴더·파일 종류가 바뀌었습니다. 다시 스캔하세요.");
+                set_skipped(report, delete_skip_reason::kind_changed, tr(u8"infra.recycle.kind_changed"));
                 return false;
             }
             if (!directory && file_changed(node, resolved.size_high, resolved.size_low, resolved.modified))
             {
-                set_skipped(report, delete_skip_reason::file_changed, u8"파일의 크기나 수정 시각이 바뀌었습니다. 다시 스캔하세요.");
+                set_skipped(report, delete_skip_reason::file_changed, tr(u8"infra.recycle.file_changed"));
                 return false;
             }
             if (directory && !check_tree(report, scan, stop))
@@ -1205,7 +1206,7 @@ namespace wsc {
             if (aborted)
             {
                 report.outcome = delete_outcome::cancelled;
-                report.message = u8"앞선 셸 작업이 중단되어 실행하지 않았습니다.";
+                report.message = tr(u8"infra.recycle.previous_aborted");
                 continue;
             }
             if (cancelled(report, stop))
@@ -1216,7 +1217,7 @@ namespace wsc {
                 if (revalidate(report, scan, stop, checks))
                 {
                     if (remaining.contains(report.item.node))
-                        set_failure(report, E_FAIL, u8"정리하지 못한 항목이 있어 CMakeCache.txt를 남겼습니다.");
+                        set_failure(report, E_FAIL, tr(u8"infra.recycle.cache_kept"));
                     else
                     {
                         // 긴 하위 트리 검증 중에도 다른 창이 예외를 추가할 수 있다. 한 번이라도 대조에 실패하면
@@ -1237,7 +1238,7 @@ namespace wsc {
             catch (...)
             {
                 // 한 항목의 오류가 앞에서 이미 끝낸 항목들의 결과를 통째로 덮지 않게 한다.
-                set_failure(report, E_UNEXPECTED, u8"이 항목을 처리하다 예기치 않은 오류가 발생했습니다. 실제 경로와 휴지통을 확인하세요.");
+                set_failure(report, E_UNEXPECTED, tr(u8"infra.recycle.unexpected"));
             }
             if (report.outcome == delete_outcome::recycled || report.outcome == delete_outcome::permanent_fallback)
             {
@@ -1250,7 +1251,7 @@ namespace wsc {
             if (report.outcome == delete_outcome::failed && user_cancelled(report.hresult))
             {
                 report.outcome = delete_outcome::cancelled;
-                report.message = u8"Windows에서 작업을 취소했습니다.";
+                report.message = tr(u8"infra.recycle.windows_cancelled");
             }
             aborted = report.outcome == delete_outcome::cancelled
                 || (report.outcome == delete_outcome::failed && shell_stop_reason(S_OK, report.hresult) != S_OK)
@@ -1274,7 +1275,7 @@ namespace wsc {
         return process_delete_items(items, scan, progress, stop, rules, [&](delete_report_item& report)
         {
             if (FAILED(apartment.result()))
-                set_failure(report, apartment.result(), u8"이 스레드에서 COM(STA)을 초기화하지 못했습니다. 전용 스레드에서 실행해야 합니다.");
+                set_failure(report, apartment.result(), tr(u8"infra.recycle.com_init"));
             else
                 recycle_one(report, report.item.path, stop);
         }, check_protection);

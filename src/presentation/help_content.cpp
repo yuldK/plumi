@@ -1,5 +1,6 @@
 #include "presentation/help_content.h"
 
+#include "domain/text_catalog.h"
 #include "presentation/app_state.h"
 #include "presentation/commands.h"
 
@@ -210,89 +211,89 @@ namespace wsc {
         namespace id = command_ids;
         std::vector<help_key_group> groups {};
 
-        groups.push_back(group_builder { u8"file", u8"파일·작업 영역", text, extra }
-            .command(id::open, u8"작업 영역 열기…")
-            .command(id::open_folder, u8"폴더 열기(여러 작업 영역)…")
-            .command(id::close_workspace, u8"작업 영역 닫기")
-            .command(id::rescan, u8"다시 스캔")
-            .command(id::recycle, u8"휴지통으로 이동…")
-            .command(id::settings, u8"설정…")
-            .command(id::exit, u8"끝내기")
-            .local(u8"recent-remove", u8"최근 목록에서 빼기", { keys({ { u8"Delete" } }) }, u8"시작 화면")
+        groups.push_back(group_builder { u8"file", tr(u8"help.keys.file"), text, extra }
+            .command(id::open, tr(u8"menu.open"))
+            .command(id::open_folder, tr(u8"menu.open_folder"))
+            .command(id::close_workspace, tr(u8"menu.close_workspace"))
+            .command(id::rescan, tr(u8"menu.rescan"))
+            .command(id::recycle, tr(u8"menu.recycle"))
+            .command(id::settings, tr(u8"menu.settings"))
+            .command(id::exit, tr(u8"menu.exit"))
+            .local(u8"recent-remove", tr(u8"help.keys.forget"), { keys({ { u8"Delete" } }) }, tr(u8"help.keys.welcome"))
             .take()
         );
 
-        groups.push_back(group_builder { u8"navigate", u8"탐색·확대", text, extra }
-            .command(id::zoom, u8"선택한 폴더로 확대")
-            .command(id::back, u8"뒤로", {}, {}, {}, u8"마우스 뒤로 단추")
-            .command(id::forward, u8"앞으로", {}, {}, {}, u8"마우스 앞으로 단추")
-            .command(id::up, u8"위로")
-            .command(id::home, u8"처음으로", u8"연 루트")
-            .local(u8"focus-next", u8"다음 영역으로", { keys({ { u8"F6" } }) }, {}, u8"작업 영역 목록 → 크기 지도 → 상세 카드 → 표 → 요약 막대")
-            .local(u8"focus-previous", u8"이전 영역으로", { keys({ { u8"Shift" }, { u8"F6" } }) })
-            .local(u8"focus-control", u8"다음 · 이전 컨트롤", { keys({ { u8"Tab" } }), keys({ { u8"Shift" }, { u8"Tab" } }) })
-            .command(id::find, u8"찾기", u8"표 검색 상자로")
+        groups.push_back(group_builder { u8"navigate", tr(u8"help.keys.navigation"), text, extra }
+            .command(id::zoom, tr(u8"menu.zoom"))
+            .command(id::back, tr(u8"menu.back"), {}, {}, {}, tr(u8"help.keys.mouse_back"))
+            .command(id::forward, tr(u8"menu.forward"), {}, {}, {}, tr(u8"help.keys.mouse_forward"))
+            .command(id::up, tr(u8"menu.up"))
+            .command(id::home, tr(u8"menu.home"), tr(u8"help.keys.root"))
+            .local(u8"focus-next", tr(u8"help.keys.next_area"), { keys({ { u8"F6" } }) }, {}, tr(u8"help.keys.area_order"))
+            .local(u8"focus-previous", tr(u8"help.keys.previous_area"), { keys({ { u8"Shift" }, { u8"F6" } }) })
+            .local(u8"focus-control", tr(u8"help.keys.cycle_controls"), { keys({ { u8"Tab" } }), keys({ { u8"Shift" }, { u8"Tab" } }) })
+            .command(id::find, tr(u8"menu.find"), tr(u8"help.keys.table_search"))
             .take()
         );
 
-        groups.push_back(group_builder { u8"check", u8"선택·체크", text, extra }
-            .command(id::check_selected, u8"선택한 항목 체크 / 체크 해제", {}, {}, { std::u8string { id::check_selection }, std::u8string { id::uncheck_selection } })
-            .local(u8"group-check", u8"묶음 체크 / 체크 해제", { keys({ { u8"Space" } }) }, u8"묶음 행에서")
-            .command(id::select_all, u8"모두 선택", u8"표의 보이는 행")
-            .command(id::check_all, u8"모두 체크")
-            .command(id::uncheck_all, u8"모두 체크 해제")
-            .command(id::invert_checks, u8"체크 반전")
-            .command(id::copy_path, u8"경로 복사")
-            .command(id::reveal, u8"탐색기에서 보기")
+        groups.push_back(group_builder { u8"check", tr(u8"help.keys.selection"), text, extra }
+            .command(id::check_selected, tr(u8"help.keys.toggle_items"), {}, {}, { std::u8string { id::check_selection }, std::u8string { id::uncheck_selection } })
+            .local(u8"group-check", tr(u8"help.keys.toggle_group"), { keys({ { u8"Space" } }) }, tr(u8"help.keys.group_row"))
+            .command(id::select_all, tr(u8"menu.select_all"), tr(u8"help.keys.visible_rows"))
+            .command(id::check_all, tr(u8"menu.check_all"))
+            .command(id::uncheck_all, tr(u8"menu.uncheck_all"))
+            .command(id::invert_checks, tr(u8"menu.invert_checks"))
+            .command(id::copy_path, tr(u8"menu.copy_path"))
+            .command(id::reveal, tr(u8"menu.reveal"))
             .take()
         );
 
-        groups.push_back(group_builder { u8"rules", u8"규칙", text, extra }
-            .command(id::mark_artifact, u8"선택한 폴더를 산출물로 지정…")
-            .command(id::mark_exclusion, u8"선택한 폴더를 예외로 지정…")
-            .command(id::manage_rules, u8"규칙·예외 관리…")
+        groups.push_back(group_builder { u8"rules", tr(u8"menu.rules"), text, extra }
+            .command(id::mark_artifact, tr(u8"menu.mark_artifact"))
+            .command(id::mark_exclusion, tr(u8"menu.mark_exclusion"))
+            .command(id::manage_rules, tr(u8"menu.manage_rules"))
             .take()
         );
 
-        groups.push_back(group_builder { u8"view", u8"보기", text, extra }
-            .command(id::highlight_all, u8"분류 강조 풀기")
-            .highlight_range(u8"분류 강조 켜고 끄기", u8"1 확실 · 2 후보 · 3 검토 · 4 의존성 · 5 보호 · 6 기타")
-            .command(id::hide_protected, u8"보호 행 숨기기")
-            .command(id::panel, u8"오른쪽 패널")
-            .command(id::sidebar, u8"작업 영역 목록", u8"여러 작업 영역")
+        groups.push_back(group_builder { u8"view", tr(u8"menu.view"), text, extra }
+            .command(id::highlight_all, tr(u8"help.keys.clear_highlights"))
+            .highlight_range(tr(u8"help.keys.toggle_highlights"), tr(u8"help.keys.categories"))
+            .command(id::hide_protected, tr(u8"menu.hide_protected"))
+            .command(id::panel, tr(u8"menu.panel"))
+            .command(id::sidebar, tr(u8"menu.sidebar"), tr(u8"menu.multiple_workspaces"))
             .take()
         );
 
         // Esc의 차례는 luil이 먼저 받는 것(열린 메뉴, 대화상자)과 driver의 차례(스캔 중지 → 분류 강조 풀기 → 검색 글 지우기,
         // cleaner_driver.cpp run_command)를 이은 것이다.
-        groups.push_back(group_builder { u8"help", u8"도움말·명령", text, extra }
-            .command(id::shortcuts, u8"단축키")
-            .command(id::palette, u8"명령 찾기…")
-            .local(u8"menu-bar", u8"메뉴 막대로", { keys({ { u8"Alt" } }), keys({ { u8"F10" } }) }, {}, u8"Alt+" + menu_keys + u8"로 그 메뉴를 바로 엽니다")
-            .local(u8"context-menu", u8"우클릭 메뉴", { keys({ { u8"Shift" }, { u8"F10" } }), keys({ { u8"메뉴 키" } }) })
-            .covered(u8"escape", id::stop_scan, u8"닫기·취소", u8"차례로 하나만: 메뉴 → 대화상자 → 스캔 → 분류 강조 → 검색 글")
+        groups.push_back(group_builder { u8"help", tr(u8"help.keys.help"), text, extra }
+            .command(id::shortcuts, tr(u8"menu.shortcuts"))
+            .command(id::palette, tr(u8"menu.palette"))
+            .local(u8"menu-bar", tr(u8"help.keys.menu_bar"), { keys({ { u8"Alt" } }), keys({ { u8"F10" } }) }, {}, tr(u8"help.keys.menu_access", { { u8"keys", menu_keys } }))
+            .local(u8"context-menu", tr(u8"help.keys.context_menu"), { keys({ { u8"Shift" }, { u8"F10" } }), keys({ { tr(u8"help.keys.menu_key") } }) })
+            .covered(u8"escape", id::stop_scan, tr(u8"help.keys.escape"), tr(u8"help.keys.escape_order"))
             .take()
         );
 
-        groups.push_back(group_builder { u8"treemap", u8"크기 지도 안", text, extra }
-            .local(u8"treemap-parent", u8"부모 칸", { keys({ { u8"↑" } }) })
-            .local(u8"treemap-child", u8"첫 자식 칸", { keys({ { u8"↓" } }) })
-            .local(u8"treemap-sibling", u8"형제 칸", { keys({ { u8"←", u8"→" } }) })
-            .local(u8"treemap-check", u8"칸 체크 뒤집기", { keys({ { u8"Ctrl" }, { u8"누르기" } }), keys({ { u8"가운데 누르기" } }) }, {}, u8"선택은 그대로 둡니다")
-            .local(u8"treemap-wheel", u8"한 단계 확대 · 축소", { keys({ { u8"휠" } }) })
-            .local(u8"treemap-double", u8"그 칸으로 확대", { keys({ { u8"두 번 누르기" } }) })
+        groups.push_back(group_builder { u8"treemap", tr(u8"help.keys.treemap"), text, extra }
+            .local(u8"treemap-parent", tr(u8"help.keys.parent"), { keys({ { u8"↑" } }) })
+            .local(u8"treemap-child", tr(u8"help.keys.child"), { keys({ { u8"↓" } }) })
+            .local(u8"treemap-sibling", tr(u8"help.keys.sibling"), { keys({ { u8"←", u8"→" } }) })
+            .local(u8"treemap-check", tr(u8"help.keys.toggle_tile"), { keys({ { u8"Ctrl" }, { tr(u8"help.keys.click") } }), keys({ { tr(u8"help.keys.middle_click") } }) }, {}, tr(u8"help.keys.keep_selection"))
+            .local(u8"treemap-wheel", tr(u8"help.keys.wheel_zoom"), { keys({ { tr(u8"help.keys.wheel") } }) })
+            .local(u8"treemap-double", tr(u8"help.keys.zoom_tile"), { keys({ { tr(u8"help.keys.double_click") } }) })
             .take()
         );
 
-        groups.push_back(group_builder { u8"table", u8"표 안", text, extra }
-            .local(u8"table-move", u8"행 이동", { keys({ { u8"↑", u8"↓" } }) })
-            .local(u8"table-ends", u8"처음 · 끝 행", { keys({ { u8"Home", u8"End" } }) })
-            .local(u8"table-page", u8"한 쪽 위 · 아래", { keys({ { u8"PageUp", u8"PageDown" } }) })
-            .local(u8"table-range", u8"선택 넓히기", { keys({ { u8"Shift" }, { u8"↑", u8"↓" } }) }, u8"이동 키와 함께")
-            .local(u8"table-cursor", u8"커서만 옮기기", { keys({ { u8"Ctrl" }, { u8"↑", u8"↓" } }) }, u8"선택은 그대로")
-            .local(u8"table-toggle", u8"커서 행 선택 더하기 · 빼기", { keys({ { u8"Ctrl" }, { u8"Space" } }) })
-            .local(u8"table-fold", u8"묶음 접기 · 펴기", { keys({ { u8"←", u8"→" } }) }, u8"묶음 행에서")
-            .local(u8"table-type", u8"이름으로 행 찾아가기", { keys({ { u8"글자 입력" } }) }, u8"표에 초점이 있을 때")
+        groups.push_back(group_builder { u8"table", tr(u8"help.keys.table"), text, extra }
+            .local(u8"table-move", tr(u8"help.keys.move"), { keys({ { u8"↑", u8"↓" } }) })
+            .local(u8"table-ends", tr(u8"help.keys.ends"), { keys({ { u8"Home", u8"End" } }) })
+            .local(u8"table-page", tr(u8"help.keys.page"), { keys({ { u8"PageUp", u8"PageDown" } }) })
+            .local(u8"table-range", tr(u8"help.keys.extend"), { keys({ { u8"Shift" }, { u8"↑", u8"↓" } }) }, tr(u8"help.keys.move_keys"))
+            .local(u8"table-cursor", tr(u8"help.keys.cursor"), { keys({ { u8"Ctrl" }, { u8"↑", u8"↓" } }) }, tr(u8"help.keys.keep"))
+            .local(u8"table-toggle", tr(u8"help.keys.toggle_row"), { keys({ { u8"Ctrl" }, { u8"Space" } }) })
+            .local(u8"table-fold", tr(u8"help.keys.fold_group"), { keys({ { u8"←", u8"→" } }) }, tr(u8"help.keys.group_row"))
+            .local(u8"table-type", tr(u8"help.keys.find_name"), { keys({ { tr(u8"help.keys.type") } }) }, tr(u8"help.keys.focused"))
             .take()
         );
         return groups;
@@ -352,7 +353,7 @@ namespace wsc {
         for (std::size_t index = 0; index < row.chords.size(); ++index)
         {
             if (index > 0)
-                text += u8" 또는 ";
+                text += tr(u8"help.keys.or");
             const help_key_chord& chord { row.chords[index] };
             for (std::size_t part = 0; part < chord.parts.size(); ++part)
             {
@@ -432,9 +433,11 @@ namespace wsc {
 
     std::size_t help_column_count(const float list_width) noexcept
     {
-        if (list_width >= 960.0f)
+        // 영문은 분류 여섯 개를 설명하는 줄만 약 350px이다. 양옆 열 사이에 28px 여백을 둔다.
+        const bool english { active_ui_language() == ui_language::english };
+        if (list_width >= (english ? 1160.0f : 960.0f))
             return 3;
-        if (list_width >= 600.0f)
+        if (list_width >= (english ? 760.0f : 600.0f))
             return 2;
         return 1;
     }

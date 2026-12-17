@@ -653,7 +653,7 @@ namespace wsc {
         WSC_CHECK(open_and_wait(driver, root));
 
         const workspace_notice* const plain { notice_of(driver.state(), u8"not-cmake") };
-        WSC_CHECK(plain != nullptr && plain->severity == luil::ui_severity::info && plain->title == u8"CMake 작업 영역이 아닙니다");
+        WSC_CHECK(plain != nullptr && plain->severity == luil::ui_severity::info && plain->title == u8"폴더별 공간 사용량");
         const workspace_notice* const removable { notice_of(driver.state(), u8"not-fixed-drive") };
         WSC_CHECK(removable != nullptr && removable->severity == luil::ui_severity::warning && removable->title == u8"고정 드라이브가 아닙니다");
         WSC_CHECK(removable != nullptr && removable->message == u8"휴지통을 쓸 수 없는 드라이브라 \"휴지통으로 이동\"을 껐습니다.");
@@ -1151,22 +1151,22 @@ namespace wsc {
         //    글이 화면에서는 376을 넘어 잘렸다(s3o verify_2 발견 1). 한글 음절은 한 자에 글자 크기(1em)로 셈하고 나머지만 잰다
         //    (hangul_safe_width). 배율 1·1.25·1.5·2에서 재고 글 자리의 90%까지만 쓴다.
         const std::vector<std::u8string_view> texts {
-            settings_unsaved_toast_text
+            settings_unsaved_toast_text()
             , u8"설정 파일을 아직 읽지 못했습니다 — 막대를 그대로 둡니다"
             , u8"설정 파일이 깨져 원본을 settings.json.bad로 옮겼습니다"
             , u8"설정 파일이 깨졌습니다 — 원본을 두려고 저장하지 않습니다"
-            , settings_reloaded_toast_text
+            , settings_reloaded_toast_text()
             , u8"스캔하는 동안에는 다시 읽을 수 없습니다"
-            , judging_delete_text
-            , stale_judgment_delete_text
-            , stale_confirm_text
+            , judging_delete_text()
+            , stale_judgment_delete_text()
+            , stale_confirm_text()
             // 깨진 설정을 옮긴 뒤 경고를 닫는 길의 알림이다(T5 · T6 셋 · T7 · T10).
-            , settings_warning_closed_toast_text
-            , settings_close_scanning_text
-            , settings_close_judging_text
-            , settings_close_deleting_text
-            , settings_reloaded_unreviewed_toast_text
-            , settings_warning_close_failed_text
+            , settings_warning_closed_toast_text()
+            , settings_close_scanning_text()
+            , settings_close_judging_text()
+            , settings_close_deleting_text()
+            , settings_reloaded_unreviewed_toast_text()
+            , settings_warning_close_failed_text()
         };
         const luil::font_style body { .weight = luil::default_ui_style().metrics.font_weights.body_text };
         for (const std::u8string_view text : texts)
@@ -1718,7 +1718,7 @@ namespace wsc {
             run(driver, command_ids::uncheck_all);
             save_quick_exclusion(driver, u8"a\\__pycache__");
             WSC_CHECK(driver.state().settings.user_rules.exclusions.size() == 1);
-            WSC_CHECK(has_toast(driver.state(), settings_unsaved_toast_text) == blocked);
+            WSC_CHECK(has_toast(driver.state(), settings_unsaved_toast_text()) == blocked);
             // 다시 판정해도 처음 체크는 꺼진 채다.
             WSC_CHECK(driver.state().checked.empty());
             driver.handle(luil::app_message { open_rules_intent { rules_tab::exclusions, {} } });
@@ -1935,7 +1935,7 @@ namespace wsc {
             WSC_CHECK(driver.state().settings_issue == settings_trouble::none);
             WSC_CHECK(wait_classes(driver, before));
         }
-        WSC_CHECK(has_toast(driver.state(), settings_reloaded_toast_text));
+        WSC_CHECK(has_toast(driver.state(), settings_reloaded_toast_text()));
         WSC_CHECK(driver.state().settings.user_rules.exclusions.size() == 1);
         // 이 실행의 빠른 지정 예외도 id가 EX-1이라 패턴으로 가른다.
         if (driver.state().settings.user_rules.exclusions.empty() == false)
@@ -2650,7 +2650,7 @@ namespace wsc {
         // (나) 멈춘 스캔이 끝나 다시 판정이 오기 전에는 받지 않는다. 기다리면 풀리므로 F5가 아니라 "판정하는 동안"을 말한다.
         {
             const command_status status { evaluate_command(driver.state(), command_ids::recycle) };
-            WSC_CHECK(status.enabled == false && status.reason == judging_delete_text);
+            WSC_CHECK(status.enabled == false && status.reason == judging_delete_text());
         }
         {
             const delete_probe probe { probe_delete(driver, key) };
@@ -3569,7 +3569,7 @@ namespace wsc {
                 WSC_CHECK(frame->tree->find(expected) != nullptr);
             }
             WSC_CHECK(has_toast(driver.state(), carry_reloaded_toast));
-            WSC_CHECK(has_toast(driver.state(), settings_reloaded_toast_text) == false);
+            WSC_CHECK(has_toast(driver.state(), settings_reloaded_toast_text()) == false);
             {
                 const app_toast* const toast { last_toast(driver.state()) };
                 WSC_CHECK(toast != nullptr && toast->severity == luil::ui_severity::info);

@@ -1,5 +1,6 @@
 #include "presentation/views/app_caption.h"
 
+#include "domain/text_catalog.h"
 #include "presentation/ui/app_icon.h"
 #include "presentation/views/view_parts.h"
 
@@ -40,9 +41,9 @@ namespace wsc {
         }
         else
             caption.application_icon = luil::codicons::icon_root_folder;
-        caption.minimize_tooltip = u8"최소화";
-        caption.maximize_tooltip = u8"최대화 또는 이전 크기";
-        caption.close_tooltip = u8"닫기";
+        caption.minimize_tooltip = tr(u8"caption.minimize");
+        caption.maximize_tooltip = tr(u8"caption.maximize");
+        caption.close_tooltip = tr(u8"help.close");
         return caption;
     }
 
@@ -79,12 +80,12 @@ namespace wsc {
                 const float left { static_cast<float>(config.metrics.title_left_padding) * scale };
                 shield->arrange({ { left, 0.0f, static_cast<float>(shield_size) * scale, height }, scale });
                 config.metrics.title_left_padding += shield_size + shield_gap;
-                config.title = u8"관리자";
+                config.title = tr(u8"caption.administrator");
             }
             else
             {
                 config.application_icon = luil::codicons::icon_shield;
-                config.title += u8" (관리자)";
+                config.title += tr(u8"app.admin_suffix");
             }
         }
         if (state.workspace_name.empty() == false)

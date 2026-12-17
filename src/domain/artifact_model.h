@@ -68,6 +68,15 @@ namespace wsc {
         none,   // 지울 수 없다
     };
 
+    // PR-02가 찾은 저장소 경계다. .git 파일에서 종류를 알 수 없으면 일반 저장소로 본다.
+    enum class git_boundary_kind : std::uint8_t
+    {
+        none,
+        repository,
+        worktree,
+        submodule,
+    };
+
     // 규칙의 메타데이터다. 판정 함수와 떼어 두어 나중에 JSON 규칙 파일로 넓힐 수 있게 한다.
     struct artifact_rule
     {
@@ -113,6 +122,9 @@ namespace wsc {
         std::vector<std::u8string> handwritten_names {};
         // 사용자 산출물 조건에 자리를 내준 짐작 판정의 ID다(CM-06·CM-07, 아니면 빈 값). rule_id는 US-…다.
         std::u8string yielded_rule_id {};
+        // 저장소가 다르다는 경고와 개수는 근거 문구의 번역에 좌우되지 않아야 한다.
+        bool foreign_repository { false };
+        git_boundary_kind git_boundary { git_boundary_kind::none };
     };
 
     // 폴더를 어떻게 열었는지다.

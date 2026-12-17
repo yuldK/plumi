@@ -1,6 +1,7 @@
 #include "presentation/views/delete_dialogs.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "presentation/category_colors.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
@@ -31,7 +32,7 @@ namespace wsc {
         constexpr float table_header_height { 26.0f };
         constexpr float table_row_height { 24.0f };
         constexpr float size_column_width { 76.0f };
-        constexpr float grade_column_width { 40.0f };
+        constexpr float grade_column_width { 52.0f };
         constexpr float cost_column_width { 40.0f };
         constexpr float buttons_height { 32.0f };
         // 한 번에 보일 행 수다. 나머지는 같은 표에서 스크롤해 확인한다.
@@ -122,10 +123,10 @@ namespace wsc {
             height = 4.0f;
 
             auto header { table_line(u8"confirm-table-header"
-                , table_cell(u8"confirm-head-path", u8"경로", luil::text_align::start, dim_color())
-                , table_cell(u8"confirm-head-size", u8"크기", luil::text_align::end, dim_color())
-                , table_cell(u8"confirm-head-grade", u8"등급", luil::text_align::start, dim_color())
-                , table_cell(u8"confirm-head-cost", u8"비용", luil::text_align::start, dim_color())
+                , table_cell(u8"confirm-head-path", tr(u8"cleanup.column.path"), luil::text_align::start, dim_color())
+                , table_cell(u8"confirm-head-size", tr(u8"cleanup.column.size"), luil::text_align::end, dim_color())
+                , table_cell(u8"confirm-head-grade", tr(u8"cleanup.column.grade"), luil::text_align::start, dim_color())
+                , table_cell(u8"confirm-head-cost", tr(u8"cleanup.column.cost"), luil::text_align::start, dim_color())
             )
             };
             if (confirm.targets.rows().size() > max_rows)
@@ -155,7 +156,7 @@ namespace wsc {
                     )
                 );
             };
-            column->add(make_review_list(review_section::plan, u8"confirm-targets", u8"휴지통으로 옮길 항목"
+            column->add(make_review_list(review_section::plan, u8"confirm-targets", tr(u8"cleanup.targets")
                     , confirm.targets.position, confirm.targets.items, table_row_height, build_row
                 ), viewport
             );
@@ -249,7 +250,7 @@ namespace wsc {
                 column->add(std::move(element), length);
             };
 
-            const std::u8string heading { u8"손으로 쓴 파일이 의심되는 항목 " + format_count(confirm.suspects.rows().size()) + u8"개 — 소스가 들어 있을 수 있습니다" };
+            const std::u8string heading { tr(u8"cleanup.warning.suspects", { { u8"count", format_count(confirm.suspects.rows().size()) } }) };
             const float heading_height { wrapped_height(heading, 12.0f, text_width, 2, 18.0f) };
             auto head { make_row(u8"confirm-suspects-head", 6.0f) };
             head->set_hit_opaque(false);
@@ -338,9 +339,7 @@ namespace wsc {
 
     std::u8string confirm_row::access_name() const
     {
-        return path + u8", " + format_bytes(bytes) + u8", 등급 " + std::u8string { confidence_letter(grade) }
-            + u8", 비용 " + std::u8string { regen_cost_label(cost) }
-        ;
+        return tr(u8"cleanup.item_access", { { u8"path", path }, { u8"size", format_bytes(bytes) }, { u8"grade", confidence_letter(grade) }, { u8"cost", regen_cost_label(cost) } });
     }
 
     std::u8string confirm_suspect::access_name() const
@@ -397,7 +396,7 @@ namespace wsc {
         view.suspects.assign(std::move(suspects));
 
         if (view.contains_fetchcontent_clone)
-            view.warnings.push_back(u8"선택한 빌드 트리에 Git 복제본이 있습니다. 미커밋 변경은 검사하지 않으므로 직접 수정한 소스가 목록에 없는지 확인하세요.");
+            view.warnings.push_back(tr(u8"cleanup.warning.git_clone"));
         if (plan->redownload_count > 0)
         {
             std::u8string names {};
@@ -408,17 +407,18 @@ namespace wsc {
                 names += redownload_names[index];
             }
             if (redownload_names.size() > 2)
-                names += u8" 외";
-            std::u8string text { u8"다시 받아야 하는 항목 " + format_count(plan->redownload_count) + u8"개" };
-            if (names.empty() == false)
-                text += u8" — " + names + u8"은(는) 네트워크에서 다시 받아야 합니다";
-            view.warnings.push_back(std::move(text));
+                names = tr(u8"cleanup.warning.more_names", { { u8"names", names } });
+            const auto count { format_count(plan->redownload_count) };
+            view.warnings.push_back(names.empty()
+                ? tr(u8"cleanup.warning.download", { { u8"count", count } })
+                : tr(u8"cleanup.warning.download_named", { { u8"count", count }, { u8"names", names } })
+            );
         }
         if (plan->foreign_repository_count > 0)
-            view.warnings.push_back(u8"다른 저장소에 속한 빌드 트리 " + format_count(plan->foreign_repository_count) + u8"개가 들어 있습니다");
-        view.warnings.push_back(u8"휴지통 용량을 넘는 항목은 영구 삭제될 수 있습니다");
+            view.warnings.push_back(tr(u8"cleanup.warning.foreign", { { u8"count", format_count(plan->foreign_repository_count) } }));
+        view.warnings.push_back(tr(u8"cleanup.warning.capacity"));
         if (visual_studio)
-            view.warnings.push_back(u8"Visual Studio가 열려 있으면 일부 파일이 잠겨 실패할 수 있습니다");
+            view.warnings.push_back(tr(u8"cleanup.warning.visual_studio"));
         view.plan = std::move(plan);
         return view;
     }
@@ -430,29 +430,29 @@ namespace wsc {
         case delete_skip_reason::none:
             return {};
         case delete_skip_reason::missing:
-            return u8"이미 없음";
+            return tr(u8"cleanup.skip.missing");
         case delete_skip_reason::reparse_point:
-            return u8"링크로 바뀜";
+            return tr(u8"cleanup.skip.link");
         case delete_skip_reason::outside_workspace:
-            return u8"작업 영역 밖";
+            return tr(u8"cleanup.skip.outside");
         case delete_skip_reason::marker_missing:
-            return u8"마커가 사라짐";
+            return tr(u8"cleanup.skip.marker");
         case delete_skip_reason::git_appeared:
-            return u8".git이 생김";
+            return tr(u8"cleanup.skip.git");
         case delete_skip_reason::kind_changed:
-            return u8"폴더·파일 종류가 바뀜";
+            return tr(u8"cleanup.skip.kind");
         case delete_skip_reason::new_child:
-            return detail.empty() ? std::u8string { u8"새 항목이 생김" } : u8"새 항목이 생김(" + std::u8string { detail } + u8")";
+            return detail.empty() ? tr(u8"cleanup.skip.new") : tr(u8"cleanup.skip.new_detail", { { u8"detail", detail } });
         case delete_skip_reason::file_changed:
-            return detail.empty() ? std::u8string { u8"파일이 바뀜" } : u8"파일이 바뀜(" + std::u8string { detail } + u8")";
+            return detail.empty() ? tr(u8"cleanup.skip.changed") : tr(u8"cleanup.skip.changed_detail", { { u8"detail", detail } });
         case delete_skip_reason::workspace_changed:
-            return u8"작업 영역 폴더가 바뀜";
+            return tr(u8"cleanup.skip.workspace");
         case delete_skip_reason::protection_unverified:
-            return u8"보호 설정 확인 실패";
+            return tr(u8"cleanup.skip.protection");
         case delete_skip_reason::other:
             break;
         }
-        return u8"그 밖의 이유";
+        return tr(u8"cleanup.skip.other");
     }
 
     delete_result_view make_result_view(const scan_result& result, const std::vector<delete_report_item>& report, std::u8string workspace_path, const size_basis basis)
@@ -529,7 +529,7 @@ namespace wsc {
 
         luil::modal_host_config config {};
         config.owner = u8"confirm-delete";
-        config.name = u8"휴지통으로 이동";
+        config.name = tr(u8"cleanup.recycle");
         config.outside = luil::make_message_action(confirm_delete_intent { state, confirm_action::cancel });
         config.dismiss = luil::make_message_action(confirm_delete_intent { state, confirm_action::cancel });
         config.focus_entry = { kind_button, std::u8string { cancel_owner } };
@@ -549,7 +549,7 @@ namespace wsc {
         std::vector<part> head {};
         std::vector<part> tail {};
 
-        head.push_back({ make_title(u8"confirm-title", u8"휴지통으로 이동", luil::codicons::icon_warning
+        head.push_back({ make_title(u8"confirm-title", tr(u8"cleanup.recycle"), luil::codicons::icon_warning
                 , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
             ), title_height
         });
@@ -577,13 +577,17 @@ namespace wsc {
         {
             luil::check_config acknowledge {};
             acknowledge.owner = u8"confirm-acknowledge";
-            acknowledge.label = u8"목록을 확인했습니다";
+            acknowledge.label = tr(u8"cleanup.acknowledge");
             acknowledge.checked = confirm.acknowledged;
             acknowledge.toggle = luil::make_message_action(confirm_delete_intent { state, confirm_action::toggle_acknowledged });
             head.push_back({ std::make_unique<luil::check_element>(std::move(acknowledge)), luil::check_row_height });
         }
+        const auto count { format_count(confirm.plan->items.size()) };
+        const auto total { format_bytes(confirm.total_bytes) };
         head.push_back({ make_label(u8"confirm-summary"
-                , format_count(confirm.plan->items.size()) + u8"개 항목, " + format_bytes(confirm.total_bytes) + u8"를 휴지통으로 옮깁니다."
+                , confirm.plan->items.size() == 1
+                    ? tr(u8"cleanup.confirmation_one", { { u8"count", count }, { u8"size", total } })
+                    : tr(u8"cleanup.confirmation", { { u8"count", count }, { u8"size", total } })
                 , 13.0f
             ), 20.0f
         });
@@ -604,7 +608,7 @@ namespace wsc {
 
         luil::check_config check {};
         check.owner = u8"confirm-rescan";
-        check.label = u8"끝나면 다시 스캔";
+        check.label = tr(u8"cleanup.rescan_after");
         check.checked = confirm.rescan_after;
         check.toggle = luil::make_message_action(confirm_delete_intent { state, confirm_action::toggle_rescan });
         tail.push_back({ std::make_unique<luil::check_element>(std::move(check)), luil::check_row_height });
@@ -612,14 +616,14 @@ namespace wsc {
         auto buttons { make_row(u8"confirm-buttons", 8.0f) };
         buttons->add_flexible_gap();
         // "취소"가 기본 단추다(design.md S3). Enter가 되돌릴 수 없는 동작으로 가지 않게 한다.
-        buttons->add_fit(make_text_button(std::u8string { cancel_owner }, u8"취소", luil::text_button_visual::normal, 0
+        buttons->add_fit(make_text_button(std::u8string { cancel_owner }, tr(u8"cleanup.cancel"), luil::text_button_visual::normal, 0
             , luil::make_message_action(confirm_delete_intent { state, confirm_action::cancel })
             , true
             , true
         ));
         // 실행 단추는 요약 막대의 "휴지통으로 이동…"과 이름이 거의 같다. owner를 따로 지어 자동화가 헷갈리지 않게 한다.
         // 수동 파일 의심 묶음이 있으면 "목록을 확인했습니다"를 켜야 켜진다(driver도 같은 값으로 한 번 더 막는다).
-        buttons->add_fit(make_text_button(u8"confirm-recycle", u8"휴지통으로 이동", luil::text_button_visual::danger, luil::codicons::icon_trash
+        buttons->add_fit(make_text_button(u8"confirm-recycle", tr(u8"cleanup.recycle"), luil::text_button_visual::danger, luil::codicons::icon_trash
             , luil::make_message_action(confirm_delete_intent { state, confirm_action::recycle })
             , confirm.can_confirm()
         ));
@@ -669,7 +673,7 @@ namespace wsc {
 
         luil::modal_host_config config {};
         config.owner = u8"deleting";
-        config.name = u8"휴지통으로 옮기는 중";
+        config.name = tr(u8"cleanup.progress.title");
         // Esc·바깥 누름으로 닫지 않는다. 멈추는 길은 "남은 항목 취소" 하나다.
         config.focus_entry = { kind_button, std::u8string { deleting_cancel_owner } };
         config.surface = dialog_surface();
@@ -678,28 +682,28 @@ namespace wsc {
 
         auto column { make_column(u8"deleting-column", dialog_spacing, luil::edge_insets::all(dialog_padding)) };
         auto title { make_row(u8"deleting-title-row", 8.0f) };
-        auto spinner { std::make_unique<luil::spinner_element>(luil::ui_element_id { kind_mark, u8"deleting-spinner" }, luil::spinner_config { .name = u8"옮기는 중", .size = 16.0f }) };
+        auto spinner { std::make_unique<luil::spinner_element>(luil::ui_element_id { kind_mark, u8"deleting-spinner" }, luil::spinner_config { .name = tr(u8"cleanup.progress.spinner"), .size = 16.0f }) };
         title->add(std::move(spinner), { .length = 18.0f, .cross_length = 18.0f });
         title->add_flexible(make_label(u8"deleting-title"
-            , running.cancel_requested ? std::u8string { u8"남은 항목을 취소하는 중…" } : std::u8string { u8"휴지통으로 옮기는 중…" }
+            , running.cancel_requested ? tr(u8"cleanup.progress.cancelling") : tr(u8"cleanup.progress.moving")
             , 14.0f, luil::label_color_role::primary, luil::font_weight::bold
         ));
         column->add(std::move(title), title_height);
 
         const float fraction { running.total > 0 ? static_cast<float>(running.completed) / static_cast<float>(running.total) : 0.0f };
         auto bar { std::make_unique<luil::progress_element>(luil::ui_element_id { kind_mark, u8"deleting-progress" }, luil::progress_config { .value = fraction, .thickness = 6.0f }) };
-        bar->set_access_name(u8"옮긴 항목");
+        bar->set_access_name(tr(u8"cleanup.progress.moved"));
         column->add(std::move(bar), 6.0f);
         column->add(make_label(u8"deleting-count"
-                , format_count(running.completed) + u8" / " + format_count(running.total) + u8"개 항목 · 합계 " + format_bytes(running.total_bytes)
+                , tr(u8"cleanup.progress.count", { { u8"completed", format_count(running.completed) }, { u8"total", format_count(running.total) }, { u8"size", format_bytes(running.total_bytes) } })
                 , 12.0f, luil::label_color_role::dim
             ), 18.0f
         );
-        column->add(make_label(u8"deleting-hint", u8"항목마다 직전에 다시 확인한 뒤 옮깁니다. 진행 중인 항목은 끝까지 갑니다.", 11.0f, luil::label_color_role::dim), 16.0f);
+        column->add(make_label(u8"deleting-hint", tr(u8"cleanup.progress.hint"), 11.0f, luil::label_color_role::dim), 16.0f);
 
         auto buttons { make_row(u8"deleting-buttons", 8.0f) };
         buttons->add_flexible_gap();
-        buttons->add_fit(make_text_button(std::u8string { deleting_cancel_owner }, u8"남은 항목 취소", luil::text_button_visual::normal, luil::codicons::icon_debug_stop
+        buttons->add_fit(make_text_button(std::u8string { deleting_cancel_owner }, tr(u8"cleanup.progress.cancel"), luil::text_button_visual::normal, luil::codicons::icon_debug_stop
             , luil::make_message_action(cancel_delete_intent {})
             , running.cancel_requested == false
         ));

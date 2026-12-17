@@ -6,6 +6,7 @@
 // 같은 작업 영역을 가리킨다. 그래야 사이드바가 고른 것과 규칙이 묶는 것이 어긋나지 않는다.
 
 #include "domain/artifact_model.h"
+#include "domain/text_catalog.h"
 #include "domain/delete_plan.h"
 #include "domain/scan_model.h"
 #include "presentation/app_state.h"
@@ -112,9 +113,15 @@ namespace wsc {
     // 이미 붙은 표시는 지우지 않는다. 붙였으면 참이다.
     bool mark_locked_exclusions(const app_state& state, const user_rule_set& before, user_rule_set& rules);
     // 밖 폴더를 예외로 두려 할 때의 거절 글이다.
-    inline constexpr std::u8string_view exclusion_outside_text { u8"작업 영역 안의 폴더만 예외로 둘 수 있습니다" };
+    [[nodiscard]] inline std::u8string_view exclusion_outside_text()
+    {
+        return tr(u8"workspace.outside");
+    }
     // 폴더 열기에서 스캔이 작업 영역을 찾기 전이라 안·밖을 아직 모를 때의 글이다.
-    inline constexpr std::u8string_view exclusion_wait_scan_text { u8"스캔을 마치면 폴더를 고를 수 있습니다" };
+    [[nodiscard]] inline std::u8string_view exclusion_wait_scan_text()
+    {
+        return tr(u8"workspace.busy");
+    }
 
     // 지금 보고 있는 작업 영역의 키다. 확대가 작업 영역 안이면 그것, 아니면 사이드바에서 고른 것이다. 비면 "전체"다.
     [[nodiscard]] std::u8string current_workspace(const app_state& state);

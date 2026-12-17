@@ -2,6 +2,7 @@
 
 #include "domain/size_format.h"
 #include "domain/user_rules.h"
+#include "domain/text_catalog.h"
 #include "presentation/commands.h"
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
@@ -167,13 +168,13 @@ namespace wsc {
             switch (kind)
             {
             case user_match_kind::folder_name:
-                return u8"예: out, cmake-build-*";
+                return tr(u8"quick.form.example_folder");
             case user_match_kind::file_name:
-                return u8"예: *.pdb, *.ilk";
+                return tr(u8"quick.form.example_file");
             case user_match_kind::relative_path:
-                return u8"예: tools\\*\\bin, **\\generated";
+                return tr(u8"quick.form.example_path");
             case user_match_kind::contains_file:
-                return u8"예: *.tlog, .build-marker";
+                return tr(u8"quick.form.example_contains");
             }
             return {};
         }
@@ -202,7 +203,7 @@ namespace wsc {
                 // 예외는 지금 판정을 배지로 보인다. 무엇을 지우지 않게 되는지가 이 대화상자의 요점이다.
                 auto badges { make_row(u8"quick-target-badges", 4.0f) };
                 if (quick.target_state == quick_rule_target_state::protected_)
-                    badges->add_fit(make_neutral_badge(u8"quick-target-class", u8"보호 P"));
+                    badges->add_fit(make_neutral_badge(u8"quick-target-class", tr(u8"quick.form.protection")));
                 else
                 {
                     badges->add_fit(make_neutral_badge(u8"quick-target-class", quick.verdict_class + u8" " + std::u8string { confidence_letter(quick.verdict_grade) }));
@@ -260,30 +261,30 @@ namespace wsc {
         // 수는 미리 보기 작업 스레드가 센다. 다 셀 때까지 "세는 중…"이다.
         [[nodiscard]] std::u8string option_count(const std::u8string_view kind, const std::size_t count, const bool ready)
         {
-            return std::u8string { kind } + u8" · " + (ready ? format_count(count) + u8"곳" : std::u8string { u8"세는 중…" });
+            return std::u8string { kind } + u8" · " + (ready ? tr(u8"quick.form.option_count", { { u8"count", format_count(count) } }) : std::u8string { tr(u8"quick.form.counting_short") });
         }
 
         void add_options(column_builder& body, const quick_rule_state& quick)
         {
             const bool artifact { quick.kind == quick_rule_kind::artifact };
-            body.add(make_label(u8"quick-choice-label", artifact ? u8"무엇을 맞출까요" : u8"무엇을 남길까요", 11.0f, luil::label_color_role::dim), group_label_height);
+            body.add(make_label(u8"quick-choice-label", artifact ? tr(u8"quick.form.what_match") : tr(u8"quick.form.what_keep"), 11.0f, luil::label_color_role::dim), group_label_height);
             body.gap(body_gap - 4.0f);
             // 작업 영역 밖 대상이면 산출물의 "이 폴더만"은 어디에도 맞지 않는다. 끄고 까닭을 개수 자리에 적는다.
             const bool outside { quick_rule_outside(quick) };
-            body.add(make_option(u8"quick-this", u8"이 폴더만", quick.choice == quick_rule_choice::this_folder, quick_rule_choice::this_folder, quick.relative
-                    , outside ? std::u8string { u8"작업 영역 안에서만 쓸 수 있습니다" } : option_count(u8"상대 경로", quick.this_count, quick.counts_ready)
+            body.add(make_option(u8"quick-this", tr(u8"quick.form.this_folder"), quick.choice == quick_rule_choice::this_folder, quick_rule_choice::this_folder, quick.relative
+                    , outside ? std::u8string { tr(u8"quick.form.only_workspace") } : option_count(tr(u8"quick.form.relative_path"), quick.this_count, quick.counts_ready)
                     , outside == false
                 ), option_height
             );
             const user_match_kind same_kind { artifact && quick.directory == false ? user_match_kind::file_name : user_match_kind::folder_name };
-            body.add(make_option(u8"quick-same", u8"같은 이름 모두", quick.choice == quick_rule_choice::same_name, quick_rule_choice::same_name, quick.leaf
+            body.add(make_option(u8"quick-same", tr(u8"quick.form.same_name"), quick.choice == quick_rule_choice::same_name, quick_rule_choice::same_name, quick.leaf
                     , option_count(user_match_kind_name(same_kind), quick.same_count, quick.counts_ready)
                 ), option_height
             );
             if (artifact == false)
                 return;
             const bool custom { quick.choice == quick_rule_choice::custom };
-            body.add(make_option(u8"quick-custom", u8"직접 입력", custom, quick_rule_choice::custom, {}, {}), option_height);
+            body.add(make_option(u8"quick-custom", tr(u8"quick.form.custom"), custom, quick_rule_choice::custom, {}, {}), option_height);
             body.gap(custom_gap);
 
             // 직접 입력 줄: 맞출 것 드롭다운(112) + 패턴 칸. 직접 입력을 고르지 않았으면 꺼진 채 보인다(시안).
@@ -296,7 +297,7 @@ namespace wsc {
             kind.set_open = [](const bool open) { return luil::make_app_action(quick_rule_kind_open_intent { open }); };
             auto dropdown { std::make_unique<luil::dropdown_element>(std::move(kind)) };
             // 보조 기술 이름은 라벨이다. 값이 늘 있어 placeholder를 두지 않는다 — 두면 luil이 그 글을 도움말로 한 번 더 읽는다.
-            dropdown->set_access_name(u8"맞출 것");
+            dropdown->set_access_name(tr(u8"quick.form.match"));
             dropdown->set_enabled(custom);
             dropdown->set_cursor(button_cursor(custom));
             line->add(std::move(dropdown), { .length = kind_width, .cross_length = luil::dropdown_height });
@@ -314,7 +315,7 @@ namespace wsc {
                     , luil::make_text_input_view(quick.pattern, mine, target_quick_pattern), std::move(config)
                 )
             };
-            pattern->set_access_name(u8"패턴");
+            pattern->set_access_name(tr(u8"quick.form.pattern"));
             pattern->set_enabled(custom);
             line->add_flexible(std::move(pattern));
             body.add(std::move(line), field_height + (error.empty() ? 0.0f : luil::text_input_error_height));
@@ -353,8 +354,8 @@ namespace wsc {
         [[nodiscard]] sized_element scope_field(const quick_rule_state& quick)
         {
             auto scope {
-                make_toggles(u8"quick-scope", u8"적용 범위"
-                    , { { .value = u8"all", .label = u8"모든 작업 영역" }, { .value = u8"this", .label = u8"이 작업 영역" } }
+                make_toggles(u8"quick-scope", tr(u8"quick.form.scope")
+                    , { { .value = u8"all", .label = tr(u8"quick.form.all_workspaces") }, { .value = u8"this", .label = tr(u8"quick.form.this_workspace") } }
                     , quick.this_workspace ? u8"this" : u8"all"
                     , [](const std::u8string& value) { return luil::make_app_action(quick_rule_scope_intent { value == u8"this" }); }
                     , true
@@ -364,27 +365,27 @@ namespace wsc {
             {
                 // 연 폴더 자신은 작업 영역이 아니다. "이 작업 영역"으로 묶을 곳이 없다.
                 disable_choice_group(*scope);
-                return field_row(u8"quick-scope", u8"적용 범위", std::move(scope), luil::choice_toggle_height
-                    , hint_label(u8"quick-scope-hint", u8"작업 영역 밖의 폴더라 모든 작업 영역에만 쓸 수 있습니다")
+                return field_row(u8"quick-scope", tr(u8"quick.form.scope"), std::move(scope), luil::choice_toggle_height
+                    , hint_label(u8"quick-scope-hint", tr(u8"quick.form.all_only"))
                 );
             }
             if (quick.scope_locked)
             {
                 // 작업 영역 루트 자신·작업 영역을 품은 폴더다. 경로가 연 폴더 기준이라 범위를 연 폴더에 묶어 둔다(exclusion_scope_locked).
                 disable_choice_group(*scope);
-                return field_row(u8"quick-scope", u8"적용 범위", std::move(scope), luil::choice_toggle_height
-                    , make_path_hint(u8"quick-scope-hint", u8"연 폴더 기준 경로입니다 — 연 폴더 =", quick.workspace)
+                return field_row(u8"quick-scope", tr(u8"quick.form.scope"), std::move(scope), luil::choice_toggle_height
+                    , make_path_hint(u8"quick-scope-hint", tr(u8"quick.form.opened_root"), quick.workspace)
                 );
             }
             // 경로는 길면 가운데를 줄여 작업 영역 이름을 남긴다(make_path_hint).
-            return field_row(u8"quick-scope", u8"적용 범위", std::move(scope), luil::choice_toggle_height, make_path_hint(u8"quick-scope-hint", u8"이 작업 영역 =", quick.workspace));
+            return field_row(u8"quick-scope", tr(u8"quick.form.scope"), std::move(scope), luil::choice_toggle_height, make_path_hint(u8"quick-scope-hint", tr(u8"quick.form.workspace_root"), quick.workspace));
         }
 
         void add_artifact_fields(column_builder& body, const app_state& state, const quick_rule_state& quick)
         {
             luil::text_input_config name {};
             // 비우면 표·근거에 패턴이 보인다(user_artifact_rule::name).
-            name.placeholder = u8"비워 두면 패턴이 이름이 됩니다";
+            name.placeholder = tr(u8"quick.form.default_name");
             const std::optional<luil::text_composition_event> mine {
                 quick.composition.has_value() && quick.composition->target == target_quick_name ? quick.composition : std::nullopt
             };
@@ -393,13 +394,13 @@ namespace wsc {
                     , luil::make_text_input_view(quick.name, mine, target_quick_name), std::move(name)
                 )
             };
-            name_field->set_access_name(u8"조건 이름");
-            add_field(body, field_row(u8"quick-name", u8"이름", std::move(name_field), field_height, nullptr));
+            name_field->set_access_name(tr(u8"quick.form.condition_name"));
+            add_field(body, field_row(u8"quick-name", tr(u8"quick.form.name"), std::move(name_field), field_height, nullptr));
 
             body.gap(body_gap);
             auto grade {
-                make_toggles(u8"quick-grade", u8"등급"
-                    , { { .value = u8"C", .label = u8"확실 C" }, { .value = u8"H", .label = u8"후보 H" }, { .value = u8"M", .label = u8"검토 M" } }
+                make_toggles(u8"quick-grade", tr(u8"quick.form.grade")
+                    , { { .value = u8"C", .label = tr(u8"quick.form.certain") }, { .value = u8"H", .label = tr(u8"quick.form.candidate") }, { .value = u8"M", .label = tr(u8"quick.form.review") } }
                     , quick.grade == confidence::certain ? u8"C" : (quick.grade == confidence::medium ? u8"M" : u8"H")
                     , [](const std::u8string& value)
                     {
@@ -409,12 +410,12 @@ namespace wsc {
                     , false
                 )
             };
-            add_field(body, field_row(u8"quick-grade", u8"등급", std::move(grade), luil::choice_toggle_height, nullptr));
+            add_field(body, field_row(u8"quick-grade", tr(u8"quick.form.grade"), std::move(grade), luil::choice_toggle_height, nullptr));
 
             body.gap(body_gap);
             auto cost {
-                make_toggles(u8"quick-cost", u8"재생성 비용"
-                    , { { .value = u8"R0", .label = u8"즉시 R0" }, { .value = u8"R1", .label = u8"재빌드 R1" }, { .value = u8"R2", .label = u8"다시 받기 R2" } }
+                make_toggles(u8"quick-cost", tr(u8"quick.form.regeneration_cost")
+                    , { { .value = u8"R0", .label = tr(u8"quick.form.instant") }, { .value = u8"R1", .label = tr(u8"quick.form.rebuild") }, { .value = u8"R2", .label = tr(u8"quick.form.download") } }
                     , quick.cost == regen_cost::r0_instant ? u8"R0" : (quick.cost == regen_cost::r2_redownload ? u8"R2" : u8"R1")
                     , [](const std::u8string& value)
                     {
@@ -426,11 +427,11 @@ namespace wsc {
             };
             // 다시 받기(R2)는 설정 ▸ 판정이 꺼져 있으면 처음부터 체크되지 않는다. 고르는 순간 주의 힌트를 보인다(design.md).
             const bool redownload { quick.cost == regen_cost::r2_redownload };
-            add_field(body, field_row(u8"quick-cost", u8"비용", std::move(cost), luil::choice_toggle_height
+            add_field(body, field_row(u8"quick-cost", tr(u8"quick.form.cost"), std::move(cost), luil::choice_toggle_height
                 , redownload
                     ? hint_label(u8"quick-cost-hint", state.settings.check_redownload_by_default
-                        ? u8"다시 받는 데 시간이 걸리는 항목입니다."
-                        : u8"다시 받기(R2)는 설정 ▸ 판정에서 켜야 처음부터 체크됩니다.", true)
+                        ? tr(u8"quick.form.takes_time")
+                        : tr(u8"quick.form.enable_download"), true)
                     : nullptr
             ));
 
@@ -440,7 +441,7 @@ namespace wsc {
             body.gap(body_gap - 4.0f);
             luil::check_config checked {};
             checked.owner = u8"quick-default-checked";
-            checked.label = u8"처음부터 체크해 둡니다";
+            checked.label = tr(u8"quick.form.checked");
             checked.checked = quick.default_checked;
             checked.toggle = luil::make_message_action(quick_rule_default_checked_intent { quick.default_checked == false });
             add_field(body, field_row(u8"quick-default", u8"", std::make_unique<luil::check_element>(std::move(checked)), luil::check_row_height, nullptr));
@@ -476,7 +477,7 @@ namespace wsc {
 
             body.gap(body_gap);
             luil::text_area_config note {};
-            note.placeholder = u8"예: 손으로 받은 SDK";
+            note.placeholder = tr(u8"quick.form.note_example");
             const std::optional<luil::text_composition_event> mine {
                 quick.composition.has_value() && quick.composition->target == target_quick_note ? quick.composition : std::nullopt
             };
@@ -485,8 +486,8 @@ namespace wsc {
                     , luil::make_text_input_view(quick.note, mine, target_quick_note), std::move(note)
                 )
             };
-            area->set_access_name(u8"메모");
-            add_field(body, field_row(u8"quick-note", u8"메모", std::move(area), note_height, nullptr));
+            area->set_access_name(tr(u8"quick.form.note"));
+            add_field(body, field_row(u8"quick-note", tr(u8"quick.form.note"), std::move(area), note_height, nullptr));
 
             if (const std::optional<quick_rule_notice> notice { quick_rule_notice_of(quick) }; notice.has_value())
             {
@@ -541,7 +542,7 @@ namespace wsc {
             else if (warning == false)
                 row->add_flexible_gap();
             auto panel { boxed(u8"quick-preview", std::move(row), false, false) };
-            panel->set_tooltip(u8"지금 연 작업 영역에서 센 결과입니다");
+            panel->set_tooltip(tr(u8"quick.form.current_count"));
             return panel;
         }
 
@@ -549,9 +550,9 @@ namespace wsc {
         {
             auto row { make_row(u8"quick-footer", 8.0f, luil::edge_insets::symmetric(footer_padding_x, 12.0f)) };
             const bool artifact { quick.kind == quick_rule_kind::artifact };
-            auto details { make_text_button(u8"quick-details", u8"자세히 편집…", luil::text_button_visual::link, 0, luil::make_message_action(quick_rule_close_intent { quick_rule_close::details })) };
+            auto details { make_text_button(u8"quick-details", tr(u8"quick.form.details"), luil::text_button_visual::link, 0, luil::make_message_action(quick_rule_close_intent { quick_rule_close::details })) };
             details->set_cursor(luil::ui_cursor::hand);
-            details->set_tooltip(artifact ? u8"규칙·예외 관리에서 분류까지 고치고 맞는 곳 목록을 봅니다" : u8"규칙·예외 관리에서 패턴을 고치고 맞는 곳 목록을 봅니다");
+            details->set_tooltip(artifact ? tr(u8"quick.form.details_condition") : tr(u8"quick.form.details_exclusion"));
             row->add_fit(std::move(details));
             if (quick.save_error.empty() == false)
             {
@@ -568,21 +569,21 @@ namespace wsc {
             {
                 row->add_flexible_gap();
             }
-            auto cancel { make_text_button(u8"quick-cancel", u8"취소", luil::text_button_visual::normal, 0, luil::make_message_action(quick_rule_close_intent { quick_rule_close::cancel })) };
+            auto cancel { make_text_button(u8"quick-cancel", tr(u8"quick.form.cancel"), luil::text_button_visual::normal, 0, luil::make_message_action(quick_rule_close_intent { quick_rule_close::cancel })) };
             cancel->set_tooltip(u8"Esc");
             row->add_fit(std::move(cancel));
             const std::u8string error { quick_rule_error(quick) };
             auto save {
-                make_text_button(u8"quick-save", artifact ? u8"조건 만들기" : u8"예외로 지정", luil::text_button_visual::accent, 0
+                make_text_button(u8"quick-save", artifact ? tr(u8"quick.form.create_condition") : tr(u8"quick.form.set_exclusion"), luil::text_button_visual::accent, 0
                     , luil::make_message_action(quick_rule_close_intent { quick_rule_close::save }), error.empty(), true
                 )
             };
             if (error.empty() == false)
-                save->set_tooltip(u8"패턴을 고치면 만들 수 있습니다 — " + error);
+                save->set_tooltip(tr(u8"quick.form.error_tip", { { u8"error", error } }));
             else if (artifact)
-                save->set_tooltip(u8"조건 " + quick.item_id + std::u8string { object_particle(quick.item_id) } + u8" 만들고 다시 판정합니다 (Enter)");
+                save->set_tooltip(tr(u8"quick.form.condition_tip", { { u8"id", quick.item_id } }));
             else
-                save->set_tooltip(u8"예외 " + quick.item_id + std::u8string { object_particle(quick.item_id) } + u8" 만들고 다시 판정합니다 (Ctrl+Enter)");
+                save->set_tooltip(tr(u8"quick.form.exclusion_tip", { { u8"id", quick.item_id } }));
             row->add_fit(std::move(save));
 
             luil::panel_config config {};
@@ -616,7 +617,7 @@ namespace wsc {
 
         luil::modal_host_config config {};
         config.owner = std::u8string { quick_rule_dialog_owner };
-        config.name = artifact ? u8"산출물로 지정" : u8"예외로 지정";
+        config.name = artifact ? tr(u8"quick.form.mark_artifact") : tr(u8"quick.form.set_exclusion");
         // 바깥 누름은 닫지 않는다. 적던 메모를 실수로 잃는다. Esc·취소·닫기 단추만 닫는다.
         config.dismiss = luil::make_message_action(quick_rule_close_intent { quick_rule_close::cancel });
         // 산출물은 이름 칸에서 연다. luil은 초점 컨트롤의 실행을 기본 단추보다 앞세워(enter-default-design.md),
@@ -637,11 +638,11 @@ namespace wsc {
 
         luil::dialog_caption_config caption {};
         caption.owner = u8"quick-caption";
-        caption.title = artifact ? u8"산출물로 지정" : u8"예외로 지정";
+        caption.title = artifact ? tr(u8"quick.form.mark_artifact") : tr(u8"quick.form.set_exclusion");
         caption.title_font_size = 13.0f;
         set_caption_glyph(caption, artifact ? luil::codicons::icon_add : luil::codicons::icon_shield);
         caption.close = luil::make_message_action(quick_rule_close_intent { quick_rule_close::cancel });
-        caption.close_tooltip = u8"닫기";
+        caption.close_tooltip = tr(u8"quick.form.close");
         const float caption_height { luil::dialog_caption_element::height_for(caption) };
 
         config.content_width = std::min(dialog_width, std::max(0.0f, width - screen_margin * 2.0f));
@@ -682,14 +683,14 @@ namespace wsc {
         luil::message_box_config config {};
         config.owner = u8"quick-confirm";
         config.severity = luil::ui_severity::warning;
-        config.title = artifact ? u8"조건을 만들고 끝낼까요?" : u8"예외를 지정하고 끝낼까요?";
+        config.title = artifact ? tr(u8"quick.form.create_before_close") : tr(u8"quick.form.exclude_before_close");
         config.body = can_save
-            ? std::u8string { artifact ? u8"쓴 내용으로 조건을 만들지 않고 끝내면 잃습니다." : u8"쓴 메모로 예외를 지정하지 않고 끝내면 잃습니다." }
-            : u8"패턴 오류가 있어 지금은 만들 수 없습니다 — " + quick_rule_error(quick);
+            ? std::u8string { artifact ? tr(u8"quick.form.lose_condition") : tr(u8"quick.form.lose_exclusion") }
+            : tr(u8"quick.form.creation_error", { { u8"error", quick_rule_error(quick) } });
         if (can_save)
-            config.buttons.push_back({ .key = u8"save", .text = artifact ? u8"만들기" : u8"지정하기", .role = luil::message_box_role::accept });
-        config.buttons.push_back({ .key = u8"discard", .text = u8"버리기", .role = luil::message_box_role::normal });
-        config.buttons.push_back({ .key = u8"keep", .text = u8"취소", .role = luil::message_box_role::reject });
+            config.buttons.push_back({ .key = u8"save", .text = artifact ? tr(u8"quick.form.create") : tr(u8"quick.form.add"), .role = luil::message_box_role::accept });
+        config.buttons.push_back({ .key = u8"discard", .text = tr(u8"quick.form.discard"), .role = luil::message_box_role::normal });
+        config.buttons.push_back({ .key = u8"keep", .text = tr(u8"quick.form.cancel"), .role = luil::message_box_role::reject });
         config.result = [](const std::u8string_view key)
         {
             const quick_rule_close close { key == u8"save" ? quick_rule_close::save : (key == u8"discard" ? quick_rule_close::discard : quick_rule_close::keep) };

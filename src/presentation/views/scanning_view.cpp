@@ -1,6 +1,7 @@
 #include "presentation/views/scanning_view.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "presentation/intents.h"
 #include "presentation/views/view_parts.h"
 
@@ -17,8 +18,8 @@ namespace wsc {
     std::u8string scan_elapsed_text(const std::uint64_t seconds)
     {
         if (seconds < 60)
-            return format_count(seconds) + u8"초";
-        return format_count(seconds / 60) + u8"분 " + format_count(seconds % 60) + u8"초";
+            return tr(u8"scanning.seconds", { { u8"seconds", format_count(seconds) } });
+        return tr(u8"scanning.minutes", { { u8"minutes", format_count(seconds / 60) }, { u8"seconds", format_count(seconds % 60) } });
     }
 
     namespace {
@@ -59,14 +60,14 @@ namespace wsc {
             auto column { make_column(u8"scan-card-column", 0.0f, luil::edge_insets::all(card_padding)) };
 
             auto heading { make_row(u8"scan-heading", 8.0f) };
-            heading->add(std::make_unique<luil::spinner_element>(luil::ui_element_id { kind_mark, u8"scan-spinner" }, luil::spinner_config { .name = u8"스캔하는 중", .size = 14.0f })
+            heading->add(std::make_unique<luil::spinner_element>(luil::ui_element_id { kind_mark, u8"scan-spinner" }, luil::spinner_config { .name = tr(u8"scanning.active"), .size = 14.0f })
                 , { .length = 16.0f, .cross_length = 16.0f }
             );
-            heading->add_flexible(make_label(u8"scan-heading-text", u8"스캔하는 중…", 13.0f, luil::label_color_role::primary, luil::font_weight::semibold));
+            heading->add_flexible(make_label(u8"scan-heading-text", tr(u8"scanning.heading"), 13.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             column->add(std::move(heading), heading_height);
             column->add_gap(10.0f);
 
-            const std::u8string items { u8"파일 " + format_count(progress.files) + u8"개 · 폴더 " + format_count(progress.directories) + u8"개" };
+            const std::u8string items { tr(u8"scanning.counts", { { u8"files", format_count(progress.files) }, { u8"folders", format_count(progress.directories) } }) };
             if (compact)
             {
                 // owner는 한 줄일 때와 같다(보조 기술·시험이 수치 줄을 같은 이름으로 찾는다). 크기는 둘째 줄이다.
@@ -78,17 +79,17 @@ namespace wsc {
                 column->add(make_label(u8"scan-counts", items + u8" · " + format_bytes(progress.bytes), 17.0f, luil::label_color_role::primary, luil::font_weight::bold), counts_height);
             }
             column->add_gap(12.0f);
-            column->add(make_label(u8"scan-path-caption", u8"현재 경로", 11.0f, luil::label_color_role::dim), caption_height);
+            column->add(make_label(u8"scan-path-caption", tr(u8"scanning.path"), 11.0f, luil::label_color_role::dim), caption_height);
             column->add_gap(6.0f);
             std::vector<mono_line> path { { .text = progress.current_path.empty() ? state.workspace_path : progress.current_path } };
             column->add(std::make_unique<mono_box>(u8"scan-path", std::move(path), luil::text_elide::middle), mono_box::height_for(1));
             column->add_gap(14.0f);
 
             auto footer { make_row(u8"scan-footer", 24.0f) };
-            footer->add_fit(stat_column(u8"scan-elapsed", u8"경과", scan_elapsed_text(progress.elapsed_seconds)));
-            footer->add_fit(stat_column(u8"scan-threads", u8"스레드", format_count(progress.threads) + u8"개"));
+            footer->add_fit(stat_column(u8"scan-elapsed", tr(u8"scanning.elapsed"), scan_elapsed_text(progress.elapsed_seconds)));
+            footer->add_fit(stat_column(u8"scan-threads", tr(u8"scanning.threads"), tr(u8"scanning.thread_count", { { u8"count", format_count(progress.threads) } })));
             footer->add_flexible_gap();
-            footer->add_fit(make_text_button(u8"scan-cancel", u8"취소", luil::text_button_visual::normal, luil::codicons::icon_primitive_square
+            footer->add_fit(make_text_button(u8"scan-cancel", tr(u8"scanning.cancel"), luil::text_button_visual::normal, luil::codicons::icon_primitive_square
                 , luil::make_message_action(cancel_scan_intent {})
             ));
             column->add(std::move(footer), footer_height);
@@ -111,7 +112,7 @@ namespace wsc {
             config.cross_alignment = luil::stack_alignment::center;
             auto row { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"scan-note" }, config) };
             row->add(std::make_unique<glyph_mark>(u8"scan-note-glyph", luil::codicons::icon_info, 12.0f, theme_color {}), { .length = 14.0f, .cross_length = 14.0f });
-            auto text { make_label(u8"scan-note-text", u8"정션과 심볼릭 링크는 따라가지 않습니다 · 클라우드 전용 파일은 내려받지 않습니다", 11.0f, luil::label_color_role::dim) };
+            auto text { make_label(u8"scan-note-text", tr(u8"scanning.note"), 11.0f, luil::label_color_role::dim) };
             // 좁으면 남은 폭을 받아 끝을 줄인다(전체 글은 툴팁). 넓으면 글 폭만큼 가운데에 선다.
             if (compact)
                 row->add_flexible(std::move(text));
@@ -146,7 +147,7 @@ namespace wsc {
         config.cross_alignment = luil::stack_alignment::center;
         auto body { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"scan-panel-empty" }, config) };
         body->add(std::make_unique<glyph_mark>(u8"scan-panel-glyph", luil::codicons::icon_package, 20.0f, theme_color {}), { .length = 22.0f, .cross_length = 22.0f });
-        body->add_fit(make_label(u8"scan-panel-text", u8"스캔이 끝나면 산출물 후보가 여기에 보입니다", 12.0f, luil::label_color_role::primary));
+        body->add_fit(make_label(u8"scan-panel-text", tr(u8"scanning.results"), 12.0f, luil::label_color_role::primary));
         return body;
     }
 }

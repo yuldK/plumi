@@ -175,6 +175,11 @@ namespace wsc {
             WSC_CHECK(driver.state().settings_view.category == settings_category::general);
             WSC_CHECK(driver.state().settings_path == to_utf8(options.settings_path));
 
+            WSC_CHECK(read_language_preference(options.settings_path) == language_preference::system);
+            driver.handle(luil::app_message { settings_language_intent { language_preference::english } });
+            WSC_CHECK(read_language_preference(options.settings_path) == language_preference::english);
+            WSC_CHECK(active_ui_language() == ui_language::korean);
+
             // 고르는 순간 화면의 테마가 바뀌고 명령줄 --theme가 풀린다. 저장도 바로 한다.
             driver.handle(luil::app_message { settings_theme_intent { theme_choice::dark } });
             WSC_CHECK(driver.state().theme_override.has_value() == false);
@@ -210,6 +215,7 @@ namespace wsc {
         options.theme.reset();
         cleaner_driver restarted { options };
         WSC_CHECK(effective_theme(restarted.state()) == theme_choice::dark);
+        WSC_CHECK(restarted.state().settings.language == language_preference::english);
         WSC_CHECK(restarted.state().settings.basis == size_basis::logical);
         WSC_CHECK(restarted.state().settings.hide_protected_rows);
         WSC_CHECK(restarted.state().settings.rescan_after_delete == false);
@@ -321,7 +327,7 @@ namespace wsc {
             if (frame != nullptr && frame->tree != nullptr)
             {
                 const luil::ui_element* const conditions { frame->tree->find({ kind_button, u8"settings-summary-conditions" }) };
-                WSC_CHECK(conditions != nullptr && conditions->accessibility().name == u8"2개 산출물 조건 · 1개 꺼짐");
+                WSC_CHECK(conditions != nullptr && conditions->accessibility().name == u8"2개 정리 조건 · 1개 꺼짐");
                 const luil::ui_element* const exclusions { frame->tree->find({ kind_button, u8"settings-summary-exclusions" }) };
                 WSC_CHECK(exclusions != nullptr && exclusions->accessibility().name == u8"1개 예외 폴더");
                 const luil::ui_element* const builtin { frame->tree->find({ kind_button, u8"settings-summary-builtin" }) };
@@ -363,7 +369,7 @@ namespace wsc {
             , { .path = u8"C:\\oldest", .last_opened = 20 }
         };
         WSC_CHECK(save_settings(options.settings_path, seeded));
-        WSC_CHECK(recents_description(seeded) == u8"4곳을 기억하고 있습니다. 고정한 1곳은 비워도 남습니다.");
+        WSC_CHECK(recents_description(seeded) == u8"최근에 연 폴더가 4개 있습니다. 고정한 1곳은 비워도 남습니다.");
 
         cleaner_driver driver { options };
         set_window(driver, 1280.0f, 800.0f);
@@ -395,7 +401,7 @@ namespace wsc {
         WSC_CHECK_EQ(std::size_t { 4 }, load_settings(options.settings_path).settings.recents.size());
         WSC_CHECK(has_toast_text(driver.state(), u8"최근 목록 3곳을 되살렸습니다"));
 
-        // 파일 ▸ 최근 작업 영역 ▸ 목록 지우기도 같은 길이다(알림의 [되돌리기]까지).
+        // 파일 ▸ 최근 폴더 ▸ 목록 지우기도 같은 길이다(알림의 [되돌리기]까지).
         driver.handle(luil::app_message { close_settings_intent {} });
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::recent_clear } } });
         WSC_CHECK_EQ(std::size_t { 1 }, driver.state().settings.recents.size());
@@ -439,7 +445,7 @@ namespace wsc {
         driver.stop_workers();
     }
 
-    WSC_TEST("settings: categories scroll their section to the top, scrolling lights the top section, and Ctrl+comma and the tool button open it")
+    WSC_TEST("locale: settings categories scroll their section to the top, scrolling lights the top section, and Ctrl+comma and the tool button open it")
     {
         const settings_scratch folder { L"wsc-settings-nav" };
         cleaner_options options {};
@@ -503,7 +509,7 @@ namespace wsc {
         WSC_CHECK(settings_display_path(u8"c:/users/me/appdata/local/wc/settings.json", u8"C:\\Users\\me\\AppData\\Local\\") == u8"%LOCALAPPDATA%/wc/settings.json");
         // 이웃 폴더(Local2)는 줄이지 않는다.
         WSC_CHECK(settings_display_path(u8"C:\\Users\\me\\AppData\\Local2\\settings.json", u8"C:\\Users\\me\\AppData\\Local") == u8"C:\\Users\\me\\AppData\\Local2\\settings.json");
-        WSC_CHECK(recents_description(saved_settings {}) == u8"기억하는 작업 영역이 없습니다.");
+        WSC_CHECK(recents_description(saved_settings {}) == u8"최근에 연 폴더가 없습니다.");
 
         const settings_scratch folder { L"wsc-settings-shell" };
         cleaner_options options {};

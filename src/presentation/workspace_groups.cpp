@@ -1,4 +1,5 @@
 #include "presentation/workspace_groups.h"
+#include "domain/text_catalog.h"
 
 #include "domain/classifier.h"
 #include "domain/delete_plan.h"
@@ -181,9 +182,9 @@ namespace wsc {
         case workspace_kind::visual_studio:
             return u8"VS";
         case workspace_kind::repository:
-            return u8"저장소";
+            return tr(u8"workspace.repository");
         }
-        return u8"저장소";
+        return tr(u8"workspace.repository");
     }
 
     std::u8string_view workspace_kind_long(const workspace_kind kind) noexcept
@@ -191,13 +192,13 @@ namespace wsc {
         switch (kind)
         {
         case workspace_kind::cmake:
-            return u8"CMake 작업 영역";
+            return tr(u8"workspace.cmake");
         case workspace_kind::visual_studio:
-            return u8"Visual Studio 작업 영역";
+            return tr(u8"workspace.visual_studio");
         case workspace_kind::repository:
-            return u8"저장소";
+            return tr(u8"workspace.repository");
         }
-        return u8"저장소";
+        return tr(u8"workspace.repository");
     }
 
     std::shared_ptr<const workspace_overview> build_workspace_base(
@@ -601,7 +602,7 @@ namespace wsc {
         const auto value { static_cast<long long>(std::llround(std::min(static_cast<double>(part) * 100.0 / static_cast<double>(whole), 1.0e15))) };
         // 0이 아닌 몫이 반올림으로 0%가 되면 "없다"로 읽힌다. 있다는 것을 남긴다("전체의 1% 미만", "산출물 1% 미만").
         if (part > 0 && value <= 0)
-            return u8"1% 미만";
+            return tr(u8"workspace.percent");
         // 위쪽도 같다. 하나라도 남았는데 반올림으로 100%가 되면 "전부"로 읽힌다(체크 비율 100%인데 남은 후보가 있음). 99%에서 멈춘다.
         if (part < whole && value >= 100)
             return u8"99%";

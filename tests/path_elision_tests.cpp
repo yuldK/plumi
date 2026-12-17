@@ -552,8 +552,8 @@ namespace wsc {
         // 툴팁을 그리고, 셋째 줄(근거·상위 판정) 자리의 픽셀을 돌려준다. 툴팁 내용은 배율 1로 배치된다(make_tile_tooltip).
         //  - inner면 지킨 폴더로 확대해 그 안쪽 칸("상위 <경로>의 판정을 따릅니다")을 보고, 아니면 부모로 확대해 예외 칸 자신
         //    ("EX-1 예외 폴더 · 상대 경로 = <경로>")을 본다.
-        //  - artifact면 예외 대신 기본으로 고르지 않는 산출물 조건 US-1이 같은 폴더를 잡는다
-        //    ("US-1 산출물 조건 · 손으로 둔 출력 · 상대 경로 = <경로> — 기본으로 고르지 않습니다").
+        //  - artifact면 예외 대신 기본으로 고르지 않는 정리 조건 US-1이 같은 폴더를 잡는다
+        //    ("US-1 정리 조건 · 손으로 둔 출력 · 상대 경로 = <경로> — 기본으로 고르지 않습니다").
         [[nodiscard]] std::optional<drawn_region> draw_tooltip_note(const std::u8string_view first, const std::u8string_view leaf, const bool inner, const bool artifact = false)
         {
             const std::u8string_view second { u8"another-deeply-nested-folder-with-a-long-name" };
@@ -608,8 +608,8 @@ namespace wsc {
 
         // 크기 지도 칸 툴팁의 한 줄(line: 0이 첫 줄)을 그린다. name은 "top" 아래 폴더의 이름이고 그 안에 "inner\data.bin"(bytes)이 있다.
         //  - inner가 거짓이면 그 폴더 칸(판정 없음)의 툴팁이다. 첫 줄은 "<이름> · <크기>"다.
-        //  - inner가 참이면 그 폴더를 산출물 조건(US-1, 처음 체크)으로 잡고 그 안쪽 칸("inner")의 툴팁이다. 둘째 줄은
-        //    "산출물 안쪽 — <이름>(후보(H))에 포함 · 후보 체크됨"이다(품은 후보가 체크되었다).
+        //  - inner가 참이면 그 폴더를 정리 조건(US-1, 처음 체크)으로 잡고 그 안쪽 칸("inner")의 툴팁이다. 둘째 줄은
+        //    "정리 후보 안쪽 — <이름>(후보(H))에 포함 · 후보 체크됨"이다(품은 후보가 체크되었다).
         [[nodiscard]] std::optional<drawn_region> draw_tooltip_line(const std::u8string_view name, const std::uint64_t bytes, const bool inner, const int line)
         {
             classifier_test::tree_builder tree { L"C:\\ws\\proj" };
@@ -1210,12 +1210,12 @@ namespace wsc {
         const std::optional<drawn_region> kept_a { draw_tooltip_note(first, u8"leaf-a", false) };
         check_tail_drawn(kept_a, draw_tooltip_note(first, u8"leaf-b", false));
         check_pixels(kept_a, draw_tooltip_note(changed, u8"leaf-a", false), true);
-        // 기본으로 고르지 않는 산출물 조건은 근거 뒤에 " — 기본으로 고르지 않습니다"가 붙는다. 그 꼬리를 남기고 근거만 줄여 끝의
+        // 기본으로 고르지 않는 정리 조건은 근거 뒤에 " — 기본으로 고르지 않습니다"가 붙는다. 그 꼬리를 남기고 근거만 줄여 끝의
         // 폴더 이름이 보인다. 줄 전체를 가운데 줄이면 꼬리가 뒤 몫을 다 써 이름이 하나도 남지 않았다.
         //  - 이름이 첫 글자부터 보이는 것(첫 글자만 다른 두 이름이 갈린다)은 이 시험 글꼴(한글이 .notdef 폭)에서다. 앱 글꼴에서는
         //    가운데 줄임이 앞뒤를 글자 수로 반씩 나눠 넓은 한글 규칙 이름 글이 앞 몫을 다 쓰고, 뒤에는 끝 몇 글자만 남아 이름의 앞이
         //    잘린다("US-1 산출…out-x64"). design.md 크기 지도 툴팁의 [ ] 항목이다.
-        //  - 근거의 앞 몫은 규칙 이름 글("US-1 산출물 조건 · …")이 쓰므로 패턴의 앞은 어느 쪽이든 보이지 않는다(보지 않는다).
+        //  - 근거의 앞 몫은 규칙 이름 글("US-1 정리 조건 · …")이 쓰므로 패턴의 앞은 어느 쪽이든 보이지 않는다(보지 않는다).
         check_tail_drawn(draw_tooltip_note(first, u8"a-out-x64", false, true), draw_tooltip_note(first, u8"b-out-x64", false, true));
     }
 
@@ -1230,7 +1230,7 @@ namespace wsc {
             check_overflows(name_a, 11.0f, 1.0f, first->bounds);
         check_tail_drawn(first, draw_tooltip_line(name_b, 400000, false, 0));
         check_pixels(first, draw_tooltip_line(name_a, 900000000, false, 0), true);
-        // 안쪽 칸의 둘째 줄 "산출물 안쪽 — <후보>(후보(H))에 포함 · 후보 체크됨"은 줄 전체를 가운데에서 줄여, 뒤 몫을 꼬리 글이
+        // 안쪽 칸의 둘째 줄 "정리 후보 안쪽 — <후보>(후보(H))에 포함 · 후보 체크됨"은 줄 전체를 가운데에서 줄여, 뒤 몫을 꼬리 글이
         // 거의 다 쓰고 후보 이름은 끝 한두 글자만 남았다(S3). 후보 이름만 가운데를 줄이면 이름의 끝 몇 글자가 남는다. 그래서 끝에서
         // 셋째 글자만 다른 두 이름("…5.3.3-a"·"…5.3.4-a")을 견준다 — 고치기 전에는 그 글자가 그려지지 않아 픽셀이 같았다.
         const std::u8string name_c { name_a.substr(0, name_a.size() - 3) + u8"4-a" };
@@ -1953,7 +1953,7 @@ namespace wsc {
             { "help", help, build_help_dialog, u8"help-caption", u8"도움말", luil::codicons::icon_question }
             , { "rules", rules, build_rules_dialog, u8"rules-caption", u8"규칙·예외 관리", luil::codicons::icon_law }
             , { "settings", settings, build_settings_dialog, u8"settings-caption", u8"설정", luil::codicons::icon_settings_gear }
-            , { "quick artifact", artifact, build_quick_rule_dialog, u8"quick-caption", u8"산출물로 지정", luil::codicons::icon_add }
+            , { "quick artifact", artifact, build_quick_rule_dialog, u8"quick-caption", u8"정리 후보로 지정", luil::codicons::icon_add }
             , { "quick exclusion", exclusion, build_quick_rule_dialog, u8"quick-caption", u8"예외로 지정", luil::codicons::icon_shield }
             , { "scan errors", errors, build_scan_errors_dialog, u8"scan-errors-caption", u8"열지 못한 폴더 1개", 0 }
         };

@@ -6,6 +6,7 @@
 // 필드를 더하면 settings_store의 읽기·쓰기와 tests/settings_store_tests.cpp의 왕복 검사를 함께 고친다.
 
 #include "domain/artifact_model.h"
+#include "domain/text_catalog.h"
 #include "domain/user_rules.h"
 
 #include <cstddef>
@@ -76,6 +77,7 @@ namespace wsc {
     struct saved_settings
     {
         theme_choice theme { theme_choice::system };
+        language_preference language { language_preference::system };
         size_basis basis { size_basis::allocated };
         // M(검토)·R2(다시 받기) 후보를 처음부터 체크해 둔다(classify_options와 같은 뜻).
         bool check_medium_by_default { false };

@@ -1,6 +1,7 @@
 #include "domain/classifier.h"
 
 #include "domain/cmake_cache.h"
+#include "domain/text_catalog.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -638,8 +639,8 @@ namespace wsc {
                     note_inner_source_root(root);
                     verdict value { make_verdict(root, rule_of(u8"CM-04")) };
                     value.unit = delete_unit_kind::none;
-                    value.evidence.push_back(u8"작업 영역 루트에 CMakeCache.txt가 있습니다(인소스 빌드)");
-                    value.evidence.push_back(u8"인소스 빌드는 v0.2에서 파일 단위로 정리합니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.root_cache"));
+                    value.evidence.push_back(tr(u8"domain.evidence.in_source_cleanup"));
                     value.expected_marker = marker_path(root);
                     drafts_.push_back({ std::move(value), true });
                 }
@@ -1336,12 +1337,12 @@ namespace wsc {
                 value.grade = confidence::protected_;
                 value.cost = regen_cost::r3_irreplaceable;
                 value.unit = delete_unit_kind::none;
-                value.evidence.push_back(u8"예외 폴더 · " + std::u8string { user_match_kind_name(item.kind) } + u8" = " + item.pattern);
+                value.evidence.push_back(tr(u8"domain.evidence.exclusion", { { u8"kind", user_match_kind_name(item.kind) }, { u8"pattern", item.pattern } }));
                 if (!item.note.empty())
-                    value.evidence.push_back(u8"메모: " + item.note);
+                    value.evidence.push_back(tr(u8"domain.evidence.note", { { u8"note", item.note } }));
                 value.evidence.push_back(node_at(index).is_directory()
-                    ? u8"예외로 지정한 폴더입니다 — 이 폴더와 그 아래는 지우지 않습니다"
-                    : u8"예외로 지정한 파일입니다 — 지우지 않습니다"
+                    ? tr(u8"domain.evidence.excluded_folder")
+                    : tr(u8"domain.evidence.excluded_file")
                 );
                 drafts_.push_back({ std::move(value), false });
             }
@@ -1352,7 +1353,7 @@ namespace wsc {
             {
                 verdict value { make_verdict(index, rule_of(u8"PR-01")) };
                 value.unit = delete_unit_kind::none;
-                value.evidence.push_back(u8"git 메타데이터 — 절대 대상이 아닙니다");
+                value.evidence.push_back(tr(u8"domain.evidence.git_metadata"));
                 drafts_.push_back({ std::move(value), false });
             }
 
@@ -1361,7 +1362,7 @@ namespace wsc {
             {
                 verdict value { make_verdict(index, rule_of(u8"PR-05")) };
                 value.unit = delete_unit_kind::none;
-                value.evidence.push_back(u8"재분석 지점(정션·심볼릭 링크) — 따라가지 않고 크기에 넣지 않습니다");
+                value.evidence.push_back(tr(u8"domain.evidence.reparse_point"));
                 drafts_.push_back({ std::move(value), false });
             }
 
@@ -1465,7 +1466,7 @@ namespace wsc {
                 {
                     verdict value { make_verdict(index, rule_of(u8"CM-06")) };
                     value.category = artifact_category::unknown;
-                    value.evidence.push_back(u8"마커 없는 빌드 폴더(" + std::u8string { name_of(parent_of(index)) } + u8") 아래 — 이름만으로는 판단할 수 없습니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.no_build_markers", { { u8"name", name_of(parent_of(index)) } }));
                     add_candidate(std::move(value), visit.boundary, false);
                     return;
                 }
@@ -1488,10 +1489,10 @@ namespace wsc {
                 value.grade = user_grade(rule.grade);
                 value.cost = user_cost(rule.cost);
                 const std::u8string& label { rule.name.empty() ? rule.pattern : rule.name };
-                value.evidence.push_back(u8"산출물 조건 · " + label + u8" · " + std::u8string { user_match_kind_name(rule.kind) } + u8" = " + rule.pattern);
+                value.evidence.push_back(tr(u8"domain.evidence.user_rule", { { u8"label", label }, { u8"kind", user_match_kind_name(rule.kind) }, { u8"pattern", rule.pattern } }));
                 if (const artifact_rule* const builtin { yielded.empty() ? nullptr : find_rule(yielded) }; builtin != nullptr)
                 {
-                    value.evidence.push_back(u8"기본 규칙 " + std::u8string { builtin->id } + u8"(" + std::u8string { builtin->name } + u8")의 짐작보다 산출물 조건이 앞섭니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.user_rule_priority", { { u8"id", builtin->id }, { u8"name", builtin->name } }));
                     value.yielded_rule_id = std::u8string { builtin->id };
                 }
                 add_candidate(std::move(value), boundary, false, &rule);
@@ -1501,10 +1502,10 @@ namespace wsc {
             {
                 verdict value { make_verdict(index, rule_of(u8"CM-07")) };
                 value.evidence.push_back(u8"CMAKE_INSTALL_PREFIX = " + target.prefix);
-                value.evidence.push_back(u8"빌드 트리(" + relative_path(0, target.tree) + u8")의 설치 위치입니다 — cmake --install로 다시 만들 수 있습니다");
+                value.evidence.push_back(tr(u8"domain.evidence.install_tree", { { u8"tree", relative_path(0, target.tree) } }));
                 if (target.tree_count > 1)
-                    value.evidence.push_back(u8"이 위치에 설치하는 빌드 트리가 " + as_u8(std::to_string(target.tree_count)) + u8"개 있습니다");
-                value.evidence.push_back(u8"설치 위치에 손으로 둔 파일이 섞였을 수 있어 검토로 둡니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.install_count", { { u8"count", target.tree_count } }));
+                value.evidence.push_back(tr(u8"domain.evidence.install_review"));
                 add_candidate(std::move(value), boundary, false);
             }
 
@@ -1513,7 +1514,7 @@ namespace wsc {
                 verdict value { make_verdict(index, rule_of(u8"PR-02")) };
                 value.unit = delete_unit_kind::none;
                 const node_index marker { find_child(index, u8".git") };
-                std::u8string kind { u8"중첩 git 저장소" };
+                value.git_boundary = git_boundary_kind::repository;
                 if (marker != no_node
                     && !node_at(marker).is_directory()
                     && !node_at(marker).has(node_flag::reparse_point | node_flag::cloud_placeholder))
@@ -1523,15 +1524,22 @@ namespace wsc {
                     const std::string_view text { content ? std::string_view { *content } : std::string_view {} };
                     if (text.find("/worktrees/") != std::string_view::npos
                         || text.find("\\worktrees\\") != std::string_view::npos)
-                        kind = u8"git worktree — 정리는 git worktree remove로 하세요";
+                    {
+                        value.git_boundary = git_boundary_kind::worktree;
+                        value.evidence.push_back(tr(u8"domain.evidence.git_worktree"));
+                    }
                     else if (text.find("/modules/") != std::string_view::npos
                         || text.find("\\modules\\") != std::string_view::npos)
-                        kind = u8"git 서브모듈";
+                    {
+                        value.git_boundary = git_boundary_kind::submodule;
+                        value.evidence.push_back(tr(u8"domain.evidence.git_submodule"));
+                    }
                     else
-                        kind = u8"git 저장소(.git 파일)";
+                        value.evidence.push_back(tr(u8"domain.evidence.git_file"));
                 }
-                value.evidence.push_back(kind);
-                value.evidence.push_back(u8"다른 저장소의 경계 — 상위를 통째로 지울 수 없습니다");
+                else
+                    value.evidence.push_back(tr(u8"domain.evidence.nested_git"));
+                value.evidence.push_back(tr(u8"domain.evidence.repository_boundary"));
                 drafts_.push_back({ std::move(value), false });
             }
 
@@ -1585,7 +1593,7 @@ namespace wsc {
                 verdict value { make_verdict(index, rule_of(u8"CM-01")) };
                 value.expected_marker = marker_path(index);
                 const bool has_files { current.has(node_flag::has_cmake_files) };
-                value.evidence.push_back(has_files ? u8"CMakeCache.txt + CMakeFiles/" : u8"CMakeCache.txt만 있습니다(CMakeFiles/ 없음)");
+                value.evidence.push_back(has_files ? u8"CMakeCache.txt + CMakeFiles/" : tr(u8"domain.evidence.cache_only"));
 
                 // CMakeFiles/를 먼저 치웠거나 캐시를 옮겨도 소스 보호가 사라지면 안 된다. 캐시 위치보다 먼저 확인한다.
                 const std::wstring directory { absolute_path(index) };
@@ -1603,8 +1611,8 @@ namespace wsc {
                     value = rebase(std::move(value), rule_of(u8"CM-04"));
                     value.unit = delete_unit_kind::none;
                     value.evidence.push_back(current.has(node_flag::has_cmake_lists)
-                        ? u8"CMakeCache.txt와 CMakeLists.txt가 함께 있습니다 — 소스가 들어 있어 폴더를 지우지 않습니다"
-                        : u8"소스 루트가 이 폴더(또는 그 아래)입니다 — 폴더를 지우면 소스가 사라집니다"
+                        ? tr(u8"domain.evidence.in_source_markers")
+                        : tr(u8"domain.evidence.contains_source")
                     );
                     drafts_.push_back({ std::move(value), true });
                     return tree_outcome::in_source;
@@ -1614,7 +1622,7 @@ namespace wsc {
                 {
                     value.grade = confidence::medium;
                     if (!content)
-                        value.evidence.push_back(u8"CMakeCache.txt를 읽지 못해 위치·소스 루트를 확인하지 못했습니다");
+                        value.evidence.push_back(tr(u8"domain.evidence.cache_unreadable"));
                     return emit_tree(std::move(value), boundary, false);
                 }
 
@@ -1623,8 +1631,8 @@ namespace wsc {
                 {
                     value = rebase(std::move(value), rule_of(u8"CM-03"));
                     value.evidence.push_back(cache_directory
-                        ? u8"CMAKE_CACHEFILE_DIR이 실제 위치와 다릅니다(복사·이동된 트리)"
-                        : u8"CMAKE_CACHEFILE_DIR이 없습니다"
+                        ? tr(u8"domain.evidence.cache_moved")
+                        : tr(u8"domain.evidence.cache_directory_missing")
                     );
                     return emit_tree(std::move(value), boundary, false);
                 }
@@ -1633,7 +1641,7 @@ namespace wsc {
                     || home->empty())
                 {
                     value = rebase(std::move(value), rule_of(u8"CM-02"));
-                    value.evidence.push_back(u8"CMAKE_HOME_DIRECTORY가 없습니다(고아)");
+                    value.evidence.push_back(tr(u8"domain.evidence.home_missing"));
                     return emit_tree(std::move(value), boundary, false);
                 }
 
@@ -1644,16 +1652,16 @@ namespace wsc {
                         || !node_at(source).is_directory())
                     {
                         value = rebase(std::move(value), rule_of(u8"CM-02"));
-                        value.evidence.push_back(u8"소스 루트가 없습니다(고아)");
+                        value.evidence.push_back(tr(u8"domain.evidence.source_missing"));
                     }
                     else if (!node_at(source).has(node_flag::has_cmake_lists))
                     {
                         value = rebase(std::move(value), rule_of(u8"CM-02"));
-                        value.evidence.push_back(u8"소스 루트에 CMakeLists.txt가 없습니다(고아)");
+                        value.evidence.push_back(tr(u8"domain.evidence.cmake_lists_missing"));
                     }
                     else
                     {
-                        value.evidence.push_back(u8"소스 루트와 캐시 위치가 일치합니다");
+                        value.evidence.push_back(tr(u8"domain.evidence.cache_valid"));
                         // 다른 경로를 쓰는 프로젝트에서 이름만 같은 _deps를 재다운로드 가능한 클론으로 오판하지 않는다.
                         const auto base { cache.find("FETCHCONTENT_BASE_DIR") };
                         if (base && !same_path(utf8_to_wide(*base), directory + L"\\_deps"))
@@ -1667,12 +1675,13 @@ namespace wsc {
                 if (read_text(home_path + L"\\CMakeLists.txt"))
                 {
                     value.grade = stronger(value.grade, confidence::high);
-                    value.evidence.push_back(u8"다른 저장소 소속(" + as_u8(*home) + u8") — 소스 루트가 작업 영역 밖입니다");
+                    value.foreign_repository = true;
+                    value.evidence.push_back(tr(u8"domain.evidence.external_source", { { u8"path", *home } }));
                 }
                 else
                 {
                     value = rebase(std::move(value), rule_of(u8"CM-02"));
-                    value.evidence.push_back(u8"작업 영역 밖의 소스 루트(" + as_u8(*home) + u8")를 찾지 못했습니다(고아)");
+                    value.evidence.push_back(tr(u8"domain.evidence.external_source_missing", { { u8"path", *home } }));
                 }
                 return emit_tree(std::move(value), boundary, true);
             }
@@ -1828,7 +1837,7 @@ namespace wsc {
                         || found->empty())
                         continue;
                     if (key == "CMAKE_GENERATOR")
-                        value.evidence.push_back(u8"생성기 " + as_u8(*found));
+                        value.evidence.push_back(tr(u8"domain.evidence.generator", { { u8"name", *found } }));
                     else
                         value.evidence.push_back(as_u8(key) + u8" = " + as_u8(*found));
                 }
@@ -1843,30 +1852,30 @@ namespace wsc {
                     if (has_vs_user_settings_below(index))
                     {
                         value.grade = confidence::medium;
-                        value.evidence.push_back(u8"사용자 설정 파일(tasks.vs.json·launch.vs.json·.suo)이 있습니다");
+                        value.evidence.push_back(tr(u8"domain.evidence.vs_settings"));
                     }
                     else
-                        value.evidence.push_back(u8"사용자 설정 파일이 없습니다");
-                    value.evidence.push_back(u8"Visual Studio가 열려 있으면 잠겨 실패할 수 있습니다");
+                        value.evidence.push_back(tr(u8"domain.evidence.vs_no_settings"));
+                    value.evidence.push_back(tr(u8"domain.evidence.vs_locks"));
                 }
                 else if (rule.id == u8"VS-04")
-                    value.evidence.push_back(u8"레거시 IntelliSense 캐시(ipch/)");
+                    value.evidence.push_back(tr(u8"domain.evidence.intellisense"));
                 else if (rule.id == u8"OT-09")
-                    value.evidence.push_back(u8"Python이 실행할 때 다시 만듭니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.python"));
                 else if (rule.id == u8"OT-08")
                 {
-                    value.evidence.push_back(u8"패키지 스크립트로 다시 받습니다");
-                    value.evidence.push_back(u8"형제 고정 파일 *.json이 판번을 고정합니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.package_script"));
+                    value.evidence.push_back(tr(u8"domain.evidence.version_pin"));
                 }
                 else if (rule.id == u8"VS-07"
                     || rule.id == u8"VS-08")
                 {
                     if (current.has(node_flag::has_msbuild_marker))
-                        value.evidence.push_back(u8"MSBuild 마커(*.tlog·*.lastbuildstate)가 있습니다");
+                        value.evidence.push_back(tr(u8"domain.evidence.msbuild_markers"));
                     else
                     {
                         value.grade = confidence::medium;
-                        value.evidence.push_back(u8"MSBuild 마커가 없습니다 — 이름만 맞습니다");
+                        value.evidence.push_back(tr(u8"domain.evidence.msbuild_unconfirmed"));
                     }
                 }
                 add_candidate(std::move(value), boundary, false);
@@ -1987,7 +1996,7 @@ namespace wsc {
                     {
                         ++absorbed_total;
                         if (absorbed.size() < absorbed_evidence_limit)
-                            absorbed.push_back(u8"포함: " + relative_path(index, child) + u8" (" + std::u8string { rule->id } + u8")");
+                            absorbed.push_back(tr(u8"domain.evidence.included", { { u8"path", relative_path(index, child) }, { u8"id", rule->id } }));
                     }
                     const bool generated {
                         entry.generated
@@ -2003,7 +2012,7 @@ namespace wsc {
                     if (clone)
                     {
                         value.contains_fetchcontent_clone = true;
-                        absorbed.push_back(u8"FetchContent 클론(.git 포함): " + relative_path(index, child));
+                        absorbed.push_back(tr(u8"domain.evidence.fetchcontent", { { u8"path", relative_path(index, child) } }));
                     }
 
                     for (std::uint32_t position { current.child_count }; position > 0; --position)
@@ -2013,9 +2022,9 @@ namespace wsc {
                 for (std::u8string& line : absorbed)
                     value.evidence.push_back(std::move(line));
                 if (absorbed_total > absorbed_evidence_limit)
-                    value.evidence.push_back(u8"외 " + as_u8(std::to_string(absorbed_total - absorbed_evidence_limit)) + u8"개 더 포함");
+                    value.evidence.push_back(tr(u8"domain.evidence.more", { { u8"count", absorbed_total - absorbed_evidence_limit } }));
                 if (value.contains_redownload)
-                    value.evidence.push_back(u8"다시 받아야 하는 의존성(_deps·vcpkg_installed 등)이 들어 있습니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.redownload"));
 
                 apply_blockers(value, boundaries, links, unseen, excluded);
                 // 후보 자신을 다 보지 못했으면 나눌 수도 없다. 안에 무엇이 있는지 모르는 채로 통째 보내지 않는다.
@@ -2023,7 +2032,7 @@ namespace wsc {
                 {
                     value.unit = delete_unit_kind::none;
                     value.split_units.clear();
-                    value.evidence.push_back(u8"이 폴더를 다 열지 못했거나 클라우드 전용입니다 — 안을 확인할 수 없어 지우지 않습니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.unverified_folder"));
                 }
                 // OT-08은 형제 .json 고정 파일이 마커다. 받아 온 패키지는 원래 헤더·NOTICE.md를 품으므로
                 // (실측: luil의 skia-prep, webview2-prep) 수동 파일 검사를 하면 실제 사례가 늘 강등된다.
@@ -2058,7 +2067,8 @@ namespace wsc {
                 if (in_other_repository)
                 {
                     value.grade = stronger(value.grade, confidence::high);
-                    value.evidence.push_back(u8"다른 저장소 소속(" + std::u8string { name_of(boundary) } + u8")");
+                    value.foreign_repository = true;
+                    value.evidence.push_back(tr(u8"domain.evidence.foreign_repository", { { u8"name", name_of(boundary) } }));
                 }
                 value.default_checked = user != nullptr
                     ? decide_user_default_checked(value, *user, in_other_repository, handwritten)
@@ -2185,12 +2195,12 @@ namespace wsc {
                     }
                     if (boundaries.size() > handwritten_name_limit)
                         names.append(u8" …");
-                    value.evidence.push_back(u8"하위에 git 저장소 " + as_u8(std::to_string(boundaries.size())) + u8"개(" + names + u8") — 통째 삭제 불가");
+                    value.evidence.push_back(tr(u8"domain.evidence.nested_repositories", { { u8"count", boundaries.size() }, { u8"names", names } }));
                 }
                 if (!links.empty())
-                    value.evidence.push_back(u8"링크 포함(" + as_u8(std::to_string(links.size())) + u8"개) — 링크를 피해 나눕니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.nested_links", { { u8"count", links.size() } }));
                 if (!unseen.empty())
-                    value.evidence.push_back(u8"열지 못했거나 클라우드 전용인 하위 폴더 " + as_u8(std::to_string(unseen.size())) + u8"개 — 피해서 나눕니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.unreadable_folders", { { u8"count", unseen.size() } }));
                 if (!excluded.empty())
                 {
                     std::u8string names {};
@@ -2202,7 +2212,7 @@ namespace wsc {
                     }
                     if (excluded.size() > handwritten_name_limit)
                         names.append(u8" …");
-                    value.evidence.push_back(u8"예외 폴더 " + as_u8(std::to_string(excluded.size())) + u8"개(" + names + u8") — 피해서 나눕니다");
+                    value.evidence.push_back(tr(u8"domain.evidence.excluded_folders", { { u8"count", excluded.size() }, { u8"names", names } }));
                 }
 
                 compute_split_units(value);
@@ -2273,7 +2283,7 @@ namespace wsc {
                     && !flagged)
                     return false;
 
-                std::u8string line { u8"수동 파일 의심" };
+                std::u8string line { tr(u8"domain.evidence.manual_files") };
                 if (!names.empty())
                 {
                     line.append(u8": ");
@@ -2354,9 +2364,9 @@ namespace wsc {
                     && !settings_folder)
                     return false;
 
-                std::u8string line { u8"수동 파일 의심(하위)" };
+                std::u8string line { tr(u8"domain.evidence.manual_descendants") };
                 if (settings_folder)
-                    line = u8"수동 파일 의심: 사람이 관리하는 설정 폴더(" + std::u8string { name_of(value.node) } + u8")";
+                    line = tr(u8"domain.evidence.manual_settings", { { u8"name", name_of(value.node) } });
                 if (!suspicious.empty())
                 {
                     line.append(u8": ");
@@ -2443,10 +2453,9 @@ namespace wsc {
                     const bool external_reference { position >= ordinary_count };
 
                     const std::u8string reason {
-                        u8"빌드 트리(" + relative_path(0, tree)
-                        + (local_dependency
-                            ? u8")에 직접 지정한 로컬 소스(FETCHCONTENT_SOURCE_DIR)입니다 — 지우지 않습니다"
-                            : u8")의 소스 루트(CMAKE_HOME_DIRECTORY)입니다 — 지우지 않습니다")
+                        local_dependency
+                        ? tr(u8"domain.evidence.local_source", { { u8"tree", relative_path(0, tree) } })
+                        : tr(u8"domain.evidence.source_root", { { u8"tree", relative_path(0, tree) } })
                     };
                     bool protected_already { false };
                     bool inside_candidate { false };
@@ -2485,7 +2494,7 @@ namespace wsc {
                         inside_candidate = true;
                         value.blockers.push_back(source);
                         compute_split_units(value);
-                        value.evidence.push_back(u8"소스 루트 포함(" + relative_path(value.node, source) + u8") — 피해서 나눕니다");
+                        value.evidence.push_back(tr(u8"domain.evidence.protected_source", { { u8"path", relative_path(value.node, source) } }));
                         if (value.unit == delete_unit_kind::none)
                             value.default_checked = false;
                     }

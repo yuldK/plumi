@@ -129,6 +129,7 @@ namespace wsc {
     // 메뉴 막대·우클릭 메뉴·상세 카드 단추가 이 한 함수의 답을 쓴다. 기준은 domain의 판정 우선순위(user_rules.h 머리 주석)다.
     struct quick_rule_availability
     {
+        bool outside_workspaces { false };
         bool mark_artifact { false };
         std::u8string mark_artifact_reason {};
         bool mark_same_name { false };
@@ -153,7 +154,7 @@ namespace wsc {
     [[nodiscard]] bool add_exclusion_available(const app_state& state);
 
     // 아직 없는 기능의 자리가 꺼진 이유다(설정 ▸ 정보와 도움말 ▸ 정보의 "제3자 고지 열기").
-    inline constexpr std::u8string_view dialog_not_ready_reason { u8"아직 준비되지 않았습니다 — 다음 판에서 엽니다" };
+    [[nodiscard]] const std::u8string& dialog_not_ready_reason();
 
     struct command_status
     {
@@ -165,6 +166,8 @@ namespace wsc {
         std::u8string reason {};
         // 메뉴 오른쪽 글이다(단축키 대신 보이는 "2개 · 6.8 GB", 규칙 ID, 부모 폴더).
         std::u8string detail {};
+        // 우클릭 메뉴의 짧은 이름도 동작으로 고른다. 언어마다 동사가 오는 자리가 다르다.
+        bool unchecks { false };
     };
 
     // 정적 명령 표다. 단축키 판정(정책의 `match_command`)과 충돌 검사(`find_conflicts`)가 쓴다. 켜짐·체크는 기본값이다.

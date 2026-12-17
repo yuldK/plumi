@@ -1,4 +1,5 @@
 #include "test_support.h"
+#include "domain/korean_josa.h"
 #include "classifier_test_tree.h"
 
 #include "domain/classifier.h"
@@ -202,12 +203,12 @@ namespace wsc {
         WSC_CHECK_EQ(std::size_t { 1 }, count_rule_changes(saved, builtin));
         WSC_CHECK(rules_footer_text(saved, builtin, rules_tab::builtin) == u8"저장하지 않은 변경 1개 — CM-07 설치 위치를 껐습니다. 보호(P) 규칙은 끌 수 없습니다.");
         WSC_CHECK(rules_footer_text(saved, saved, rules_tab::builtin) == u8"바꾼 내용이 없습니다. 보호(P) 규칙은 끌 수 없습니다.");
-        WSC_CHECK(object_particle(u8"US-3") == u8"을");
-        WSC_CHECK(object_particle(u8"EX-2") == u8"를");
-        WSC_CHECK(object_particle(u8"설치 위치") == u8"를");
-        WSC_CHECK(object_particle(u8"검토") == u8"를");
-        WSC_CHECK(object_particle(u8"빌드 트리") == u8"를");
-        WSC_CHECK(object_particle(u8"수동 파일 의심") == u8"을");
+        WSC_CHECK(ends_with_batchim(u8"US-3"));
+        WSC_CHECK(ends_with_batchim(u8"EX-2") == false);
+        WSC_CHECK(ends_with_batchim(u8"설치 위치") == false);
+        WSC_CHECK(ends_with_batchim(u8"검토") == false);
+        WSC_CHECK(ends_with_batchim(u8"빌드 트리") == false);
+        WSC_CHECK(ends_with_batchim(u8"수동 파일 의심"));
     }
 
     WSC_TEST("rules editor: pattern errors block saving and the footer names the first one")
@@ -377,7 +378,7 @@ namespace wsc {
         const rules_preview_group_view* const protect { group_of(keep, u8"보호합니다") };
         WSC_CHECK(protect != nullptr && row_of(*protect, u8".vs\\keep") != nullptr);
         const rules_preview_group_view* const split { group_of(keep, u8"이 예외를 품은 후보") };
-        WSC_CHECK(split != nullptr && split->unit == u8"개");
+        WSC_CHECK(split != nullptr && split->count_items);
         if (split != nullptr)
         {
             const rules_preview_row* const row { row_of(*split, u8".vs") };
@@ -417,7 +418,7 @@ namespace wsc {
         driver.handle(luil::app_message { toggle_check_intent { u8"out\\logs" } });
         WSC_CHECK(driver.state().checked.contains(u8"out\\logs"));
 
-        // 규칙 ▸ 산출물 조건 추가…는 조건 탭과 새 조건(US-1)으로 연다. 파일은 아직 그대로다.
+        // 규칙 ▸ 정리 조건 추가…는 조건 탭과 새 조건(US-1)으로 연다. 파일은 아직 그대로다.
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::add_rule } } });
         WSC_CHECK(driver.state().modal == modal_kind::rules);
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->tab == rules_tab::conditions);
@@ -1262,7 +1263,7 @@ namespace wsc {
         WSC_CHECK(label(u8"artifact-empty-title").empty());
         driver.stop_workers();
 
-        // 후보가 아예 없으면 "산출물 후보가 없습니다"와 "산출물 조건 추가…"다.
+        // 후보가 아예 없으면 "정리 후보가 없습니다"와 "정리 조건 추가…"다.
         const std::filesystem::path bare { folder.path() / L"bare" };
         put_file(bare / L"src" / L"main.cpp", "int main() {}");
         cleaner_driver empty_driver { options };
@@ -1273,7 +1274,7 @@ namespace wsc {
         if (frame != nullptr && frame->tree != nullptr)
         {
             const luil::ui_element* const title { frame->tree->find(luil::ui_element_id { kind_label, u8"artifact-empty-title" }) };
-            WSC_CHECK(title != nullptr && title->accessibility().name == u8"산출물 후보가 없습니다");
+            WSC_CHECK(title != nullptr && title->accessibility().name == u8"정리 후보가 없습니다");
             WSC_CHECK(frame->tree->find(luil::ui_element_id { kind_button, u8"artifact-empty-add" }) != nullptr);
         }
         empty_driver.stop_workers();

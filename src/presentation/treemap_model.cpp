@@ -1,4 +1,5 @@
 #include "presentation/treemap_model.h"
+#include "domain/text_catalog.h"
 
 #include "domain/size_format.h"
 #include "presentation/workspace_groups.h"
@@ -34,16 +35,16 @@ namespace wsc {
             switch (grade)
             {
             case confidence::certain:
-                return u8"확실";
+                return tr(u8"map.certain");
             case confidence::high:
-                return u8"후보";
+                return tr(u8"map.candidate");
             case confidence::medium:
             case confidence::needs_ai:
-                return u8"검토";
+                return tr(u8"map.review");
             case confidence::protected_:
-                return u8"보호";
+                return tr(u8"map.protected");
             }
-            return u8"검토";
+            return tr(u8"map.review");
         }
 
         // 툴팁 둘째 줄이다: "후보(H) · 재빌드(R1)"(MainV2 툴팁). 종류는 첫 줄의 칸 이름과 셋째 줄의 근거가 말한다.
@@ -59,12 +60,11 @@ namespace wsc {
         // 경계 판정(PR-02)의 라벨 설명이다. 규칙 이름("중첩 저장소 경계") 대신 무엇의 경계인지 말한다(MainV2 "· worktree 경계").
         [[nodiscard]] std::u8string boundary_detail(const verdict& value)
         {
-            const std::u8string_view first { value.evidence.empty() ? std::u8string_view {} : std::u8string_view { value.evidence.front() } };
-            if (first.starts_with(u8"git worktree"))
-                return u8"worktree 경계";
-            if (first.starts_with(u8"git 서브모듈"))
-                return u8"서브모듈 경계";
-            return u8"저장소 경계";
+            if (value.git_boundary == git_boundary_kind::worktree)
+                return tr(u8"map.worktree");
+            if (value.git_boundary == git_boundary_kind::submodule)
+                return tr(u8"map.submodule");
+            return tr(u8"map.repository");
         }
 
         [[nodiscard]] std::u8string verdict_detail(const verdict& value)
@@ -74,7 +74,7 @@ namespace wsc {
             const artifact_rule* const rule { find_rule(value.rule_id) };
             std::u8string text { rule != nullptr ? std::u8string { rule->name } : std::u8string { value.rule_id } };
             if (value.grade != confidence::protected_ && shown_cost(value) == regen_cost::r2_redownload)
-                text += u8" · 다시 받기 필요";
+                text += tr(u8"map.download");
             return text;
         }
 
@@ -91,10 +91,10 @@ namespace wsc {
         [[nodiscard]] std::u8string verdict_note(const verdict& value)
         {
             if (value.blockers.empty() == false)
-                return u8"통째로 지울 수 없음 — 막는 항목 " + format_count(value.blockers.size()) + u8"개";
+                return tr(u8"map.blocked", { { u8"count", format_count(value.blockers.size()) } });
             std::u8string note { verdict_evidence(value) };
             if (value.grade != confidence::protected_ && value.default_checked == false)
-                note += u8" — 기본으로 고르지 않습니다";
+                note += tr(u8"map.unselected");
             return note;
         }
 
@@ -124,17 +124,19 @@ namespace wsc {
                 cell.container = node_relative_path(result, candidate->node);
                 // 나눠 지우는 후보가 피해 가는 곳(열지 못한 폴더, 저장소·링크를 품은 조상)은 후보를 지워도 남는다. "포함"이라 하지 않는다.
                 const bool left { candidate_leaves_behind(result, *candidate, node) };
-                cell.tooltip_class = u8"산출물 안쪽 — " + std::u8string { owner_name } + u8"(" + std::u8string { grade_word(candidate->grade) } + u8"("
-                    + std::u8string { confidence_letter(candidate->grade) } + (left ? u8")) 안, 지우지 않음" : u8"))에 포함")
+                cell.tooltip_class = left
+                    ? tr(u8"map.kept", { { u8"name", owner_name }, { u8"grade", grade_word(candidate->grade) }, { u8"code", confidence_letter(candidate->grade) } })
+                    : tr(u8"map.included", { { u8"name", owner_name }, { u8"grade", grade_word(candidate->grade) }, { u8"code", confidence_letter(candidate->grade) } })
                 ;
                 cell.tooltip_class_span = std::u8string { owner_name };
                 if (item.is_directory())
-                    cell.tooltip_note = u8"파일 " + format_count(item.file_count) + u8"개 · 폴더 " + format_count(item.directory_count) + u8"개";
+                    cell.tooltip_note = tr(u8"map.contents", { { u8"files", format_count(item.file_count) }, { u8"folders", format_count(item.directory_count) } });
                 else
-                    cell.tooltip_note = u8"파일";
+                    cell.tooltip_note = tr(u8"map.file");
                 cell.tooltip = cell.name + u8" · " + cell.size_text;
-                cell.access_name = cell.name + u8" " + cell.size_text + u8", 산출물 안쪽, " + std::u8string { owner_name }
-                    + (left ? u8" 안, 지우지 않음" : u8"에 포함")
+                cell.access_name = left
+                    ? tr(u8"map.kept_label", { { u8"name", cell.name }, { u8"size", cell.size_text }, { u8"owner", owner_name } })
+                    : tr(u8"map.included_label", { { u8"name", cell.name }, { u8"size", cell.size_text }, { u8"owner", owner_name } })
                 ;
                 return;
             }
@@ -143,24 +145,24 @@ namespace wsc {
                 cell.inner = true;
                 cell.tooltip_class = class_line(*value);
                 cell.tooltip_note_span = node_relative_path(result, value->node);
-                cell.tooltip_note = u8"상위 " + cell.tooltip_note_span + u8"의 판정을 따릅니다";
+                cell.tooltip_note = tr(u8"map.inherits", { { u8"path", cell.tooltip_note_span } });
             }
             else
             {
-                cell.tooltip_class = u8"기타 · 판정 없음";
+                cell.tooltip_class = tr(u8"map.other");
                 if (item.has(node_flag::reparse_point))
-                    cell.tooltip_note = u8"재분석 지점 — 따라가지 않고 크기에 넣지 않습니다";
+                    cell.tooltip_note = tr(u8"map.reparse");
                 else if (item.is_directory())
-                    cell.tooltip_note = u8"파일 " + format_count(item.file_count) + u8"개 · 폴더 " + format_count(item.directory_count) + u8"개";
+                    cell.tooltip_note = tr(u8"map.contents", { { u8"files", format_count(item.file_count) }, { u8"folders", format_count(item.directory_count) } });
                 else
-                    cell.tooltip_note = u8"파일";
+                    cell.tooltip_note = tr(u8"map.file");
             }
             cell.tooltip = cell.name + u8" · " + cell.size_text;
             // 보조 기술 이름은 "이름 크기, 등급(글자)"다("vs2026 4.2 GB, 확실(C)", "wt-nodes 3.9 GB, 보호" — design.md 보조 기술 이름).
             // 판정 없는 칸·상위 판정을 따르는 칸은 화면 분류 이름이다. 체크 여부는 배치 캐시 밖이라 칸 요소가 붙인다.
             std::u8string state {};
             if (value != nullptr && value->node == node && value->grade == confidence::protected_)
-                state = u8"보호";
+                state = tr(u8"map.protected");
             else if (value != nullptr && value->node == node)
                 state = std::u8string { grade_word(value->grade) } + u8"(" + std::u8string { confidence_letter(value->grade) } + u8")";
             else
@@ -178,10 +180,10 @@ namespace wsc {
             cell.kind = display_class::other;
             // 확대 루트 바로 아래의 "+N"은 들어갈 곳이 지금 자리다.
             cell.zoomable = parent != zoom && parent < result.nodes.size();
-            cell.tooltip = u8"작은 항목 " + format_count(cell.tile.other_count) + u8"개 · " + cell.size_text;
-            cell.tooltip_class = u8"칸으로 그리기에 작은 항목을 묶었습니다";
-            cell.tooltip_note = cell.zoomable ? u8"두 번 누르면 이 폴더로 확대합니다" : u8"폴더로 확대하면 따로 보입니다";
-            cell.access_name = u8"작은 항목 " + format_count(cell.tile.other_count) + u8"개 " + cell.size_text + u8", 기타";
+            cell.tooltip = tr(u8"map.small", { { u8"count", format_count(cell.tile.other_count) }, { u8"size", cell.size_text } });
+            cell.tooltip_class = tr(u8"map.small_hint");
+            cell.tooltip_note = cell.zoomable ? tr(u8"map.zoom") : tr(u8"map.zoom_hint");
+            cell.access_name = tr(u8"map.small_label", { { u8"count", format_count(cell.tile.other_count) }, { u8"size", cell.size_text } });
         }
 
         // 이 노드의 안을 칸으로 펼치지 않는다. 개관의 잡음을 줄이는 규칙일 뿐이라 확대 루트에 따라 달라진다.
@@ -306,11 +308,11 @@ namespace wsc {
             cell.role = treemap_role::workspace;
             cell.workspace = workspace.kind;
             const std::u8string share { percent_text(artifacts, total) };
-            cell.detail = std::u8string { workspace_kind_short(workspace.kind) } + (artifacts > 0 ? u8" · 산출물 " + share : std::u8string { u8" · 산출물 없음" });
-            cell.tooltip_class = std::u8string { workspace_kind_long(workspace.kind) } + u8" · 후보 " + format_count(candidates) + u8"개";
-            cell.tooltip_note = artifacts > 0 ? u8"산출물 " + format_bytes(artifacts) + u8" (" + share + u8")" : std::u8string { u8"산출물 없음" };
+            cell.detail = std::u8string { workspace_kind_short(workspace.kind) } + (artifacts > 0 ? tr(u8"map.artifacts") + share : std::u8string { tr(u8"map.no_artifacts") });
+            cell.tooltip_class = std::u8string { workspace_kind_long(workspace.kind) } + tr(u8"map.count", { { u8"count", format_count(candidates) } });
+            cell.tooltip_note = artifacts > 0 ? tr(u8"map.artifact_size") + format_bytes(artifacts) + u8" (" + share + u8")" : std::u8string { tr(u8"map.none") };
             cell.access_name = cell.name + u8" " + cell.size_text + u8", " + std::u8string { workspace_kind_long(workspace.kind) }
-                + (artifacts > 0 ? u8", 산출물 " + share : std::u8string { u8", 산출물 없음" })
+                + (artifacts > 0 ? tr(u8"map.artifact_share") + share : std::u8string { tr(u8"map.empty") })
             ;
         }
 
@@ -320,8 +322,8 @@ namespace wsc {
             cell.kind = display_class::other;
             cell.detail.clear();
             cell.inner = false;
-            cell.tooltip_class = u8"작업 영역 밖 — 판정하지 않습니다";
-            cell.access_name = cell.name + u8" " + cell.size_text + u8", 작업 영역 밖";
+            cell.tooltip_class = tr(u8"map.outside");
+            cell.access_name = cell.name + u8" " + cell.size_text + tr(u8"map.outside_label");
         }
 
         [[nodiscard]] bool same_size(const float left, const float right) noexcept

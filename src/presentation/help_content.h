@@ -85,7 +85,7 @@ namespace wsc {
     inline constexpr float help_group_gap { 12.0f };
     [[nodiscard]] float help_group_height(const help_key_group& group) noexcept;
 
-    // 목록 폭(논리 픽셀)에 맞는 열 수다: 960 이상 3열, 600 이상 2열, 그보다 좁으면 1열.
+    // 목록 폭(논리 픽셀)과 현재 언어에 맞게 1~3열로 나눈다.
     [[nodiscard]] std::size_t help_column_count(float list_width) noexcept;
 
     // 묶음 순서를 지키며 columns 열로 나눈다. 가장 높은 열이 가장 낮아지는 나눔이고, 같으면 앞에서 자르는 나눔이다
@@ -95,7 +95,4 @@ namespace wsc {
 
     // 열 하나의 높이다(묶음 사이 12).
     [[nodiscard]] float help_column_height(const std::vector<help_key_group>& groups, const std::vector<std::size_t>& column) noexcept;
-
-    // 안전 원칙 한 줄이다. 시작 화면 아래 줄과 도움말 ▸ 정보가 같은 글을 쓴다.
-    inline constexpr std::u8string_view help_principle_text { u8"선택한 항목을 다시 검사한 뒤 Windows에 휴지통 이동을 요청합니다." };
 }

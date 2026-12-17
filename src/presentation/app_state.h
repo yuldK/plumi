@@ -6,6 +6,7 @@
 // 노드 인덱스가 아니라 루트 기준 상대 경로 키로 든다 — 다시 스캔해도 같은 노드를 가리킨다.
 
 #include "application/saved_settings.h"
+#include "domain/text_catalog.h"
 #include "domain/artifact_model.h"
 #include "domain/delete_plan.h"
 #include "domain/scan_model.h"
@@ -233,25 +234,64 @@ namespace wsc {
     };
 
     // 경고 막대의 X(damaged_moved·unreviewed)를 닫는 길의 글이다(시안 SettingsCarry·SettingsCarryClose, T3·T5·T6·T10).
-    inline constexpr std::u8string_view settings_warning_close_tooltip_text { u8"경고 닫기 — 처음 체크를 다시 켤지 묻습니다" };
-    inline constexpr std::u8string_view settings_warning_closed_toast_text { u8"경고를 닫고 처음 체크를 되살렸습니다" };
-    inline constexpr std::u8string_view settings_warning_close_failed_text { u8"설정을 저장하지 못해 경고를 닫지 못했습니다" };
-    inline constexpr std::u8string_view settings_close_scanning_text { u8"스캔하는 동안에는 경고를 닫을 수 없습니다" };
-    inline constexpr std::u8string_view settings_close_judging_text { u8"판정하는 동안에는 경고를 닫을 수 없습니다" };
-    inline constexpr std::u8string_view settings_close_deleting_text { u8"휴지통으로 옮기는 동안에는 경고를 닫을 수 없습니다" };
+    [[nodiscard]] inline std::u8string_view settings_warning_close_tooltip_text()
+    {
+        return tr(u8"state.close_warning");
+    }
+    [[nodiscard]] inline std::u8string_view settings_warning_closed_toast_text()
+    {
+        return tr(u8"state.warning_closed");
+    }
+    [[nodiscard]] inline std::u8string_view settings_warning_close_failed_text()
+    {
+        return tr(u8"state.close_failed");
+    }
+    [[nodiscard]] inline std::u8string_view settings_close_scanning_text()
+    {
+        return tr(u8"state.scanning");
+    }
+    [[nodiscard]] inline std::u8string_view settings_close_judging_text()
+    {
+        return tr(u8"state.classifying");
+    }
+    [[nodiscard]] inline std::u8string_view settings_close_deleting_text()
+    {
+        return tr(u8"state.recycling");
+    }
     // [다시 읽기]가 읽은 파일에 표시가 있었다(T7). 처음 체크는 아직 켜지 않으므로 성공이 아니라 정보다.
-    inline constexpr std::u8string_view settings_reloaded_unreviewed_toast_text { u8"규칙·예외를 다시 읽었습니다 — 처음 체크는 아직 꺼 둡니다" };
+    [[nodiscard]] inline std::u8string_view settings_reloaded_unreviewed_toast_text()
+    {
+        return tr(u8"state.rules_reloaded");
+    }
     // unreviewed 실행의 삭제 확인 까닭 줄이다(T8). 파일 이름 없이 쓴다 — 이름을 몰라도 글이 하나다.
-    inline constexpr std::u8string_view settings_unreviewed_delete_text { u8"깨져서 옮긴 설정의 사용자 규칙·예외가 빠져 있을 수 있는 실행입니다 — 예외로 지키던 폴더가 목록에 없는지 확인하세요" };
+    [[nodiscard]] inline std::u8string_view settings_unreviewed_delete_text()
+    {
+        return tr(u8"state.exclusions_missing");
+    }
     // 옮긴 파일 이름을 모를 때 그 이름 자리에 쓰는 글(T2′·T4′)과 [설정 폴더 열기]의 툴팁이다.
-    inline constexpr std::u8string_view settings_unknown_bad_text { u8"설정 폴더의 .bad 파일" };
-    inline constexpr std::u8string_view settings_folder_tooltip_text { u8"설정 폴더를 엽니다" };
+    [[nodiscard]] inline std::u8string_view settings_unknown_bad_text()
+    {
+        return tr(u8"state.backup");
+    }
+    [[nodiscard]] inline std::u8string_view settings_folder_tooltip_text()
+    {
+        return tr(u8"state.settings_folder");
+    }
 
     // 저장이 막힌 실행에서 규칙을 저장했거나 규칙·예외 관리·설정 대화상자가 떠 있을 때 말하는 글이다.
-    inline constexpr std::u8string_view settings_unsaved_rules_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 규칙은 앱을 닫으면 사라집니다" };
-    inline constexpr std::u8string_view settings_unsaved_text { u8"이번 실행은 저장하지 않습니다 — 바꾼 설정은 앱을 닫으면 사라집니다" };
+    [[nodiscard]] inline std::u8string_view settings_unsaved_rules_text()
+    {
+        return tr(u8"state.unsaved_rules");
+    }
+    [[nodiscard]] inline std::u8string_view settings_unsaved_text()
+    {
+        return tr(u8"state.unsaved_settings");
+    }
     // 저장이 막힌 실행에서 규칙을 저장한 뒤의 알림 글이다. 알림 글은 한 줄(글 자리 376)에 들게 써서 대화상자 줄보다 짧다.
-    inline constexpr std::u8string_view settings_unsaved_toast_text { u8"이번 실행은 저장하지 않습니다 — 앱을 닫으면 사라집니다" };
+    [[nodiscard]] inline std::u8string_view settings_unsaved_toast_text()
+    {
+        return tr(u8"state.unsaved");
+    }
     // 화면의 판정(app_state::classes)이 지금 판정 옵션(규칙·예외·기본 체크·열기 방식)의 것인가다. current가 아니면 휴지통으로
     // 이동을 받지 않는다. 판정이 없으면 current다 — 지울 것도 없다.
     enum class judgment_state : std::uint8_t
@@ -264,21 +304,33 @@ namespace wsc {
     };
 
     // 다시 판정을 기다리는 동안 "휴지통으로 이동"이 꺼진 까닭이다(judgment_state::running).
-    inline constexpr std::u8string_view judging_delete_text { u8"판정하는 동안에는 휴지통으로 옮길 수 없습니다" };
+    [[nodiscard]] inline std::u8string_view judging_delete_text()
+    {
+        return tr(u8"state.classifying_delete");
+    }
     // 판정이 지금 규칙·예외·기본 체크보다 낡았는데 도는 판정이 없어 "휴지통으로 이동"이 꺼진 까닭이다(judgment_state::stale).
     // 기다려도 풀리지 않으므로 출구(다시 스캔)를 함께 말한다. 알림 한 줄(글 자리 376)에 들게 짧게 쓴다.
-    inline constexpr std::u8string_view stale_judgment_delete_text { u8"판정이 지금 규칙보다 낡았습니다 — 다시 스캔(F5)하세요" };
+    [[nodiscard]] inline std::u8string_view stale_judgment_delete_text()
+    {
+        return tr(u8"state.stale_delete");
+    }
 
     // 휴지통으로 이동이 꺼진 까닭 글이다. 요약 막대 툴팁·명령·request_delete 알림이 같은 글을 쓴다.
-    [[nodiscard]] constexpr std::u8string_view judgment_delete_text(const judgment_state judging) noexcept
+    [[nodiscard]] inline std::u8string_view judgment_delete_text(const judgment_state judging) noexcept
     {
-        return judging == judgment_state::stale ? stale_judgment_delete_text : judging_delete_text;
+        return judging == judgment_state::stale ? stale_judgment_delete_text() : judging_delete_text();
     }
 
     // 확인 창이 떠 있는 사이 판정이 바뀌어 그 창을 닫은 알림 글이다.
-    inline constexpr std::u8string_view stale_confirm_text { u8"판정이 바뀌어 확인 창을 닫았습니다 — 다시 확인하세요" };
+    [[nodiscard]] inline std::u8string_view stale_confirm_text()
+    {
+        return tr(u8"state.stale_confirm");
+    }
     // [다시 읽기]에 성공한 알림 글이다.
-    inline constexpr std::u8string_view settings_reloaded_toast_text { u8"설정을 다시 읽어 규칙·예외와 처음 체크를 되살렸습니다" };
+    [[nodiscard]] inline std::u8string_view settings_reloaded_toast_text()
+    {
+        return tr(u8"state.reloaded");
+    }
 
     // 그 까닭이면 이번 실행은 설정 파일을 쓰지 않는다(원본이 그 자리에 있다).
     [[nodiscard]] constexpr bool settings_save_blocked(const settings_trouble trouble) noexcept
@@ -892,9 +944,9 @@ namespace wsc {
     [[nodiscard]] inline std::u8string_view recycle_location_error(const app_state& state) noexcept
     {
         if (state.fixed_drive == false)
-            return u8"고정 드라이브가 아니라 휴지통으로 옮길 수 없습니다";
+            return tr(u8"state.fixed_drive");
         if (state.result != nullptr && state.result->root_identity.has_value() == false)
-            return u8"작업 영역 폴더의 식별자를 읽지 못해 휴지통으로 옮길 수 없습니다";
+            return tr(u8"state.identity");
         return {};
     }
 

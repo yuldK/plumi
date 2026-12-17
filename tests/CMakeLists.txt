@@ -9,6 +9,7 @@ wsc_add_source_filter(wsc_test_files "tests"
     delete_plan_tests.cpp
     elevation_tests.cpp
     help_dialog_tests.cpp
+    locale_catalog_tests.cpp
     navigation_tests.cpp
     path_elision_tests.cpp
     presentation_tests.cpp
@@ -27,7 +28,8 @@ wsc_add_source_filter(wsc_test_files "tests"
     workspace_discovery_tests.cpp
     workspaces_view_tests.cpp)
 
-add_executable(wsc_tests ${wsc_test_files})
+add_executable(wsc_tests ${wsc_test_files} "${WSC_LOCALE_RESOURCE}")
+target_compile_definitions(wsc_tests PRIVATE WSC_SOURCE_DIR="${PROJECT_SOURCE_DIR}/src")
 target_include_directories(wsc_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # 화면 밖 그리기 test(snapshot_tests.cpp, path_elision_tests.cpp)가 luil의 비공개 draw_frame·글꼴 등록을 읽는다. 아이콘 글꼴은 rc 자원 대신 파일로 싣는다.
 target_include_directories(wsc_tests PRIVATE "${LUIL_SOURCE_DIRECTORY}")
@@ -35,3 +37,4 @@ target_compile_definitions(wsc_tests PRIVATE WSC_CODICON_FONT="${LUIL_ASSET_DIRE
 # 잠긴 폴더 fixture가 SetFileSecurityW를 쓴다.
 target_link_libraries(wsc_tests PRIVATE wsc_lib advapi32)
 add_test(NAME wsc_tests COMMAND wsc_tests)
+add_test(NAME wsc_english COMMAND wsc_tests --english)

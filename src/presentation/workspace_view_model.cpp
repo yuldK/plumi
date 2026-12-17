@@ -1,4 +1,5 @@
 #include "presentation/workspace_view_model.h"
+#include "domain/text_catalog.h"
 
 #include "domain/delete_plan.h"
 #include "domain/size_format.h"
@@ -97,7 +98,7 @@ namespace wsc {
             {
                 row.needs_rescan = true;
                 row.checkable = false;
-                row.label += u8" — 다시 스캔 필요";
+                row.label += tr(u8"row.rescan");
             }
             rows.push_back(std::move(row));
         }
@@ -135,15 +136,15 @@ namespace wsc {
                 ? row.key.substr(row.workspace.size() + 1)
                 : row.workspace_label
                 ;
-        name += u8", " + format_bytes(row.bytes) + u8", 등급 " + std::u8string { confidence_letter(row.grade) };
+        name += u8", " + format_bytes(row.bytes) + tr(u8"row.grade") + std::u8string { confidence_letter(row.grade) };
         // 보호 행의 label은 "경로 — 보호 이유"다(row_label). 비용은 지울 수 없는 행에 뜻이 없어 이유를 대신 읽는다.
         constexpr std::u8string_view separator { u8" — " };
         if ((row.grade == confidence::protected_ || row.needs_rescan) && row.label.size() > row.key.size() + separator.size() && row.label.starts_with(row.key))
             name += u8", " + row.label.substr(row.key.size() + separator.size());
         else if (row.grade != confidence::protected_)
-            name += u8", 비용 " + std::u8string { regen_cost_label(row.cost) };
+            name += tr(u8"row.cost") + std::u8string { regen_cost_label(row.cost) };
         if (row.rule_id.empty() == false)
-            name += u8", 규칙 " + row.rule_id;
+            name += tr(u8"row.rule") + row.rule_id;
         if (relative)
             name += u8", " + std::u8string { workspace_name };
         return name;
@@ -455,7 +456,7 @@ namespace wsc {
                 group next {};
                 next.workspace = row->workspace;
                 const workspace_summary* const summary { find_workspace(state, row->workspace) };
-                next.name = summary != nullptr ? summary->name : std::u8string { u8"작업 영역 밖" };
+                next.name = summary != nullptr ? summary->name : std::u8string { tr(u8"row.outside") };
                 found = by_key.emplace(row->workspace, groups.size()).first;
                 groups.push_back(std::move(next));
             }

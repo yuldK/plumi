@@ -309,7 +309,7 @@ namespace wsc {
             return;
         }
         const std::shared_ptr<const scan_result> scanned { driver.state().result };
-        // 같은 이름 모두 산출물로…: gen-out 두 곳을 모두 잡는다.
+        // 같은 이름 모두 정리 후보로…: gen-out 두 곳을 모두 잡는다.
         driver.handle(luil::app_message { select_node_intent { u8"gen-out" } });
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::mark_same_name } } });
         WSC_CHECK(driver.state().modal == modal_kind::quick_rule);
@@ -470,7 +470,7 @@ namespace wsc {
             driver.stop_workers();
             return;
         }
-        // CM-06 짐작(out\gen)도 산출물로 지정할 수 있다. 산출물 조건이 짐작을 이긴다.
+        // CM-06 짐작(out\gen)도 정리 후보로 지정할 수 있다. 정리 조건이 짐작을 이긴다.
         driver.handle(luil::app_message { select_node_intent { u8"out\\gen" } });
         WSC_CHECK(evaluate_command(driver.state(), command_ids::mark_artifact).enabled);
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::mark_artifact } } });
@@ -785,7 +785,7 @@ namespace wsc {
             WSC_CHECK(quick_rule_preview_text(*driver.state().quick).headline.starts_with(u8"맞는 폴더 1개"));
         driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
 
-        // 찾은 작업 영역의 루트 자신은 판정 대상이 아니다(PR-07). 작업 영역 밖 폴더는 산출물 조건이 닿지 않는다.
+        // 찾은 작업 영역의 루트 자신은 판정 대상이 아니다(PR-07). 작업 영역 밖 폴더는 정리 조건이 닿지 않는다.
         for (const std::u8string_view key : { std::u8string_view { u8"a" }, std::u8string_view { u8"loose\\gen-out" } })
         {
             driver.handle(luil::app_message { select_node_intent { std::u8string { key } } });
@@ -845,12 +845,12 @@ namespace wsc {
             return element != nullptr ? element->accessibility().name : std::u8string {};
         };
 
-        // 판정 없는 폴더: 체크 상자 없음, 안내 줄, "예외로 지정…"이 "산출물로 지정…"보다 앞, 오른쪽 끝 "여기로 확대".
+        // 판정 없는 폴더: 체크 상자 없음, 안내 줄, "예외로 지정…"이 "정리 후보로 지정…"보다 앞, 오른쪽 끝 "여기로 확대".
         driver.handle(luil::app_message { select_node_intent { u8"gen-out" } });
         {
             const std::shared_ptr<const luil::ui_frame> frame { frame_now() };
             WSC_CHECK(find(frame, { luil::ui_element_kind::check, u8"detail-check" }) == nullptr);
-            WSC_CHECK(label_text(frame, u8"detail-advice-text") == u8"빌드가 만든 폴더면 산출물로 지정하세요. 다음부터 자동으로 찾습니다.");
+            WSC_CHECK(label_text(frame, u8"detail-advice-text") == u8"다음 스캔에서도 이 폴더를 찾으려면 정리 후보로 지정하세요.");
             WSC_CHECK(label_text(frame, u8"detail-logical-label") == u8"논리 크기");
             const luil::ui_element* const exclusion { find(frame, { kind_button, u8"detail-mark-exclusion" }) };
             const luil::ui_element* const artifact { find(frame, { kind_button, u8"detail-mark-artifact" }) };
@@ -862,7 +862,7 @@ namespace wsc {
                 WSC_CHECK(artifact->bounds().x < zoom->bounds().x);
                 WSC_CHECK(exclusion->enabled() && artifact->enabled());
                 WSC_CHECK(exclusion->accessibility().name == u8"예외로 지정…");
-                WSC_CHECK(artifact->accessibility().name == u8"산출물로 지정…");
+                WSC_CHECK(artifact->accessibility().name == u8"정리 후보로 지정…");
             }
         }
 
@@ -882,7 +882,7 @@ namespace wsc {
             WSC_CHECK(check != nullptr && check->accessibility().checked == std::optional<bool> { false });
         }
 
-        // 조건이 판정한 곳: "산출물로 지정…" 자리에 "조건 편집…"이 그 조건을 연다.
+        // 조건이 판정한 곳: "정리 후보로 지정…" 자리에 "조건 편집…"이 그 조건을 연다.
         driver.handle(luil::app_message { select_node_intent { u8"tools\\gen-out" } });
         {
             const std::shared_ptr<const luil::ui_frame> frame { frame_now() };
@@ -893,7 +893,7 @@ namespace wsc {
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->selected_rule == u8"US-1");
         driver.handle(luil::app_message { rules_close_intent { rules_close::cancel } });
 
-        // 예외가 판정한 곳: "예외로 지정…" 자리에 "예외 편집…"이 서고 산출물로 지정 단추는 없다.
+        // 예외가 판정한 곳: "예외로 지정…" 자리에 "예외 편집…"이 서고 정리 후보로 지정 단추는 없다.
         driver.handle(luil::app_message { select_node_intent { u8"src" } });
         {
             const std::shared_ptr<const luil::ui_frame> frame { frame_now() };
@@ -1038,7 +1038,7 @@ namespace wsc {
         recent.path = u8"S:\\" + std::u8string(140, u8'a') + u8"\\" + std::u8string(120, u8'b') + u8"\\" + std::u8string(20, u8'c');
         state.settings.recents.push_back(recent);
         const std::vector<luil::app_command> commands { palette_commands(state) };
-        WSC_CHECK(std::ranges::any_of(commands, [](const luil::app_command& command) { return command.label == u8"최근 작업 영역 ▸ 목록 지우기"; }));
+        WSC_CHECK(std::ranges::any_of(commands, [](const luil::app_command& command) { return command.label == u8"최근 폴더 ▸ 목록 지우기"; }));
         WSC_CHECK(std::ranges::none_of(commands, [](const luil::app_command& command) { return command.label == u8"목록 지우기"; }));
 
         // 280자 경로도 하위 메뉴 글은 가운데를 줄여 짧다.
@@ -1231,7 +1231,7 @@ namespace wsc {
             driver.stop_workers();
             return;
         }
-        // 작업 영역 루트(a)와 밖(loose\gen-out)에서 "같은 이름 모두 산출물로…"를 연다.
+        // 작업 영역 루트(a)와 밖(loose\gen-out)에서 "같은 이름 모두 정리 후보로…"를 연다.
         for (const std::u8string_view key : { std::u8string_view { u8"a" }, std::u8string_view { u8"loose\\gen-out" } })
         {
             driver.handle(luil::app_message { select_node_intent { std::u8string { key } } });
@@ -1279,7 +1279,7 @@ namespace wsc {
             driver.handle(luil::app_message { quick_rule_close_intent { quick_rule_close::cancel } });
         }
 
-        // 상세 카드의 권고: 작업 영역 밖은 꺼진 "산출물로 지정…" 대신 "같은 이름 모두"를 가리킨다. 작업 영역 루트에는 권하지 않는다.
+        // 상세 카드의 권고: 작업 영역 밖은 꺼진 "정리 후보로 지정…" 대신 "같은 이름 모두"를 가리킨다. 작업 영역 루트에는 권하지 않는다.
         const auto advice = [&driver](const std::u8string_view key)
         {
             driver.handle(luil::app_message { select_node_intent { std::u8string { key } } });
@@ -1289,9 +1289,9 @@ namespace wsc {
             const luil::ui_element* const text { frame->tree->find(luil::ui_element_id { kind_label, u8"detail-advice-text" }) };
             return text != nullptr ? text->accessibility().name : std::u8string {};
         };
-        WSC_CHECK(advice(u8"loose") == u8"작업 영역 밖입니다 — 규칙 ▸ 같은 이름 모두 산출물로…");
+        WSC_CHECK(advice(u8"loose") == u8"작업 영역 밖입니다 — 규칙 ▸ 같은 이름 모두 정리 후보로…");
         WSC_CHECK(advice(u8"a").empty());
-        WSC_CHECK(advice(u8"a\\gen-out").starts_with(u8"빌드가 만든 폴더면"));
+        WSC_CHECK(advice(u8"a\\gen-out").starts_with(u8"다음 스캔에서도 이 폴더를"));
 
         // 작업 영역 안이면 그대로 "이 폴더만"이 된다.
         driver.handle(luil::app_message { select_node_intent { u8"a\\gen-out" } });
@@ -1505,7 +1505,7 @@ namespace wsc {
             WSC_CHECK(driver.state().quick.has_value());
             if (driver.state().quick.has_value())
             {
-                WSC_CHECK(driver.state().quick->save_error == quick_wait_scan_text);
+                WSC_CHECK(driver.state().quick->save_error == quick_wait_scan_text());
                 WSC_CHECK(driver.state().quick->name.text == u8"생성 출력");
             }
         }

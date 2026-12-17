@@ -14,6 +14,7 @@
 #include "infrastructure/win32/elevation.h"
 #include "infrastructure/win32/settings_store.h"
 #include "platform/win32/resources/resource_ids.h"
+#include "platform/win32/win32_locale.h"
 #include "presentation/cleaner_driver.h"
 #include "presentation/path_text.h"
 #include "presentation/views/app_caption.h"
@@ -107,6 +108,9 @@ int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
     luil::set_ui_typeface_families({ u8"Segoe UI", u8"Malgun Gothic" });
 
     luil::win32::window_config config {};
+    auto options { command_line_options(config) };
+    const auto language { wsc::read_language_preference(options.settings_path) };
+    wsc::install_ui_language(wsc::resolve_ui_language(language, wsc::system_ui_language()));
     config.class_name = L"Plumi.Window";
     config.icon_resource = IDI_WSC_APP;
     // caption 값은 한 함수에서만 짓는다. 비클라이언트 판정과 tree의 caption이 같은 치수를 본다.
@@ -119,9 +123,9 @@ int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
     config.accept_file_drop = true;
 
     // driver·policy·delegate는 창이 도는 동안 살아 있어야 한다.
-    wsc::cleaner_driver driver { command_line_options(config) };
+    wsc::cleaner_driver driver { std::move(options) };
     if (driver.state().is_elevated)
-        config.caption.title += u8" (관리자)";
+        config.caption.title += wsc::tr(u8"app.admin_suffix");
     // 지난번 창 자리다. 설정은 driver가 이미 읽었으므로 그 값을 쓴다(두 번 읽지 않는다). 화면 밖·최소 크기 미달은 luil이 버린다.
     const wsc::saved_window_placement& window { driver.state().settings.window };
     if (window.valid && config.initial_position.has_value() == false && config.initial_placement.has_value() == false)

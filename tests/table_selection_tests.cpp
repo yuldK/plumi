@@ -615,7 +615,7 @@ namespace wsc {
         {
             pick_in_dialog(many / L"loose" / L"gen-out");
             WSC_CHECK(driver.state().rules->draft.exclusions.size() == 1);
-            WSC_CHECK(driver.state().rules->save_error == exclusion_outside_text);
+            WSC_CHECK(driver.state().rules->save_error == exclusion_outside_text());
             pick_in_dialog(many / L"beta");
             WSC_CHECK(driver.state().rules->draft.exclusions.size() == 2);
             if (driver.state().rules->draft.exclusions.size() == 2)
@@ -1813,7 +1813,7 @@ namespace wsc {
                 WSC_CHECK(pick == nullptr || pick->enabled() == false);
             }
             answer_dialog(driver, luil::file_dialog_status::chosen, many / L"alpha" / L"src");
-            WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->save_error != exclusion_outside_text);
+            WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->save_error != exclusion_outside_text());
         }
         std::printf("    pick during first scan: %d\n", during_scan ? 1 : 0);
         WSC_CHECK(during_scan);

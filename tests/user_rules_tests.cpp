@@ -4,6 +4,7 @@
 #include "domain/artifact_model.h"
 #include "domain/classifier.h"
 #include "domain/delete_plan.h"
+#include "domain/text_catalog.h"
 #include "domain/user_rules.h"
 
 #include <algorithm>
@@ -47,6 +48,27 @@ namespace wsc {
             classify_options options {};
             options.user_rules = std::move(rules);
             return options;
+        }
+
+        WSC_TEST("locale: a cleanup rule and exclusion work in a plain folder in both languages")
+        {
+            tree_builder tree { L"C:\\photos" };
+            const node_index cache { tree.directory(0, u8"thumbnails") };
+            tree.file(cache, u8"image.jpg", 256);
+            const node_index keep { tree.directory(0, u8"originals") };
+            tree.file(keep, u8"original.jpg", 512);
+            const scan_result result { tree.build() };
+            user_rule_set rules {};
+            rules.rules.push_back(make_rule(u8"US-1", user_match_kind::folder_name, u8"*s"));
+            rules.exclusions.push_back(make_exclusion(u8"EX-1", user_match_kind::folder_name, u8"originals"));
+            const classification output { classify(result, with_rules(rules), read_text_file {}) };
+            check_invariants(result, output, rules);
+            const auto* const candidate { find_verdict(output, cache) };
+            const auto* const protected_folder { find_verdict(output, keep) };
+            WSC_CHECK(candidate != nullptr && candidate->rule_id == u8"US-1" && candidate->default_checked);
+            WSC_CHECK(protected_folder != nullptr && protected_folder->grade == confidence::protected_ && !protected_folder->default_checked);
+            const auto* const prefix { active_ui_language() == ui_language::english ? u8"Cleanup rule" : u8"정리 조건" };
+            WSC_CHECK(candidate != nullptr && !candidate->evidence.empty() && candidate->evidence.front().starts_with(prefix));
         }
 
         WSC_TEST("user rules: name wildcard")
@@ -373,8 +395,8 @@ namespace wsc {
                 WSC_CHECK(trial_verdict->rule_id == u8"US-3");
                 WSC_CHECK(trial_verdict->grade == confidence::high);
                 WSC_CHECK(trial_verdict->default_checked);
-                WSC_CHECK(trial_verdict->evidence.front() == u8"산출물 조건 · *.log · 안에 든 파일 = *.log");
-                WSC_CHECK(has_evidence(*trial_verdict, u8"기본 규칙 CM-06(흔한 빌드 폴더 이름)의 짐작보다 산출물 조건이 앞섭니다"));
+                WSC_CHECK(trial_verdict->evidence.front() == u8"정리 조건 · *.log · 안에 든 파일 = *.log");
+                WSC_CHECK(has_evidence(*trial_verdict, u8"기본 규칙 CM-06(흔한 빌드 폴더 이름)의 짐작보다 정리 조건이 앞섭니다"));
             }
 
             // CM-06을 끄면 자리를 내준 판정이 없으니 근거에도 남기지 않는다.
@@ -428,7 +450,7 @@ namespace wsc {
                 WSC_CHECK(install_verdict->rule_id == u8"US-2");
                 WSC_CHECK(install_verdict->grade == confidence::high);
                 WSC_CHECK(!install_verdict->default_checked);
-                WSC_CHECK(has_evidence(*install_verdict, u8"기본 규칙 CM-07(설치 위치)의 짐작보다 산출물 조건이 앞섭니다"));
+                WSC_CHECK(has_evidence(*install_verdict, u8"기본 규칙 CM-07(설치 위치)의 짐작보다 정리 조건이 앞섭니다"));
             }
             // 예외는 조건보다 앞서고, 두 예외가 맞으면 앞선 EX-1을 근거로 쓴다.
             const verdict* const logs_verdict { find_verdict(output, logs) };
@@ -481,7 +503,7 @@ namespace wsc {
                 WSC_CHECK(logs_verdict->grade == confidence::medium);
                 WSC_CHECK(logs_verdict->cost == regen_cost::r1_rebuild);
                 WSC_CHECK(logs_verdict->default_checked);
-                WSC_CHECK(logs_verdict->evidence.front() == u8"산출물 조건 · 로그 · 폴더 이름 = logs");
+                WSC_CHECK(logs_verdict->evidence.front() == u8"정리 조건 · 로그 · 폴더 이름 = logs");
             }
             const verdict* const downloads_verdict { find_verdict(output, cache) };
             WSC_CHECK(downloads_verdict != nullptr);
@@ -536,7 +558,7 @@ namespace wsc {
         {
             // 루트의 build는 CMake 트리(CM-01)를 품고, 서브모듈 sub 안에도 build가 있다. "build" 폴더 이름 조건을 처음부터
             // 체크로 두면 가장 바깥 후보만 남기는 규칙(spec 5.3)대로 루트 build가 안쪽 트리를 흡수한다. 같은 노드가 아니므로
-            // "기본 규칙 > 산출물 조건" 순서와 부딪히지 않는다. 서브모듈 안의 build는 다른 저장소 소속이라 체크하지 않는다.
+            // "기본 규칙 > 정리 조건" 순서와 부딪히지 않는다. 서브모듈 안의 build는 다른 저장소 소속이라 체크하지 않는다.
             tree_builder tree { L"C:\\ws\\proj" };
             tree.set_flags(0, node_flag::has_cmake_lists);
             tree.file(0, u8"CMakeLists.txt", 100);

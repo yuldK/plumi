@@ -837,7 +837,7 @@ namespace wsc {
         run(driver, command_ids::judgment);
         std::size_t children { 0 };
         const std::optional<luil::access_info> order { published({ kind_layout, u8"help-judgment-priority-order" }, children) };
-        WSC_CHECK(order.has_value() && order->role == luil::access_role::static_text && order->name == priority_name);
+        WSC_CHECK(order.has_value() && order->role == luil::access_role::static_text && order->name == priority_name());
         WSC_CHECK(children == 0);
         // 보이는 조각은 그대로 그린다(자리를 받는다).
         {
@@ -861,7 +861,7 @@ namespace wsc {
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             const luil::ui_element* const info { frame->tree->find({ kind_mark, u8"rules-priority-info" }) };
-            WSC_CHECK(info != nullptr && info->accessibility().name == priority_tip);
+            WSC_CHECK(info != nullptr && info->accessibility().name == priority_tip());
         }
         driver.stop_workers();
     }

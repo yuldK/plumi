@@ -1,4 +1,5 @@
 #include "presentation/ui/treemap_element.h"
+#include "domain/text_catalog.h"
 
 #include "presentation/app_style.h"
 #include "presentation/category_colors.h"
@@ -31,9 +32,9 @@ namespace wsc {
         [[nodiscard]] std::u8string checked_suffix(const std::uint8_t checked, const std::u8string_view separator)
         {
             if (checked == treemap_checked)
-                return std::u8string { separator } + u8"체크됨";
+                return std::u8string { separator } + tr(u8"tile.checked");
             if (checked == treemap_container_checked)
-                return std::u8string { separator } + u8"후보 체크됨";
+                return std::u8string { separator } + tr(u8"tile.selected");
             return {};
         }
 
@@ -475,7 +476,7 @@ namespace wsc {
         set_hit_opaque(true);
         // 불투명 요소는 아래의 drop 대상까지 가린다(ui_element.h drop_hit_test). 그래서 크기 지도도 폴더 끌어 놓기를 직접 받는다.
         set_drop_target(make_folder_drop_target());
-        set_access_name(u8"크기 지도");
+        set_access_name(tr(u8"tile.map"));
         // 크기 지도 전체가 Tab의 한 자리다. 칸이 수천 개라 Tab이 칸마다 서면 빠져나갈 수 없다. 안은 화살표로 돈다.
         set_tab_stop(true);
         if (model_ == nullptr)
@@ -795,6 +796,6 @@ namespace wsc {
 
     luil::access_info treemap_element::accessibility() const
     {
-        return { .role = luil::access_role::list, .name = u8"크기 지도" };
+        return { .role = luil::access_role::list, .name = tr(u8"tile.map") };
     }
 }

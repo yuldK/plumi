@@ -1,6 +1,7 @@
 #include "presentation/views/summary_bar.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "presentation/element_kinds.h"
 #include "presentation/intents.h"
 #include "presentation/views/view_parts.h"
@@ -69,7 +70,7 @@ namespace wsc {
 
             [[nodiscard]] luil::access_info accessibility() const override
             {
-                return { .role = luil::access_role::status_bar, .name = u8"요약" };
+                return { .role = luil::access_role::status_bar, .name = tr(u8"summary.name") };
             }
 
         private:
@@ -166,7 +167,7 @@ namespace wsc {
                 const luil::text_block_style label_style { .font = { .size = summary_font_size } };
                 const luil::text_block_style value_style { .font = { .size = summary_font_size, .weight = luil::font_weight::semibold } };
                 const float bar_left { box.x + box.width - drive_bar_width * scale };
-                const std::u8string label { compact_ ? summary_.label : summary_.label + u8" 남은 공간" };
+                const std::u8string label { compact_ ? summary_.label : tr(u8"summary.drive.free", { { u8"drive", summary_.label } }) };
                 const luil::rect_f label_drawn {
                     luil::draw_text_block(context, label, { x, box.y, std::max(0.0f, bar_left - x), box.height }, label_style
                         , luil::solid_paint(context.palette.secondary_foreground)
@@ -201,7 +202,7 @@ namespace wsc {
         private:
             [[nodiscard]] float content_width(const luil::measure_context& context) const
             {
-                const std::u8string label { compact_ ? summary_.label : summary_.label + u8" 남은 공간" };
+                const std::u8string label { compact_ ? summary_.label : tr(u8"summary.drive.free", { { u8"drive", summary_.label } }) };
                 return drive_glyph_size + item_spacing
                     + context.text_width(label, summary_font_size) + item_spacing
                     + context.text_width(summary_.free_text, summary_font_size, luil::font_style { luil::font_weight::semibold, luil::font_slant::upright })
@@ -247,13 +248,13 @@ namespace wsc {
         const auto rounded { static_cast<long long>(std::llround(static_cast<double>(used) * 100.0 / static_cast<double>(drive.total_bytes))) };
         summary.warning = rounded >= drive_warning_percent;
         const std::u8string percent { percent_text(used, drive.total_bytes) };
-        summary.access_name = drive.label + u8" 드라이브 사용량 " + percent;
-        summary.tooltip_title = drive.label + u8" 드라이브 · 전체 " + format_bytes(drive.total_bytes);
+        summary.access_name = tr(u8"summary.drive.used", { { u8"drive", drive.label }, { u8"percent", percent } });
+        summary.tooltip_title = tr(u8"summary.drive.total", { { u8"drive", drive.label }, { u8"total", format_bytes(drive.total_bytes) } });
         summary.tooltip_lines = {
-            u8"사용 " + format_bytes(used) + u8" (" + percent + u8") · 남음 " + format_bytes(free)
-            , u8"휴지통을 비워야 남은 공간이 늘어납니다"
+            tr(u8"summary.drive.usage", { { u8"used", format_bytes(used) }, { u8"percent", percent }, { u8"free", summary.free_text } })
+            , tr(u8"summary.drive.empty_bin")
         };
-        summary.access_help = format_bytes(drive.total_bytes) + u8" 가운데 " + format_bytes(free) + u8" 남음. 휴지통을 비워야 남은 공간이 늘어납니다";
+        summary.access_help = tr(u8"summary.drive.help", { { u8"free", summary.free_text }, { u8"total", format_bytes(drive.total_bytes) } });
         return summary;
     }
 
@@ -267,21 +268,25 @@ namespace wsc {
         // 폴더 열기면 작업 영역 수와 체크가 든 작업 영역 수를 함께 말한다(design.md "여러 작업 영역 메인" 요약 막대).
         const workspace_overview* const overview { ready && state.mode == open_mode::folder_of_workspaces ? state.overview.get() : nullptr };
         std::vector<summary_piece> pieces {};
-        pieces.push_back({ u8"summary-total-label", u8"전체", false, 0.0f });
+        pieces.push_back({ u8"summary-total-label", tr(u8"summary.total"), false, 0.0f });
         pieces.push_back({ u8"summary-total", ready ? format_bytes(totals.total_bytes) : none, ready });
         if (overview != nullptr)
-            pieces.push_back({ u8"summary-workspaces", u8"· 작업 영역 " + format_count(overview->workspaces.size()) + u8"개", false });
-        pieces.push_back({ u8"summary-files", ready ? u8"· 파일 " + format_count(totals.total_files) + u8"개" : u8"· 파일 —", false });
-        pieces.push_back({ u8"summary-artifact-label", u8"산출물", false, group_gap });
+            pieces.push_back({ u8"summary-workspaces", tr(u8"summary.workspaces", { { u8"count", format_count(overview->workspaces.size()) } }), false });
+        pieces.push_back({ u8"summary-files", ready ? tr(u8"summary.files", { { u8"count", format_count(totals.total_files) } }) : tr(u8"summary.files_unknown"), false });
+        pieces.push_back({ u8"summary-artifact-label", tr(u8"summary.artifacts"), false, group_gap });
         pieces.push_back({ u8"summary-artifact", ready ? format_bytes(totals.artifact_bytes) : none, ready });
         if (ready)
             pieces.push_back({ u8"summary-artifact-ratio", u8"(" + percent_text(totals.artifact_bytes, totals.total_bytes) + u8")", false });
-        pieces.push_back({ u8"summary-selected-label", u8"체크", false, group_gap });
+        pieces.push_back({ u8"summary-selected-label", tr(u8"summary.selected"), false, group_gap });
         pieces.push_back({ u8"summary-selected", ready ? format_bytes(totals.selected_bytes) : none, ready });
         if (ready)
-            pieces.push_back({ u8"summary-selected-count", u8"· " + format_count(totals.selected_count) + u8"개", false });
+        {
+            const auto count { format_count(totals.selected_count) };
+            const auto items { totals.selected_count == 1 ? tr(u8"summary.items_one", { { u8"count", count } }) : tr(u8"summary.items", { { u8"count", count } }) };
+            pieces.push_back({ u8"summary-selected-count", items, false });
+        }
         if (overview != nullptr)
-            pieces.push_back({ u8"summary-selected-workspaces", u8"· 작업 영역 " + format_count(overview->checked_workspaces) + u8"곳", false });
+            pieces.push_back({ u8"summary-selected-workspaces", tr(u8"summary.selected_workspaces", { { u8"count", format_count(overview->checked_workspaces) } }), false });
 
         // 폭이 모자라면 덜 중요한 것부터 접는다: 드라이브 글 "남은 공간" → 체크 비율 막대 → 드라이브 게이지. 휴지통 단추는 끝까지 남는다.
         const luil::font_style semibold { luil::font_weight::semibold, luil::font_slant::upright };
@@ -291,13 +296,13 @@ namespace wsc {
             const float gap { piece.gap >= group_gap ? group_gap + item_spacing * 2.0f : (piece.gap > 0.0f ? item_spacing : 0.0f) };
             left_width += gap + (piece.strong ? measure.text_width(piece.text, summary_font_size, semibold) : measure.text_width(piece.text, summary_font_size));
         }
-        const float trash_width { trash_chrome_width + measure.text_width(u8"휴지통으로 이동…", summary_font_size) };
+        const float trash_width { trash_chrome_width + measure.text_width(tr(u8"summary.recycle"), summary_font_size) };
         const std::optional<drive_summary> drive { ready ? make_drive_summary(state) : std::nullopt };
         const auto drive_width = [&](const bool compact)
         {
             if (drive.has_value() == false)
                 return 0.0f;
-            const std::u8string label { compact ? drive->label : drive->label + u8" 남은 공간" };
+            const std::u8string label { compact ? drive->label : tr(u8"summary.drive.free", { { u8"drive", drive->label } }) };
             return drive_glyph_size + item_spacing + measure.text_width(label, summary_font_size) + item_spacing
                 + measure.text_width(drive->free_text, summary_font_size, semibold) + drive_gap + drive_bar_width + drive_trash_gap;
         };
@@ -331,7 +336,7 @@ namespace wsc {
             // 산출물 가운데 체크한 몫이다(design.md "막대 그림은 값을 말로 준다").
             const float ratio { ready && totals.artifact_bytes > 0 ? std::clamp(static_cast<float>(static_cast<double>(totals.selected_bytes) / static_cast<double>(totals.artifact_bytes)), 0.0f, 1.0f) : 0.0f };
             auto bar { std::make_unique<luil::progress_element>(luil::ui_element_id { kind_mark, u8"summary-selected-bar" }, luil::progress_config { .value = ratio, .thickness = ratio_bar_thickness }) };
-            bar->set_access_name(u8"산출물 가운데 체크한 비율 " + (ready ? percent_text(totals.selected_bytes, totals.artifact_bytes) : std::u8string { u8"—" }));
+            bar->set_access_name(tr(u8"summary.selection_ratio", { { u8"percent", ready ? percent_text(totals.selected_bytes, totals.artifact_bytes) : none } }));
             row->add(std::move(bar), { .length = ratio_bar_width, .cross_length = ratio_bar_thickness });
         }
         row->add_flexible_gap();
@@ -345,7 +350,7 @@ namespace wsc {
         // 판정이 오는 중이거나 지금 옵션보다 낡았으면 끈다. 지금 체크는 옛 판정의 것이다(app_state::judging).
         const std::u8string_view location_error { recycle_location_error(state) };
         const bool can_delete { ready && totals.selected_count > 0 && location_error.empty() && state.modal == modal_kind::none && state.judging == judgment_state::current };
-        auto trash { make_text_button(u8"summary-trash", u8"휴지통으로 이동…", luil::text_button_visual::danger, luil::codicons::icon_trash
+        auto trash { make_text_button(u8"summary-trash", tr(u8"summary.recycle"), luil::text_button_visual::danger, luil::codicons::icon_trash
             , luil::make_message_action(request_delete_intent {})
             , can_delete
         )
@@ -355,9 +360,9 @@ namespace wsc {
         else if (ready && state.judging != judgment_state::current && totals.selected_count > 0)
             trash->set_tooltip(std::u8string { judgment_delete_text(state.judging) });
         else if (ready && totals.selected_count > 0)
-            trash->set_tooltip(u8"체크한 " + format_count(totals.selected_count) + u8"개 항목(" + format_bytes(totals.selected_bytes) + u8")을 휴지통으로 옮깁니다 (Ctrl+Shift+Delete)");
+            trash->set_tooltip(tr(u8"summary.recycle_hint", { { u8"count", format_count(totals.selected_count) }, { u8"size", format_bytes(totals.selected_bytes) } }));
         else
-            trash->set_tooltip(u8"표에서 지울 항목을 체크하면 켜집니다");
+            trash->set_tooltip(tr(u8"summary.recycle_disabled"));
         row->add_fit(std::move(trash));
 
         luil::panel_config config {};

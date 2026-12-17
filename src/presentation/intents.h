@@ -674,6 +674,11 @@ namespace wsc {
     // 설정 대화상자(S7, SettingsV2)의 조작이다. 초안이 없다 — 받는 즉시 `app_state::settings`에 쓰고 저장한다.
     // 값은 뒤집기가 아니라 절대값으로 싣는다(`pin_recent_intent`와 같은 까닭). 메뉴 막대의 같은 명령(보기 ▸ 테마 등)은
     // 모달이 떠 있으면 꺼지므로(`evaluate_command`) 대화상자는 명령이 아니라 이 intent로 driver에 닿는다.
+    struct settings_language_intent
+    {
+        language_preference language { language_preference::system };
+    };
+
     struct settings_theme_intent
     {
         theme_choice theme { theme_choice::system };

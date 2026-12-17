@@ -1,4 +1,5 @@
 #include "presentation/scan_controller.h"
+#include "domain/text_catalog.h"
 
 #include "domain/classifier.h"
 #include "infrastructure/win32/marker_file_reader.h"
@@ -23,7 +24,7 @@ namespace wsc {
         [[nodiscard]] std::u8string exception_text(const std::exception& error)
         {
             const char* const what { error.what() };
-            std::u8string text { u8"스캔하지 못했습니다: " };
+            std::u8string text { tr(u8"scan_error.failed") };
             for (const char* cursor { what }; cursor != nullptr && *cursor != '\0'; ++cursor)
                 text.push_back(static_cast<char8_t>(*cursor));
             return text;
@@ -91,7 +92,7 @@ namespace wsc {
                 }
                 catch (...)
                 {
-                    finished.error = u8"스캔하지 못했습니다: 알 수 없는 오류입니다.";
+                    finished.error = tr(u8"scan_error.unknown");
                 }
                 if (post != nullptr)
                     post(luil::app_message { std::move(finished) });
@@ -115,7 +116,7 @@ namespace wsc {
                         gate(stop);
                     if (result == nullptr)
                     {
-                        finished.error = u8"다시 분류할 결과가 없습니다.";
+                        finished.error = tr(u8"scan_error.no_results");
                     }
                     else
                     {
@@ -134,7 +135,7 @@ namespace wsc {
                 }
                 catch (...)
                 {
-                    finished.error = u8"분류하지 못했습니다: 알 수 없는 오류입니다.";
+                    finished.error = tr(u8"scan_error.classify");
                 }
                 if (post != nullptr)
                     post(luil::app_message { std::move(finished) });

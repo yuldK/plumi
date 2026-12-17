@@ -1,5 +1,7 @@
 #include "domain/user_rules.h"
 
+#include "domain/text_catalog.h"
+
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
@@ -264,13 +266,13 @@ namespace wsc {
         switch (value)
         {
         case user_match_kind::folder_name:
-            return u8"폴더 이름";
+            return tr(u8"domain.match.folder_name");
         case user_match_kind::file_name:
-            return u8"파일 이름";
+            return tr(u8"domain.match.file_name");
         case user_match_kind::relative_path:
-            return u8"상대 경로";
+            return tr(u8"domain.match.relative_path");
         case user_match_kind::contains_file:
-            return u8"안에 든 파일";
+            return tr(u8"domain.match.contains_file");
         }
         return u8"";
     }

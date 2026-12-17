@@ -1,6 +1,7 @@
 #include "presentation/rules_editor.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "presentation/path_text.h"
 #include "presentation/workspace_view_model.h"
 
@@ -43,27 +44,31 @@ namespace wsc {
             std::u8string_view text {};
         };
 
-        constexpr std::array<builtin_description, 19> builtin_descriptions {
-            builtin_description { u8"CM-01", u8"CMakeCache.txt와 CMakeFiles/가 있고 캐시의 위치·소스 루트가 실제와 맞는 폴더" }
-            , builtin_description { u8"CM-02", u8"CMAKE_HOME_DIRECTORY의 소스 루트가 없어 다시 빌드할 수 없는 빌드 트리" }
-            , builtin_description { u8"CM-03", u8"CMAKE_CACHEFILE_DIR이 실제 위치와 달라 CMake가 다시 쓰지 않는 빌드 트리" }
-            , builtin_description { u8"CM-04", u8"소스 폴더 안에서 구성한 빌드 — 통째로 지우면 소스가 사라지므로 보호합니다" }
-            , builtin_description { u8"CM-06", u8"build·out 같은 이름의 마커 없는 폴더 아래 — 이름만으로는 알 수 없어 검토로 둡니다" }
-            , builtin_description { u8"CM-07", u8"빌드 트리의 CMAKE_INSTALL_PREFIX가 가리키는 작업 영역 안 폴더" }
-            , builtin_description { u8"CM-11", u8"빌드 트리 안 _deps/ — 네트워크에서 다시 받습니다" }
-            , builtin_description { u8"CM-12", u8"빌드 트리 안 vcpkg_installed/ — 네트워크에서 다시 받습니다" }
-            , builtin_description { u8"VS-01", u8".vs/ 아래의 IntelliSense 데이터베이스와 색인" }
-            , builtin_description { u8"VS-03", u8"Visual Studio가 다시 만드는 캐시 폴더 — 사용자 설정 파일이 있으면 검토로 낮춥니다" }
-            , builtin_description { u8"VS-04", u8"VS2010~2013의 ipch/ 폴더" }
-            , builtin_description { u8"VS-07", u8"<플랫폼>\\<구성> 모양의 OutDir — MSBuild 마커가 없으면 검토로 낮춥니다" }
-            , builtin_description { u8"VS-08", u8"Debug·Release 모양의 IntDir·OutDir — MSBuild 마커가 없으면 검토로 낮춥니다" }
-            , builtin_description { u8"OT-08", u8"같은 이름의 .json 고정 파일을 둔 *-prep 폴더 — 패키지 스크립트로 다시 받습니다" }
-            , builtin_description { u8"OT-09", u8"__pycache__/ — 실행하면 저절로 다시 생깁니다" }
-            , builtin_description { u8"PR-01", u8".git과 그 안 — 절대 대상이 아닙니다" }
-            , builtin_description { u8"PR-02", u8"서브모듈·worktree·중첩 저장소 — 상위를 통째로 지우지 못하게 막습니다" }
-            , builtin_description { u8"PR-05", u8"정션·심볼릭 링크 — 따라가지 않고, 크기에 넣지 않고, 대상을 지우지 않습니다" }
-            , builtin_description { u8"PR-07", u8"열린 작업 영역 루트와 각 빌드 트리의 소스 루트" }
-        };
+        [[nodiscard]] const std::array<builtin_description, 19>& builtin_descriptions()
+        {
+            static const std::array<builtin_description, 19> descriptions {
+                builtin_description { u8"CM-01", tr(u8"editor.builtin.cm_01") }
+                , builtin_description { u8"CM-02", tr(u8"editor.builtin.cm_02") }
+                , builtin_description { u8"CM-03", tr(u8"editor.builtin.cm_03") }
+                , builtin_description { u8"CM-04", tr(u8"editor.builtin.cm_04") }
+                , builtin_description { u8"CM-06", tr(u8"editor.builtin.cm_06") }
+                , builtin_description { u8"CM-07", tr(u8"editor.builtin.cm_07") }
+                , builtin_description { u8"CM-11", tr(u8"editor.builtin.cm_11") }
+                , builtin_description { u8"CM-12", tr(u8"editor.builtin.cm_12") }
+                , builtin_description { u8"VS-01", tr(u8"editor.builtin.vs_01") }
+                , builtin_description { u8"VS-03", tr(u8"editor.builtin.vs_03") }
+                , builtin_description { u8"VS-04", tr(u8"editor.builtin.vs_04") }
+                , builtin_description { u8"VS-07", tr(u8"editor.builtin.vs_07") }
+                , builtin_description { u8"VS-08", tr(u8"editor.builtin.vs_08") }
+                , builtin_description { u8"OT-08", tr(u8"editor.builtin.ot_08") }
+                , builtin_description { u8"OT-09", tr(u8"editor.builtin.ot_09") }
+                , builtin_description { u8"PR-01", tr(u8"editor.builtin.pr_01") }
+                , builtin_description { u8"PR-02", tr(u8"editor.builtin.pr_02") }
+                , builtin_description { u8"PR-05", tr(u8"editor.builtin.pr_05") }
+                , builtin_description { u8"PR-07", tr(u8"editor.builtin.pr_07") }
+            };
+            return descriptions;
+        }
 
         [[nodiscard]] std::u8string normalized_path(std::u8string_view path)
         {
@@ -225,16 +230,17 @@ namespace wsc {
             const bool guard { builtin != nullptr && builtin->base_confidence == confidence::protected_ };
             if (inside)
             {
-                const std::u8string owner { user ? u8"조건 " + id : u8"기본 규칙 " + id };
-                return { id + u8" 안", owner + u8"이 판정한 후보 안입니다. 그 후보에 이미 들어 있습니다" };
+                const std::u8string owner { user ? tr(u8"editor.condition", { { u8"id", id } }) : tr(u8"editor.builtin_rule", { { u8"id", id } }) };
+                return { tr(u8"editor.inside", { { u8"id", id } }), tr(u8"editor.inside_tooltip", { { u8"owner", owner } }) };
             }
+            const std::u8string named { name.empty() ? id : tr(u8"editor.named", { { u8"id", id }, { u8"name", name } }) };
             if (user)
-                return { id + u8" 먼저", u8"목록에서 위에 있는 조건 " + id + (name.empty() ? std::u8string {} : u8"(" + name + u8")") + u8"이 먼저 잡았습니다" };
+                return { tr(u8"editor.before", { { u8"id", id } }), tr(u8"editor.before_tip", { { u8"rule", named } }) };
             if (exclusion)
-                return { u8"예외 " + id, u8"예외 " + id + u8"이 보호합니다" };
+                return { tr(u8"editor.exclusion", { { u8"id", id } }), tr(u8"editor.exclusion_tip", { { u8"id", id } }) };
             if (guard)
-                return { u8"보호 " + id, u8"보호 규칙 " + id + (name.empty() ? std::u8string {} : u8"(" + name + u8")") + u8"이 막습니다" };
-            return { id, u8"기본 규칙 " + id + (name.empty() ? std::u8string {} : u8"(" + name + u8")") + u8"이 먼저 판정했습니다" };
+                return { tr(u8"editor.protection", { { u8"id", id } }), tr(u8"editor.protection_tip", { { u8"rule", named } }) };
+            return { id, tr(u8"editor.builtin_tip", { { u8"rule", named } }) };
         }
 
         [[nodiscard]] std::u8string suspect_tooltip(const verdict& value)
@@ -246,7 +252,7 @@ namespace wsc {
                     names += u8", ";
                 names += name;
             }
-            return u8"손으로 쓴 파일이 의심됩니다" + (names.empty() ? std::u8string {} : u8": " + names) + u8" — 처음부터 체크하지 않습니다. 한 행씩 확인하세요";
+            return tr(u8"editor.manual_tip", { { u8"names", names.empty() ? std::u8string {} : u8": " + names } });
         }
 
         [[nodiscard]] rules_item_preview preview_rule(
@@ -264,10 +270,10 @@ namespace wsc {
             item.reach = matched.size();
             const std::vector<rule_preview_entry> entries { group_rule_preview(draft, rule.id, matched) };
 
-            rules_preview_group_view fresh { .kind = rules_preview_group_kind::fresh, .title = u8"새로 후보가 됩니다", .trailing = u8"처음 체크" };
-            rules_preview_group_view guess { .kind = rules_preview_group_kind::guess, .title = u8"짐작 판정을 대신합니다", .trailing = u8"처음 체크" };
-            rules_preview_group_view other { .kind = rules_preview_group_kind::other_rule, .title = u8"다른 규칙이 먼저입니다", .dim = true };
-            rules_preview_group_view idle { .kind = rules_preview_group_kind::idle, .title = u8"판정하지 않습니다", .dim = true };
+            rules_preview_group_view fresh { .kind = rules_preview_group_kind::fresh, .title = tr(u8"editor.new_candidates"), .trailing = tr(u8"editor.default_check") };
+            rules_preview_group_view guess { .kind = rules_preview_group_kind::guess, .title = tr(u8"editor.replace_guesses"), .trailing = tr(u8"editor.default_check") };
+            rules_preview_group_view other { .kind = rules_preview_group_kind::other_rule, .title = tr(u8"editor.other_priority"), .dim = true };
+            rules_preview_group_view idle { .kind = rules_preview_group_kind::idle, .title = tr(u8"editor.skipped"), .dim = true };
             std::uint64_t taken_bytes { 0 };
             for (const rule_preview_entry& entry : entries)
             {
@@ -278,21 +284,22 @@ namespace wsc {
                     const verdict* const value { entry.verdict_index < draft.verdicts.size() ? &draft.verdicts[entry.verdict_index] : nullptr };
                     const bool suspect { value != nullptr && value->handwritten_suspect };
                     rules_preview_mark mark { entry.default_checked ? rules_preview_mark::checked : rules_preview_mark::unchecked };
-                    std::u8string tag { entry.default_checked ? u8"체크" : u8"체크 안 함" };
+                    std::u8string tag { entry.default_checked ? tr(u8"editor.checked") : tr(u8"editor.unchecked") };
                     std::u8string tooltip {};
                     if (suspect)
                     {
                         mark = rules_preview_mark::suspect;
-                        tag = u8"수동 파일 의심";
+                        tag = tr(u8"editor.possible_manual");
                         tooltip = suspect_tooltip(*value);
                         ++item.suspects;
                     }
                     if (entry.group == rule_preview_group::replaces_guess)
                     {
                         const std::u8string name { rule_name_of(options.user_rules, entry.rule_id) };
-                        tag = entry.rule_id + u8" 대신";
-                        tooltip = u8"기본 규칙 " + entry.rule_id + (name.empty() ? std::u8string {} : u8"(" + name + u8")") + u8"의 짐작보다 산출물 조건이 앞섭니다"
-                            + (suspect ? u8" — " + suspect_tooltip(*value) : std::u8string {});
+                        tag = tr(u8"editor.instead", { { u8"id", entry.rule_id } });
+                        tooltip = tr(u8"editor.guess_tip", { { u8"rule", name.empty() ? entry.rule_id : tr(u8"editor.named", { { u8"id", entry.rule_id }, { u8"name", name } }) } })
+                            + (suspect ? u8" — " + suspect_tooltip(*value) : std::u8string {})
+                        ;
                     }
                     rules_preview_row row { context.row(entry.node, mark, std::move(tag), std::move(tooltip)) };
                     count_match(item, row);
@@ -309,8 +316,8 @@ namespace wsc {
                     continue;
                 }
                 rules_preview_row row {
-                    context.row(entry.node, rules_preview_mark::other_rule, u8"판정 없음"
-                        , u8"프로젝트 정의·설정 파일이거나 경계 안이라 판정하지 않습니다. 지울 대상이 되지 않습니다"
+                    context.row(entry.node, rules_preview_mark::other_rule, tr(u8"editor.no_verdict")
+                        , tr(u8"editor.no_verdict_info")
                     )
                 };
                 count_match(item, row);
@@ -324,7 +331,7 @@ namespace wsc {
                     item.groups.push_back(std::move(*group));
             }
             if (item.count == 0 && item.out_of_scope == false)
-                item.note = u8"이 작업 영역에서는 아무것도 잡지 않습니다. 다른 작업 영역에서는 맞을 수 있습니다.";
+                item.note = tr(u8"editor.unmatched");
             return item;
         }
 
@@ -352,8 +359,8 @@ namespace wsc {
             item.out_of_scope = context.scope_applies(exclusion.workspace, true) == false;
             const std::vector<node_index> matched { user_exclusion_matches(result, exclusion, options.mode, cancel) };
 
-            rules_preview_group_view guarded { .kind = rules_preview_group_kind::guarded, .title = u8"보호합니다" };
-            rules_preview_group_view other { .kind = rules_preview_group_kind::other_rule, .title = u8"다른 규칙이 먼저입니다", .dim = true };
+            rules_preview_group_view guarded { .kind = rules_preview_group_kind::guarded, .title = tr(u8"editor.protect") };
+            rules_preview_group_view other { .kind = rules_preview_group_kind::other_rule, .title = tr(u8"editor.other_priority"), .dim = true };
             std::unordered_set<node_index> protected_nodes {};
             for (const node_index node : matched)
             {
@@ -364,7 +371,7 @@ namespace wsc {
                     if (value->node != node)
                         continue;
                     protected_nodes.insert(node);
-                    rules_preview_row row { context.row(node, rules_preview_mark::protect, u8"보호", {}) };
+                    rules_preview_row row { context.row(node, rules_preview_mark::protect, tr(u8"editor.protected"), {}) };
                     count_match(item, row);
                     add_row(guarded, std::move(row));
                     continue;
@@ -379,7 +386,7 @@ namespace wsc {
             }
 
             // 이 예외를 품고 나눠 지우는 후보다. 지우는 양에서 빠지는 것은 그 안의 보호한 곳이다.
-            rules_preview_group_view split { .kind = rules_preview_group_kind::split, .title = u8"이 예외를 품은 후보", .unit = u8"개" };
+            rules_preview_group_view split { .kind = rules_preview_group_kind::split, .title = tr(u8"editor.parent_candidates"), .count_items = true };
             std::uint64_t kept_bytes { 0 };
             for (const verdict& value : draft.verdicts)
             {
@@ -395,13 +402,13 @@ namespace wsc {
                     continue;
                 kept_bytes += kept;
                 const std::u8string pattern { exclusion.pattern };
-                add_row(split, context.row(value.node, rules_preview_mark::split, u8"나눠 지움"
-                    , pattern + std::u8string { object_particle(pattern) } + u8" 남기고 나머지를 여러 단위로 나눠 휴지통으로 보냅니다"
+                add_row(split, context.row(value.node, rules_preview_mark::split, tr(u8"editor.split")
+                    , tr(u8"editor.split_tip", { { u8"pattern", pattern } })
                 ));
             }
 
             // 저장된 판정에서 후보였는데 이 예외 안이라 빠지는 곳이다.
-            rules_preview_group_view released { .kind = rules_preview_group_kind::released, .title = u8"후보에서 빠집니다", .unit = u8"개", .dim = true };
+            rules_preview_group_view released { .kind = rules_preview_group_kind::released, .title = tr(u8"editor.removed"), .count_items = true, .dim = true };
             std::size_t released_checks { 0 };
             if (input.saved != nullptr && protected_nodes.empty() == false)
             {
@@ -410,8 +417,8 @@ namespace wsc {
                     if (value.grade == confidence::protected_ || under_any(result, value.node, protected_nodes) == false)
                         continue;
                     rules_preview_row row {
-                        context.row(value.node, rules_preview_mark::released, u8"후보 아님"
-                            , u8"저장된 규칙에서는 " + value.rule_id + u8" 후보였습니다. 이 예외 안이라 후보에서 빠집니다"
+                        context.row(value.node, rules_preview_mark::released, tr(u8"editor.removed_tag")
+                            , tr(u8"editor.released_tip", { { u8"id", value.rule_id } })
                         )
                     };
                     if (input.checked.contains(row.key))
@@ -421,9 +428,9 @@ namespace wsc {
             }
 
             if (split.count > 0)
-                item.note = u8"지우는 양은 " + format_bytes(kept_bytes) + u8" 줄어듭니다. 체크는 그대로 남습니다.";
+                item.note = tr(u8"editor.less_space", { { u8"size", format_bytes(kept_bytes) } });
             if (released_checks > 0)
-                item.note += (item.note.empty() ? std::u8string {} : std::u8string { u8" " }) + u8"체크 " + format_count(released_checks) + u8"개가 풀립니다.";
+                item.note += (item.note.empty() ? std::u8string {} : std::u8string { u8" " }) + tr(u8"editor.cleared", { { u8"count", format_count(released_checks) } });
             for (rules_preview_group_view* group : { &guarded, &split, &released, &other })
             {
                 if (group->count > 0)
@@ -609,16 +616,16 @@ namespace wsc {
     std::u8string pattern_error(const user_match_kind kind, const std::u8string_view pattern, const bool exclusion)
     {
         if (pattern.find_first_not_of(u8" \t") == std::u8string_view::npos)
-            return u8"패턴을 입력해 주세요";
+            return tr(u8"editor.enter_pattern");
         const bool name_kind { kind != user_match_kind::relative_path };
         if (name_kind && pattern.find_first_of(u8"\\/") != std::u8string_view::npos)
-            return u8"이름에는 \\ 를 쓸 수 없습니다";
+            return tr(u8"editor.invalid_name");
         if (name_kind == false)
         {
             const bool absolute { pattern.find(u8':') != std::u8string_view::npos || pattern.starts_with(u8"\\") || pattern.starts_with(u8"/") };
             // 예외는 절대 경로 하나를 보호할 수 있다(user_exclusion::pattern). 조건은 작업 영역 기준이어야 한다.
             if (absolute && exclusion == false)
-                return u8"작업 영역 기준 상대 경로로 써 주세요";
+                return tr(u8"editor.relative_path_required");
         }
         // ".." 조각은 작업 영역 밖을 가리킨다.
         std::size_t start { 0 };
@@ -626,7 +633,7 @@ namespace wsc {
         {
             const std::size_t end { std::min(pattern.find_first_of(u8"\\/", start), pattern.size()) };
             if (pattern.substr(start, end - start) == u8"..")
-                return u8"..은 쓸 수 없습니다";
+                return tr(u8"editor.no_parent_path");
             start = end + 1;
         }
         return {};
@@ -650,11 +657,10 @@ namespace wsc {
     {
         if (pattern_matches_most(item) == false && (pattern_matches_everything(pattern) == false || item.reach == 0))
             return {};
-        const std::u8string_view noun { kind == user_match_kind::file_name ? u8"파일" : (kind == user_match_kind::relative_path ? u8"항목" : u8"폴더") };
-        const std::u8string_view subject { kind == user_match_kind::file_name ? u8"파일이" : (kind == user_match_kind::relative_path ? u8"항목이" : u8"폴더가") };
+        const std::u8string_view noun { kind == user_match_kind::file_name ? tr(u8"editor.files") : (kind == user_match_kind::relative_path ? tr(u8"editor.items") : tr(u8"editor.folders")) };
         if (item.reach >= item.population)
-            return u8"모든 " + std::u8string { subject } + u8" 맞습니다 — " + format_count(item.reach) + u8"곳";
-        return std::u8string { noun } + u8" 대부분이 맞습니다 — " + format_count(item.population) + u8"곳 가운데 " + format_count(item.reach) + u8"곳";
+            return tr(u8"editor.all_match", { { u8"kind", noun }, { u8"count", format_count(item.reach) } });
+        return tr(u8"editor.most_match", { { u8"kind", noun }, { u8"count", format_count(item.reach) }, { u8"total", format_count(item.population) } });
     }
 
     std::optional<std::u8string> relative_under(const std::u8string_view pattern, const std::u8string_view root)
@@ -782,46 +788,9 @@ namespace wsc {
         return rule.id;
     }
 
-    std::u8string_view object_particle(const std::u8string_view word) noexcept
-    {
-        // 끝 글자가 받침으로 끝나면 "을", 아니면 "를"이다. 숫자는 읽는 소리(영·일·삼·육·칠·팔은 받침)로 가른다.
-        // 영문·기호로 끝나면 "를"이다(대부분 모음으로 읽힌다).
-        if (word.empty())
-            return u8"를";
-        std::size_t start { word.size() - 1 };
-        while (start > 0 && (static_cast<unsigned char>(word[start]) & 0xC0u) == 0x80u)
-            --start;
-        const auto lead { static_cast<unsigned char>(word[start]) };
-        if (lead < 0x80u)
-        {
-            switch (lead)
-            {
-            case '0':
-            case '1':
-            case '3':
-            case '6':
-            case '7':
-            case '8':
-                return u8"을";
-            default:
-                return u8"를";
-            }
-        }
-        if ((lead & 0xF0u) != 0xE0u || word.size() - start != 3)
-            return u8"를";
-        const char32_t code {
-            static_cast<char32_t>((lead & 0x0Fu) << 12u)
-            | static_cast<char32_t>((static_cast<unsigned char>(word[start + 1]) & 0x3Fu) << 6u)
-            | static_cast<char32_t>(static_cast<unsigned char>(word[start + 2]) & 0x3Fu)
-        };
-        if (code < 0xAC00u || code > 0xD7A3u)
-            return u8"를";
-        return (code - 0xAC00u) % 28u == 0 ? u8"를" : u8"을";
-    }
-
     std::u8string rules_footer_text(const user_rule_set& saved, const user_rule_set& draft, const rules_tab tab, const std::u8string_view skip)
     {
-        const std::u8string_view lock_suffix { u8" 보호(P) 규칙은 끌 수 없습니다." };
+        const std::u8string_view lock_suffix { tr(u8"editor.lock_suffix") };
         const auto finish = [tab, lock_suffix](std::u8string text)
         {
             if (tab == rules_tab::builtin)
@@ -835,14 +804,14 @@ namespace wsc {
             // 조건은 이름(없으면 ID)으로, 예외는 이름이 없어 ID로 말한다.
             const user_artifact_rule* const rule { find_user_rule(draft, first) };
             const std::u8string name { rule != nullptr && rule->name.empty() == false ? rule->name : first };
-            return finish(u8"고칠 곳이 " + format_count(errors) + u8"개 있습니다 — " + name + u8"의 패턴");
+            return finish(tr(u8"editor.pattern_errors", { { u8"count", format_count(errors) }, { u8"name", name } }));
         }
         const std::size_t changes { count_rule_changes(saved, draft) };
         if (changes == 0)
-            return finish(u8"바꾼 내용이 없습니다.");
-        const std::u8string head { u8"저장하지 않은 변경 " + format_count(changes) + u8"개 — " };
+            return finish(tr(u8"editor.unchanged"));
+        const std::u8string head { tr(u8"editor.unsaved", { { u8"count", format_count(changes) } }) };
         if (changes == 1 && rules_reordered(saved, draft))
-            return finish(head + u8"조건의 순서를 바꿨습니다. 저장하면 다시 판정합니다.");
+            return finish(head + tr(u8"editor.reordered"));
         if (changes == 1 && tab == rules_tab::builtin && same_disabled_rules(saved.disabled_rules, draft.disabled_rules) == false)
         {
             // 하나만 켜거나 껐다. 그 규칙을 이름으로 말한다("CM-07 설치 위치를 껐습니다").
@@ -856,10 +825,10 @@ namespace wsc {
                 const artifact_rule* const rule { find_rule(id) };
                 const bool off { std::ranges::find(after, id) != after.end() };
                 const std::u8string name { rule != nullptr ? id + u8" " + std::u8string { rule->name } : id };
-                return finish(head + name + std::u8string { object_particle(name) } + (off ? u8" 껐습니다." : u8" 켰습니다."));
+                return finish(head + (off ? tr(u8"editor.turned_off", { { u8"name", name } }) : tr(u8"editor.turned_on", { { u8"name", name } })));
             }
         }
-        return finish(head + u8"저장하면 다시 판정합니다. 다시 스캔하지 않습니다.");
+        return finish(head + tr(u8"editor.reclassify"));
     }
 
     user_rule_set without_blank_new_items(const user_rule_set& saved, const user_rule_set& draft)
@@ -936,7 +905,7 @@ namespace wsc {
 
     std::u8string_view builtin_rule_description(const std::u8string_view id) noexcept
     {
-        for (const builtin_description& entry : builtin_descriptions)
+        for (const builtin_description& entry : builtin_descriptions())
         {
             if (entry.id == id)
                 return entry.text;
@@ -955,7 +924,7 @@ namespace wsc {
             []()
             {
                 std::vector<std::u8string> list {};
-                for (const builtin_description& entry : builtin_descriptions)
+                for (const builtin_description& entry : builtin_descriptions())
                     list.emplace_back(entry.id);
                 return list;
             }()

@@ -1,6 +1,7 @@
 #include "presentation/views/help_dialog.h"
 
 #include "domain/size_format.h"
+#include "domain/text_catalog.h"
 #include "presentation/category_colors.h"
 #include "presentation/commands.h"
 #include "presentation/help_content.h"
@@ -57,13 +58,13 @@ namespace wsc {
         constexpr float judgment_column_gap { 32.0f };
         // 본문 폭이 이보다 좁으면 두 열을 한 열로 흘린다.
         constexpr float judgment_two_column_width { 900.0f };
+        constexpr float judgment_english_two_column_width { 972.0f };
         constexpr float section_head_height { 20.0f };
         constexpr float section_gap { 18.0f };
         constexpr float table_head_height { 24.0f };
         constexpr float table_row_height { 28.0f };
         constexpr float table_gap { 10.0f };
         constexpr float swatch_column { 28.0f };
-        constexpr float name_column { 86.0f };
         constexpr float check_column { 72.0f };
         constexpr float note_gap { 6.0f };
         constexpr float chain_height { 24.0f };
@@ -90,21 +91,17 @@ namespace wsc {
         // 판은 빌드가 project()의 VERSION을 WSC_VERSION으로 넘긴다(설정 ▸ 정보와 같은 글).
         constexpr std::string_view version_text { WSC_VERSION };
 
-        constexpr std::u8string_view setting_tip { u8"설정 ▸ 판정에서 바꿀 수 있습니다" };
-        constexpr std::u8string_view logs_tip { u8"설정 파일 폴더 아래 logs 폴더를 탐색기에서 엽니다. 휴지통으로 옮긴 기록(계획과 결과)이 날짜별 파일로 있습니다" };
-        constexpr std::u8string_view no_logs_text { u8"설정 파일 위치를 몰라 로그를 남기지 못합니다" };
-
         // 꼬리 안내다(탭마다 한 줄). 첫 줄의 명령 찾기 키는 명령 표에서 짓는다 — 표의 키를 바꾸면 꼬리도 따라 바뀐다.
         [[nodiscard]] std::u8string footer_note(const help_tab tab)
         {
             switch (tab)
             {
             case help_tab::shortcuts:
-                return u8"단축키가 없는 명령도 명령 찾기(" + command_shortcut_text(command_ids::palette) + u8")로 찾아 실행할 수 있습니다.";
+                return tr(u8"help.shortcut_footer", { { u8"shortcut", command_shortcut_text(command_ids::palette) } });
             case help_tab::judgment:
-                return u8"판정 근거는 크기 지도나 표에서 항목을 고르면 상세 카드에 보입니다.";
+                return tr(u8"help.classification_footer");
             case help_tab::about:
-                return u8"이 PC의 이 사용자에게만 저장합니다. 연 작업 영역 안에는 아무것도 쓰지 않습니다.";
+                return tr(u8"help.about_footer");
             }
             return {};
         }
@@ -253,9 +250,9 @@ namespace wsc {
             config.tab_width = tab_width;
             config.middle_click_close = false;
             config.items = {
-                luil::tab_item { .key = u8"shortcuts", .label = u8"단축키", .icon = luil::codicons::icon_keyboard, .tooltip = command_tooltip_text(state, command_ids::shortcuts) }
-                , luil::tab_item { .key = u8"judgment", .label = u8"판정 방식", .icon = luil::codicons::icon_checklist, .tooltip = command_tooltip_text(state, command_ids::judgment) }
-                , luil::tab_item { .key = u8"about", .label = u8"정보", .icon = luil::codicons::icon_info, .tooltip = command_tooltip_text(state, command_ids::about) }
+                luil::tab_item { .key = u8"shortcuts", .label = tr(u8"menu.shortcuts"), .icon = luil::codicons::icon_keyboard, .tooltip = command_tooltip_text(state, command_ids::shortcuts) }
+                , luil::tab_item { .key = u8"judgment", .label = tr(u8"menu.judgment"), .icon = luil::codicons::icon_checklist, .tooltip = command_tooltip_text(state, command_ids::judgment) }
+                , luil::tab_item { .key = u8"about", .label = tr(u8"help.about"), .icon = luil::codicons::icon_info, .tooltip = command_tooltip_text(state, command_ids::about) }
             };
             config.selected = tab_key(tab);
             config.select = [](const std::u8string& key)
@@ -264,7 +261,7 @@ namespace wsc {
                 return luil::make_app_action(help_tab_intent { chosen });
             };
             auto bar { std::make_unique<luil::tab_bar_element>(std::move(config)) };
-            bar->set_access_name(u8"도움말 주제");
+            bar->set_access_name(tr(u8"help.topics"));
             auto row { make_row(u8"help-tabs-row", 0.0f, luil::edge_insets { tabs_padding_left, 0.0f, 0.0f, 0.0f }) };
             row->add(std::move(bar), { .length = tab_width * 3.0f, .cross_length = tabs_height });
             row->add_flexible_gap();
@@ -277,8 +274,8 @@ namespace wsc {
             row->add(std::make_unique<glyph_mark>(u8"help-footer-glyph", luil::codicons::icon_info, 14.0f, secondary_color()), { .length = 14.0f, .cross_length = 16.0f });
             row->add_flexible(make_label(u8"help-footer-note", footer_note(tab), 11.0f, luil::label_color_role::dim));
             // 보통 단추다 — 확정할 것이 없다. 초점이 서 있으면 Enter도 닫는다.
-            auto close { make_text_button(u8"help-close", u8"닫기", luil::text_button_visual::normal, 0, luil::make_message_action(close_help_intent {})) };
-            close->set_tooltip(u8"닫기 (Esc)");
+            auto close { make_text_button(u8"help-close", tr(u8"help.close"), luil::text_button_visual::normal, 0, luil::make_message_action(close_help_intent {})) };
+            close->set_tooltip(tr(u8"help.close_hint"));
             row->add_fit(std::move(close));
             return bordered(u8"help-footer-panel", std::move(row), { .top = true, .right = false, .bottom = false, .left = false });
         }
@@ -332,17 +329,17 @@ namespace wsc {
                 row->add_flexible_gap();
                 return row;
             };
-            column->add(centered(u8"help-keys-empty-title-row", make_label(u8"help-keys-empty-title", u8"맞는 단축키가 없습니다", 12.0f, luil::label_color_role::primary, luil::font_weight::semibold)), 18.0f);
-            column->add(centered(u8"help-keys-empty-text-row", make_label(u8"help-keys-empty-text", u8"“" + query + u8"”와 맞는 키·설명이 없습니다.", 11.0f, luil::label_color_role::dim)), line_height);
+            column->add(centered(u8"help-keys-empty-title-row", make_label(u8"help-keys-empty-title", tr(u8"help.no_shortcuts"), 12.0f, luil::label_color_role::primary, luil::font_weight::semibold)), 18.0f);
+            column->add(centered(u8"help-keys-empty-text-row", make_label(u8"help-keys-empty-text", tr(u8"help.no_shortcuts_for_query", { { u8"query", query } }), 11.0f, luil::label_color_role::dim)), line_height);
             auto links { make_row(u8"help-keys-empty-links", 6.0f) };
             links->add_flexible_gap();
-            links->add_fit(make_link(u8"help-keys-clear", u8"검색어 지우기", u8"찾기 칸을 비웁니다", luil::make_message_action(help_clear_search_intent {})));
+            links->add_fit(make_link(u8"help-keys-clear", tr(u8"help.clear_query"), tr(u8"help.clear_query_hint"), luil::make_message_action(help_clear_search_intent {})));
             links->add_fit(make_label(u8"help-keys-empty-dot", u8"·", 11.0f, luil::label_color_role::dim));
-            links->add_fit(make_link(u8"help-keys-palette", u8"명령 찾기에서 찾기", u8"도움말을 닫고 명령 찾기를 이 검색어로 엽니다 — 단축키가 없는 명령도 찾습니다", luil::make_message_action(help_link_intent { help_link::palette })));
+            links->add_fit(make_link(u8"help-keys-palette", tr(u8"help.find_command"), tr(u8"help.find_command_hint"), luil::make_message_action(help_link_intent { help_link::palette })));
             links->add_flexible_gap();
             column->add(std::move(links), 24.0f);
             column->add_flexible_gap();
-            return framed(u8"help-keys-empty", luil::access_role::group, u8"맞는 단축키가 없습니다", std::move(column));
+            return framed(u8"help-keys-empty", luil::access_role::group, tr(u8"help.no_shortcuts"), std::move(column));
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_shortcuts_tab(const app_state& state, const help_view_state& help, const float width, const float height)
@@ -361,20 +358,20 @@ namespace wsc {
             // 도구 줄: 찾기 칸 + 개수 + 오른쪽 끝 안내.
             auto toolbar { make_row(u8"help-keys-toolbar", toolbar_gap, luil::edge_insets::symmetric(toolbar_padding_x, 0.0f)) };
             luil::text_input_config search {};
-            search.placeholder = u8"단축키 찾기";
+            search.placeholder = tr(u8"help.search");
             search.leading_glyph = luil::codicons::icon_search;
             // 지울 글이 있을 때만 지우기 단추를 세운다(시안: 빈 칸에는 없다). 빈 칸에서 Tab이 쓸모없는 단추에 서지 않는다.
             if (query.empty() == false)
             {
                 search.clear = luil::make_message_action(text_edit_intent { luil::text_edit_request { .target = target_help_search, .command = luil::text::text_edit_command::clear } });
-                search.clear_tooltip = u8"찾기 지우기";
+                search.clear_tooltip = tr(u8"help.clear_search");
             }
             auto field {
                 std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_help_search, std::u8string { help_search_owner } }
                     , luil::make_text_input_view(help.search, help.composition, target_help_search), std::move(search)
                 )
             };
-            field->set_access_name(u8"단축키 찾기");
+            field->set_access_name(tr(u8"help.search"));
             // 기본 단추가 없다. 한 줄 칸은 Enter를 흘리므로 칸이 삼킨다 — 흘리면 창 명령(Enter = 확대)과 맞아 대화상자가 삼키긴
             // 하지만, 칸 안의 Enter가 아무 일도 하지 않는다는 것을 여기서 분명히 한다.
             field->set_key_handler([](const luil::key_pressed_event& event) -> std::optional<std::vector<luil::input_action>>
@@ -386,7 +383,9 @@ namespace wsc {
             toolbar->add(std::move(field), { .length = search_width, .cross_length = search_height });
             auto count {
                 make_label(u8"help-keys-count"
-                    , searching ? format_count(total) + u8"개 가운데 " + format_count(shown) + u8"개" : u8"단축키 " + format_count(total) + u8"개"
+                    , searching
+                        ? tr(u8"help.shortcut_matches", { { u8"total", format_count(total) }, { u8"shown", format_count(shown) } })
+                        : tr(u8"help.shortcut_count", { { u8"total", format_count(total) } })
                     , 11.0f, luil::label_color_role::dim
                 )
             };
@@ -394,7 +393,7 @@ namespace wsc {
             count->set_live_region(luil::access_live::polite);
             toolbar->add_fit(std::move(count));
             toolbar->add_flexible_gap();
-            toolbar->add_fit(make_label(u8"help-keys-hint", u8"설명이나 키로 찾습니다 — 예: 체크, Ctrl+Shift", 11.0f, luil::label_color_role::dim));
+            toolbar->add_fit(make_label(u8"help-keys-hint", tr(u8"help.search_hint"), 11.0f, luil::label_color_role::dim));
             column->add(std::move(toolbar), toolbar_height);
 
             const float list_height { std::max(0.0f, height - toolbar_height) };
@@ -438,7 +437,7 @@ namespace wsc {
             scroll.scroll_to = [maximum](const float offset) { return luil::make_app_action(help_scroll_intent { help_tab::shortcuts, offset, true, maximum }); };
             scroll.edges = { .shadows = true };
             auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
-            area->set_content(framed(u8"help-keys-list", luil::access_role::list, u8"단축키", std::move(columns_row)));
+            area->set_content(framed(u8"help-keys-list", luil::access_role::list, tr(u8"menu.shortcuts"), std::move(columns_row)));
             column->add(std::move(area), list_height);
             return column;
         }
@@ -470,6 +469,12 @@ namespace wsc {
             return row;
         }
 
+        // 영문의 긴 비용 이름 옆에도 R2·R3를 줄이지 않고 둔다.
+        [[nodiscard]] float name_column_width() noexcept
+        {
+            return active_ui_language() == ui_language::english ? 122.0f : 86.0f;
+        }
+
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_table_row(const judge_row& row)
         {
             auto line { make_row(row.owner + u8"-line", table_gap) };
@@ -489,7 +494,7 @@ namespace wsc {
                 name->add(std::make_unique<colored_text>(luil::ui_element_id { kind_label, row.owner + u8"-letter" }, row.letter, 12.0f, luil::text_align::start, row.letter_color, luil::font_weight::bold), std::ceil(letter_width));
             }
             name->add_flexible_gap();
-            line->add(std::move(name), name_column);
+            line->add(std::move(name), name_column_width());
 
             auto meaning { make_row(row.owner + u8"-meaning", 0.0f) };
             meaning->add_fit(make_label(row.owner + u8"-meaning-text", row.meaning, 12.0f));
@@ -503,7 +508,7 @@ namespace wsc {
             check->add_fit(make_label(row.owner + u8"-check-text", row.check, 12.0f));
             if (row.configurable)
             {
-                auto gear { std::make_unique<glyph_mark>(row.owner + u8"-gear", luil::codicons::icon_settings_gear, 12.0f, secondary_color(), std::u8string { setting_tip }) };
+                auto gear { std::make_unique<glyph_mark>(row.owner + u8"-gear", luil::codicons::icon_settings_gear, 12.0f, secondary_color(), tr(u8"help.settings_hint")) };
                 gear->set_hit_opaque(true);
                 check->add(std::move(gear), { .length = 14.0f, .cross_length = 14.0f });
             }
@@ -516,7 +521,7 @@ namespace wsc {
             access += u8", " + row.meaning;
             if (row.example.empty() == false)
                 access += u8" — " + row.example;
-            access += u8", 처음 체크 " + row.check;
+            access = tr(u8"help.check_access", { { u8"description", access }, { u8"check", row.check } });
             return framed(row.owner, luil::access_role::list_item, std::move(access), std::move(line));
         }
 
@@ -525,9 +530,9 @@ namespace wsc {
             column_builder table { owner + u8"-column" };
             auto header { make_row(owner + u8"-head", table_gap) };
             header->add_gap(swatch_column);
-            header->add(make_label(owner + u8"-head-name", std::move(head), 11.0f, luil::label_color_role::dim), name_column);
-            header->add_flexible(make_label(owner + u8"-head-meaning", u8"뜻", 11.0f, luil::label_color_role::dim));
-            header->add(make_label(owner + u8"-head-check", u8"처음 체크", 11.0f, luil::label_color_role::dim), check_column);
+            header->add(make_label(owner + u8"-head-name", std::move(head), 11.0f, luil::label_color_role::dim), name_column_width());
+            header->add_flexible(make_label(owner + u8"-head-meaning", tr(u8"help.meaning"), 11.0f, luil::label_color_role::dim));
+            header->add(make_label(owner + u8"-head-check", tr(u8"help.default_check"), 11.0f, luil::label_color_role::dim), check_column);
             table.add(bordered(owner + u8"-head-rule", std::move(header), { .top = false, .right = false, .bottom = true, .left = false }), table_head_height);
             for (const judge_row& row : rows)
                 table.add(make_table_row(row), table_row_height);
@@ -549,41 +554,41 @@ namespace wsc {
         void add_grades_and_costs(column_builder& column, const app_state& state, const float width)
         {
             const saved_settings& settings { state.settings };
-            const std::u8string medium_check { settings.check_medium_by_default ? u8"체크" : u8"안 함" };
-            const std::u8string redownload_check { settings.check_redownload_by_default ? u8"체크" : u8"안 함" };
+            const std::u8string medium_check { settings.check_medium_by_default ? tr(u8"help.checked") : tr(u8"help.unchecked") };
+            const std::u8string redownload_check { settings.check_redownload_by_default ? tr(u8"help.checked") : tr(u8"help.unchecked") };
 
-            column.add(make_section_head(u8"help-judgment-grades-head", u8"등급", u8"얼마나 확실한가 — 처음 체크를 정합니다"), section_head_height);
+            column.add(make_section_head(u8"help-judgment-grades-head", tr(u8"help.grades"), tr(u8"help.grades_subtitle")), section_head_height);
             const std::vector<judge_row> grades {
-                { .owner = u8"help-judgment-grade-c", .swatch = display_class::certain, .name = u8"확실", .letter = u8"C", .letter_color = grade_letter(confidence::certain), .meaning = u8"CMake 마커로 확인한 빌드 트리", .check = u8"체크" }
-                , { .owner = u8"help-judgment-grade-h", .swatch = display_class::candidate, .name = u8"후보", .letter = u8"H", .letter_color = grade_letter(confidence::high), .meaning = u8"근거가 충분한 산출물", .example = u8".vs, 마커가 있는 VS 출력, __pycache__", .check = u8"체크" }
-                , { .owner = u8"help-judgment-grade-m", .swatch = display_class::review, .name = u8"검토", .letter = u8"M", .letter_color = grade_letter(confidence::medium), .meaning = u8"직접 확인할 후보", .example = u8"마커 없는 VS 출력, 옮겨진 빌드 트리, 설치 위치", .check = medium_check, .configurable = true }
-                , { .owner = u8"help-judgment-grade-a", .swatch = display_class::review, .name = u8"검토", .letter = u8"A", .letter_color = grade_letter(confidence::needs_ai), .meaning = u8"이름만 맞은 곳", .example = u8"build·out 아래 마커 없는 폴더", .check = u8"안 함" }
-                , { .owner = u8"help-judgment-grade-p", .swatch = display_class::protected_, .lock = true, .name = u8"보호", .letter = u8"P", .letter_color = grade_letter(confidence::protected_), .meaning = u8"지우지 않는 곳", .example = u8".git, 중첩 저장소, 링크, 소스 루트, 예외 폴더", .check = u8"할 수 없음" }
-                , { .owner = u8"help-judgment-grade-none", .swatch = display_class::other, .name = u8"판정 없음", .meaning = u8"규칙이 잡지 않은 곳", .example = u8"소스 등. 크기 지도의 기타 색", .check = u8"—" }
+                { .owner = u8"help-judgment-grade-c", .swatch = display_class::certain, .name = tr(u8"help.certain"), .letter = u8"C", .letter_color = grade_letter(confidence::certain), .meaning = tr(u8"help.certain_description"), .check = tr(u8"help.checked") }
+                , { .owner = u8"help-judgment-grade-h", .swatch = display_class::candidate, .name = tr(u8"help.candidate"), .letter = u8"H", .letter_color = grade_letter(confidence::high), .meaning = tr(u8"help.candidate_description"), .example = tr(u8"help.candidate_example"), .check = tr(u8"help.checked") }
+                , { .owner = u8"help-judgment-grade-m", .swatch = display_class::review, .name = tr(u8"help.review"), .letter = u8"M", .letter_color = grade_letter(confidence::medium), .meaning = tr(u8"help.review_description"), .example = tr(u8"help.review_example"), .check = medium_check, .configurable = true }
+                , { .owner = u8"help-judgment-grade-a", .swatch = display_class::review, .name = tr(u8"help.review"), .letter = u8"A", .letter_color = grade_letter(confidence::needs_ai), .meaning = tr(u8"help.name_match"), .example = tr(u8"help.name_example"), .check = tr(u8"help.unchecked") }
+                , { .owner = u8"help-judgment-grade-p", .swatch = display_class::protected_, .lock = true, .name = tr(u8"help.protected"), .letter = u8"P", .letter_color = grade_letter(confidence::protected_), .meaning = tr(u8"help.protected_description"), .example = tr(u8"help.protected_example"), .check = tr(u8"help.unavailable") }
+                , { .owner = u8"help-judgment-grade-none", .swatch = display_class::other, .name = tr(u8"help.unclassified"), .meaning = tr(u8"help.unclassified_description"), .example = tr(u8"help.unclassified_example"), .check = u8"—" }
             };
             float table_height { 0.0f };
-            auto grades_table { make_table(u8"help-judgment-grades", u8"등급", u8"등급", grades, table_height) };
+            auto grades_table { make_table(u8"help-judgment-grades", tr(u8"help.grades"), tr(u8"help.grades"), grades, table_height) };
             column.add(std::move(grades_table), table_height);
             column.gap(note_gap);
-            wrapped_text grades_note { make_wrapped(u8"help-judgment-grades-note", std::u8string { help_grades_note }, 11.0f, width) };
+            wrapped_text grades_note { make_wrapped(u8"help-judgment-grades-note", tr(u8"help.grades_note"), 11.0f, width) };
             column.add(std::move(grades_note.element), grades_note.height);
             column.add(link_row(u8"help-open-settings-judgment-row"
-                    , make_link(u8"help-open-settings-judgment", u8"설정 ▸ 판정 열기", u8"도움말을 닫고 설정의 판정 절을 엽니다", luil::make_message_action(help_link_intent { help_link::settings_judgment }))
+                    , make_link(u8"help-open-settings-judgment", tr(u8"help.open_classification_settings"), tr(u8"help.open_classification_settings_hint"), luil::make_message_action(help_link_intent { help_link::settings_judgment }))
                 ), link_height
             );
 
             column.gap(section_gap);
-            column.add(make_section_head(u8"help-judgment-costs-head", u8"비용", u8"지우면 다시 만드는 데 드는 것"), section_head_height);
+            column.add(make_section_head(u8"help-judgment-costs-head", tr(u8"help.costs"), tr(u8"help.costs_subtitle")), section_head_height);
             const std::vector<judge_row> costs {
-                { .owner = u8"help-judgment-cost-r0", .name = u8"즉시", .letter = u8"R0", .letter_color = cost_letter(regen_cost::r0_instant), .meaning = u8"곧바로 다시 생기는 캐시", .example = u8".vs, __pycache__", .check = u8"등급대로" }
-                , { .owner = u8"help-judgment-cost-r1", .name = u8"재빌드", .letter = u8"R1", .letter_color = cost_letter(regen_cost::r1_rebuild), .meaning = u8"다시 빌드하면 생깁니다", .check = u8"등급대로" }
-                , { .owner = u8"help-judgment-cost-r2", .swatch = display_class::dependency, .name = u8"다시 받기", .letter = u8"R2", .letter_color = cost_letter(regen_cost::r2_redownload), .meaning = u8"네트워크에서 다시 받습니다", .example = u8"*-prep, 빌드 트리 안 _deps · vcpkg_installed", .check = redownload_check, .configurable = true }
-                , { .owner = u8"help-judgment-cost-r3", .name = u8"재생성 불가", .letter = u8"R3", .letter_color = cost_letter(regen_cost::r3_irreplaceable), .meaning = u8"다시 만들 수 있는지 모릅니다", .example = u8"고아 빌드 트리, 이름만 맞은 폴더", .check = u8"등급대로" }
+                { .owner = u8"help-judgment-cost-r0", .name = tr(u8"help.instant"), .letter = u8"R0", .letter_color = cost_letter(regen_cost::r0_instant), .meaning = tr(u8"help.instant_description"), .example = u8".vs, __pycache__", .check = tr(u8"help.by_grade") }
+                , { .owner = u8"help-judgment-cost-r1", .name = tr(u8"help.rebuild"), .letter = u8"R1", .letter_color = cost_letter(regen_cost::r1_rebuild), .meaning = tr(u8"help.rebuild_description"), .check = tr(u8"help.by_grade") }
+                , { .owner = u8"help-judgment-cost-r2", .swatch = display_class::dependency, .name = tr(u8"help.download"), .letter = u8"R2", .letter_color = cost_letter(regen_cost::r2_redownload), .meaning = tr(u8"help.download_description"), .example = tr(u8"help.download_example"), .check = redownload_check, .configurable = true }
+                , { .owner = u8"help-judgment-cost-r3", .name = tr(u8"help.unknown"), .letter = u8"R3", .letter_color = cost_letter(regen_cost::r3_irreplaceable), .meaning = tr(u8"help.unknown_description"), .example = tr(u8"help.unknown_example"), .check = tr(u8"help.by_grade") }
             };
-            auto costs_table { make_table(u8"help-judgment-costs", u8"비용", u8"비용", costs, table_height) };
+            auto costs_table { make_table(u8"help-judgment-costs", tr(u8"help.costs"), tr(u8"help.costs"), costs, table_height) };
             column.add(std::move(costs_table), table_height);
             column.gap(note_gap);
-            wrapped_text costs_note { make_wrapped(u8"help-judgment-costs-note", std::u8string { help_costs_note }, 11.0f, width) };
+            wrapped_text costs_note { make_wrapped(u8"help-judgment-costs-note", tr(u8"help.costs_note"), 11.0f, width) };
             column.add(std::move(costs_note.element), costs_note.height);
         }
 
@@ -605,46 +610,46 @@ namespace wsc {
         void add_priority_and_safety(column_builder& column, const float width, const bool has_settings_file)
         {
             column_builder priority { u8"help-judgment-priority-column" };
-            priority.add(make_section_head(u8"help-judgment-priority-head", u8"우선순위", u8"여러 규칙이 같은 곳에 맞을 때"), section_head_height);
+            priority.add(make_section_head(u8"help-judgment-priority-head", tr(u8"help.priority"), tr(u8"help.priority_subtitle")), section_head_height);
             priority.gap(note_gap);
             auto chain { make_row(u8"help-judgment-priority-chain", 4.0f) };
-            add_priority_pieces(*chain, u8"help-judgment-priority", priority_parts, -1);
+            add_priority_pieces(*chain, u8"help-judgment-priority", priority_parts(), -1);
             chain->add_flexible_gap();
             auto yield { make_row(u8"help-judgment-priority-yield", 4.0f) };
-            yield->add_fit(make_label(u8"help-judgment-priority-but", u8"다만", 11.0f, luil::label_color_role::dim));
-            const std::array<std::u8string_view, 2> yield_parts { u8"산출물 조건", u8"짐작 판정 CM-06 · CM-07" };
+            yield->add_fit(make_label(u8"help-judgment-priority-but", tr(u8"help.exception"), 11.0f, luil::label_color_role::dim));
+            const std::array<std::u8string_view, 2> yield_parts { tr(u8"help.artifact_rule"), tr(u8"help.estimates") };
             add_priority_pieces(*yield, u8"help-judgment-priority-yield", yield_parts, -1);
             yield->add_flexible_gap();
             // 두 줄(차례와 "다만")을 한 문장으로 읽힌다. 이름은 규칙·예외 관리 우선순위 줄(ⓘ)과 같은 글이다 — 조각 글은 따로 읽지 않는다.
             auto lines { make_column(u8"help-judgment-priority-lines", 0.0f) };
             lines->add(std::move(chain), chain_height);
             lines->add(std::move(yield), chain_height);
-            priority.add(std::make_unique<access_leaf>(luil::ui_element_id { kind_layout, u8"help-judgment-priority-order" }, luil::access_role::static_text, std::u8string { priority_name }, std::move(lines))
+            priority.add(std::make_unique<access_leaf>(luil::ui_element_id { kind_layout, u8"help-judgment-priority-order" }, luil::access_role::static_text, std::u8string { priority_name() }, std::move(lines))
                 , chain_height * 2.0f
             );
             priority.gap(note_gap);
-            wrapped_text tip { make_wrapped(u8"help-judgment-priority-tip", std::u8string { priority_tip }, 12.0f, width) };
+            wrapped_text tip { make_wrapped(u8"help-judgment-priority-tip", std::u8string { priority_tip() }, 12.0f, width) };
             priority.add(std::move(tip.element), tip.height);
             priority.gap(note_gap);
-            wrapped_text order { make_wrapped(u8"help-judgment-priority-first", u8"같은 곳에 산출물 조건이 여럿 맞으면 목록에서 위에 있는 켜진 조건이 판정합니다.", 12.0f, width) };
+            wrapped_text order { make_wrapped(u8"help-judgment-priority-first", tr(u8"help.first_rule"), 12.0f, width) };
             priority.add(std::move(order.element), order.height);
             priority.add(link_row(u8"help-open-builtin-row"
-                    , make_link(u8"help-open-builtin", u8"기본 규칙 보기", u8"도움말을 닫고 규칙·예외 관리의 기본 규칙 탭을 엽니다", luil::make_message_action(help_link_intent { help_link::builtin_rules }))
+                    , make_link(u8"help-open-builtin", tr(u8"help.builtin_rules"), tr(u8"help.builtin_rules_hint"), luil::make_message_action(help_link_intent { help_link::builtin_rules }))
                 ), link_height
             );
             const float priority_height { priority.height() };
-            column.add(framed(u8"help-judgment-priority", luil::access_role::group, u8"우선순위", priority.take()), priority_height);
+            column.add(framed(u8"help-judgment-priority", luil::access_role::group, tr(u8"help.priority"), priority.take()), priority_height);
 
             column.gap(section_gap);
             column_builder safety { u8"help-judgment-safety-column" };
-            safety.add(make_section_head(u8"help-judgment-safety-head", u8"지우기 전에", u8"체크해도 바로 지우지 않습니다"), section_head_height);
+            safety.add(make_section_head(u8"help-judgment-safety-head", tr(u8"help.safety"), tr(u8"help.safety_subtitle")), section_head_height);
             safety.gap(note_gap);
             float item_height { 0.0f };
             auto suspect {
                 make_safety_item(u8"help-judgment-safety-suspect", luil::codicons::icon_warning
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.warning_accent; }
-                    , u8"손으로 쓴 파일이 의심되면 새로 체크하지 않습니다"
-                    , u8"후보 바로 아래(산출물 조건·설치 위치·Debug·Release는 그 안 전체)에 CMakeLists.txt, *.sln, .cpp 같은 파일이 보이면 소스가 들어 있을 수 있어 등급을 낮추고 처음에 체크하지 않습니다. 기본 규칙의 확실(C)은 마커로 확인한 것이라 등급도 처음 체크도 그대로 두고 근거에만 적습니다. 모두 체크 · 체크 반전 · 분류별 체크 같은 묶음 체크도 그 행을 건너뜁니다. 한 행씩은 체크할 수 있고, 그러면 확인 대화상자에서 “목록을 확인했습니다”를 켜야 옮깁니다."
+                    , tr(u8"help.suspect_title")
+                    , tr(u8"help.suspect_body")
                     , width, item_height
                 )
             };
@@ -652,8 +657,8 @@ namespace wsc {
             safety.gap(safety_gap);
             auto verify {
                 make_safety_item(u8"help-judgment-safety-verify", luil::codicons::icon_verified, secondary_color()
-                    , u8"지우기 직전에 다시 확인합니다"
-                    , u8"작업 영역과 마커를 다시 확인하고, 옮길 폴더 안을 끝까지 살핍니다. 새 항목·링크·.git이 생겼거나 파일 크기나 수정 시각이 바뀌면 건너뛰고 결과에 까닭을 적습니다."
+                    , tr(u8"help.recheck_title")
+                    , tr(u8"help.recheck_body")
                     , width, item_height
                 )
             };
@@ -661,25 +666,26 @@ namespace wsc {
             safety.gap(safety_gap);
             auto recycle {
                 make_safety_item(u8"help-judgment-safety-recycle", luil::codicons::icon_trash, secondary_color()
-                    , u8"휴지통 용량을 넘으면 영구 삭제될 수 있습니다"
-                    , u8"고정 드라이브에서만 옮깁니다. 검색이나 필터로 숨은 체크도 함께 옮기므로 확인 창에서 전체 목록을 살펴보세요. 휴지통을 비워야 그만큼 공간이 생깁니다. 영구 삭제된 항목은 결과에 따로 표시하며, 설정 파일이 있으면 계획과 결과를 로그에 남깁니다."
+                    , tr(u8"help.recycle_title")
+                    , tr(u8"help.recycle_body")
                     , width, item_height
                 )
             };
             safety.add(std::move(recycle), item_height);
             safety.add(link_row(u8"help-open-logs-row"
                     // 설정 파일 없이 돌면 로그를 남기지 않는다. 정보 탭의 같은 단추처럼 끄고 까닭을 툴팁에 둔다.
-                    , make_link(u8"help-open-logs", u8"로그 폴더 열기", std::u8string { has_settings_file ? logs_tip : no_logs_text }, luil::make_message_action(settings_open_logs_intent {}), has_settings_file)
+                    , make_link(u8"help-open-logs", tr(u8"menu.open_logs"), has_settings_file ? tr(u8"help.logs_hint") : tr(u8"help.no_logs"), luil::make_message_action(settings_open_logs_intent {}), has_settings_file)
                 ), link_height
             );
             const float safety_height { safety.height() };
-            column.add(framed(u8"help-judgment-safety", luil::access_role::group, u8"지우기 전에", safety.take()), safety_height);
+            column.add(framed(u8"help-judgment-safety", luil::access_role::group, tr(u8"help.safety"), safety.take()), safety_height);
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_judgment_tab(const app_state& state, const help_view_state& help, const float width, const float height)
         {
             const float inner_width { std::max(0.0f, width - judgment_padding_x * 2.0f - luil::scroll_area_bar_width) };
-            const bool two_columns { inner_width >= judgment_two_column_width };
+            // 영문 우선순위 배지 네 개와 화살표가 한 줄에 놓이도록 오른쪽 열을 360px 이상 둔다.
+            const bool two_columns { inner_width >= (active_ui_language() == ui_language::english ? judgment_english_two_column_width : judgment_two_column_width) };
             float content_height { 0.0f };
             std::unique_ptr<luil::ui_element> content {};
             if (two_columns)
@@ -726,7 +732,7 @@ namespace wsc {
             scroll.edges = { .shadows = true };
             auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
             area->set_content(std::move(padded));
-            area->set_access_name(u8"판정 방식");
+            area->set_access_name(tr(u8"menu.judgment"));
             return area;
         }
 
@@ -762,27 +768,27 @@ namespace wsc {
             names->add(make_app_title(u8"help-about-name", title_surface::dialog), { .length = app_title_height, .cross_length = app_title_width(app_title_height) });
             const std::u8string version { version_text.begin(), version_text.end() };
             auto version_row { make_row(u8"help-about-version-row", 4.0f) };
-            version_row->add_fit(make_label(u8"help-about-version-prefix", u8"판", 12.0f));
+            version_row->add_fit(make_label(u8"help-about-version-prefix", tr(u8"help.version"), 12.0f));
             version_row->add_fit(make_label(u8"help-about-version-number", version, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             version_row->add_fit(make_label(u8"help-about-version-stack", u8"· luil · Skia", 12.0f, luil::label_color_role::dim));
             version_row->add_flexible_gap();
             // 판 줄은 조각 셋을 한 문장으로 읽힌다(조각 글을 따로 내지 않는다).
-            names->add(std::make_unique<access_leaf>(luil::ui_element_id { kind_layout, u8"help-about-version" }, luil::access_role::static_text, u8"판 " + version + u8", luil, Skia", std::move(version_row)), 20.0f);
-            names->add(make_label(u8"help-about-description", u8"C++ 작업 영역의 빌드 산출물을 찾아 휴지통으로 정리합니다", 12.0f, luil::label_color_role::dim), 20.0f);
+            names->add(std::make_unique<access_leaf>(luil::ui_element_id { kind_layout, u8"help-about-version" }, luil::access_role::static_text, tr(u8"help.version_access", { { u8"version", version } }), std::move(version_row)), 20.0f);
+            names->add(make_label(u8"help-about-description", tr(u8"app.description"), 12.0f, luil::label_color_role::dim), 20.0f);
             auto hero { make_top_row(u8"help-about-hero", logo_gap) };
             hero->add(make_app_icon(u8"help-about-logo"), { .length = logo_size, .cross_length = logo_size });
             hero->add(std::move(names), { .weight = 1.0f, .cross_length = hero_height });
             column->add(std::move(hero), hero_height);
             column->add_gap(principle_gap);
 
-            // 안전 원칙 상자다. 시작 화면 아래 줄과 같은 글이다(help_principle_text).
+            // 안전 원칙 상자다. 시작 화면 아래 줄과 같은 글이다.
             auto principle { make_row(u8"help-about-principle-row", 10.0f, luil::edge_insets::symmetric(principle_padding_x, principle_padding_y)) };
             principle->add(std::make_unique<glyph_mark>(u8"help-about-principle-glyph", luil::codicons::icon_pass, 16.0f
                     , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.accent; }
                 ), { .length = 16.0f, .cross_length = 16.0f }
             );
-            principle->add_flexible(make_label(u8"help-about-principle", std::u8string { help_principle_text }, 12.0f));
-            principle->add_fit(make_link(u8"help-about-judgment", u8"판정 방식 보기", u8"판정 방식 탭으로 옮깁니다", luil::make_message_action(help_tab_intent { help_tab::judgment })));
+            principle->add_flexible(make_label(u8"help-about-principle", tr(u8"help.principle"), 12.0f));
+            principle->add_fit(make_link(u8"help-about-judgment", tr(u8"help.view_classification"), tr(u8"help.view_classification_hint"), luil::make_message_action(help_tab_intent { help_tab::judgment })));
             luil::panel_config box {};
             box.background = [](const luil::ui_color_palette& palette) { return palette.window_background; };
             box.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
@@ -795,16 +801,16 @@ namespace wsc {
             // 파일과 고지: 설정 ▸ 일반·정보와 같은 단추·툴팁이다.
             const bool has_file { state.settings_path.empty() == false };
             std::vector<std::unique_ptr<luil::ui_element>> file_buttons {};
-            auto open { make_text_button(u8"help-about-settings-open", u8"위치 열기", luil::text_button_visual::normal, luil::codicons::icon_folder_opened, luil::make_message_action(settings_open_location_intent {}), has_file) };
-            open->set_tooltip(u8"탐색기에서 설정 파일이 있는 폴더를 엽니다");
+            auto open { make_text_button(u8"help-about-settings-open", tr(u8"help.open_location"), luil::text_button_visual::normal, luil::codicons::icon_folder_opened, luil::make_message_action(settings_open_location_intent {}), has_file) };
+            open->set_tooltip(tr(u8"help.open_location_hint"));
             file_buttons.push_back(std::move(open));
-            auto copy { make_text_button(u8"help-about-settings-copy", u8"경로 복사", luil::text_button_visual::normal, luil::codicons::icon_copy, luil::make_message_action(settings_copy_path_intent {}), has_file) };
-            copy->set_tooltip(has_file ? u8"설정 파일 경로를 클립보드에 복사합니다 — " + state.settings_path : std::u8string { u8"설정 파일이 없습니다" });
+            auto copy { make_text_button(u8"help-about-settings-copy", tr(u8"menu.copy_path"), luil::text_button_visual::normal, luil::codicons::icon_copy, luil::make_message_action(settings_copy_path_intent {}), has_file) };
+            copy->set_tooltip(has_file ? tr(u8"help.copy_settings_hint", { { u8"path", state.settings_path } }) : tr(u8"help.missing_settings"));
             file_buttons.push_back(std::move(copy));
             // 저장이 막힌 실행(설정 파일을 읽지 못함·깨졌는데 옮기지 못함)이면 규칙 창·설정 창 머리 줄처럼 그 사실을 줄 이름에 붙인다.
-            const std::u8string file_label { settings_save_blocked(state.settings_issue) ? u8"설정 파일 — 이번 실행은 저장하지 않습니다" : u8"설정 파일" };
+            const std::u8string file_label { settings_save_blocked(state.settings_issue) ? tr(u8"help.read_only_settings") : tr(u8"help.settings_file") };
             column->add(make_file_row(u8"help-about-file", file_label
-                    , has_file ? local_display_path(state.settings_path) : std::u8string { u8"설정 파일 없이 실행 중입니다 — 바꾼 값은 저장하지 않습니다" }
+                    , has_file ? local_display_path(state.settings_path) : tr(u8"help.no_settings")
                     , has_file, std::move(file_buttons)
                 ), file_row_height
             );
@@ -817,17 +823,17 @@ namespace wsc {
                 log_path = separator == std::u8string::npos ? std::u8string { u8"logs" } : state.settings_path.substr(0, separator + 1) + u8"logs";
             }
             std::vector<std::unique_ptr<luil::ui_element>> log_buttons {};
-            auto logs { make_text_button(u8"help-about-logs", u8"로그 폴더 열기", luil::text_button_visual::normal, luil::codicons::icon_folder_opened, luil::make_message_action(settings_open_logs_intent {}), has_file) };
-            logs->set_tooltip(std::u8string { has_file ? logs_tip : no_logs_text });
+            auto logs { make_text_button(u8"help-about-logs", tr(u8"menu.open_logs"), luil::text_button_visual::normal, luil::codicons::icon_folder_opened, luil::make_message_action(settings_open_logs_intent {}), has_file) };
+            logs->set_tooltip(has_file ? tr(u8"help.logs_hint") : tr(u8"help.no_logs"));
             log_buttons.push_back(std::move(logs));
-            column->add(make_file_row(u8"help-about-log", u8"로그 폴더", has_file ? local_display_path(log_path) : std::u8string { no_logs_text }, has_file, std::move(log_buttons)), file_row_height);
+            column->add(make_file_row(u8"help-about-log", tr(u8"help.logs"), has_file ? local_display_path(log_path) : tr(u8"help.no_logs"), has_file, std::move(log_buttons)), file_row_height);
             column->add(bordered(u8"help-about-rule-2", make_row(u8"help-about-rule-2-row", 0.0f), { .top = true, .right = false, .bottom = false, .left = false }), 1.0f);
 
             std::vector<std::unique_ptr<luil::ui_element>> notice_buttons {};
-            auto notices { make_text_button(u8"help-about-notices", u8"제3자 고지 열기", luil::text_button_visual::normal, luil::codicons::icon_link_external, {}, false) };
-            notices->set_tooltip(std::u8string { dialog_not_ready_reason });
+            auto notices { make_text_button(u8"help-about-notices", tr(u8"help.open_notices"), luil::text_button_visual::normal, luil::codicons::icon_link_external, {}, false) };
+            notices->set_tooltip(dialog_not_ready_reason());
             notice_buttons.push_back(std::move(notices));
-            column->add(make_file_row(u8"help-about-notice", u8"제3자 고지", u8"함께 배포할 고지 파일이 아직 없습니다.", false, std::move(notice_buttons)), file_row_height);
+            column->add(make_file_row(u8"help-about-notice", tr(u8"help.notices"), tr(u8"help.missing_notices"), false, std::move(notice_buttons)), file_row_height);
 
             auto row { make_top_row(u8"help-about", 0.0f, luil::edge_insets { 0.0f, about_padding_top, 0.0f, 0.0f }) };
             row->add_flexible_gap();
@@ -844,7 +850,7 @@ namespace wsc {
 
         luil::modal_host_config config {};
         config.owner = std::u8string { help_dialog_owner };
-        config.name = u8"도움말";
+        config.name = tr(u8"menu.help");
         // 읽는 화면이라 잃을 것이 없다. 바깥 누름·Esc·닫기 단추가 모두 같은 닫기다.
         config.outside = luil::make_message_action(close_help_intent {});
         config.dismiss = luil::make_message_action(close_help_intent {});
@@ -868,12 +874,12 @@ namespace wsc {
         auto outer { make_column(u8"help-outer", 0.0f) };
         luil::dialog_caption_config caption {};
         caption.owner = u8"help-caption";
-        caption.title = u8"도움말";
+        caption.title = tr(u8"menu.help");
         caption.title_font_size = 13.0f;
         set_caption_glyph(caption, luil::codicons::icon_question);
         caption.close = luil::make_message_action(close_help_intent {});
         // 머리 닫기 단추는 툴팁이 곧 접근 이름이다(luil dialog_caption). 이름은 동작만 말하고, Esc는 꼬리 "닫기"의 툴팁이 알린다.
-        caption.close_tooltip = u8"닫기";
+        caption.close_tooltip = tr(u8"help.close");
         const float caption_height { luil::dialog_caption_element::height_for(caption) };
         outer->add(std::make_unique<luil::dialog_caption_element>(std::move(caption)), caption_height);
         outer->add(make_tabs(state, help.tab), tabs_height + 1.0f);

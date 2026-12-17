@@ -1,4 +1,5 @@
 #include "test_support.h"
+#include "domain/text_catalog.h"
 
 #include "infrastructure/win32/workspace_scanner.h"
 #include "presentation/app_state.h"
@@ -45,7 +46,7 @@
 #include <vector>
 
 // 화면 밖 그리기 test다. 환경 변수 WSC_SNAPSHOT_DIR이 가리키는 폴더에 화면마다 PNG를 쓴다(값이 없으면 바로 끝난다).
-// 배율 1.0·1.5·2.0, 창 1280×800·960×600, 다크·라이트로 시작 화면·메인·산출물 안쪽·대화상자·우클릭 메뉴를 그린다.
+// 배율 1.0·1.5·2.0, 창 1280×800·960×600, 다크·라이트로 시작 화면·메인·정리 후보 안쪽·대화상자·우클릭 메뉴를 그린다.
 // 사람이 눈으로 잘림·겹침을 보는 장치다. 픽셀을 단언하지 않는다(글꼴·OS 대체 글꼴에 매이기 때문이다).
 namespace wsc {
     namespace {
@@ -57,7 +58,7 @@ namespace wsc {
                 return {};
             std::filesystem::path folder { raw };
             std::free(raw);
-            return folder;
+            return active_ui_language() == ui_language::english && !folder.empty() ? folder / L"en" : folder;
         }
 
         class snapshot_scratch
@@ -433,7 +434,7 @@ namespace wsc {
                         driver.handle(luil::app_message { metrics_intent { value.width * value.scale, value.height * value.scale, value.scale } });
                     };
 
-                    // 작업 영역 하나: 메인, 산출물 안쪽, 검토 후보 카드, 우클릭 메뉴, 대화상자들, 닫은 뒤의 시작 화면.
+                    // 작업 영역 하나: 메인, 정리 후보 안쪽, 검토 후보 카드, 우클릭 메뉴, 대화상자들, 닫은 뒤의 시작 화면.
                     {
                         cleaner_driver single { options };
                         window(single);
