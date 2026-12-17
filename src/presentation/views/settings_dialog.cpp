@@ -209,7 +209,7 @@ namespace wsc {
                 const float scale { context.scale };
                 const float corner { stat_corner * scale };
                 context.canvas.drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(box.x, box.y, box.width, box.height), corner, corner), luil::solid_paint(context.palette.window_background));
-                luil::draw_hover_fill(context, box, id(), interaction, enabled(), corner);
+                luil::draw_hover_fill(context, box, id(), interaction, enabled(), stat_corner);
                 const float left { box.x + stat_padding_x * scale };
                 const float width { std::max(0.0f, box.width - stat_padding_x * 2.0f * scale) };
                 const float top { box.y + stat_padding_y * scale };

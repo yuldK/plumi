@@ -911,7 +911,7 @@ namespace wsc {
                 // 눌러도 초점은 목록에 남긴다 — 스위치가 초점을 가져가면 그 뒤의 ↑↓·Alt+↑가 목록의 것이 아니다.
                 toggle->set_tab_stop(false);
                 toggle->set_pointer_focus_target({ luil::ui_element_kind::virtual_list, owner });
-                row->add(std::move(toggle), { .length = luil::check_switch_width, .cross_length = luil::check_switch_height });
+                row->add_fit(std::move(toggle));
                 row->add_flexible(std::make_unique<list_row_view>(model));
                 return row;
             };
@@ -1115,10 +1115,10 @@ namespace wsc {
             }
             auto toggle { make_row(u8"rules-form-enabled-row", 8.0f) };
             toggle->add_fit(make_label(u8"rules-form-enabled-label", tr(u8"rules.on"), 12.0f, luil::label_color_role::dim));
-            toggle->add(make_switch(u8"rules-item-enabled", tab == rules_tab::conditions ? tr(u8"rules.condition_enabled") : tr(u8"rules.exclusion_enabled"), enabled
+            toggle->add_fit(make_switch(u8"rules-item-enabled", tab == rules_tab::conditions ? tr(u8"rules.condition_enabled") : tr(u8"rules.exclusion_enabled"), enabled
                     , luil::make_message_action(rules_set_enabled_intent { tab, id, enabled == false })
                     , tab == rules_tab::conditions ? tr(u8"rules.disabled_rule") : tr(u8"rules.disabled_exclusion")
-                ), { .length = luil::check_switch_width, .cross_length = luil::check_switch_height }
+                )
             );
             row->set_trailing(std::move(toggle), 16.0f);
             return row;
@@ -1913,7 +1913,7 @@ namespace wsc {
                         };
                         toggle->set_tab_stop(false);
                         toggle->set_pointer_focus_target({ luil::ui_element_kind::virtual_list, table_owner });
-                        cell->add(std::move(toggle), { .length = luil::check_switch_width, .cross_length = luil::check_switch_height });
+                        cell->add_fit(std::move(toggle));
                     }
                     cell->add_flexible_gap();
                     return cell;

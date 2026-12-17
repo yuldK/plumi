@@ -11,8 +11,11 @@
 #include "presentation/path_text.h"
 #include "presentation/ui/app_icon.h"
 #include "presentation/views/app_caption.h"
+#include "presentation/views/main_view.h"
 
 #include "luil/text/fonts.h"
+#include "luil/ui/breadcrumb_element.h"
+#include "luil/ui/check_element.h"
 #include "luil/ui/draw_primitives.h"
 #include "luil/ui/image_encode.h"
 #include "luil/ui/ui_image.h"
@@ -270,7 +273,7 @@ namespace wsc {
         }
 
         // 지금 frame을 창과 같은 차례로 그려 PNG로 쓴다. 팝업은 앵커 표면의 자리에 겹친다(물리 픽셀).
-        [[nodiscard]] bool write_snapshot(cleaner_driver& driver, const snapshot_case& value, const std::filesystem::path& path)
+        [[nodiscard]] bool write_snapshot(cleaner_driver& driver, const snapshot_case& value, const std::filesystem::path& path, const luil::ui_element_id& hovered)
         {
             const snapshot_fonts& fonts { load_fonts() };
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
@@ -300,6 +303,7 @@ namespace wsc {
             state.theme = value.theme;
             state.style = frame->style.get();
             state.tree = frame->tree.get();
+            state.interaction.hovered = hovered;
             state.code_typeface = fonts.code.get();
             state.overlays = overlays;
 
@@ -392,6 +396,57 @@ namespace wsc {
         }
     }
 
+    WSC_TEST("snapshot: check labels and rule switches share their entire hover and click target")
+    {
+        const snapshot_scratch scratch { L"plumi-hover" };
+        const auto root { scratch.path() / L"ws" };
+        make_workspace(root, 1);
+        cleaner_options options {};
+        options.settings_path = (scratch.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root, open_mode::workspace));
+
+        // 표시만 담으면 상자 오른쪽과 글이 호버 밖으로 나간다. 글을 포함한 기본 폭과 줄 안의 실제 입력 영역을 함께 본다.
+        const auto verify = [&driver](const std::u8string& owner, const std::u8string& row, const luil::check_style style)
+        {
+            luil::check_config config {};
+            config.style = style;
+            if (style == luil::check_style::checkbox)
+                config.label = tr(u8"detail.check");
+            const luil::check_element expected { std::move(config) };
+            for (const float scale : { 1.0f, 1.5f, 2.0f })
+            {
+                driver.handle(luil::app_message { metrics_intent { 960.0f * scale, 600.0f * scale, scale } });
+                const auto frame { driver.make_frame() };
+                const auto* const check { frame->tree->find({ luil::ui_element_kind::check, owner }) };
+                const auto* const parent { frame->tree->find({ kind_layout, row }) };
+                WSC_CHECK(check != nullptr && parent != nullptr);
+                if (check == nullptr || parent == nullptr)
+                    continue;
+                const luil::rect_f box { check->bounds() };
+                const luil::rect_f line { parent->bounds() };
+                const auto size { expected.preferred_size({ .scale = scale }, line.width / scale) };
+                WSC_CHECK(size.has_value() && box.width + 0.5f >= size->width * scale);
+                WSC_CHECK(box.y >= line.y && box.y + box.height <= line.y + line.height + 0.5f);
+                WSC_CHECK(frame->tree->hit_test(box.x + 6.0f * scale, box.y + box.height / 2.0f) == check);
+                WSC_CHECK(frame->tree->hit_test(box.x + box.width - 6.0f * scale, box.y + box.height / 2.0f) == check);
+            }
+        };
+        driver.handle(luil::app_message { select_node_intent { u8".vs" } });
+        verify(u8"detail-check", u8"detail-title-row", luil::check_style::checkbox);
+        run(driver, command_ids::select_all);
+        WSC_CHECK(driver.state().table_selection.keys.size() > 1);
+        verify(u8"detail-check", u8"detail-title-row", luil::check_style::checkbox);
+
+        driver.handle(luil::app_message { open_rules_intent { rules_tab::conditions, {} } });
+        driver.handle(luil::app_message { rules_add_intent { rules_tab::conditions } });
+        verify(u8"rules-enabled:US-1", u8"rules-row:US-1", luil::check_style::toggle_switch);
+        verify(u8"rules-item-enabled", u8"rules-form-enabled-row", luil::check_style::toggle_switch);
+        driver.handle(luil::app_message { rules_tab_intent { rules_tab::builtin } });
+        verify(u8"rules-builtin-enabled:CM-01", u8"rules-builtin-on:CM-01", luil::check_style::toggle_switch);
+        driver.stop_workers();
+    }
+
     WSC_TEST("snapshot: draw every screen to PNG at scale 1.0, 1.5, 2.0 (WSC_SNAPSHOT_DIR)")
     {
         const std::filesystem::path folder { snapshot_folder() };
@@ -434,9 +489,9 @@ namespace wsc {
                     value.scale = scale;
                     value.theme = theme;
                     const std::string name { case_name(value) };
-                    const auto shoot = [&](cleaner_driver& driver, const std::string_view scene)
+                    const auto shoot = [&](cleaner_driver& driver, const std::string_view scene, const luil::ui_element_id& hovered = {})
                     {
-                        const bool ok { write_snapshot(driver, value, folder / (std::string { scene } + "-" + name + ".png")) };
+                        const bool ok { write_snapshot(driver, value, folder / (std::string { scene } + "-" + name + ".png"), hovered) };
                         WSC_CHECK(ok);
                         if (ok)
                             ++written;
@@ -454,9 +509,11 @@ namespace wsc {
                         WSC_CHECK(open_and_wait(single, root / L"ws-alpha", open_mode::workspace));
                         single.handle(luil::app_message { select_node_intent { u8"build\\vs2026" } });
                         shoot(single, "02-main-single");
+                        shoot(single, "02b-hover-check", { luil::ui_element_kind::check, u8"detail-check" });
                         run(single, command_ids::zoom);
                         single.handle(luil::app_message { select_node_intent { u8"build\\vs2026\\luil" } });
                         shoot(single, "03-inner");
+                        shoot(single, "03b-hover-crumb", luil::breadcrumb_segment_id(path_bar_owner, u8"build"));
                         run(single, command_ids::home);
                         single.handle(luil::app_message { select_node_intent { u8"out\\gen" } });
                         shoot(single, "04-review-card");
@@ -482,6 +539,7 @@ namespace wsc {
                         single.handle(luil::app_message { text_edit_intent { luil::text_edit_request { .target = target_rules_pattern, .command = luil::text::text_edit_command::insert, .text = to_utf8((root / L"ws-alpha" / L"tools" / L"very-long-generated-output-folder-name").native()) } } });
                         static_cast<void>(settle(single, [](const app_state& state) { return state.rules.has_value() && state.rules->preview != nullptr && state.rules->preview_revision == state.rules->draft_revision; }));
                         shoot(single, "11b-rules-pasted-path");
+                        shoot(single, "11c-hover-switch", { luil::ui_element_kind::check, u8"rules-item-enabled" });
                         close_all(single);
                         single.handle(luil::app_message { select_node_intent { u8"out\\gen" } });
                         run(single, command_ids::mark_artifact);
@@ -554,7 +612,10 @@ namespace wsc {
                         WSC_CHECK(open_and_wait(elevated, root / L"ws-alpha", open_mode::workspace));
                         WSC_CHECK(elevated.state().checked.empty());
                         shoot(elevated, "32-elevated");
+                        elevated.handle(luil::app_message { select_node_intent { u8"build\\vs2026" } });
                         elevated.handle(luil::app_message { toggle_check_intent { u8"build\\vs2026" } });
+                        shoot(elevated, "32b-checked");
+                        shoot(elevated, "32c-hover-checked", { luil::ui_element_kind::check, u8"detail-check" });
                         run(elevated, command_ids::recycle);
                         WSC_CHECK(elevated.state().modal == modal_kind::confirm_delete);
                         shoot(elevated, "33-elevated-confirm");

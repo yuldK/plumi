@@ -27,9 +27,9 @@ namespace wsc {
     namespace {
         // 카드의 치수다(논리 픽셀, docs/design.md 상세 카드).
         constexpr float padding_x { 14.0f };
-        constexpr float padding_y { 12.0f };
+        constexpr float padding_y { 10.0f };
         constexpr float line_gap { 8.0f };
-        constexpr float title_height { 20.0f };
+        constexpr float title_height { luil::check_row_height };
         // 제목 줄 끝 "체크"와 그 앞 배지 사이의 최소 빈 자리다.
         constexpr float title_trailing_gap { 12.0f };
         constexpr float path_height { 22.0f };
@@ -211,34 +211,12 @@ namespace wsc {
             return button;
         }
 
-        // 제목 줄 끝의 "체크" 상자다. 보조 기술 이름은 "<이름> 체크"다(design.md 보조 기술 이름).
-        //  - 앞 판 luil check_element는 보이는 글(label)을 접근 이름보다 먼저 읽었다. 그래서 상자는 글 없이 두고 이름을 따로
-        //    주며, 옆의 "체크" 글은 그냥 글이다 — 눌러도 같은 동작이라 누르는 자리는 그대로다.
-        //  - luil 7695e7d는 set_access_name을 보이는 글보다 먼저 읽는다(check_element.cpp:344-346). 앱은 아직 나눈 그대로 둔다 —
-        //    시안·결정이 먼저다.
+        // 글과 상자는 같은 호버·클릭 영역을 쓴다. 보조 기술에는 체크할 대상까지 읽어 준다.
         [[nodiscard]] std::unique_ptr<luil::ui_element> labeled_check(luil::check_config check, std::u8string name)
         {
-            const std::u8string owner { check.owner };
-            const luil::ui_action toggle { check.toggle };
-            const std::u8string tooltip { check.tooltip };
-            check.label.clear();
-            // 상자와 글 사이는 6이다(MainV2). 4면 상자 테와 "체"가 1px로 붙어 보인다.
-            auto row { make_row(owner + u8"-row", 6.0f) };
             auto box { std::make_unique<luil::check_element>(std::move(check)) };
             box->set_access_name(std::move(name));
-            // 글은 상자의 누르는 자리를 넓힐 뿐이다. 상자가 꺼져 있으면 글도 누를 수 없다 — 상자 밖으로 새 체크 길을 내지 않는다.
-            const bool enabled { box->enabled() };
-            row->add(std::move(box), { .length = luil::check_box_size, .cross_length = luil::check_row_height });
-            auto text { make_label(owner + u8"-label", tr(u8"detail.check"), 12.0f) };
-            text->set_tooltip(tooltip);
-            if (toggle != nullptr && enabled)
-            {
-                text->set_hit_opaque(true);
-                text->set_cursor(luil::ui_cursor::hand);
-                text->set_action(luil::ui_trigger::left_click, toggle);
-            }
-            row->add_fit(std::move(text));
-            return row;
+            return box;
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> wrap_panel(std::unique_ptr<luil::ui_element> column)

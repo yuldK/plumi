@@ -1128,8 +1128,8 @@ namespace wsc {
                 .horizontal = luil::layout_alignment::start
                 , .vertical = luil::layout_alignment::start
                 , .width = check_column_width - selection_mark_width - check_mark_gap
-                , .height = luil::table_header_height
-                , .margin = { .left = selection_mark_width + check_mark_gap, .top = 0.0f, .right = 0.0f, .bottom = 0.0f }
+                , .height = luil::check_row_height
+                , .margin = { .left = selection_mark_width + check_mark_gap, .top = (luil::table_header_height - luil::check_row_height) / 2.0f }
             }
             );
         }

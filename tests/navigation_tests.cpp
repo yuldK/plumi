@@ -790,6 +790,22 @@ namespace wsc {
         WSC_CHECK(evaluate_command(state, command_ids::back).enabled);
     }
 
+    WSC_TEST("navigation: a long workspace name leaves a full child menu button and the end of the path")
+    {
+        const deep_chain chain { make_deep_chain() };
+        const auto classes { plain_classes(*chain.result) };
+        app_state state { chain_state(chain, classes) };
+        state.workspace_name = std::u8string(200, u8'W');
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            const auto tree { arrange_view(state, 960.0f, 600.0f, scale) };
+            const auto* const arrow { tree->find({ kind_button, std::u8string { path_root_chevron_owner } }) };
+            const auto* const last { tree->find(luil::breadcrumb_segment_id(path_bar_owner, chain.keys.back())) };
+            WSC_CHECK(arrow != nullptr && arrow->visible() && arrow->bounds().width >= 16.0f * scale - 0.5f);
+            WSC_CHECK(last != nullptr && last->visible() && last->bounds().width > 0.0f);
+        }
+    }
+
     WSC_TEST("navigation: 80 levels deep, the ... menu fits below its button with the nearest levels and one row for the rest")
     {
         const deep_chain chain { make_deep_chain(80) };

@@ -208,11 +208,11 @@ namespace wsc {
                 const luil::rect_f box { bounds() };
                 const float scale { context.scale };
                 if (current_ == false)
-                    luil::draw_hover_fill(context, box, id(), interaction, enabled(), path_item_corner * scale);
+                    luil::draw_hover_fill(context, box, id(), interaction, enabled(), path_item_corner);
                 const float padding { path_item_padding * scale };
                 float left { box.x + padding };
                 // 폴더 열기의 루트 조각은 folder_library 글리프가 앞에 선다(여러 작업 영역을 담은 폴더).
-                if (glyph_ != 0 && context.codicon_typeface != nullptr)
+                if (glyph_ != 0 && context.codicon_typeface != nullptr && box.width >= padding * 2.0f + path_glyph_size * scale)
                 {
                     const SkFont font { sk_ref_sp(context.codicon_typeface), path_glyph_size * scale };
                     luil::draw_centered_glyph(context.canvas, glyph_, { left, box.y, path_glyph_size * scale, box.height }, font
@@ -251,6 +251,7 @@ namespace wsc {
             chevron->set_tooltip(root_name + tr(u8"view.children"));
             chevron->set_access_name(root_name + tr(u8"view.children"));
             chevron->set_tab_stop(true);
+            chevron->set_cursor(luil::ui_cursor::hand);
             chevron->set_action(luil::ui_trigger::left_click, luil::make_message_action(path_menu_intent { path_menu_state { .kind = path_menu_kind::children } }));
             return chevron;
         }
@@ -320,9 +321,17 @@ namespace wsc {
                     return size.has_value() ? size->width * scale : 0.0f;
                 };
 
-                place(*root_, wanted_width(*root_));
+                // 긴 루트 이름도 꺾쇠의 클릭 영역과 접힌 경로의 끝을 밀어내지 않게 한다.
+                const float separator { chevron_ != nullptr ? path_separator_width * scale : 0.0f };
+                const float available { std::max(0.0f, box.width - separator) };
+                const float rest_width { rest_ != nullptr ? wanted_width(*rest_) : 0.0f };
+                const float reserve_rest { std::min({ rest_width, path_rest_minimum * scale, available / 2.0f }) };
+                place(*root_, std::min(wanted_width(*root_), available - reserve_rest));
                 if (chevron_ != nullptr)
-                    place(*chevron_, path_separator_width * scale);
+                {
+                    chevron_->set_visible(box.width >= separator);
+                    place(*chevron_, chevron_->visible() ? separator : 0.0f);
+                }
                 const float wanted { wanted_width(*tail_) };
                 if (rest_ != nullptr)
                 {
@@ -331,12 +340,25 @@ namespace wsc {
                     float reserve { tail_elides_ ? 0.0f : tail_gap_ * scale + wanted };
                     if (right - x - reserve < path_rest_minimum * scale)
                         reserve = 0.0f;
-                    place(*rest_, std::min(wanted_width(*rest_), std::max(0.0f, right - x - reserve)));
+                    place(*rest_, std::min(rest_width, std::max(0.0f, right - x - reserve)));
                     // 접힌 막대는 받은 폭의 앞쪽만 쓴다. 꼬리 글은 실제로 선 마지막 조각 바로 뒤에 둔다(MainV2: 경로 뒤 6).
                     float used { rest_->bounds().x };
                     for (const auto& child : rest_->children())
                     {
-                        if (child->visible() && child->bounds().width > 0.0f)
+                        if (child->visible() == false)
+                            continue;
+                        // 경로 끝에서 칸이 잘려도 아이콘은 원래 크기로 그려진다. 온전히 들어가는 단추만 남긴다.
+                        const auto kind { child->id().kind };
+                        if (kind == luil::ui_element_kind::breadcrumb_chevron || kind == luil::ui_element_kind::breadcrumb_overflow)
+                        {
+                            if (child->bounds().width < path_separator_glyph * scale)
+                            {
+                                child->set_visible(false);
+                                continue;
+                            }
+                            child->set_cursor(luil::ui_cursor::hand);
+                        }
+                        if (child->bounds().width > 0.0f)
                             used = std::max(used, child->bounds().x + child->bounds().width);
                     }
                     x = std::min(x, used);
@@ -351,7 +373,29 @@ namespace wsc {
 
             void draw(luil::draw_context& context, const luil::interaction_snapshot& interaction) const override
             {
-                draw_children(context, interaction);
+                // luil 경로 조각은 이미 배율을 곱한 반경을 draw_hover_fill에 넘긴다.
+                // 배율이 다르면 루트와 같은 반경으로 바탕만 먼저 그리고, 조각에는 글과 초점 표시를 맡긴다.
+                constexpr auto item { luil::ui_element_kind::breadcrumb_item };
+                if (rest_ == nullptr || context.scale == 1.0f || (interaction.hovered.kind != item && interaction.pressed.kind != item))
+                {
+                    draw_children(context, interaction);
+                    return;
+                }
+
+                auto content { interaction };
+                for (const auto& child : rest_->children())
+                {
+                    if (child->visible() == false || child->id().kind != item || child->action(luil::ui_trigger::left_click) == nullptr)
+                        continue;
+                    if (child->id() != interaction.hovered && child->id() != interaction.pressed)
+                        continue;
+                    luil::draw_hover_fill(context, child->bounds(), child->id(), interaction, child->enabled(), path_item_corner);
+                    if (child->id() == interaction.hovered)
+                        content.hovered = {};
+                    if (child->id() == interaction.pressed)
+                        content.pressed = {};
+                }
+                draw_children(context, content);
             }
 
             // 루트 조각과 나머지 막대를 한 랜드마크로 묶는다. 루트만 있을 때(확대하지 않았을 때)도 경로 막대가 보조 기술에 선다.

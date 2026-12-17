@@ -621,7 +621,7 @@ namespace wsc {
             const SkRect rect { SkRect::MakeXYWH(box.x, box.y, box.width, box.height) };
             context.canvas.drawRRect(SkRRect::MakeRectXY(rect, tool_corner * scale, tool_corner * scale), luil::solid_paint(context.palette.button_pressed_background));
         }
-        luil::draw_hover_fill(context, box, id(), interaction, enabled(), tool_corner * scale);
+        luil::draw_hover_fill(context, box, id(), interaction, enabled(), tool_corner);
         if (context.codicon_typeface == nullptr)
             return;
         const SkFont font { sk_ref_sp(context.codicon_typeface), tool_glyph_size * scale };
@@ -702,7 +702,7 @@ namespace wsc {
         if (highlighted_ && high_contrast == false)
             context.canvas.drawRRect(SkRRect::MakeRectXY(pill, radius, radius), luil::solid_paint(luil::with_alpha(context.palette.accent, legend_highlight_alpha)));
         if (clickable_)
-            luil::draw_hover_fill(context, box, id(), interaction, enabled(), radius);
+            luil::draw_hover_fill(context, box, id(), interaction, enabled(), legend_height / 2.0f);
         SkPaint edge { luil::solid_paint(highlighted_ ? context.palette.accent : context.palette.divider) };
         edge.setStyle(SkPaint::kStroke_Style);
         edge.setStrokeWidth((highlighted_ && high_contrast ? 2.0f : 1.0f) * scale);
