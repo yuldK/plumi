@@ -23,10 +23,20 @@ Run `Plumi.exe` and choose **Open Folder** (`Ctrl+O`). Any folder will do, inclu
 
 `preview\node_modules` starts unchecked because restoring it requires a download. `export.tmp` requires individual review. [Learn about grades and costs](Rules-EN.md).
 
+## Browse candidates by folder
+
+The default view is a list. In the **Candidates** header, select **Tree view** just to the right of the search box to group candidates by folder path. Select the same button again to return to the list. You can also use **View → Show candidates as a tree**. Plumi remembers your choice the next time you open the app.
+
+![Tree view showing separate caches under src, api and ui](images/en/candidate-tree.png)
+
+- Click the arrow next to a folder name or double-click the folder row to expand or collapse it.
+- Intermediate folders have no checkbox. To select only the API cache in this example, expand `src → api` and check only the `__pycache__` under it.
+- Checked items stay checked when you collapse a folder. **Check All** includes eligible candidates in collapsed folders and skips items that require individual review.
+
 ## Move items to the Recycle Bin
 
 1. Close programs using the files and pause builds and syncing. Clear any items you need or [add an exclusion](Rules-EN.md).
-2. Select **Move to Recycle Bin** (`Ctrl+Shift+Delete`) to open the confirmation dialog. **Checked items hidden by a search, filter or collapsed group are included.** Scroll through the whole list.
+2. Select **Move to Recycle Bin** (`Ctrl+Shift+Delete`) to open the confirmation dialog. **The list includes checked items hidden by a search, a filter, a collapsed folder or a collapsed group.** Scroll through the whole list.
 3. Choose **Cancel** to change the plan. If **I reviewed the list** appears, check it after reviewing the warnings. Choose **Move to Recycle Bin** in the dialog to proceed.
 
 ![Confirmation dialog listing the four checked paths and their sizes](images/en/confirm.png)

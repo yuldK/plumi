@@ -2,19 +2,30 @@
 
 [Home](Home.md) · [한국어](Settings-KO.md) · [Rules and exclusions](Rules-EN.md)
 
+## Find a settings page
+
+Press `Ctrl+,` or use the gear in the top right. Select one of the six categories on the left to open its page on the right. Plumi saves changes automatically.
+
+![Settings categories and options](images/en/settings.png)
+
+| Page | What you can do |
+| --- | --- |
+| **General** | Choose a language and turn **Rescan after cleanup** on or off. You can also change the rescan option in the confirmation dialog. Clear unpinned folders from the recent list or find the settings file. |
+| **Display** | Choose the theme, accent color and size basis. **Hide protected rows** hides protected items (P) in Candidates while keeping them on the treemap. |
+| **Classification** | Choose whether Plumi automatically checks review items (M) and items that need a new download (R2). Both options are off by default and have no effect when running as administrator. |
+| **Rules & exclusions** | Review the counts for cleanup rules, exclusions and built-in rules. Select a card to open the corresponding [rules and exclusions](Rules-EN.md) tab. |
+| **AI help** | This feature is still in development. Its controls are disabled. |
+| **About** | Choose **How it works** to read about classification or **Open logs** to see cleanup records. |
+
 ## Change the language and display
 
-Press `Ctrl+,` or use the gear in the top right. Plumi saves changes automatically.
+In **General → Language**, choose **System**, **한국어** or **English** and restart Plumi. System uses Korean when the Windows display language is Korean and English otherwise.
 
-![Settings with language, theme, size basis and default checkbox options](images/en/settings.png)
+On the **Display** page, theme and accent color changes take effect immediately.
 
-| Setting | How to use it |
-| --- | --- |
-| General → Language | Choose **System**, **한국어** or **English** and restart. System uses Korean when the Windows display language is Korean and English otherwise. |
-| Display → Theme | Choose System, Light or Dark. A command-line theme override lasts for that session. |
-| Display → Size basis | Choose **Size on disk** to compare allocated space or **Logical size** to compare file lengths. |
-| Classification | Decide whether review items (M) or items that need a new download (R2) start checked. Both options are off by default. |
-| General → Rescan after cleanup | Choose whether to scan again after a move. You can also change this in the confirmation dialog. |
+1. Under **Theme**, select the **Light**, **System** or **Dark** preview. System follows the Windows app theme.
+2. Under **Accent color**, choose a swatch to change the color of buttons and selected items. Plumi keeps your accent color when you switch themes.
+3. Under **Size basis**, choose **Size on disk** to compare allocated space or **Logical size** to compare file lengths.
 
 ![The same Atlas folder and treemap in dark mode](images/en/main-dark.png)
 
@@ -32,7 +43,7 @@ Approve the Windows User Account Control prompt to open a new window and rescan.
 
 | Symptom | What to do |
 | --- | --- |
-| A checked item is missing from the table | Clear searches and filters, expand collapsed groups and return to **All** in the sidebar. Hidden checks remain in the confirmation list. |
+| A checked item is missing from the table | Clear searches and filters, expand collapsed folders or groups and return to **All** in the sidebar. Hidden checks remain in the confirmation list. |
 | Move to Recycle Bin is disabled | Check the selected count and warning bar. Plumi must verify the folder on a fixed drive. Wait for scanning or classification to finish. |
 | Plumi skipped an item | Pause builds and syncing, close the browser and press `F5`. A new file, a link, `.git` or a change in file size or modification time can cause a skip. |
 | You moved something by mistake | Find the item by its original path in the Windows Recycle Bin and choose **Restore**. Permanently deleted items cannot be restored from the bin. |
@@ -61,7 +72,7 @@ Choose **Help → Open Log Folder** to inspect move plans and results. Logs are 
 | Folder path | Opens that folder. Omit it for the start screen. Quote paths that contain spaces. |
 | `--folder` | Looks for multiple workspaces under the given folder. |
 | `--settings=path` | Uses a specific settings file. Otherwise Plumi checks the `WSC_SETTINGS_PATH` environment variable, then the default location. Relative paths resolve from the working directory at startup. |
-| `--theme=system`, `--theme=light`, `--theme=dark` | Sets the theme for the current session. |
+| `--theme=system`, `--theme=light`, `--theme=dark` | Sets the theme at startup. Choosing a theme in Settings or the View menu immediately applies and saves your new choice. |
 | `--position=x,y` | Places the window at the given physical pixel coordinates instead of the saved position. |
 
 ## Useful shortcuts
