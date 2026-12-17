@@ -142,6 +142,22 @@ namespace wsc {
             if (rule.id == id)
                 return &rule;
         }
+        // 빠른 정리에서만 쓰는 규칙이다. 표와 상세 카드에서 찾을 수 있지만 일반 규칙 편집 목록에는 넣지 않는다.
+        static const std::array cleanup_rules {
+            artifact_rule {
+                u8"QT-01", tr(u8"domain.rule.temp_cleanup.name"), artifact_category::temporary, confidence::medium, regen_cost::r3_irreplaceable
+                , tr(u8"domain.rule.temp_cleanup.description")
+            }
+            , artifact_rule {
+                u8"QC-01", tr(u8"domain.rule.browser_cache.name"), artifact_category::cache, confidence::high, regen_cost::r0_instant
+                , tr(u8"domain.rule.browser_cache.description")
+            }
+        };
+        for (const artifact_rule& rule : cleanup_rules)
+        {
+            if (rule.id == id)
+                return &rule;
+        }
         return nullptr;
     }
 

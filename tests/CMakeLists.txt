@@ -5,12 +5,15 @@ wsc_add_source_filter(wsc_test_files "tests"
     access_tests.cpp
     classifier_test_tree.h
     classifier_tests.cpp
+    cleanup_locations_dialog_tests.cpp
+    cleanup_locations_tests.cpp
     cleanup_rules_tests.cpp
     delete_log_tests.cpp
     delete_plan_tests.cpp
     elevation_tests.cpp
     help_dialog_tests.cpp
     locale_catalog_tests.cpp
+    location_classifier_tests.cpp
     navigation_tests.cpp
     path_elision_tests.cpp
     presentation_tests.cpp

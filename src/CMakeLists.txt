@@ -61,6 +61,8 @@ wsc_add_source_filter(wsc_lib_files "domain/model"
     domain/scan_model.h)
 
 wsc_add_source_filter(wsc_lib_files "domain/rules"
+    domain/cleanup_location.cpp
+    domain/cleanup_location.h
     domain/classifier.cpp
     domain/classifier.h
     domain/cmake_cache.cpp
@@ -110,6 +112,8 @@ wsc_add_source_filter(wsc_lib_files "infrastructure/win32"
     infrastructure/win32/recycle_bin.h
     infrastructure/win32/settings_store.cpp
     infrastructure/win32/settings_store.h
+    infrastructure/win32/cleanup_locations.cpp
+    infrastructure/win32/cleanup_locations.h
     infrastructure/win32/workspace_scanner.cpp
     infrastructure/win32/workspace_scanner.h)
 
@@ -174,6 +178,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/quick_rule_dialog.h
     presentation/views/rules_dialog.cpp
     presentation/views/rules_dialog.h
+    presentation/views/cleanup_locations_dialog.cpp
+    presentation/views/cleanup_locations_dialog.h
     presentation/views/scan_errors_dialog.cpp
     presentation/views/scan_errors_dialog.h
     presentation/views/scanning_view.cpp

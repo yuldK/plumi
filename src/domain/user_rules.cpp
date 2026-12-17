@@ -227,10 +227,12 @@ namespace wsc {
 
     bool can_disable_builtin_rule(const std::u8string_view rule_id) noexcept
     {
-        const artifact_rule* const rule { find_rule(rule_id) };
-        return rule != nullptr
-            && rule->base_confidence != confidence::protected_
-            && !rule_id.starts_with(u8"PR-");
+        for (const artifact_rule& rule : builtin_rules())
+        {
+            if (rule.id == rule_id)
+                return rule.base_confidence != confidence::protected_ && !rule_id.starts_with(u8"PR-");
+        }
+        return false;
     }
 
     bool user_rule_overrides_builtin(const std::u8string_view rule_id) noexcept

@@ -126,6 +126,8 @@ namespace wsc {
         bool cancelled { false };
         // 루트의 실제 대상이다. 파일 시스템이 ID를 주지 않으면 스캔은 하되 휴지통으로 옮기지 않는다.
         std::optional<directory_identity> root_identity {};
+        // 스캔을 시작한 시각이다(FILETIME 100ns 단위, 모르면 0). 다시 판정해도 임시 파일의 나이 기준은 같다.
+        std::int64_t scanned_at { 0 };
 
         [[nodiscard]] const scan_node& root() const noexcept
         {

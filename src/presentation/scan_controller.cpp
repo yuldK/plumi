@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <filesystem>
 #include <stop_token>
 #include <utility>
 
@@ -68,6 +69,9 @@ namespace wsc {
                     scan.thread_count = threads;
                     // 폴더 열기의 사이드바가 스캔 중에 찾은 작업 영역을 찾은 차례대로 보인다(design.md "여러 작업 영역 메인").
                     scan.find_workspaces = options.mode == open_mode::folder_of_workspaces;
+                    scan.restricted_root = options.cleanup.has_value();
+                    if (options.cleanup && is_browser_cache(options.cleanup->kind))
+                        scan.only_root_child = std::filesystem::path { options.cleanup->path }.filename().wstring();
                     auto result { std::make_shared<scan_result>(walk(scan, *progress, stop)) };
                     if (result->cancelled || stop.stop_requested())
                     {

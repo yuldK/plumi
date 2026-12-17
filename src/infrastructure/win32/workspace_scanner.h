@@ -66,6 +66,9 @@ namespace wsc {
         // `scan_progress`에 찾은 차례대로 쌓는다. 판정과 같은 표지와 탐색 범위를 쓰지만
         // 사용자 예외는 모른다 — 예외 폴더 안의 저장소는 여기 섰다가 판정 뒤에 빠질 수 있다(잠정 목록이다).
         bool find_workspaces { false };
+        // 빠른 정리는 루트의 정션도 거부하고, 브라우저에서는 지정한 캐시 폴더 하나만 읽는다.
+        bool restricted_root { false };
+        std::wstring only_root_child {};
     };
 
     // 폴더 바로 아래에 작업 영역 표지(.git 폴더·파일, 프로젝트 파일, 솔루션)가 있는가다.

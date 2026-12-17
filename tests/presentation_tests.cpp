@@ -3,7 +3,9 @@
 
 #include "application/null_advisor.h"
 #include "domain/classifier.h"
+#include "infrastructure/win32/cleanup_locations.h"
 #include "infrastructure/win32/marker_file_reader.h"
+#include "infrastructure/win32/recycle_bin.h"
 #include "infrastructure/win32/settings_store.h"
 #include "infrastructure/win32/workspace_scanner.h"
 #include "presentation/app_state.h"
@@ -1217,6 +1219,182 @@ namespace wsc {
         host.shutdown();
         WSC_CHECK(driver.state().checked == checked && driver.state().result == result);
         WSC_CHECK(driver.state().workspace_path == root.u8string());
+    }
+
+    WSC_TEST("locale: quick cleanup discovers on request and reviews one cache without scanning siblings")
+    {
+        const scratch_folder folder { L"plumi-quick-cache" };
+        const auto profile { std::filesystem::canonical(folder.path()) / LR"(Google\Chrome\User Data\Default)" };
+        const auto cache { profile / L"Cache" / L"Cache_Data" };
+        write_file(cache / L"index", "index");
+        write_file(cache / L"index-dir" / L"the-real-index", "data");
+        write_file(profile / L"Cache" / L"Other" / L"secret.tmp", "sibling");
+        write_file(profile / L"Cookies", "cookies");
+        write_file(profile / L"History", "history");
+
+        const cleanup_location_roots roots { std::filesystem::canonical(folder.path()).native(), {} };
+        const cleanup_location location { cleanup_location_kind::chrome, cache.native(), u8"Default" };
+        int discoveries {};
+        bool available { true };
+        cleaner_options options {};
+        options.discover_locations = [&] { ++discoveries; return discover_cleanup_locations_in(roots); };
+        options.validate_location = [&](const cleanup_location& value) { return available && is_current_cleanup_location_in(value, roots); };
+        options.mover = [](const auto&, const auto&, delete_progress&, std::stop_token) { return std::vector<delete_report_item> {}; };
+        cleaner_driver driver { options };
+        driver.start();
+        const auto& state { driver.state() };
+        WSC_CHECK(discoveries == 0);
+        const run_command_intent show { std::u8string { command_ids::cleanup_locations } };
+        driver.handle(luil::app_message { show });
+        WSC_CHECK(discoveries == 1 && state.modal == modal_kind::cleanup_locations);
+        WSC_CHECK(state.cleanup_locations == std::vector<cleanup_location> { location });
+        cleanup_location forged { location };
+        forged.path = profile.native();
+        driver.handle(luil::app_message { open_cleanup_location_intent { forged } });
+        WSC_CHECK(state.modal == modal_kind::cleanup_locations && state.stage == app_stage::welcome);
+        driver.handle(luil::app_message { close_cleanup_locations_intent {} });
+        driver.handle(luil::app_message { open_cleanup_location_intent { location } });
+        WSC_CHECK(state.stage == app_stage::welcome && !state.active_cleanup);
+
+        driver.handle(luil::app_message { show });
+        driver.handle(luil::app_message { open_cleanup_location_intent { location } });
+        WSC_CHECK(pump_until(driver, [](const app_state& now) { return now.stage == app_stage::main; }));
+        WSC_CHECK(state.active_cleanup == location && state.modal == modal_kind::none);
+        WSC_CHECK(state.workspace_name == cleanup_location_label(location));
+        WSC_CHECK(state.result && state.result->nodes.size() == 5);
+        WSC_CHECK(state.result && find_node_by_relative_path(*state.result, u8"Other") == no_node);
+        WSC_CHECK(state.settings.recents.empty() && state.checked.empty());
+        driver.handle(luil::app_message { toggle_check_intent { u8"Cache_Data" } });
+        WSC_CHECK(state.checked.size() == 1);
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::rescan } } });
+        WSC_CHECK(pump_until(driver, [](const app_state& now) { return now.stage == app_stage::main; }));
+        WSC_CHECK(state.checked.empty());
+        driver.handle(luil::app_message { toggle_check_intent { u8"Cache_Data" } });
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(state.confirm && state.confirm->quick_cleanup && !state.confirm->can_confirm());
+        if (state.confirm && state.confirm->plan && state.confirm->plan->items.size() == 1)
+        {
+            delete_report_item report { .item = state.confirm->plan->items.front() };
+            WSC_CHECK(report.item.path == cache.native() && report.item.rule_id == u8"QC-01");
+            WSC_CHECK(revalidate_delete_item(report, *state.result, {}));
+            std::filesystem::rename(cache / L"index", profile / L"removed-index");
+            WSC_CHECK(!revalidate_delete_item(report, *state.result, {}));
+            WSC_CHECK(report.skip_reason == delete_skip_reason::missing);
+            std::filesystem::rename(profile / L"removed-index", cache / L"index");
+            write_file(cache / L"new-entry", "changed after review");
+            WSC_CHECK(!revalidate_delete_item(report, *state.result, {}));
+        }
+        else
+            WSC_CHECK(false);
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::recycle } });
+        WSC_CHECK(state.modal == modal_kind::confirm_delete);
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::toggle_acknowledged } });
+        WSC_CHECK(state.confirm && state.confirm->can_confirm());
+        available = false;
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::recycle } });
+        WSC_CHECK(state.modal == modal_kind::none && !state.confirm && !state.delete_result);
+
+        // 같은 상위 폴더를 직접 열면 빠른 정리의 단일 자식 제한과 별도 판정은 남지 않는다.
+        driver.handle(luil::app_message { open_workspace_intent { cache.parent_path().u8string(), open_mode::workspace } });
+        WSC_CHECK(pump_until(driver, [](const app_state& now) { return now.stage == app_stage::main; }));
+        WSC_CHECK(!state.active_cleanup && state.settings.recents.size() == 1);
+        WSC_CHECK(state.result && find_node_by_relative_path(*state.result, u8"Other") != no_node);
+        driver.stop_workers();
+    }
+
+    WSC_TEST("locale: a completed browser cleanup keeps its report and refreshes the picker")
+    {
+        const scratch_folder folder { L"plumi-quick-report" };
+        const auto root { std::filesystem::canonical(folder.path()) };
+        const auto profile { root / LR"(Mozilla\Firefox\Profiles\abc.default-release)" };
+        const auto cache { profile / L"cache2" / L"entries" };
+        write_file(cache / L"ABC123", "cache");
+        write_file(profile / L"cache2" / L"index", "sibling");
+        write_file(profile / L"cookies.sqlite", "profile");
+        const cleanup_location_roots roots { root.native(), {} };
+        cleaner_options options {};
+        options.initial_cleanup = true;
+        options.initial_workspace = cache.u8string();
+        options.discover_locations = [&] { return discover_cleanup_locations_in(roots); };
+        options.validate_location = [&](const cleanup_location& value) { return is_current_cleanup_location_in(value, roots); };
+        // 실제 휴지통 대신 테스트 폴더 안에서 캐시의 위치만 바꾼다.
+        options.mover = [&](const std::vector<delete_item>& items, const std::wstring&, delete_progress&, std::stop_token)
+        {
+            if (items.size() != 1 || items.front().path != cache.native())
+                return std::vector<delete_report_item> {};
+            std::filesystem::rename(cache, root / L"moved");
+            return std::vector<delete_report_item> { { .item = items.front(), .outcome = delete_outcome::recycled } };
+        };
+        cleaner_driver driver { options };
+        driver.start();
+        const auto& state { driver.state() };
+        WSC_CHECK(pump_until(driver, [](const app_state& now) { return now.stage == app_stage::main; }));
+        driver.handle(luil::app_message { toggle_check_intent { u8"entries" } });
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(state.confirm && !state.confirm->can_confirm());
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::toggle_acknowledged } });
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::recycle } });
+        WSC_CHECK(pump_until(driver, [](const app_state& now) { return now.delete_result.has_value(); }));
+        WSC_CHECK(state.delete_result && state.delete_result->moved_count == 1);
+        WSC_CHECK(std::filesystem::exists(root / L"moved" / L"ABC123"));
+        WSC_CHECK(std::filesystem::exists(profile / L"cache2" / L"index"));
+        WSC_CHECK(std::filesystem::exists(profile / L"cookies.sqlite"));
+        driver.handle(luil::app_message { close_result_intent {} });
+        WSC_CHECK(state.stage == app_stage::welcome && state.modal == modal_kind::cleanup_locations);
+        WSC_CHECK(!state.active_cleanup && state.cleanup_locations.empty() && state.settings.recents.empty());
+        driver.stop_workers();
+    }
+
+    WSC_TEST("locale: quick cleanup validates restart paths and limits Temp to old files")
+    {
+        const scratch_folder folder { L"plumi-quick-temp" };
+        const auto root { std::filesystem::canonical(folder.path()) };
+        const auto temp { root / L"Temp" };
+        write_file(temp / L"old.tmp", "old");
+        write_file(temp / L"recent.tmp", "still in use");
+        write_file(temp / L"notes.txt", "notes");
+        const auto old { std::filesystem::file_time_type::clock::now() - std::chrono::hours { 24 * 8 } };
+        std::filesystem::last_write_time(temp / L"old.tmp", old);
+        std::filesystem::last_write_time(temp / L"notes.txt", old);
+
+        const cleanup_location_roots roots { root.native(), {} };
+        cleaner_options options {};
+        options.is_elevated = true;
+        options.initial_cleanup = true;
+        options.initial_workspace = root.u8string();
+        options.discover_locations = [&] { return discover_cleanup_locations_in(roots); };
+        options.validate_location = [&](const cleanup_location& value) { return is_current_cleanup_location_in(value, roots); };
+        options.mover = [](const auto&, const auto&, delete_progress&, std::stop_token) { return std::vector<delete_report_item> {}; };
+        {
+            cleaner_driver invalid { options };
+            invalid.start();
+            WSC_CHECK(invalid.state().stage == app_stage::welcome && !invalid.state().active_cleanup);
+            WSC_CHECK(invalid.state().workspace_path.empty() && !invalid.state().toasts.empty());
+            invalid.stop_workers();
+        }
+        options.initial_workspace = temp.u8string();
+        cleaner_driver driver { options };
+        driver.start();
+        const auto& state { driver.state() };
+        WSC_CHECK(pump_until(driver, [](const app_state& now) { return now.stage == app_stage::main; }));
+        WSC_CHECK(state.active_cleanup && state.active_cleanup->kind == cleanup_location_kind::user_temp);
+        WSC_CHECK(state.settings.recents.empty() && state.checked.empty());
+        driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::check_all } } });
+        WSC_CHECK(state.checked.size() == 1 && state.checked.contains(u8"old.tmp"));
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(state.confirm && state.confirm->quick_cleanup && state.confirm->elevated && !state.confirm->can_confirm());
+        if (state.confirm && state.confirm->plan && state.confirm->plan->items.size() == 1)
+        {
+            delete_report_item report { .item = state.confirm->plan->items.front() };
+            WSC_CHECK(report.item.path == (temp / L"old.tmp").native() && report.item.rule_id == u8"QT-01");
+            WSC_CHECK(revalidate_delete_item(report, *state.result, {}));
+            write_file(temp / L"old.tmp", "file changed after scan");
+            WSC_CHECK(!revalidate_delete_item(report, *state.result, {}));
+        }
+        else
+            WSC_CHECK(false);
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::cancel } });
+        driver.stop_workers();
     }
 
     WSC_TEST("elevation: administrator scans start unchecked and recycling requires fresh acknowledgement")

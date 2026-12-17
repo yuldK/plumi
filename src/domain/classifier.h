@@ -7,6 +7,7 @@
 // 가짜 트리와 가짜 읽기 함수로 전부 테스트할 수 있다.
 
 #include "domain/artifact_model.h"
+#include "domain/cleanup_location.h"
 #include "domain/scan_model.h"
 #include "domain/user_rules.h"
 
@@ -44,6 +45,8 @@ namespace wsc {
         // 어떤 판정도 처음부터 체크하지 않는다(default_checked가 모두 거짓). 후보·등급·근거는 그대로다. 설정 파일을 읽지 못하거나
         // 깨져 사용자 규칙·예외 없이 시작한 실행에서 켠다 — 예외로 지키던 폴더가 후보로 보여도 저절로 체크되지 않는다.
         bool suppress_default_checks { false };
+        // 빠른 정리는 지정한 위치의 전용 규칙만 적용한다. 사용자 예외는 일반 판정처럼 유지한다.
+        std::optional<cleanup_location> cleanup {};
 
         // 같은 스캔에 같은 값이면 같은 판정이 나온다. 다시 판정할지를 이 비교로 정한다.
         [[nodiscard]] bool operator==(const classify_options&) const = default;

@@ -658,9 +658,10 @@ namespace wsc {
         }
 
         // 새 예외 대상·수동 파일이 생길 수 있어 이름 규칙·마커가 있는 폴더도 끝까지 본다. 파일마다 열지 않고
-        // 폴더 하나씩 열거한 값으로 대조한다. 이름 대조용 표는 한 폴더만큼만 들고, 사라진 자식은 무시한다.
+        // 폴더 하나씩 열거한 값으로 대조한다. 캐시는 브라우저가 쓰는 중일 수 있어 사라진 자식도 변경으로 본다.
         [[nodiscard]] bool check_tree(delete_report_item& report, const scan_result& scan, const std::stop_token& stop)
         {
+            const bool cache { report.item.rule_id == u8"QC-01" };
             std::vector<node_index> pending { report.item.node };
             std::unordered_map<std::u8string_view, node_index> children {};
             while (!pending.empty())
@@ -701,7 +702,7 @@ namespace wsc {
                 if (find.get() == INVALID_HANDLE_VALUE)
                 {
                     const DWORD error { GetLastError() };
-                    if (error == ERROR_FILE_NOT_FOUND)
+                    if (error == ERROR_FILE_NOT_FOUND && (!cache || children.empty()))
                         continue;
                     set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.read_failed"), error, path);
                     return false;
@@ -748,11 +749,18 @@ namespace wsc {
                         pending.push_back(found->second);
                     else if (file_changed(child, data.nFileSizeHigh, data.nFileSizeLow, data.ftLastWriteTime))
                         return skip(delete_skip_reason::file_changed, tr(u8"infra.recycle.child_file_changed"));
+                    if (cache)
+                        children.erase(found);
                 } while (FindNextFileW(find.get(), &data));
 
                 if (const DWORD error { GetLastError() }; error != ERROR_NO_MORE_FILES)
                 {
                     set_skipped(report, delete_skip_reason::other, tr(u8"infra.recycle.read_incomplete"), error, path);
+                    return false;
+                }
+                if (cache && !children.empty())
+                {
+                    set_skipped(report, delete_skip_reason::missing, tr(u8"infra.recycle.cache_changed"));
                     return false;
                 }
             }

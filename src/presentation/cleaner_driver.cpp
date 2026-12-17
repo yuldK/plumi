@@ -6,6 +6,7 @@
 #include "presentation/path_text.h"
 #include "presentation/views/app_caption.h"
 #include "presentation/views/artifact_table.h"
+#include "presentation/views/cleanup_locations_dialog.h"
 #include "presentation/views/delete_dialogs.h"
 #include "presentation/views/help_dialog.h"
 #include "presentation/views/main_view.h"
@@ -25,6 +26,7 @@
 
 #include "domain/size_format.h"
 #include "presentation/rules_editor.h"
+#include "infrastructure/win32/cleanup_locations.h"
 #include "infrastructure/win32/delete_log.h"
 #include "infrastructure/win32/drive_kind.h"
 #include "infrastructure/win32/elevation.h"
@@ -173,10 +175,21 @@ namespace wsc {
             return separator == std::u8string::npos ? std::u8string {} : key.substr(0, separator);
         }
 
-        [[nodiscard]] std::vector<workspace_notice> make_notices(const scan_result& result, const classification& classes, const open_mode mode, const bool fixed_drive)
+        [[nodiscard]] std::vector<workspace_notice> make_notices(const scan_result& result, const classification& classes, const open_mode mode, const bool fixed_drive
+            , const std::optional<cleanup_location>& cleanup
+        )
         {
             std::vector<workspace_notice> notices {};
-            if (mode == open_mode::folder_of_workspaces)
+            if (cleanup)
+            {
+                notices.push_back({
+                    .key = u8"quick-cleanup"
+                    , .severity = luil::ui_severity::info
+                    , .title = cleanup_location_label(*cleanup)
+                    , .message = is_browser_cache(cleanup->kind) ? tr(u8"cleanup_location.cache_hint") : tr(u8"cleanup_location.temp_hint")
+                });
+            }
+            else if (mode == open_mode::folder_of_workspaces)
             {
                 // 폴더 열기는 루트가 CMake 작업 영역이 아닌 것이 보통이다. 대신 작업 영역을 하나도 찾지 못했을 때 말한다.
                 if (classes.workspaces.empty())
@@ -388,6 +401,9 @@ namespace wsc {
             case modal_kind::rules:
                 ids.push_back({ kind_button, u8"tool-rules" });
                 break;
+            case modal_kind::cleanup_locations:
+                ids.push_back({ kind_button, u8"welcome-cleanup-locations" });
+                break;
             case modal_kind::scan_errors:
                 ids.push_back({ luil::ui_element_kind::info_bar_action, u8"notice-access-denied" });
                 break;
@@ -527,6 +543,10 @@ namespace wsc {
         , previewer_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.preview_reader }
         , drive_reader_ { [this](luil::app_message message) { relay_.post(std::move(message)); }, options_.drive_reader }
     {
+        if (!options_.discover_locations)
+            options_.discover_locations = discover_cleanup_locations;
+        if (!options_.validate_location)
+            options_.validate_location = is_current_cleanup_location;
         if (options_.fixed_drive == nullptr)
             options_.fixed_drive = [](const std::wstring& path) { return is_fixed_drive(path); };
         if (options_.shell.copy == nullptr)
@@ -565,7 +585,17 @@ namespace wsc {
 
     void cleaner_driver::start()
     {
-        if (options_.initial_workspace.empty() == false)
+        if (options_.initial_cleanup)
+        {
+            // 관리자 계정이 바뀌면 원래 사용자의 브라우저나 임시 폴더를 임의 경로로 열지 않는다.
+            const auto locations { options_.discover_locations() };
+            const auto found { std::ranges::find(locations, to_wide(options_.initial_workspace), &cleanup_location::path) };
+            if (found != locations.end())
+                open_workspace(to_utf8(cleanup_scan_root(*found)), open_mode::workspace, *found);
+            else
+                push_toast(tr(u8"cleanup_location.unavailable"), luil::ui_severity::warning);
+        }
+        else if (options_.initial_workspace.empty() == false)
             open_workspace(options_.initial_workspace, options_.initial_mode);
     }
 
@@ -694,7 +724,7 @@ namespace wsc {
         }
         if (dispatch_help(message))
             return;
-        if (dispatch_scan_errors(message))
+        if (dispatch_cleanup_locations(message) || dispatch_scan_errors(message))
             return;
         if (dispatch_rules(message))
             return;
@@ -2023,7 +2053,12 @@ namespace wsc {
         // 현재 열어 둔 경로와 방식만 넘긴다. 새 창은 자체 계정의 설정을 읽고 처음부터 스캔한다.
         // 이전 체크, 삭제 계획이나 확인 상태, 쓰기 대상이 되는 설정 경로는 넘기지 않는다.
         std::vector<std::u8string> arguments {};
-        if (state_.workspace_path.empty() == false)
+        if (state_.active_cleanup)
+        {
+            arguments.push_back(to_utf8(state_.active_cleanup->path));
+            arguments.emplace_back(u8"--quick-cleanup");
+        }
+        else if (state_.workspace_path.empty() == false)
         {
             arguments.push_back(state_.workspace_path);
             if (state_.mode == open_mode::folder_of_workspaces)
@@ -2071,6 +2106,11 @@ namespace wsc {
         if (evaluate_command(state_, id).enabled == false)
             return;
 
+        if (id == ids::cleanup_locations)
+        {
+            open_cleanup_locations();
+            return;
+        }
         if (id == ids::open)
         {
             open_folder_dialog(open_mode::workspace);
@@ -2433,7 +2473,7 @@ namespace wsc {
 
     void cleaner_driver::record_recent()
     {
-        if (state_.workspace_path.empty())
+        if (state_.active_cleanup || state_.workspace_path.empty())
             return;
         recent_workspace entry {};
         if (const recent_workspace* const found { find_recent(state_.settings, state_.workspace_path) }; found != nullptr)
@@ -2459,6 +2499,8 @@ namespace wsc {
 
     void cleaner_driver::update_recent_sizes()
     {
+        if (state_.active_cleanup)
+            return;
         const recent_workspace* const found { find_recent(state_.settings, state_.workspace_path) };
         if (found == nullptr || found->mode != state_.mode || state_.classes == nullptr)
             return;
@@ -2475,6 +2517,7 @@ namespace wsc {
 
     void cleaner_driver::enter_welcome()
     {
+        state_.active_cleanup.reset();
         state_.missing_recents.clear();
         for (const recent_workspace& recent : state_.settings.recents)
         {
@@ -2486,15 +2529,20 @@ namespace wsc {
         state_.recent_scroll = 0.0f;
     }
 
-    void cleaner_driver::open_workspace(const std::u8string_view path, const open_mode mode)
+    void cleaner_driver::open_workspace(const std::u8string_view path, const open_mode mode, std::optional<cleanup_location> cleanup)
     {
+        if (cleanup && !options_.validate_location(*cleanup))
+        {
+            push_toast(tr(u8"cleanup_location.unavailable"), luil::ui_severity::warning);
+            return;
+        }
         const std::optional<std::u8string> directory { existing_directory(path) };
         if (directory.has_value() == false)
         {
             push_toast(tr(u8"driver.missing", { { u8"path", path } }), luil::ui_severity::error);
             return;
         }
-        if (*directory != state_.workspace_path || mode != state_.mode)
+        if (*directory != state_.workspace_path || mode != state_.mode || cleanup != state_.active_cleanup)
         {
             // 다른 작업 영역이거나 같은 폴더를 다른 방식으로 연다. 앞 결과와 화면 상태를 모두 버린다.
             state_.result.reset();
@@ -2548,7 +2596,8 @@ namespace wsc {
             carried_manual_ = state_.manual_checks;
         }
         state_.workspace_path = *directory;
-        state_.workspace_name = leaf_name(*directory);
+        state_.active_cleanup = std::move(cleanup);
+        state_.workspace_name = state_.active_cleanup ? cleanup_location_label(*state_.active_cleanup) : leaf_name(*directory);
         state_.mode = mode;
         record_recent();
         begin_scan();
@@ -2594,8 +2643,24 @@ namespace wsc {
         enter_welcome();
     }
 
+    bool cleaner_driver::check_cleanup_location()
+    {
+        if (!state_.active_cleanup)
+            return true;
+        const cleanup_location& location { *state_.active_cleanup };
+        if (same_path(to_wide(state_.workspace_path), cleanup_scan_root(location)) && options_.validate_location(location))
+            return true;
+        push_toast(tr(u8"cleanup_location.unavailable"), luil::ui_severity::warning);
+        return false;
+    }
+
     void cleaner_driver::begin_scan()
     {
+        if (!check_cleanup_location())
+        {
+            close_workspace();
+            return;
+        }
         // 알림은 결과가 올 때 새로 짓는다. 다시 스캔을 취소하면 앞 결과의 알림이 그대로 맞다.
         // "스캔을 마쳤습니다"는 다시 스캔 명령만 켠다(begin_scan 뒤에). 그 스캔이 끝나기 전에 다른 곳을 열면 여기서 내린다.
         announce_scan_ = false;
@@ -2750,6 +2815,12 @@ namespace wsc {
         if (same_result == false)
         {
             retired_keys_.clear();
+            // 같은 경로의 임시 파일이나 캐시도 다시 생길 수 있다. 새 스캔마다 직접 고르게 한다.
+            if (state_.active_cleanup)
+            {
+                detach_check_undos();
+                carry_ = check_carry::defaults;
+            }
             // 같은 경로에 다른 규칙의 후보가 생길 수도 있다. 앞 스캔에서 직접 체크한 항목은 복원 사본에서도 뺀다.
             for (const std::u8string& key : individual_checks_)
             {
@@ -2836,7 +2907,7 @@ namespace wsc {
         if (state_.selected.empty() && state_.mode == open_mode::workspace)
             state_.selected = rows->empty() ? std::u8string {} : rows->front().key;
 
-        state_.notices = make_notices(*state_.result, *state_.classes, state_.mode, state_.fixed_drive);
+        state_.notices = make_notices(*state_.result, *state_.classes, state_.mode, state_.fixed_drive, state_.active_cleanup);
         // 사용자가 닫은 막대는 다시 판정만으로 되살리지 않는다.
         std::erase_if(state_.notices, [this](const workspace_notice& notice) { return state_.dismissed_notices.contains(notice.key); });
         // 묶음 표·사이드바 거르기는 작업 영역 수치(overview)를 읽는다. 수치를 먼저 센다.
@@ -2954,6 +3025,7 @@ namespace wsc {
             , .user_rules = state_.settings.user_rules
             , .mode = state_.mode
             , .suppress_default_checks = state_.is_elevated || state_.settings_issue != settings_trouble::none
+            , .cleanup = state_.active_cleanup
         };
     }
 
@@ -2967,6 +3039,7 @@ namespace wsc {
             return judgment_state::current;
         // 메시지·프레임마다 규칙과 예외 목록 전체를 복사하지 않는다.
         if (judged_options_.mode == state_.mode
+            && judged_options_.cleanup == state_.active_cleanup
             && judged_options_.check_medium_by_default == state_.settings.check_medium_by_default
             && judged_options_.check_redownload_by_default == state_.settings.check_redownload_by_default
             && judged_options_.suppress_default_checks == (state_.is_elevated || state_.settings_issue != settings_trouble::none)
@@ -3352,12 +3425,30 @@ namespace wsc {
             push_toast(std::u8string { judgment_delete_text(judging) }, luil::ui_severity::info);
             return;
         }
-        if (check_saved_protection() == false)
+        if (!check_cleanup_location() || !check_saved_protection())
             return;
         // 요약 막대가 센 것과 같은 길(checked_delete_plan)로 짓는다. 확인 목록과 합계는 체크한 행과 정확히 같다.
         auto plan { std::make_shared<const delete_plan>(checked_delete_plan(*state_.result, *state_.classes, *state_.rows, state_.checked)) };
         if (plan->items.empty())
             return;
+        if (state_.active_cleanup)
+        {
+            // 확인 창의 계획도 위치 단위와 대조한다. 브라우저에서는 캐시 폴더 하나, 임시 폴더에서는 파일만 허용한다.
+            const cleanup_location& location { *state_.active_cleanup };
+            const bool valid { is_browser_cache(location.kind)
+                ? plan->items.size() == 1 && plan->items.front().path == location.path && plan->items.front().rule_id == u8"QC-01"
+                : std::ranges::all_of(plan->items, [&](const delete_item& item)
+                {
+                    return item.rule_id == u8"QT-01" && is_path_under(item.path, location.path)
+                        && item.node < state_.result->nodes.size() && !state_.result->nodes[item.node].is_directory();
+                })
+            };
+            if (!valid)
+            {
+                push_toast(tr(u8"cleanup_location.unavailable"), luil::ui_severity::warning);
+                return;
+            }
+        }
         state_.menu.reset();
         state_.menu_bar = {};
         state_.palette_open = false;
@@ -3402,6 +3493,12 @@ namespace wsc {
                     : std::u8string { tr(u8"driver.missing_settings") }
             );
         }
+        if (state_.active_cleanup)
+        {
+            state_.confirm->quick_cleanup = true;
+            state_.confirm->warnings.insert(state_.confirm->warnings.begin(), is_browser_cache(state_.active_cleanup->kind)
+                ? tr(u8"cleanup_location.cache_hint") : tr(u8"cleanup_location.temp_hint"));
+        }
         if (state_.is_elevated)
         {
             state_.confirm->elevated = true;
@@ -3442,7 +3539,7 @@ namespace wsc {
             close_stale_confirm();
             return;
         }
-        if (check_saved_protection() == false)
+        if (!check_cleanup_location() || !check_saved_protection())
         {
             state_.confirm.reset();
             state_.modal = modal_kind::none;
@@ -3469,6 +3566,18 @@ namespace wsc {
         delete_protection_check check_protection {};
         if (options_.settings_path.empty() == false && settings_write_blocked_ == false)
             check_protection = settings_file_.make_protection_check(options_.settings_path);
+        if (state_.active_cleanup)
+        {
+            check_protection = [location = *state_.active_cleanup, validate = options_.validate_location, saved = std::move(check_protection)](std::u8string& error)
+            {
+                if (!validate(location))
+                {
+                    error = tr(u8"cleanup_location.unavailable");
+                    return false;
+                }
+                return !saved || saved(error);
+            };
+        }
         delete_generation_ = deleter_.start(std::move(plan), state_.result, delete_log_directory(options_.settings_path)
             , state_.mode, state_.settings.user_rules, std::move(check_protection)
         );
@@ -3515,6 +3624,9 @@ namespace wsc {
         // 휴지통으로 옮긴 뒤 드라이브 게이지를 다시 읽는다. 휴지통을 비우기 전에는 남은 공간이 거의 그대로다 —
         // 툴팁이 그 까닭을 말한다. 다시 스캔하면 끝날 때 또 읽는다(번호가 앞 결과를 버린다).
         request_drive_space();
+        // 캐시 폴더 자체가 휴지통으로 옮겨지면 그 위치도 사라진다. 결과 카드를 먼저 보여 준다.
+        if (state_.active_cleanup && is_browser_cache(state_.active_cleanup->kind) && !options_.validate_location(*state_.active_cleanup))
+            return;
         if (rescan_after_delete_ && closed_.load() == false)
         {
             // 옮긴 항목은 다시 스캔하면 사라져 체크도 함께 빠진다. 모든 단위가 실패·취소된 행만 체크를 유지한다.
@@ -3530,6 +3642,12 @@ namespace wsc {
     {
         if (state_.delete_result.has_value() == false || state_.stage == app_stage::scanning || state_.modal != modal_kind::none)
             return;
+        if (state_.active_cleanup && is_browser_cache(state_.active_cleanup->kind) && !options_.validate_location(*state_.active_cleanup))
+        {
+            close_workspace();
+            open_cleanup_locations();
+            return;
+        }
         const bool rescanned { state_.delete_result->rescanned };
         state_.delete_result.reset();
         // 닫은 단추가 사라진다. 초점은 크기 지도로 간다 — 옮긴 뒤 무엇이 남았는지 보는 자리다. 다시 스캔하면 스캔 중에는 크기
@@ -4460,6 +4578,65 @@ namespace wsc {
         }
     }
 
+    void cleaner_driver::open_cleanup_locations()
+    {
+        if (state_.modal != modal_kind::none)
+            return;
+        state_.menu.reset();
+        state_.palette_open = false;
+        state_.menu_bar = {};
+        state_.menu_bar_submenu.clear();
+        state_.cleanup_locations = options_.discover_locations();
+        state_.cleanup_locations_cursor = state_.cleanup_locations.empty() ? std::u8string {} : to_utf8(state_.cleanup_locations.front().path);
+        state_.cleanup_locations_scroll = 0.0f;
+        state_.modal = modal_kind::cleanup_locations;
+    }
+
+    void cleaner_driver::close_cleanup_locations()
+    {
+        if (state_.modal != modal_kind::cleanup_locations)
+            return;
+        state_.modal = modal_kind::none;
+        state_.cleanup_locations.clear();
+        state_.cleanup_locations_cursor.clear();
+        state_.cleanup_locations_scroll = 0.0f;
+    }
+
+    bool cleaner_driver::dispatch_cleanup_locations(const luil::app_message& message)
+    {
+        if (message.get<close_cleanup_locations_intent>() != nullptr)
+        {
+            close_cleanup_locations();
+            return true;
+        }
+        const bool shown { state_.modal == modal_kind::cleanup_locations };
+        if (const auto* const move { message.get<cleanup_locations_move_intent>() }; move != nullptr)
+        {
+            if (shown && std::ranges::find(state_.cleanup_locations, to_wide(move->path), &cleanup_location::path) != state_.cleanup_locations.end())
+                state_.cleanup_locations_cursor = move->path;
+            return true;
+        }
+        if (const auto* const scroll { message.get<cleanup_locations_scroll_intent>() }; scroll != nullptr)
+        {
+            if (shown)
+            {
+                const float limit { static_cast<float>(state_.cleanup_locations.size()) * cleanup_location_row_height };
+                state_.cleanup_locations_scroll = std::clamp(scroll->absolute ? scroll->offset : state_.cleanup_locations_scroll + scroll->offset, 0.0f, limit);
+            }
+            return true;
+        }
+        if (const auto* const open { message.get<open_cleanup_location_intent>() }; open != nullptr)
+        {
+            if (shown && std::ranges::find(state_.cleanup_locations, open->location) != state_.cleanup_locations.end())
+            {
+                close_cleanup_locations();
+                open_workspace(to_utf8(cleanup_scan_root(open->location)), open_mode::workspace, open->location);
+            }
+            return true;
+        }
+        return false;
+    }
+
     void cleaner_driver::open_scan_errors()
     {
         if (state_.result == nullptr || state_.modal != modal_kind::none || state_.result->failures.empty())
@@ -4684,6 +4861,8 @@ namespace wsc {
             modal = build_quick_rule_dialog(state_, width / scale, modal_height / scale);
         else if (state_.modal == modal_kind::help && state_.help.has_value())
             modal = build_help_dialog(state_, width / scale, modal_height / scale);
+        else if (state_.modal == modal_kind::cleanup_locations)
+            modal = build_cleanup_locations_dialog(state_, width / scale, modal_height / scale);
         else if (state_.modal == modal_kind::scan_errors && state_.scan_errors.has_value())
             modal = build_scan_errors_dialog(state_, width / scale, modal_height / scale);
         else if (state_.modal == modal_kind::settings_reload)

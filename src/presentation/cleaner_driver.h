@@ -74,6 +74,10 @@ namespace wsc {
         scan_controller::scan_function scan {};
         // 다시 판정을 붙잡는 갈고리다(scan_controller::judge_gate). 비면 붙잡지 않는다. 테스트만 쓴다.
         scan_controller::judge_gate judge_gate {};
+        // 관리자 재시작 때도 이 계정에서 찾은 위치만 다시 연다. 테스트는 격리된 폴더를 넣는다.
+        bool initial_cleanup { false };
+        std::function<std::vector<cleanup_location>()> discover_locations {};
+        std::function<bool(const cleanup_location&)> validate_location {};
     };
 
     class cleaner_driver final : public luil::logic_driver
@@ -111,7 +115,11 @@ namespace wsc {
         void dispatch(luil::app_message message);
         void run_command(std::u8string_view id, bool from_key);
         void restart_elevated();
-        void open_workspace(std::u8string_view path, open_mode mode);
+        void open_workspace(std::u8string_view path, open_mode mode, std::optional<cleanup_location> cleanup = {});
+        void open_cleanup_locations();
+        void close_cleanup_locations();
+        [[nodiscard]] bool dispatch_cleanup_locations(const luil::app_message& message);
+        [[nodiscard]] bool check_cleanup_location();
         // 폴더 선택 대화상자를 띄운다. 결과가 오면 mode로 연다.
         void open_folder_dialog(open_mode mode);
         void open_recent(std::u8string_view path);

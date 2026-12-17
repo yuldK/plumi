@@ -683,7 +683,9 @@ namespace wsc {
         column->add(std::move(title), empty_title_height);
 
         std::u8string text {};
-        if (filtering == false)
+        if (filtering == false && state.active_cleanup)
+            text = is_browser_cache(state.active_cleanup->kind) ? tr(u8"cleanup_location.no_cache") : tr(u8"cleanup_location.no_temp");
+        else if (filtering == false)
             text = tr(u8"table.empty_hint");
         else if (state.search.text.empty())
             text = tr(u8"table.no_category");

@@ -8,6 +8,7 @@
 #include "application/saved_settings.h"
 #include "domain/text_catalog.h"
 #include "domain/artifact_model.h"
+#include "domain/cleanup_location.h"
 #include "domain/delete_plan.h"
 #include "domain/scan_model.h"
 #include "domain/user_rules.h"
@@ -376,6 +377,7 @@ namespace wsc {
     enum class modal_kind
     {
         none,
+        cleanup_locations,
         // S3 삭제 확인
         confirm_delete,
         // S4 삭제 중
@@ -644,6 +646,7 @@ namespace wsc {
         // 사용자 규칙·예외를 읽지 못한 실행이다(app_state::settings_issue). 경고 절 맨 앞에 말하고 "목록을 확인했습니다"를 켜야 실행된다.
         bool settings_missing { false };
         bool elevated { false };
+        bool quick_cleanup { false };
         bool acknowledged { false };
 
         // "목록을 확인했습니다"를 세우는가.
@@ -653,7 +656,8 @@ namespace wsc {
                 || hidden_count != 0
                 || contains_fetchcontent_clone
                 || settings_missing
-                || elevated;
+                || elevated
+                || quick_cleanup;
         }
 
         // 실행해도 되는가. 단추의 켜짐과 driver의 confirm_delete가 함께 본다(UIA Invoke·키로 intent가 바로 와도 막는다).
@@ -766,6 +770,12 @@ namespace wsc {
         std::u8string workspace_name {};
         // 연 방식이다. folder_of_workspaces면 workspace_path는 여러 작업 영역을 담은 폴더다(판정·삭제 기록이 이 값을 쓴다).
         open_mode mode { open_mode::workspace };
+
+        // 빠른 정리 목록은 대화상자를 열 때에만 읽는다. 선택한 위치는 일반 최근 목록과 분리한다.
+        std::vector<cleanup_location> cleanup_locations {};
+        std::u8string cleanup_locations_cursor {};
+        float cleanup_locations_scroll { 0.0f };
+        std::optional<cleanup_location> active_cleanup {};
 
         // 시작 화면의 최근 목록이다. 키보드 커서가 선 항목의 경로와 목록의 흘러간 양이다.
         std::u8string recent_cursor {};

@@ -25,6 +25,7 @@
 namespace wsc {
     namespace command_ids {
         inline constexpr std::u8string_view open { u8"file.open" };
+        inline constexpr std::u8string_view cleanup_locations { u8"file.cleanup-locations" };
         inline constexpr std::u8string_view open_folder { u8"file.open-folder" };
         inline constexpr std::u8string_view recent { u8"file.recent" };
         // 최근 항목은 이 앞붙이 뒤에 목록 번호(0부터)를 붙인다.

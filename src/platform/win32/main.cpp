@@ -83,6 +83,10 @@ namespace {
             }
             else if (argument.starts_with(placement_prefix))
                 config.initial_placement = restart_placement(std::u8string_view { argument }.substr(placement_prefix.size()));
+            else if (argument == u8"--quick-cleanup")
+            {
+                options.initial_cleanup = true;
+            }
             else if (argument == u8"--folder")
             {
                 options.initial_mode = wsc::open_mode::folder_of_workspaces;

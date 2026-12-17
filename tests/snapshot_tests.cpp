@@ -1,4 +1,5 @@
 #include "test_support.h"
+#include "domain/cleanup_location.h"
 #include "domain/text_catalog.h"
 
 #include "infrastructure/win32/workspace_scanner.h"
@@ -411,6 +412,18 @@ namespace wsc {
             options.settings_path = (scratch.path() / (theme == luil::color_theme::light ? L"settings-light.json" : L"settings-dark.json")).native();
             options.theme = theme == luil::color_theme::light ? theme_choice::light : theme_choice::dark;
             options.fixed_drive = [](const std::wstring&) { return true; };
+            options.discover_locations = []()
+            {
+                return std::vector<cleanup_location> {
+                    { cleanup_location_kind::user_temp, LR"(C:\Users\Plumi\AppData\Local\Temp)" }
+                    , { cleanup_location_kind::windows_temp, LR"(C:\Windows\Temp)" }
+                    , { cleanup_location_kind::chrome, LR"(C:\Users\Plumi\AppData\Local\Google\Chrome\User Data\Default\Cache\Cache_Data)", u8"Default" }
+                    , { cleanup_location_kind::chrome, LR"(C:\Users\Plumi\AppData\Local\Google\Chrome\User Data\Profile 1\Cache\Cache_Data)", u8"Profile 1" }
+                    , { cleanup_location_kind::edge, LR"(C:\Users\Plumi\AppData\Local\Microsoft\Edge\User Data\Default\Cache\Cache_Data)", u8"Default" }
+                    , { cleanup_location_kind::brave, LR"(C:\Users\Plumi\AppData\Local\BraveSoftware\Brave-Browser\User Data\Default\Cache\Cache_Data)", u8"Default" }
+                    , { cleanup_location_kind::firefox, LR"(C:\Users\Plumi\AppData\Local\Mozilla\Firefox\Profiles\ab123.default-release\cache2\entries)", u8"ab123.default-release" }
+                };
+            };
             options.drive_reader = [](const std::wstring&) { return std::optional<drive_space> { drive_space { .label = L"C:", .total_bytes = 500ULL << 30, .free_bytes = 120ULL << 30 } }; };
 
             for (const snapshot_case base : { snapshot_case { 1280.0f, 800.0f }, snapshot_case { 960.0f, 600.0f } })
@@ -483,6 +496,11 @@ namespace wsc {
                         close_all(single);
                         run(single, command_ids::close_workspace);
                         shoot(single, "01-welcome");
+                        run(single, command_ids::cleanup_locations);
+                        WSC_CHECK(single.state().modal == modal_kind::cleanup_locations);
+                        shoot(single, "01a-quick-cleanup");
+                        close_all(single);
+                        WSC_CHECK(single.state().modal == modal_kind::none);
                         single.handle(luil::app_message { menu_bar_state_intent { luil::menu_bar_state { .current = std::u8string { menu_file }, .open = true } } });
                         shoot(single, "01b-menu-file");
                         single.stop_workers();

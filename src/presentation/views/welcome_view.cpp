@@ -473,17 +473,6 @@ namespace wsc {
             }
         };
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_header()
-        {
-            auto row { make_row(u8"welcome-header", 12.0f) };
-            row->add(make_app_icon(u8"welcome-icon"), { .length = app_icon_size, .cross_length = app_icon_size });
-            auto names { make_column(u8"welcome-names", 0.0f) };
-            names->add(make_app_title(u8"welcome-title", title_surface::window), { .length = app_title_height, .cross_length = app_title_width(app_title_height) });
-            names->add(make_label(u8"welcome-description", tr(u8"app.description"), 12.0f, luil::label_color_role::dim), description_height);
-            row->add_flexible(std::move(names));
-            return row;
-        }
-
         // 주 동작 아래의 한 줄: 보조 글 + 끝에 단축키(본문 색).
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_action_hint(std::u8string owner, std::u8string text, std::u8string shortcut)
         {
@@ -504,6 +493,25 @@ namespace wsc {
             return column;
         }
 
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_header(const float width)
+        {
+            auto row { make_row(u8"welcome-header", 12.0f) };
+            row->add(make_app_icon(u8"welcome-icon"), { .length = app_icon_size, .cross_length = app_icon_size });
+            auto names { make_column(u8"welcome-names", 0.0f) };
+            names->add(make_app_title(u8"welcome-title", title_surface::window), { .length = app_title_height, .cross_length = app_title_width(app_title_height) });
+            names->add(make_label(u8"welcome-description", tr(u8"app.description"), 12.0f, luil::label_color_role::dim), description_height);
+            row->add_flexible(std::move(names));
+
+            // 오른쪽 아래의 단추와 폭을 맞춘다. 폴더를 놓는 동작은 시작 화면 전체에서 받는다.
+            const float drop_width { std::max(0.0f, (width - action_spacing * 2.0f) / 3.0f) };
+            row->add(make_action_column(u8"welcome-drop-column"
+                    , std::make_unique<drop_zone>()
+                    , make_action_hint(u8"welcome-drop-hint", tr(u8"welcome.drop_hint"), {})
+                ), { .length = drop_width, .cross_length = action_height + hint_gap + hint_height }
+            );
+            return row;
+        }
+
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_actions()
         {
             auto row { make_row(u8"welcome-actions", action_spacing) };
@@ -514,16 +522,18 @@ namespace wsc {
                     , make_action_hint(u8"welcome-open-hint", tr(u8"welcome.open_hint"), u8"Ctrl+O")
                 ), { .weight = 1.0f, .cross_length = action_height + hint_gap + hint_height, .maximum = action_maximum_width }
             );
+            row->add(make_action_column(u8"welcome-cleanup-column"
+                    , make_text_button(u8"welcome-cleanup-locations", tr(u8"locations.command"), luil::text_button_visual::normal, luil::codicons::icon_sparkle
+                        , luil::make_message_action(run_command_intent { .id = std::u8string { command_ids::cleanup_locations }, .origin = { kind_button, u8"welcome-cleanup-locations" } })
+                    )
+                    , make_action_hint(u8"welcome-cleanup-hint", tr(u8"locations.hint"), {})
+                ), { .weight = 1.0f, .cross_length = action_height + hint_gap + hint_height, .maximum = action_maximum_width }
+            );
             row->add(make_action_column(u8"welcome-open-folder-column"
                     , make_text_button(u8"welcome-open-folder", tr(u8"menu.open_folder"), luil::text_button_visual::normal, luil::codicons::icon_folder_library
                         , luil::make_message_action(run_command_intent { std::u8string { command_ids::open_folder } })
                     )
                     , make_action_hint(u8"welcome-open-folder-hint", tr(u8"welcome.open_folder_hint"), u8"Ctrl+Shift+O")
-                ), { .weight = 1.0f, .cross_length = action_height + hint_gap + hint_height, .maximum = action_maximum_width }
-            );
-            row->add(make_action_column(u8"welcome-drop-column"
-                    , std::make_unique<drop_zone>()
-                    , make_action_hint(u8"welcome-drop-hint", tr(u8"welcome.drop_hint"), {})
                 ), { .weight = 1.0f, .cross_length = action_height + hint_gap + hint_height }
             );
             return row;
@@ -755,7 +765,7 @@ namespace wsc {
         const float content_width { std::max(0.0f, std::min(content_max_width, width - side_margin * 2.0f)) };
         auto column { make_column(u8"welcome-column", 0.0f) };
         column->add_gap(top_margin);
-        column->add(make_header(), header_height);
+        column->add(make_header(content_width), header_height);
         column->add_gap(actions_gap);
         column->add(make_actions(), action_height + hint_gap + hint_height);
         column->add_gap(recents_gap);

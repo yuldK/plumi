@@ -85,6 +85,7 @@ namespace wsc {
             namespace ci = luil::codicons;
             static const std::vector<command_spec> specs {
                 { id::open, tr(u8"menu.open"), U'O', chord(key_code::key_o, true), u8"Ctrl+O", ci::icon_folder_opened }
+                , { id::cleanup_locations, tr(u8"locations.command"), U'Q', {}, {}, ci::icon_sparkle }
                 , { id::open_folder, tr(u8"menu.open_folder"), U'F', chord(key_code::key_o, true, true), u8"Ctrl+Shift+O", ci::icon_folder_library }
                 , { id::recent, tr(u8"menu.recent"), U'R', {}, {}, ci::icon_history }
                 , { id::recent_clear, tr(u8"menu.recent_clear"), U'C' }
@@ -621,10 +622,14 @@ namespace wsc {
             return result;
         }
 
-        // 산출물 조건이 이 노드에서 판정을 낼 수 있는가. 우선순위는 domain/user_rules.h 머리 주석이다.
+        // 빠른 정리에서는 정해진 범위만 검사한다. 남길 폴더는 일반 스캔과 같이 예외로 지정할 수 있다.
         std::u8string blocked {};
         const std::u8string protector { protection_id(facts) };
-        if (facts.kind == display_class::protected_ || protector.empty() == false)
+        if (state.active_cleanup.has_value())
+        {
+            blocked = tr(u8"locations.restricted");
+        }
+        else if (facts.kind == display_class::protected_ || protector.empty() == false)
         {
             blocked = tr(u8"menu.mark_protected");
         }
@@ -819,7 +824,7 @@ namespace wsc {
         const bool scanning { state.stage == app_stage::scanning };
         const bool opened { state.workspace_path.empty() == false };
 
-        if (id == ids::open || id == ids::open_folder || id == ids::settings || id == ids::exit || id == ids::palette || id == ids::open_logs)
+        if (id == ids::open || id == ids::cleanup_locations || id == ids::open_folder || id == ids::settings || id == ids::exit || id == ids::palette || id == ids::open_logs)
             return on();
         if (id == ids::recent)
             return when(state.settings.recents.empty() == false, tr(u8"menu.no_recent"));
@@ -1060,6 +1065,7 @@ namespace wsc {
         if (menu == menu_file)
         {
             items.push_back(make_item(state, ids::open));
+            items.push_back(make_item(state, ids::cleanup_locations));
             items.push_back(make_item(state, ids::open_folder));
             items.push_back(make_submenu(state, ids::recent, recent_children(state)));
             items.push_back(make_item(state, ids::rescan, true));

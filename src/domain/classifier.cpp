@@ -499,6 +499,15 @@ namespace wsc {
                     return output;
                 output.node_classes.assign(node_count, display_class::other);
                 output.node_verdicts.assign(node_count, -1);
+                if (options_.cleanup)
+                {
+                    // 빠른 정리의 범위와 기준은 이 스캔에서 고정한다. 일반 규칙과 사용자 조건에는 넘기지 않는다.
+                    classify_cleanup(*options_.cleanup);
+                    if (cancel_.stop_requested())
+                        return {};
+                    finish(output);
+                    return output;
+                }
                 if (inside_git_metadata(result_.root_path))
                 {
                     add_git_metadata_verdict(0);
@@ -642,6 +651,160 @@ namespace wsc {
                     for (std::uint32_t position { current.child_count }; position > 0; --position)
                         pending.push_back(result_.child(current, position - 1));
                 }
+            }
+
+            [[nodiscard]] bool cleanup_blocked(const node_index index) const noexcept
+            {
+                const scan_node& item { node_at(index) };
+                // 스캐너가 루트에는 별도 플래그를 세우지 않으므로 원본 속성도 본다.
+                // SYSTEM, REPARSE_POINT, OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS 순이다.
+                constexpr std::uint32_t unsafe_attributes { 0x04U | 0x400U | 0x1000U | 0x40000U | 0x400000U };
+                return (item.attributes & unsafe_attributes) != 0
+                    || item.has(node_flag::reparse_point | node_flag::cloud_placeholder | node_flag::access_denied)
+                    || item.has(node_flag::has_git_marker | node_flag::has_cmake_cache | node_flag::has_cmake_lists | node_flag::has_vs_user_settings)
+                    || item.name.starts_with(u8".")
+                    ;
+            }
+
+            // 원본이나 설정의 임시 사본도 보존한다. settings.json.tmp 같은 파일은 확장자를 한 번 벗겨 확인한다.
+            [[nodiscard]] static bool cleanup_sensitive_file(const std::u8string_view name) noexcept
+            {
+                constexpr std::u8string_view extensions[] {
+                    u8".ini", u8".cfg", u8".conf", u8".config", u8".json", u8".xml", u8".yaml", u8".yml", u8".toml", u8".db", u8".sqlite"
+                    , u8".txt", u8".doc", u8".docx", u8".pdf", u8".xlsx", u8".pptx"
+                };
+                return looks_hand_managed_file(name, true)
+                    || has_extension(name, extensions)
+                    || equals_ascii_nocase(name, u8"Cookies")
+                    || equals_ascii_nocase(name, u8"History")
+                    || equals_ascii_nocase(name, u8"Bookmarks")
+                    || equals_ascii_nocase(name, u8"Login Data")
+                    || equals_ascii_nocase(name, u8"Preferences")
+                    ;
+            }
+
+            [[nodiscard]] bool temp_directory_blocked(const node_index index) const
+            {
+                if (cleanup_blocked(index) || matching_exclusion(index) != nullptr)
+                    return true;
+                // 폴더마다 한 번만 살핀다. 같은 임시 폴더에 놓인 개별 문서 때문에 루트 전체를 막지는 않는다.
+                const scan_node& folder { node_at(index) };
+                for (std::uint32_t position { 0 }; position < folder.child_count; ++position)
+                {
+                    const scan_node& child { node_at(result_.child(folder, position)) };
+                    if (cancel_.stop_requested() || equals_ascii_nocase(child.name, u8".git"))
+                        return true;
+                    if (child.is_directory())
+                        continue;
+                    if (is_project_or_settings_file(child.name)
+                        || equals_ascii_nocase(child.name, u8"CMakeCache.txt")
+                        || (index != 0 && looks_hand_managed_file(child.name, true, false)))
+                        return true;
+                }
+                return false;
+            }
+
+            void classify_temp_files()
+            {
+                constexpr std::int64_t seven_days { 7LL * 24 * 60 * 60 * 10'000'000 };
+                if (result_.scanned_at <= seven_days)
+                    return;
+                const std::int64_t cutoff { result_.scanned_at - seven_days };
+                constexpr std::u8string_view extensions[] { u8".tmp", u8".temp", u8".log", u8".dmp" };
+                const artifact_rule& rule { rule_of(u8"QT-01") };
+                std::vector<node_index> pending { 0 };
+                while (!pending.empty() && !cancel_.stop_requested())
+                {
+                    const node_index index { pending.back() };
+                    pending.pop_back();
+                    if (temp_directory_blocked(index))
+                        continue;
+                    const scan_node& folder { node_at(index) };
+                    for (std::uint32_t position { 0 }; position < folder.child_count; ++position)
+                    {
+                        if (cancel_.stop_requested())
+                            return;
+                        const node_index child { result_.child(folder, position) };
+                        const scan_node& item { node_at(child) };
+                        if (item.is_directory())
+                        {
+                            pending.push_back(child);
+                            continue;
+                        }
+                        if (item.newest_write_time <= 0 || item.newest_write_time > cutoff
+                            || !has_extension(item.name, extensions)
+                            || cleanup_blocked(child)
+                            || cleanup_sensitive_file(std::u8string_view { item.name }.substr(0, item.name.rfind(u8'.')))
+                            || matching_exclusion(child) != nullptr)
+                            continue;
+                        verdict value { make_verdict(child, rule) };
+                        value.evidence.emplace_back(rule.summary);
+                        drafts_.push_back({ std::move(value), false });
+                    }
+                }
+            }
+
+            // 캐시 인덱스와 데이터가 따로 남지 않도록 지정한 폴더 하나만 통째로 판정한다.
+            [[nodiscard]] bool whole_cache_allowed(const node_index cache) const
+            {
+                if (result_.error_count != 0 || !result_.failures.empty()
+                    || node_at(cache).has(node_flag::contains_reparse_point | node_flag::contains_git_marker))
+                    return false;
+                bool has_data { false };
+                std::vector<node_index> pending { cache };
+                while (!pending.empty())
+                {
+                    const node_index index { pending.back() };
+                    pending.pop_back();
+                    if (cancel_.stop_requested() || cleanup_blocked(index) || matching_exclusion(index) != nullptr)
+                        return false;
+                    const scan_node& folder { node_at(index) };
+                    for (std::uint32_t position { 0 }; position < folder.child_count; ++position)
+                    {
+                        if (cancel_.stop_requested())
+                            return false;
+                        const node_index child { result_.child(folder, position) };
+                        const scan_node& item { node_at(child) };
+                        if (item.is_directory())
+                        {
+                            pending.push_back(child);
+                            continue;
+                        }
+                        if (cleanup_blocked(child) || cleanup_sensitive_file(item.name) || matching_exclusion(child) != nullptr)
+                            return false;
+                        has_data = has_data || item.logical_bytes > 0 || item.allocated_bytes > 0;
+                    }
+                }
+                return has_data;
+            }
+
+            void classify_cleanup(const cleanup_location& location)
+            {
+                const std::filesystem::path root { result_.root_path };
+                if (result_.cancelled || !result_.root().is_directory() || cleanup_blocked(0)
+                    || !root.is_absolute() || root == root.root_path() || root != root.lexically_normal()
+                    || inside_git_metadata(result_.root_path) || !same_path(result_.root_path, cleanup_scan_root(location)))
+                    return;
+                begin_scope(0);
+                if (location.kind == cleanup_location_kind::user_temp || location.kind == cleanup_location_kind::windows_temp)
+                {
+                    if (same_path(root.filename().wstring(), L"Temp"))
+                        classify_temp_files();
+                    return;
+                }
+                if (!is_browser_cache(location.kind))
+                    return;
+                const bool firefox { location.kind == cleanup_location_kind::firefox };
+                if (!same_path(root.filename().wstring(), firefox ? L"cache2" : L"Cache"))
+                    return;
+                const node_index cache { find_child(0, firefox ? u8"entries" : u8"Cache_Data") };
+                if (cache == no_node || !node_at(cache).is_directory()
+                    || absolute_path(cache) != location.path || !whole_cache_allowed(cache))
+                    return;
+                const artifact_rule& rule { rule_of(u8"QC-01") };
+                verdict value { make_verdict(cache, rule) };
+                value.evidence.emplace_back(rule.summary);
+                drafts_.push_back({ std::move(value), false });
             }
 
             // 작업 영역 하나를 그것만 연 것처럼 판정한다. 루트는 판정 대상이 아니고(PR-07), 그 안의 .git은 경계가 아니다.

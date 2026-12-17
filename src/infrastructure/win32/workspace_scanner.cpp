@@ -53,6 +53,7 @@ namespace wsc {
             workspace_search root_search { workspace_search::none };
             // 찾은 폴더의 상대 경로는 연 폴더의 `\\?\` 경로 길이 뒤를 잘라 얻는다.
             std::size_t root_length { 0 };
+            std::wstring_view only_root_child {};
         };
 
         [[nodiscard]] bool equals_ignore_case(const std::wstring_view left, const std::wstring_view right) noexcept
@@ -375,6 +376,8 @@ namespace wsc {
 
                 const std::wstring_view name { data.cFileName };
                 if (name == L"." || name == L"..")
+                    continue;
+                if (task.node == 0 && !state.only_root_child.empty() && name != state.only_root_child)
                     continue;
 
                 const DWORD attributes { data.dwFileAttributes };
@@ -739,6 +742,9 @@ namespace wsc {
     scan_result scan_workspace(const scan_options& options, scan_progress& progress, const std::stop_token stop)
     {
         scan_result result {};
+        FILETIME started {};
+        GetSystemTimeAsFileTime(&started);
+        result.scanned_at = to_ticks(started);
         result.root_path = normalize_root(options.root_path);
         result.cluster_size = cluster_size_of(result.root_path);
 
@@ -761,7 +767,8 @@ namespace wsc {
 
         // 사용자가 연 폴더 자신이 정션이어도 사용자가 고른 것이므로 따라가 연다. 그 아래의 재분석 지점만 막는다.
         if (!root_exists
-            || (root_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+            || (root_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0
+            || (options.restricted_root && (root_data.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | cloud_attributes)) != 0))
         {
             const DWORD code { root_exists ? static_cast<DWORD>(ERROR_DIRECTORY) : GetLastError() };
             root.flags |= node_flag::access_denied;
@@ -780,6 +787,7 @@ namespace wsc {
         const workspace_search search { options.find_workspaces ? workspace_search::all : workspace_search::none };
         state.root_search = workspace_search_in(search, root.name);
         state.root_length = extended_root.size();
+        state.only_root_child = options.only_root_child;
         state.nodes.push_back(std::move(root));
         state.queue.push_back({ 0, extended_root, search });
         state.pending = 1;
