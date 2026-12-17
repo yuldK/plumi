@@ -1,7 +1,7 @@
 #pragma once
 
 // 열지 못한 폴더 대화상자다(주의 막대 "일부 폴더를 열지 못했습니다"의 [목록 보기], design.md S6).
-// 경로(가운데 줄임)와 까닭 한 줄씩이고, 줄마다 경로 복사 단추, 아래에 "모두 복사"와 "닫기"가 선다. 읽는 화면이라 확정할 것이 없다.
+// 경로(가운데 줄임)와 까닭 한 줄씩이고, 접근이 거부된 곳이 있으면 아래에 관리자 권한으로 다시 스캔하는 단추도 선다.
 
 #include "domain/scan_model.h"
 #include "presentation/app_state.h"
@@ -24,6 +24,9 @@ namespace wsc {
 
     // 결과의 실패 목록을 줄로 옮긴다. 경로순이다.
     [[nodiscard]] std::vector<scan_error_row> make_scan_error_rows(const scan_result& result);
+
+    // 권한 오류 알림과 그 목록의 단추다. 파일 메뉴와 같은 재시작 명령을 보낸다.
+    [[nodiscard]] std::unique_ptr<luil::ui_element> make_elevated_rescan_button(const app_state& state, std::u8string owner);
 
     [[nodiscard]] std::unique_ptr<luil::ui_element> build_scan_errors_dialog(const app_state& state, float width, float height);
 }

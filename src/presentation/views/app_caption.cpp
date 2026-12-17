@@ -1,6 +1,7 @@
 #include "presentation/views/app_caption.h"
 
 #include "presentation/ui/app_icon.h"
+#include "presentation/views/view_parts.h"
 
 #include "luil/generated/codicons.h"
 
@@ -10,6 +11,9 @@
 
 namespace wsc {
     namespace {
+        constexpr int shield_size { 16 };
+        constexpr int shield_gap { 4 };
+
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_caption_icon(const luil::caption_config& caption, const float height, const float scale)
         {
             if (height <= 0.0f || app_icon().valid() == false)
@@ -48,6 +52,7 @@ namespace wsc {
         const float height { luil::caption_element::height_for(config) * scale };
         auto icon { make_caption_icon(config, height, scale) };
         std::unique_ptr<luil::ui_element> title {};
+        std::unique_ptr<luil::ui_element> shield {};
         if (icon != nullptr)
         {
             // 창 제목은 Windows에 그대로 남긴다. 화면에서는 그림 너비만큼 띄우고
@@ -62,6 +67,26 @@ namespace wsc {
             config.metrics.title_left_padding = static_cast<int>(std::ceil(left + title_width + gap));
             config.title.clear();
         }
+        if (state.is_elevated)
+        {
+            // 방패는 창 끌기를 가로채지 않는 장식이다. 관리자 표시는 제목에 넣어 보조 기술도 읽고
+            // 작업 영역 이름이 길어도 이름의 뒤쪽부터 줄어들도록 한다.
+            if (title != nullptr)
+            {
+                shield = std::make_unique<glyph_mark>(u8"caption-shield", luil::codicons::icon_shield, static_cast<float>(shield_size)
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.caption.foreground; }
+                );
+                const float left { static_cast<float>(config.metrics.title_left_padding) * scale };
+                shield->arrange({ { left, 0.0f, static_cast<float>(shield_size) * scale, height }, scale });
+                config.metrics.title_left_padding += shield_size + shield_gap;
+                config.title = u8"관리자";
+            }
+            else
+            {
+                config.application_icon = luil::codicons::icon_shield;
+                config.title += u8" (관리자)";
+            }
+        }
         if (state.workspace_name.empty() == false)
         {
             if (config.title.empty() == false)
@@ -74,6 +99,7 @@ namespace wsc {
         root.add(std::move(caption));
         root.add(std::move(icon));
         root.add(std::move(title));
+        root.add(std::move(shield));
         return height;
     }
 }

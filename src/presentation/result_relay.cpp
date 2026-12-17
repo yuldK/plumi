@@ -55,6 +55,15 @@ namespace wsc {
         return true;
     }
 
+    bool result_relay::post_app_ui_command(luil::app_ui_command command)
+    {
+        const std::lock_guard<std::mutex> lock { mutex_ };
+        if (host_ == nullptr)
+            return false;
+        host_->post_app_ui_command(std::move(command));
+        return true;
+    }
+
     void result_relay::drain(const std::function<void(luil::app_message)>& sink)
     {
         std::vector<luil::app_message> drained {};

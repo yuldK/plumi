@@ -244,6 +244,23 @@ namespace wsc {
             return found == state.notices.end() ? nullptr : &*found;
         }
 
+        // 실제 UAC 창을 띄우지 않고 단추가 보조 기술에 내보내는 이름과 실행 명령까지 본다.
+        void check_elevated_rescan(const luil::ui_frame& frame, const std::u8string_view owner)
+        {
+            const auto* const button { frame.tree->find({ kind_button, std::u8string { owner } }) };
+            WSC_CHECK(button != nullptr && button->enabled());
+            if (button == nullptr)
+                return;
+            WSC_CHECK(luil::access_info_of(*button).name == u8"관리자 권한으로 다시 스캔");
+            const auto actions { button->access_actions({ .command = luil::access_command::invoke }) };
+            WSC_CHECK(actions.has_value() && actions->size() == 1);
+            if (actions.has_value() == false || actions->size() != 1)
+                return;
+            const auto* const message { std::get_if<luil::app_message>(&actions->front()) };
+            const auto* const command { message == nullptr ? nullptr : message->get<run_command_intent>() };
+            WSC_CHECK(command != nullptr && command->id == command_ids::restart_elevated && command->origin == button->id());
+        }
+
         [[nodiscard]] const artifact_row* suspect_row(const app_state& state)
         {
             if (state.rows == nullptr)
@@ -642,6 +659,7 @@ namespace wsc {
         WSC_CHECK(removable != nullptr && removable->message == u8"휴지통을 쓸 수 없는 드라이브라 \"휴지통으로 이동\"을 껐습니다.");
         WSC_CHECK(evaluate_command(driver.state(), command_ids::recycle).enabled == false);
         const workspace_notice* const denied { notice_of(driver.state(), u8"access-denied") };
+        WSC_CHECK(denied != nullptr && denied->access_denied);
         WSC_CHECK(denied != nullptr && denied->severity == luil::ui_severity::warning && denied->title == u8"일부 폴더를 열지 못했습니다");
         WSC_CHECK(denied != nullptr && has_text(denied->message, u8"폴더 2개"));
         WSC_CHECK(denied != nullptr && denied->action == notice_action::show_unreadable && denied->action_label == u8"목록 보기");
@@ -653,6 +671,7 @@ namespace wsc {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             WSC_CHECK(frame->tree->find({ luil::ui_element_kind::info_bar, u8"notice-not-cmake" }) != nullptr);
             WSC_CHECK(frame->tree->find({ luil::ui_element_kind::info_bar, u8"notice-not-fixed-drive" }) != nullptr);
+            check_elevated_rescan(*frame, u8"notice-rescan-elevated");
             const luil::ui_element* const list { frame->tree->find({ luil::ui_element_kind::info_bar_action, u8"notice-access-denied" }) };
             WSC_CHECK(list != nullptr && list->enabled());
             if (list != nullptr)
@@ -683,6 +702,7 @@ namespace wsc {
             WSC_CHECK(find_owner(*frame, u8"scan-errors-copy:" + locked_a) != nullptr);
             WSC_CHECK(find_owner(*frame, u8"scan-errors-copy-all") != nullptr);
             WSC_CHECK(find_owner(*frame, u8"scan-errors-close") != nullptr);
+            check_elevated_rescan(*frame, u8"scan-errors-rescan-elevated");
             WSC_CHECK(frame->tree->focus_trap() != nullptr);
         }
         driver.handle(luil::app_message { scan_errors_copy_intent { locked_b, false } });
@@ -706,6 +726,46 @@ namespace wsc {
         WSC_CHECK(settle(driver, [](const app_state& state) { return state.stage == app_stage::main && state.result != nullptr; }));
         WSC_CHECK(notice_of(driver.state(), u8"not-cmake") != nullptr);
         driver.stop_workers();
+    }
+
+    WSC_TEST("states: 이미 관리자이거나 공유 위반이면 권한 상승을 제안하지 않고 목록 보기는 유지한다")
+    {
+        const states_scratch folder { L"wsc-states-rescan" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        const locked_folder locked { root / L"locked" };
+        WSC_CHECK(locked.locked());
+        for (const auto& [elevated, code] : { std::pair { true, ERROR_ACCESS_DENIED }, std::pair { false, ERROR_SHARING_VIOLATION } })
+        {
+            cleaner_options options {};
+            options.is_elevated = elevated;
+            if (code == ERROR_SHARING_VIOLATION)
+            {
+                // 접근 거부와 공유 위반은 같은 막대에 담기므로 Win32 오류만 바꿔 구별하는지 본다.
+                options.scan = [](const scan_options& request, scan_progress& progress, const std::stop_token stop)
+                {
+                    scan_result result { scan_workspace(request, progress, stop) };
+                    for (scan_failure& failure : result.failures)
+                        failure.code = ERROR_SHARING_VIOLATION;
+                    return result;
+                };
+            }
+            cleaner_driver driver { options };
+            driver.handle(luil::app_message { metrics_intent { 960.0f, 600.0f, 1.0f } });
+            WSC_CHECK(open_and_wait(driver, root));
+            WSC_CHECK(driver.state().is_elevated == elevated);
+            const auto* const notice { notice_of(driver.state(), u8"access-denied") };
+            WSC_CHECK(notice != nullptr && notice->access_denied == (code == ERROR_ACCESS_DENIED));
+            WSC_CHECK(find_owner(*driver.make_frame(), u8"notice-rescan-elevated") == nullptr);
+            driver.handle(luil::app_message { notice_action_intent { u8"access-denied" } });
+            WSC_CHECK(driver.state().modal == modal_kind::scan_errors);
+            const auto frame { driver.make_frame() };
+            WSC_CHECK(find_owner(*frame, u8"scan-errors-copy-all") != nullptr);
+            WSC_CHECK(find_owner(*frame, u8"scan-errors-rescan-elevated") == nullptr);
+            press_escape(driver);
+            run(driver, command_ids::close_workspace);
+            WSC_CHECK(driver.state().stage == app_stage::welcome && driver.state().is_elevated == elevated);
+            driver.stop_workers();
+        }
     }
 
     WSC_TEST("states: 정보 막대의 동작 툴팁은 luil 설정 칸으로 가고, 막은 단추는 꺼진 채 까닭을 툴팁으로 단다")
@@ -1395,6 +1455,7 @@ namespace wsc {
         app_state state {};
         state.stage = app_stage::main;
         state.modal = modal_kind::scan_errors;
+        state.notices.push_back({ .key = u8"access-denied", .access_denied = true });
         scan_errors_view view {};
         for (int index { 0 }; index < 30; ++index)
             view.rows.push_back({ .path = u8"C:\\very\\long\\path\\segment\\to\\folder-" + std::u8string(reinterpret_cast<const char8_t*>(std::to_string(index).c_str())), .reason = u8"권한이 없습니다" });
@@ -1412,7 +1473,7 @@ namespace wsc {
                 const luil::rect_f surface { host->children().back()->bounds() };
                 WSC_CHECK(surface.x >= -0.5f && surface.y >= -0.5f);
                 WSC_CHECK(surface.x + surface.width <= width * scale + 0.5f && surface.y + surface.height <= height * scale + 0.5f);
-                for (const std::u8string_view owner : { u8"scan-errors-copy-all", u8"scan-errors-close", u8"scan-errors-caption" })
+                for (const std::u8string_view owner : { u8"scan-errors-copy-all", u8"scan-errors-rescan-elevated", u8"scan-errors-close", u8"scan-errors-caption" })
                 {
                     const luil::ui_element* const element { find_owner(*host, owner) };
                     WSC_CHECK(element != nullptr);
@@ -1422,11 +1483,16 @@ namespace wsc {
                     WSC_CHECK(box.x >= surface.x - 0.5f && box.x + box.width <= surface.x + surface.width + 0.5f);
                     WSC_CHECK(box.y >= surface.y - 0.5f && box.y + box.height <= surface.y + surface.height + 0.5f);
                 }
-                // 경로 모두 복사와 닫기가 겹치지 않는다.
+                // 다시 스캔이 경로 모두 복사와 닫기 사이에 들어간다.
                 const luil::ui_element* const copy_all { find_owner(*host, u8"scan-errors-copy-all") };
+                const luil::ui_element* const rescan { find_owner(*host, u8"scan-errors-rescan-elevated") };
                 const luil::ui_element* const close { find_owner(*host, u8"scan-errors-close") };
-                if (copy_all != nullptr && close != nullptr)
+                if (copy_all != nullptr && rescan != nullptr && close != nullptr)
+                {
+                    WSC_CHECK(intersects(copy_all->bounds(), rescan->bounds()) == false);
+                    WSC_CHECK(intersects(rescan->bounds(), close->bounds()) == false);
                     WSC_CHECK(intersects(copy_all->bounds(), close->bounds()) == false);
+                }
             }
         }
     }

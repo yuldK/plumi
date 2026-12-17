@@ -8,6 +8,7 @@
 #include "presentation/ui/treemap_element.h"
 #include "presentation/views/detail_card.h"
 #include "presentation/views/result_card.h"
+#include "presentation/views/scan_errors_dialog.h"
 #include "presentation/views/scanning_view.h"
 #include "presentation/views/summary_bar.h"
 #include "presentation/views/view_parts.h"
@@ -44,6 +45,7 @@ namespace wsc {
         constexpr float navigation_height { 33.0f };
         constexpr float split_width { 6.0f };
         constexpr float treemap_margin { 8.0f };
+        constexpr float rescan_button_gap { 12.0f };
         // 범례 칩 사이다(MainV2 `.lg` 사이 4).
         constexpr float legend_spacing { 4.0f };
         // 경로 막대 줄의 치수다. 높이·꺾쇠 칸·글리프는 luil 경로 막대의 것(24·16·12)과 같게 두어 루트와 나머지 막대가
@@ -71,6 +73,42 @@ namespace wsc {
         constexpr std::size_t path_menu_label_limit { 60 };
         // 경로 막대 메뉴와 그 앵커(꺾쇠·"…") 사이다(luil field_popup_anchor의 기본값과 같다).
         constexpr float path_menu_gap { 2.0f };
+
+        // 트리맵 배치 캐시를 계산할 때도 같은 폭으로 줄바꿈을 잰다. luil 정보 막대는 동작 단추가 하나여서
+        // [목록 보기]를 그대로 두고 실제로 권한이 부족할 때만 그 옆에 다시 스캔 단추를 붙인다.
+        [[nodiscard]] float layout_notices(const app_state& state, const float width, const float scale, luil::stack_element* const column)
+        {
+            const luil::measure_context measure { .scale = scale };
+            float total { 0.0f };
+            for (const workspace_notice& notice : workspace_notices(state))
+            {
+                float bar_width { width };
+                std::unique_ptr<luil::ui_element> rescan {};
+                if (notice.access_denied && state.is_elevated == false)
+                {
+                    rescan = make_elevated_rescan_button(state, u8"notice-rescan-elevated");
+                    const auto size { rescan->preferred_size(measure, width) };
+                    if (size.has_value() && width - size->width - 2.0f * rescan_button_gap >= luil::info_bar_side_action_minimum_text)
+                        bar_width -= size->width + 2.0f * rescan_button_gap;
+                    else
+                        rescan.reset();
+                }
+                const float height { luil::info_bar_element::measure(make_notice_config(notice), measure, bar_width).height };
+                total += height;
+                if (column == nullptr)
+                    continue;
+                if (rescan == nullptr)
+                    column->add(make_notice_bar(notice), height);
+                else
+                {
+                    auto row { make_row(u8"notice-rescan-row", rescan_button_gap, { .right = rescan_button_gap }) };
+                    row->add_flexible(make_notice_bar(notice));
+                    row->add_fit(std::move(rescan));
+                    column->add(std::move(row), height);
+                }
+            }
+            return total;
+        }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_divider(std::u8string owner)
         {
@@ -1010,10 +1048,7 @@ namespace wsc {
         // 사이드바가 서면 그 폭만큼 좁다. build_workspace_view가 같은 값으로 담아 배치 캐시가 칸 자리와 어긋나지 않는다.
         const float sidebar { sidebar_width(state) };
         const float side_width { (right_panel_visible(state) ? clamp_panel_width(state.settings.panel_width, width - sidebar) + split_width : 0.0f) + sidebar };
-        float notices_height { 0.0f };
-        const luil::measure_context measure { .scale = scale };
-        for (const workspace_notice& notice : workspace_notices(state))
-            notices_height += luil::info_bar_element::measure(make_notice_config(notice), measure, width).height;
+        const float notices_height { layout_notices(state, width, scale, nullptr) };
         const float content_height { height - navigation_height - notices_height - summary_bar_height };
         return {
             std::max(0.0f, width - side_width - treemap_margin * 2.0f)
@@ -1032,15 +1067,7 @@ namespace wsc {
         const float panel_width { clamp_panel_width(state.settings.panel_width, width - sidebar_width(state)) };
         auto column { make_column(u8"workspace", 0.0f) };
         column->add(make_navigation(state), navigation_height);
-        // 트리맵 배치 캐시가 같은 높이를 보도록 잰 높이를 그대로 고정 길이로 담는다(`treemap_area_size`).
-        const luil::measure_context measure { .scale = scale };
-        float notices_height { 0.0f };
-        for (const workspace_notice& notice : workspace_notices(state))
-        {
-            const float notice_height { luil::info_bar_element::measure(make_notice_config(notice), measure, width).height };
-            column->add(make_notice_bar(notice), notice_height);
-            notices_height += notice_height;
-        }
+        const float notices_height { layout_notices(state, width, scale, column.get()) };
         // 오른쪽 패널이 받을 높이다. 트리맵 자리(`treemap_area_size`)와 같은 식이다.
         const float content_height { height > 0.0f ? std::max(0.0f, height - navigation_height - notices_height - summary_bar_height) : 0.0f };
         column->add_flexible(make_content(state, width, panel_width, content_height, std::move(treemap)));

@@ -54,6 +54,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -1131,6 +1132,116 @@ namespace wsc {
         WSC_CHECK(flipped.manual.empty());
         const carried_checks kept { carry_checks(before_rows, before, checked, manual, medium_rows, medium) };
         WSC_CHECK(kept.checked.contains(u8".vs") == false);
+    }
+
+    WSC_TEST("elevation: the file menu and palette request elevation only from an idle non-admin window")
+    {
+        const auto has_restart = [](const app_state& state)
+        {
+            const auto items { menu_items(state, menu_file) };
+            const auto commands { palette_commands(state) };
+            const auto item { std::ranges::find(items, command_ids::restart_elevated, &luil::menu_item_config::key) };
+            const auto command { std::ranges::find(commands, command_ids::restart_elevated, &luil::app_command::id) };
+            WSC_CHECK((item == items.end()) == (command == commands.end()));
+            return item != items.end() && item->enabled && item->icon != 0 && item->label == u8"관리자 권한으로 다시 시작";
+        };
+        app_state state {};
+        WSC_CHECK(has_restart(state));
+        state.stage = app_stage::scanning;
+        WSC_CHECK(evaluate_command(state, command_ids::restart_elevated).enabled == false);
+        state.stage = app_stage::main;
+        state.modal = modal_kind::deleting;
+        WSC_CHECK(evaluate_command(state, command_ids::restart_elevated).enabled == false);
+        state.modal = modal_kind::none;
+        state.is_elevated = true;
+        WSC_CHECK(has_restart(state) == false);
+        WSC_CHECK(evaluate_command(state, command_ids::restart_elevated).enabled == false);
+    }
+
+    WSC_TEST("elevation: only a successful launch closes the old window, cancellation preserves the selection")
+    {
+        const scratch_folder folder { L"wsc-elevation" };
+        const std::filesystem::path root { folder.path() / L"여러 작업 영역" };
+        write_file(root / L"ws" / L"CMakeLists.txt", "project(ws)");
+        write_file(root / L"ws" / L".vs" / L"Browse.VC.db", "v");
+        cleaner_options options {};
+        options.theme = theme_choice::dark;
+        options.settings_path = (folder.path() / L"test-settings.json").native();
+        cleaner_driver driver { options };
+        driver.handle(luil::app_message { open_workspace_intent { root.u8string(), open_mode::folder_of_workspaces } });
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main; }));
+        const auto checked { driver.state().checked };
+        WSC_CHECK(checked.empty() == false);
+        const auto result { driver.state().result };
+
+        // 실제 host의 양방향 큐를 쓰되 UI 명령을 여기서 받아 UAC를 띄우지 않고 Windows의 응답만 보낸다.
+        luil::app_host::config config {};
+        config.wake.app_ui_command = [] {};
+        config.wake.ui_command = [] {};
+        luil::app_host host { std::move(config), driver, nullptr };
+        driver.relay().bind(host);
+        const auto send = [&host](luil::app_message message)
+        {
+            const auto ticket { host.post_app_message_ticketed(std::move(message)) };
+            for (int round { 0 }; round < 500; ++round)
+            {
+                if (ticket != 0 && host.acquire_ui_tree() != nullptr && host.acquired_tree_ticket() >= ticket)
+                    return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds { 5 });
+            }
+            return false;
+        };
+        const run_command_intent restart { std::u8string { command_ids::restart_elevated } };
+        for (const std::uint32_t error : { 1223u, 5u, 0u })
+        {
+            WSC_CHECK(send(luil::app_message { restart }));
+            WSC_CHECK(send(luil::app_message { restart }));
+            WSC_CHECK(send(luil::app_message { run_command_intent { std::u8string { command_ids::close_workspace } } }));
+            const auto requests { host.take_app_ui_commands() };
+            WSC_CHECK(requests.size() == 1);
+            if (requests.size() == 1)
+            {
+                const std::u8string expected { u8"\"" + root.u8string() + u8"\" \"--folder\" \"--theme=dark\"" };
+                WSC_CHECK(requests.front().argument == expected);
+            }
+            WSC_CHECK(host.take_ui_commands().empty());
+            driver.relay().post(luil::app_message { elevation_finished_intent { error } });
+            WSC_CHECK(send(luil::app_message { relay_drain_intent {} }));
+            const auto commands { host.take_ui_commands() };
+            if (error == 0)
+                WSC_CHECK(commands.size() == 1 && commands.front() == luil::ui_command::application_exit);
+            else
+                WSC_CHECK(commands.empty());
+        }
+        host.shutdown();
+        WSC_CHECK(driver.state().checked == checked && driver.state().result == result);
+        WSC_CHECK(driver.state().workspace_path == root.u8string());
+    }
+
+    WSC_TEST("elevation: administrator scans start unchecked and recycling requires fresh acknowledgement")
+    {
+        const scratch_folder folder { L"wsc-admin-review" };
+        write_file(folder.path() / L"CMakeLists.txt", "project(ws)");
+        write_file(folder.path() / L".vs" / L"Browse.VC.db", "v");
+        cleaner_options options {};
+        options.is_elevated = true;
+        options.initial_workspace = folder.path().u8string();
+        options.fixed_drive = [](const std::wstring&) { return true; };
+        options.mover = [](const auto&, const auto&, delete_progress&, std::stop_token) { return std::vector<delete_report_item> {}; };
+        cleaner_driver driver { options };
+        driver.start();
+        WSC_CHECK(pump_until(driver, [](const app_state& state) { return state.stage == app_stage::main; }));
+        const auto& state { driver.state() };
+        WSC_CHECK(state.checked.empty());
+        driver.handle(luil::app_message { toggle_check_intent { u8".vs" } });
+        driver.handle(luil::app_message { request_delete_intent {} });
+        WSC_CHECK(state.confirm.has_value() && state.confirm->elevated && state.confirm->can_confirm() == false);
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::recycle } });
+        WSC_CHECK(state.modal == modal_kind::confirm_delete);
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::toggle_acknowledged } });
+        WSC_CHECK(state.confirm.has_value() && state.confirm->can_confirm());
+        driver.handle(luil::app_message { confirm_delete_intent { state, confirm_action::cancel } });
+        driver.stop_workers();
     }
 
     WSC_TEST("driver: settings load at start, every change saves, and a relaunch keeps it")

@@ -7,6 +7,7 @@ wsc_add_source_filter(wsc_test_files "tests"
     classifier_tests.cpp
     delete_log_tests.cpp
     delete_plan_tests.cpp
+    elevation_tests.cpp
     help_dialog_tests.cpp
     navigation_tests.cpp
     path_elision_tests.cpp

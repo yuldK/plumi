@@ -11,6 +11,7 @@
 //   - --position은 창이 뜰 자리다(물리 픽셀). 주면 설정에 저장한 창 자리(`saved_settings::window`)를 되살리지 않는다 —
 //     luil은 저장 배치를 initial_position보다 앞세우므로, 둘 다 넣으면 명령줄 자리가 조용히 무시된다.
 
+#include "infrastructure/win32/elevation.h"
 #include "infrastructure/win32/settings_store.h"
 #include "platform/win32/resources/resource_ids.h"
 #include "presentation/cleaner_driver.h"
@@ -21,14 +22,30 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
 namespace {
+    // 재시작 직전의 창 배치다. 저장한 설정이 없거나 다른 계정으로 승인해도 같은 자리에 연다.
+    [[nodiscard]] std::optional<luil::window_placement> restart_placement(const std::u8string_view text)
+    {
+        const auto first { text.find(u8':') };
+        const auto last { text.rfind(u8':') };
+        if (first == last || text.size() - last != 2 || (text.back() != u8'0' && text.back() != u8'1'))
+            return {};
+        const auto origin { luil::win32::parse_window_position(text.substr(0, first)) };
+        const auto size { luil::win32::parse_window_position(text.substr(first + 1, last - first - 1)) };
+        if (origin.has_value() == false || size.has_value() == false || size->x <= 0 || size->y <= 0)
+            return {};
+        return luil::window_placement { .x = origin->x, .y = origin->y, .width = size->x, .height = size->y, .maximized = text.back() == u8'1' };
+    }
+
     [[nodiscard]] wsc::cleaner_options command_line_options(luil::win32::window_config& config)
     {
         wsc::cleaner_options options {};
+        options.is_elevated = wsc::process_is_elevated();
         const auto arguments { luil::win32::command_line_arguments() };
         if (arguments.has_value() == false)
         {
@@ -38,6 +55,7 @@ namespace {
 
         constexpr std::u8string_view theme_prefix { u8"--theme=" };
         constexpr std::u8string_view position_prefix { u8"--position=" };
+        constexpr std::u8string_view placement_prefix { u8"--restore-window=" };
         constexpr std::u8string_view settings_prefix { u8"--settings=" };
         std::u8string settings_override {};
         // 0번은 실행 파일 경로다.
@@ -62,6 +80,8 @@ namespace {
             {
                 config.initial_position = luil::win32::parse_window_position(std::u8string_view { argument }.substr(position_prefix.size()));
             }
+            else if (argument.starts_with(placement_prefix))
+                config.initial_placement = restart_placement(std::u8string_view { argument }.substr(placement_prefix.size()));
             else if (argument == u8"--folder")
             {
                 options.initial_mode = wsc::open_mode::folder_of_workspaces;
@@ -100,8 +120,11 @@ int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
 
     // driver·policy·delegate는 창이 도는 동안 살아 있어야 한다.
     wsc::cleaner_driver driver { command_line_options(config) };
+    if (driver.state().is_elevated)
+        config.caption.title += u8" (관리자)";
     // 지난번 창 자리다. 설정은 driver가 이미 읽었으므로 그 값을 쓴다(두 번 읽지 않는다). 화면 밖·최소 크기 미달은 luil이 버린다.
-    if (const wsc::saved_window_placement& window { driver.state().settings.window }; window.valid && config.initial_position.has_value() == false)
+    const wsc::saved_window_placement& window { driver.state().settings.window };
+    if (window.valid && config.initial_position.has_value() == false && config.initial_placement.has_value() == false)
     {
         config.initial_placement = luil::window_placement {
             .x = window.x

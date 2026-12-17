@@ -13,7 +13,7 @@ namespace wsc {
     [[nodiscard]] std::wstring to_wide(std::u8string_view text);
     [[nodiscard]] std::u8string to_utf8(std::wstring_view text);
 
-    // 폴더 경로를 절대 경로로 바꾸고 끝 구분자를 뗀다. 폴더가 아니거나 없으면 nullopt다.
+    // 폴더 경로를 절대 경로로 바꾸고 끝 구분자를 뗀다. 접근이 거부된 경로는 스캐너가 오류를 보고하도록 남긴다.
     [[nodiscard]] std::optional<std::u8string> existing_directory(std::u8string_view path);
 
     // 경로의 마지막 이름이다(드라이브 루트면 "S:\"처럼 경로 그대로).

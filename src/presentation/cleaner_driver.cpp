@@ -26,6 +26,7 @@
 #include "presentation/rules_editor.h"
 #include "infrastructure/win32/delete_log.h"
 #include "infrastructure/win32/drive_kind.h"
+#include "infrastructure/win32/elevation.h"
 #include "infrastructure/win32/workspace_scanner.h"
 
 #include <algorithm>
@@ -39,6 +40,9 @@
 
 namespace wsc {
     namespace {
+        constexpr std::uint32_t restart_elevated_command { 1 };
+        constexpr std::uint32_t error_cancelled { 1223 };
+        constexpr std::uint32_t error_access_denied { 5 };
         // 스캔 중 진행 카드를 다시 그리는 주기다. 메시지를 쏟지 않고 이 주기로 원자 카운터를 읽는다.
         constexpr std::chrono::milliseconds progress_interval { 100 };
         constexpr float table_row_height { 24.0f };
@@ -210,14 +214,21 @@ namespace wsc {
                 // 개수는 목록과 같은 것을 센다(한 폴더에 하나). 목록이 없는 옛 결과는 개수만 말하고 단추를 두지 않는다.
                 const std::size_t count { result.failures.empty() ? result.error_count : result.failures.size() };
                 const bool listed { result.failures.empty() == false };
+                const auto denied { std::ranges::count(result.failures, error_access_denied, &scan_failure::code) };
+                std::u8string message { u8"폴더 " + format_count(count) + u8"개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다." };
+                if (denied > 0 && static_cast<std::size_t>(denied) == count)
+                    message = u8"접근 권한이 없어 폴더 " + format_count(count) + u8"개를 합계에서 제외했습니다.";
+                else if (denied > 0)
+                    message = u8"폴더 " + format_count(count) + u8"개를 합계에서 제외했습니다. 이 중 " + format_count(static_cast<std::size_t>(denied)) + u8"개는 접근 권한이 없습니다.";
                 notices.push_back({
                     .key = u8"access-denied"
                     , .severity = luil::ui_severity::warning
                     , .title = u8"일부 폴더를 열지 못했습니다"
-                    , .message = u8"폴더 " + format_count(count) + u8"개를 열지 못해 그 아래 크기는 합계에서 빠졌습니다."
+                    , .message = std::move(message)
                     , .action_label = listed ? std::u8string { u8"목록 보기" } : std::u8string {}
                     , .action = listed ? notice_action::show_unreadable : notice_action::none
                     , .action_tooltip = listed ? std::u8string { u8"열지 못한 폴더와 이유를 봅니다" } : std::u8string {}
+                    , .access_denied = denied > 0
                 });
             }
             // 이동식·네트워크 드라이브다. 휴지통 단추가 왜 꺼졌는지 요약 막대의 툴팁보다 먼저 말한다(design.md S6).
@@ -530,6 +541,7 @@ namespace wsc {
             };
         }
 
+        state_.is_elevated = options_.is_elevated;
         state_.theme_override = options_.theme;
         // 상대 경로(`--settings=s.json`)면 부모 폴더가 비어 남은 .bad 목록·설정 폴더 열기·삭제 기록 폴더가 빈 폴더를 본다.
         // 남은 .bad를 놓치면 처음 체크가 켜진다(열린 쪽 실패). 그래서 처음에 한 번 절대 경로로 정한다.
@@ -637,6 +649,22 @@ namespace wsc {
             return;
         }
         if (message.get<relay_drain_intent>() != nullptr)
+            return;
+        if (const auto* const finished { message.get<elevation_finished_intent>() }; finished != nullptr)
+        {
+            if (state_.elevation_pending == false)
+                return;
+            if (finished->error == 0 && relay_.post_ui_command(luil::ui_command::application_exit))
+                return;
+            state_.elevation_pending = false;
+            if (finished->error == error_cancelled)
+                push_toast(u8"관리자 권한 요청을 취소했습니다", luil::ui_severity::info);
+            else if (finished->error != 0)
+                push_toast(u8"관리자 권한으로 다시 시작하지 못했습니다 (오류 " + format_count(finished->error) + u8")", luil::ui_severity::error);
+            return;
+        }
+        // UAC에 답하기 전이거나 새 창을 연 뒤 기존 창이 닫히기를 기다린다.
+        if (state_.elevation_pending && message.get<drive_space_finished_intent>() == nullptr)
             return;
         if (message.get<window_close_request_intent>() != nullptr)
         {
@@ -1969,6 +1997,43 @@ namespace wsc {
         push_toast(u8"아직 설정 파일이 없습니다 — 설정을 바꾸면 만듭니다", luil::ui_severity::info);
     }
 
+    void cleaner_driver::restart_elevated()
+    {
+        if (settings_busy_reason() != settings_busy::none || closed_.load())
+            return;
+        if (settings_write_blocked_ && count_rule_changes(startup_settings_.user_rules, state_.settings.user_rules) != 0)
+        {
+            push_toast(u8"저장하지 못한 규칙과 예외가 있어 다시 시작하지 않았습니다", luil::ui_severity::warning);
+            return;
+        }
+        state_.menu_bar = {};
+        state_.menu_bar_submenu.clear();
+        state_.palette_open = false;
+
+        // 현재 열어 둔 경로와 방식만 넘긴다. 새 창은 자체 계정의 설정을 읽고 처음부터 스캔한다.
+        // 이전 체크, 삭제 계획이나 확인 상태, 쓰기 대상이 되는 설정 경로는 넘기지 않는다.
+        std::vector<std::u8string> arguments {};
+        if (state_.workspace_path.empty() == false)
+        {
+            arguments.push_back(state_.workspace_path);
+            if (state_.mode == open_mode::folder_of_workspaces)
+                arguments.emplace_back(u8"--folder");
+        }
+        if (state_.theme_override.has_value())
+        {
+            const theme_choice theme { *state_.theme_override };
+            arguments.emplace_back(theme == theme_choice::dark ? u8"--theme=dark" : (theme == theme_choice::light ? u8"--theme=light" : u8"--theme=system"));
+        }
+        std::u8string parameters { to_utf8(elevation_parameters(arguments)) };
+        if ((arguments.empty() == false && parameters.empty())
+            || relay_.post_app_ui_command({ .command = restart_elevated_command, .argument = std::move(parameters) }) == false)
+        {
+            push_toast(u8"관리자 권한 요청을 시작하지 못했습니다", luil::ui_severity::error);
+            return;
+        }
+        state_.elevation_pending = true;
+    }
+
     void cleaner_driver::run_command(const std::u8string_view id, const bool from_key)
     {
         namespace ids = command_ids;
@@ -2092,6 +2157,11 @@ namespace wsc {
             // 메뉴·단축키·명령 찾기로 열었다. 그 앞에 초점이 어디 있었는지 driver는 모른다(초점은 luil이 든다).
             const help_tab tab { id == ids::shortcuts ? help_tab::shortcuts : (id == ids::judgment ? help_tab::judgment : help_tab::about) };
             open_help(tab, {});
+            return;
+        }
+        if (id == ids::restart_elevated)
+        {
+            restart_elevated();
             return;
         }
         if (id == ids::exit)
@@ -2485,7 +2555,8 @@ namespace wsc {
         // 닫은 곳에 키보드 커서를 둔다. 시작 화면에서 Tab으로 목록에 들어오면 방금 닫은 행에 선다.
         std::u8string closed { state_.workspace_path };
         state_ = app_state {
-            .recent_cursor = std::move(closed)
+            .is_elevated = state_.is_elevated
+            , .recent_cursor = std::move(closed)
             , .settings = std::move(state_.settings)
             , .settings_path = std::move(state_.settings_path)
             , .settings_save_error = std::move(state_.settings_save_error)
@@ -2861,7 +2932,7 @@ namespace wsc {
             , .check_redownload_by_default = state_.settings.check_redownload_by_default
             , .user_rules = state_.settings.user_rules
             , .mode = state_.mode
-            , .suppress_default_checks = state_.settings_issue != settings_trouble::none
+            , .suppress_default_checks = state_.is_elevated || state_.settings_issue != settings_trouble::none
         };
     }
 
@@ -2877,7 +2948,7 @@ namespace wsc {
         if (judged_options_.mode == state_.mode
             && judged_options_.check_medium_by_default == state_.settings.check_medium_by_default
             && judged_options_.check_redownload_by_default == state_.settings.check_redownload_by_default
-            && judged_options_.suppress_default_checks == (state_.settings_issue != settings_trouble::none)
+            && judged_options_.suppress_default_checks == (state_.is_elevated || state_.settings_issue != settings_trouble::none)
             && judged_options_.user_rules == state_.settings.user_rules)
             return judgment_state::current;
         // 도는 작업 없이 판정이 지금 옵션과 다르다. 멈춘 스캔이 끝나기를 기다리는 중이면 그 끝 결과가 오는 대로 finish_scan이
@@ -3296,6 +3367,11 @@ namespace wsc {
                     ? std::u8string { settings_unreviewed_delete_text }
                     : std::u8string { u8"사용자 규칙·예외를 읽지 못한 실행입니다 — 예외로 지키던 폴더가 목록에 없는지 확인하세요" }
             );
+        }
+        if (state_.is_elevated)
+        {
+            state_.confirm->elevated = true;
+            state_.confirm->warnings.insert(state_.confirm->warnings.begin(), u8"관리자 권한으로 실행 중입니다. 이 계정의 예외 규칙과 정리할 항목을 확인하세요.");
         }
         state_.modal = modal_kind::confirm_delete;
     }
@@ -4630,8 +4706,8 @@ namespace wsc {
         frame->fonts.code_family = u8"Consolas";
         frame->file_dialog = state_.file_dialog;
         // 저장하지 않은 사본이 있으면 창 닫기(캡션 닫기·Alt+F4·작업 표시줄)가 끝내지 않고 먼저 묻는다(design.md "닫으려 하면 묻는다").
-        // 없으면 훅을 비워 둔다 — 지금처럼 바로 끝난다.
-        if (has_unsaved_dialog())
+        // UAC에 답하기 전에는 요청이 끝날 때까지 기존 창을 유지한다.
+        if (has_unsaved_dialog() || state_.elevation_pending)
             frame->close = [] { return luil::make_app_action(window_close_request_intent {}); };
         if (state_.modal == modal_kind::deleting)
         {
@@ -6402,6 +6478,19 @@ namespace wsc {
     {
     }
 
+    void cleaner_delegate::on_native_window_created(luil::app_host&, void* window)
+    {
+        window_ = window;
+    }
+
+    void cleaner_delegate::execute_app_ui_command(luil::app_host&, const luil::app_ui_command& command)
+    {
+        if (command.command != restart_elevated_command || relay_ == nullptr || window_ == nullptr)
+            return;
+        const std::uint32_t error { launch_elevated(window_, to_wide(command.argument)) };
+        relay_->post(luil::app_message { elevation_finished_intent { error } });
+    }
+
     void cleaner_delegate::on_started(luil::app_host& host)
     {
         if (relay_ != nullptr)
@@ -6410,6 +6499,7 @@ namespace wsc {
 
     void cleaner_delegate::on_native_window_destroying(luil::app_host&)
     {
+        window_ = nullptr;
         if (relay_ != nullptr)
             relay_->unbind();
     }

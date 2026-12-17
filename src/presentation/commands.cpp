@@ -100,6 +100,7 @@ namespace wsc {
                 , { id::reveal_root, u8"탐색기에서 열기", U'E', {}, {}, ci::icon_link_external }
                 , { id::close_workspace, u8"작업 영역 닫기", U'C', chord(key_code::key_w, true), u8"Ctrl+W" }
                 , { id::settings, u8"설정…", U'P', chord(key_code::comma, true), u8"Ctrl+,", ci::icon_settings_gear }
+                , { id::restart_elevated, u8"관리자 권한으로 다시 시작", U'A', {}, {}, ci::icon_shield }
                 // Alt+F4는 OS가 먼저 받는 키라 글로만 보인다(`system_reserved_chord`). 단축키로 맞추지 않는다.
                 , { id::exit, u8"끝내기", U'X', {}, u8"Alt+F4" }
 
@@ -777,6 +778,20 @@ namespace wsc {
     command_status evaluate_command(const app_state& state, const std::u8string_view id)
     {
         namespace ids = command_ids;
+        if (state.elevation_pending)
+            return off(u8"관리자 권한 요청을 처리하고 있습니다");
+        if (id == ids::restart_elevated)
+        {
+            if (state.is_elevated)
+                return off(u8"이미 관리자 권한으로 실행 중입니다");
+            if (state.file_dialog.has_value() || (state.modal != modal_kind::none && state.modal != modal_kind::scan_errors))
+                return off(u8"대화상자를 닫으면 켜집니다");
+            if (state.modal == modal_kind::scan_errors && std::ranges::none_of(state.notices, &workspace_notice::access_denied))
+                return off(u8"권한 때문에 열지 못한 폴더가 없습니다");
+            if (state.stage == app_stage::scanning || state.judging == judgment_state::running)
+                return off(u8"스캔과 판정이 끝나면 켜집니다");
+            return when(state.settings_save_error.empty(), u8"먼저 설정 저장을 다시 시도하세요");
+        }
         // 도움말이 떠 있으면 도움말 세 명령은 켜 둔다. 다시 고르면 대화상자를 닫지 않고 그 탭으로 옮긴다(design.md "도움말").
         if (state.modal == modal_kind::help && (id == ids::shortcuts || id == ids::judgment || id == ids::about))
             return on();
@@ -1030,6 +1045,8 @@ namespace wsc {
             items.push_back(make_item(state, ids::reveal_root, true));
             items.push_back(make_item(state, ids::close_workspace));
             items.push_back(make_item(state, ids::settings, true));
+            if (state.is_elevated == false)
+                items.push_back(make_item(state, ids::restart_elevated));
             items.push_back(make_item(state, ids::exit, true));
         }
         else if (menu == menu_edit)
@@ -1090,6 +1107,8 @@ namespace wsc {
         for (const command_spec& spec : static_specs())
         {
             // 하위 메뉴를 담는 항목과 꺼진 안내 줄은 실행할 것이 없다.
+            if (state.is_elevated && spec.id == ids::restart_elevated)
+                continue;
             if (spec.id == ids::recent || spec.id == ids::check_class || spec.id == ids::highlight || spec.id == ids::basis
                 || spec.id == ids::theme || spec.id == ids::builtin || spec.id == ids::builtin_note || spec.id == ids::ask_ai
                 || spec.id == ids::check_selection || spec.id == ids::uncheck_selection)

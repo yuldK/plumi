@@ -101,7 +101,7 @@ namespace wsc {
             return line;
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_footer(const std::size_t count)
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_footer(const std::size_t count, std::unique_ptr<luil::ui_element> rescan)
         {
             auto row { make_row(u8"scan-errors-footer", 8.0f, luil::edge_insets::symmetric(padding_x, 0.0f)) };
             auto copy_all { make_text_button(u8"scan-errors-copy-all", u8"경로 모두 복사", luil::text_button_visual::normal, luil::codicons::icon_copy
@@ -111,12 +111,27 @@ namespace wsc {
             copy_all->set_tooltip(u8"경로 " + format_count(count) + u8"개를 한 줄에 하나씩 복사합니다");
             row->add_fit(std::move(copy_all));
             row->add_flexible_gap();
+            if (rescan != nullptr)
+                row->add_fit(std::move(rescan));
             // 보통 단추다 — 확정할 것이 없다. 초점이 서 있으면 Enter도 닫는다.
             auto close { make_text_button(u8"scan-errors-close", u8"닫기", luil::text_button_visual::normal, 0, luil::make_message_action(close_scan_errors_intent {})) };
             close->set_tooltip(u8"닫기 (Esc)");
             row->add_fit(std::move(close));
             return bordered(u8"scan-errors-footer-panel", std::move(row), { .top = true, .right = false, .bottom = false, .left = false });
         }
+    }
+
+    std::unique_ptr<luil::ui_element> make_elevated_rescan_button(const app_state& state, std::u8string owner)
+    {
+        const command_status status { evaluate_command(state, command_ids::restart_elevated) };
+        auto button {
+            make_text_button(owner, u8"관리자 권한으로 다시 스캔", luil::text_button_visual::normal, luil::codicons::icon_shield
+                , luil::make_message_action(run_command_intent { .id = std::u8string { command_ids::restart_elevated }, .origin = { kind_button, owner } })
+                , status.enabled
+            )
+        };
+        button->set_tooltip(status.enabled ? u8"Plumi를 관리자 권한으로 다시 시작하고 열린 폴더 전체를 스캔합니다. 정리할 항목은 다시 선택해 주세요." : status.reason);
+        return button;
     }
 
     std::u8string scan_failure_reason(const scan_failure_kind kind, const std::uint32_t code)
@@ -128,6 +143,8 @@ namespace wsc {
         case scan_failure_kind::unexpected:
             return u8"읽는 중 오류가 나 건너뛰었습니다";
         case scan_failure_kind::enumeration_cut:
+            if (code == error_access_denied)
+                return u8"권한이 없어 목록을 끝까지 읽지 못했습니다";
             return u8"목록을 끝까지 읽지 못했습니다" + code_suffix(code);
         case scan_failure_kind::root_missing:
             if (code == error_directory)
@@ -221,9 +238,16 @@ namespace wsc {
         auto outer { make_column(u8"scan-errors-outer", 0.0f) };
         outer->add(std::make_unique<luil::dialog_caption_element>(std::move(caption)), caption_height);
 
+        std::unique_ptr<luil::ui_element> rescan {};
+        if (state.is_elevated == false && std::ranges::any_of(state.notices, &workspace_notice::access_denied))
+            rescan = make_elevated_rescan_button(state, u8"scan-errors-rescan-elevated");
+        const auto* const explanation { rescan != nullptr
+            ? u8"이 폴더들 아래 크기는 합계에서 빠졌습니다. 관리자 권한으로 다시 스캔하면 Plumi가 다시 시작됩니다."
+            : u8"이 폴더들 아래 크기는 합계에서 빠졌습니다. 까닭을 고친 뒤 다시 스캔(F5)하세요."
+        };
         auto intro { make_row(u8"scan-errors-intro", 6.0f, luil::edge_insets::symmetric(padding_x, 0.0f)) };
         intro->add(std::make_unique<glyph_mark>(u8"scan-errors-intro-glyph", luil::codicons::icon_info, 14.0f, secondary_color()), { .length = 14.0f, .cross_length = 16.0f });
-        intro->add_flexible(make_label(u8"scan-errors-intro-text", u8"이 폴더들 아래 크기는 합계에서 빠졌습니다. 까닭을 고친 뒤 다시 스캔(F5)하세요.", 11.0f, luil::label_color_role::dim));
+        intro->add_flexible(make_label(u8"scan-errors-intro-text", explanation, 11.0f, luil::label_color_role::dim));
         outer->add(std::move(intro), intro_height);
 
         auto rows { std::make_shared<const std::vector<scan_error_row>>(view.rows) };
@@ -253,7 +277,7 @@ namespace wsc {
         auto list_column { make_column(u8"scan-errors-list-column", 0.0f, luil::edge_insets { .left = 4.0f, .top = 0.0f, .right = 4.0f, .bottom = 8.0f }) };
         list_column->add(std::move(element), list_height);
         outer->add(std::move(list_column), list_height + 8.0f);
-        outer->add(make_footer(count), footer_height);
+        outer->add(make_footer(count, std::move(rescan)), footer_height);
 
         // 대화상자 안의 키다. Ctrl+C는 커서 줄의 경로를 복사한다. 그 밖에 창 명령 표와 맞는 키는 삼킨다.
         // Esc는 흘려 modal_host가 닫기(dismiss)로 받는다.

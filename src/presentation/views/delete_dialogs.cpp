@@ -562,6 +562,7 @@ namespace wsc {
         // 설정과 숨은 행 경고가 겹쳐도 무엇을 확인해야 하는지 모두 읽은 다음 확인 칸에 닿는다.
         const std::size_t warning_count {
             static_cast<std::size_t>(confirm.settings_missing)
+            + static_cast<std::size_t>(confirm.elevated)
             + static_cast<std::size_t>(confirm.hidden_count != 0)
             + static_cast<std::size_t>(confirm.contains_fetchcontent_clone)
         };

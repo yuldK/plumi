@@ -1,5 +1,6 @@
 #include "test_support.h"
 
+#include "infrastructure/win32/workspace_scanner.h"
 #include "presentation/app_state.h"
 #include "presentation/cleaner_driver.h"
 #include "presentation/commands.h"
@@ -36,6 +37,7 @@
 #include <map>
 #include <memory>
 #include <process.h>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -355,6 +357,36 @@ namespace wsc {
             WSC_CHECK(box.x + box.width < script.x);
             WSC_CHECK(script.x + script.width < static_cast<float>(bar->config().metrics.title_left_padding) * scale);
             WSC_CHECK(bar->config().title == u8"— " + state.workspace_name);
+            WSC_CHECK(tree.find({ kind_mark, u8"caption-shield" }) == nullptr);
+        }
+    }
+
+    WSC_TEST("presentation: the administrator shield fits after Plumi and does not intercept caption drags")
+    {
+        app_state state {};
+        state.is_elevated = true;
+        for (const float scale : { 1.0f, 1.5f, 2.0f })
+        {
+            for (const bool opened : { false, true })
+            {
+                state.workspace_name = opened ? u8"긴 이름 " + std::u8string(120, u8'x') : std::u8string {};
+                auto root { std::make_unique<luil::root_element>() };
+                root->arrange({ { 0.0f, 0.0f, 960.0f * scale, 600.0f * scale }, scale });
+                const float height { add_app_caption(*root, state, 960.0f * scale, scale) };
+                const luil::ui_tree tree { std::move(root) };
+                const auto* const bar { dynamic_cast<const luil::caption_element*>(tree.find({ luil::ui_element_kind::caption })) };
+                const auto* const title { tree.find({ kind_mark, u8"caption-title" }) };
+                const auto* const shield { tree.find({ kind_mark, u8"caption-shield" }) };
+                WSC_CHECK(bar != nullptr && title != nullptr && shield != nullptr);
+                if (bar == nullptr || title == nullptr || shield == nullptr)
+                    continue;
+                const luil::rect_f box { shield->bounds() };
+                WSC_CHECK(shield->hit_opaque() == false);
+                WSC_CHECK(box.width > 0.0f && box.height == height);
+                WSC_CHECK(title->bounds().x + title->bounds().width < box.x);
+                WSC_CHECK(box.x + box.width < static_cast<float>(bar->config().metrics.title_left_padding) * scale);
+                WSC_CHECK(bar->accessibility().name == (opened ? u8"관리자 — " + state.workspace_name : u8"관리자"));
+            }
         }
     }
 
@@ -450,6 +482,8 @@ namespace wsc {
                         close_all(single);
                         run(single, command_ids::close_workspace);
                         shoot(single, "01-welcome");
+                        single.handle(luil::app_message { menu_bar_state_intent { luil::menu_bar_state { .current = std::u8string { menu_file }, .open = true } } });
+                        shoot(single, "01b-menu-file");
                         single.stop_workers();
                     }
 
@@ -467,6 +501,46 @@ namespace wsc {
                         shoot(many, "22-menu-outside");
                         close_all(many);
                         many.stop_workers();
+                    }
+
+                    // 디스크 권한을 바꾸거나 UAC를 띄우지 않고 같은 폴더의 권한 오류와 관리자 화면을 비교한다.
+                    {
+                        cleaner_options denied { options };
+                        denied.scan = [](const scan_options& request, scan_progress& progress, const std::stop_token stop)
+                        {
+                            scan_result result { scan_workspace(request, progress, stop) };
+                            const node_index node { find_node_by_relative_path(result, u8"src\\detail") };
+                            if (node != no_node)
+                            {
+                                result.nodes[node].flags |= node_flag::access_denied;
+                                result.failures.push_back({ .node = node, .kind = scan_failure_kind::open_failed, .code = 5 });
+                                ++result.error_count;
+                            }
+                            return result;
+                        };
+                        cleaner_driver limited { denied };
+                        window(limited);
+                        WSC_CHECK(open_and_wait(limited, root / L"ws-alpha", open_mode::workspace));
+                        shoot(limited, "30-access-denied");
+                        limited.handle(luil::app_message { notice_action_intent { u8"access-denied" } });
+                        WSC_CHECK(limited.state().modal == modal_kind::scan_errors);
+                        shoot(limited, "31-scan-errors");
+                        limited.stop_workers();
+                    }
+                    {
+                        cleaner_options admin { options };
+                        admin.is_elevated = true;
+                        cleaner_driver elevated { admin };
+                        window(elevated);
+                        WSC_CHECK(open_and_wait(elevated, root / L"ws-alpha", open_mode::workspace));
+                        WSC_CHECK(elevated.state().checked.empty());
+                        shoot(elevated, "32-elevated");
+                        elevated.handle(luil::app_message { toggle_check_intent { u8"build\\vs2026" } });
+                        run(elevated, command_ids::recycle);
+                        WSC_CHECK(elevated.state().modal == modal_kind::confirm_delete);
+                        shoot(elevated, "33-elevated-confirm");
+                        close_all(elevated);
+                        elevated.stop_workers();
                     }
                 }
             }

@@ -40,6 +40,7 @@ namespace wsc {
 
         // logic thread가 창 명령(끝내기 = window_close)을 낸다. host가 묶이지 않았으면 거짓이다.
         bool post_ui_command(luil::ui_command command);
+        bool post_app_ui_command(luil::app_ui_command command);
 
         // logic thread가 `handle`·`tick` 첫 줄에서 부른다. 큐를 통째로 꺼내 lock 밖에서 도착 순서대로 넘긴다.
         void drain(const std::function<void(luil::app_message)>& sink);

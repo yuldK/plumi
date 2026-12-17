@@ -484,13 +484,19 @@ namespace wsc {
             section_builder section { u8"settings-judgment", u8"판정" };
 
             row_parts medium { .owner = u8"settings-medium", .label = u8"검토(M) 항목도 처음부터 체크" };
-            medium.description = u8"이름만 맞는 후보까지 체크해 둡니다. 판단할 수 없는 항목(A)과 손으로 쓴 파일이 의심되는 항목은 늘 체크하지 않습니다.";
+            medium.description = context.state->is_elevated
+                ? u8"관리자 창에서는 처음 체크가 꺼집니다. 이 설정은 일반 권한으로 열 때 적용됩니다."
+                : u8"이름만 맞는 후보까지 체크해 둡니다. 판단할 수 없는 항목(A)과 손으로 쓴 파일이 의심되는 항목은 늘 체크하지 않습니다."
+            ;
             medium.controls.push_back(make_switch(u8"settings-medium-switch", u8"검토(M) 항목도 처음부터 체크", settings_switch::check_medium_by_default, settings.check_medium_by_default));
             medium.controls_estimate = luil::check_switch_width;
             section.add(make_setting_row(context, std::move(medium)));
 
             row_parts redownload { .owner = u8"settings-redownload", .label = u8"다시 받아야 하는(R2) 항목도 처음부터 체크" };
-            redownload.description = u8"_deps, vcpkg_installed처럼 지우면 네트워크에서 다시 받는 폴더입니다.";
+            redownload.description = context.state->is_elevated
+                ? u8"일반 권한으로 열 때 다시 받아야 하는 폴더도 처음부터 체크합니다."
+                : u8"_deps, vcpkg_installed처럼 지우면 네트워크에서 다시 받는 폴더입니다."
+            ;
             redownload.controls.push_back(make_switch(u8"settings-redownload-switch", u8"다시 받아야 하는(R2) 항목도 처음부터 체크", settings_switch::check_redownload_by_default, settings.check_redownload_by_default));
             redownload.controls_estimate = luil::check_switch_width;
             section.add(make_setting_row(context, std::move(redownload)));

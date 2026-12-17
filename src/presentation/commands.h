@@ -36,6 +36,7 @@ namespace wsc {
         inline constexpr std::u8string_view reveal_root { u8"file.reveal-root" };
         inline constexpr std::u8string_view close_workspace { u8"file.close" };
         inline constexpr std::u8string_view settings { u8"file.settings" };
+        inline constexpr std::u8string_view restart_elevated { u8"file.restart-elevated" };
         inline constexpr std::u8string_view exit { u8"file.exit" };
 
         inline constexpr std::u8string_view check_selected { u8"edit.check-selected" };

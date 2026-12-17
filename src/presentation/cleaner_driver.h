@@ -52,6 +52,7 @@ namespace wsc {
 
     struct cleaner_options
     {
+        bool is_elevated { false };
         // 시작하자마자 열 작업 영역이다(명령줄의 첫 위치 인자). 비어 있으면 시작 화면이다.
         std::u8string initial_workspace {};
         // 그 폴더를 여는 방식이다(명령줄 --folder면 폴더 열기). UI 자동화가 대화상자 없이 여러 작업 영역 화면을 띄우는 길이다.
@@ -109,6 +110,7 @@ namespace wsc {
 
         void dispatch(luil::app_message message);
         void run_command(std::u8string_view id, bool from_key);
+        void restart_elevated();
         void open_workspace(std::u8string_view path, open_mode mode);
         // 폴더 선택 대화상자를 띄운다. 결과가 오면 mode로 연다.
         void open_folder_dialog(open_mode mode);
@@ -472,8 +474,10 @@ namespace wsc {
     public:
         explicit cleaner_delegate(result_relay* relay) noexcept;
 
+        void on_native_window_created(luil::app_host& host, void* window) override;
         void on_started(luil::app_host& host) override;
         void on_native_window_destroying(luil::app_host& host) override;
+        void execute_app_ui_command(luil::app_host& host, const luil::app_ui_command& command) override;
         [[nodiscard]] luil::app_message make_file_dialog_message(const luil::file_dialog_result& result) override;
         [[nodiscard]] luil::app_message make_window_metrics_message(float width, float height, float scale) override;
         [[nodiscard]] luil::app_message make_window_placement_message(const luil::window_placement& placement) override;
@@ -481,5 +485,6 @@ namespace wsc {
 
     private:
         result_relay* relay_ { nullptr };
+        void* window_ { nullptr };
     };
 }

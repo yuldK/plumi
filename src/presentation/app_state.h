@@ -309,6 +309,8 @@ namespace wsc {
         std::u8string action_blocked {};
         // 동작 단추의 툴팁이다(꺼지지 않았을 때). 비면 달지 않는다.
         std::u8string action_tooltip {};
+        // 열지 못한 폴더 중 실제로 접근 권한이 거부된 곳이 있다.
+        bool access_denied { false };
     };
 
     // 작업 영역 위에 뜨는 모달이다. 하나만 뜬다. 떠 있는 동안 caption 단추와 작업 영역 조작은 막힌다.
@@ -582,6 +584,7 @@ namespace wsc {
         bool contains_fetchcontent_clone { false };
         // 사용자 규칙·예외를 읽지 못한 실행이다(app_state::settings_issue). 경고 절 맨 앞에 말하고 "목록을 확인했습니다"를 켜야 실행된다.
         bool settings_missing { false };
+        bool elevated { false };
         bool acknowledged { false };
 
         // "목록을 확인했습니다"를 세우는가.
@@ -590,7 +593,8 @@ namespace wsc {
             return suspects.rows().empty() == false
                 || hidden_count != 0
                 || contains_fetchcontent_clone
-                || settings_missing;
+                || settings_missing
+                || elevated;
         }
 
         // 실행해도 되는가. 단추의 켜짐과 driver의 confirm_delete가 함께 본다(UIA Invoke·키로 intent가 바로 와도 막는다).
@@ -695,6 +699,9 @@ namespace wsc {
     struct app_state
     {
         app_stage stage { app_stage::welcome };
+        // 실행 권한은 현재 프로세스 토큰의 값이다. 설정 파일로 저장하거나 복원하지 않는다.
+        bool is_elevated { false };
+        bool elevation_pending { false };
         // 연 작업 영역의 절대 경로와 마지막 이름이다.
         std::u8string workspace_path {};
         std::u8string workspace_name {};

@@ -46,6 +46,12 @@ namespace wsc {
     {
     };
 
+    // 창 스레드가 Windows의 관리자 권한 요청을 마쳤다. 성공한 경우에만 원래 창을 닫는다.
+    struct elevation_finished_intent
+    {
+        std::uint32_t error {};
+    };
+
     // 작업 결과 중계 큐에 꺼낼 것이 있다. 내용은 큐에 있고 이 값은 깨우기만 한다.
     struct relay_drain_intent
     {

@@ -41,7 +41,9 @@ namespace wsc {
             if (error)
                 return std::nullopt;
             absolute = absolute.lexically_normal();
-            if (std::filesystem::is_directory(absolute, error) == false || error)
+            // 속성을 읽을 권한조차 없으면 스캐너가 루트에 실제 오류를 기록하게 한다.
+            // 여기서 없는 폴더로 단정하면 관리자 권한으로 다시 스캔할 길이 사라진다.
+            if (std::filesystem::is_directory(absolute, error) == false && error != std::errc::permission_denied)
                 return std::nullopt;
 
             std::u8string text { absolute.u8string() };

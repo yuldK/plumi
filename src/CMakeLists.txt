@@ -85,6 +85,8 @@ wsc_add_source_filter(wsc_lib_files "infrastructure/win32"
     infrastructure/win32/delete_log.h
     infrastructure/win32/drive_kind.cpp
     infrastructure/win32/drive_kind.h
+    infrastructure/win32/elevation.cpp
+    infrastructure/win32/elevation.h
     infrastructure/win32/marker_file_reader.cpp
     infrastructure/win32/marker_file_reader.h
     infrastructure/win32/recycle_bin.cpp
@@ -191,6 +193,7 @@ target_link_libraries(wsc_lib
     PUBLIC
         wsc_project_options
         luil::luil
+        advapi32
         ole32
         shell32)
 
