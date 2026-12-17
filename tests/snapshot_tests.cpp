@@ -3,6 +3,7 @@
 #include "presentation/app_state.h"
 #include "presentation/cleaner_driver.h"
 #include "presentation/commands.h"
+#include "presentation/element_kinds.h"
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
 #include "presentation/ui/app_icon.h"
@@ -13,6 +14,7 @@
 #include "luil/ui/image_encode.h"
 #include "luil/ui/ui_image.h"
 #include "luil/ui/ui_interaction.h"
+#include "luil/ui/ui_tree.h"
 
 // 앞 판 luil의 화면 밖 그리기는 공개 API에 없었다. 주 tree와 팝업(우클릭 메뉴)을 창과 같은 차례로 그리는 길은
 // 비공개 `draw_frame`뿐이라 그 헤더를 읽는다(앱 시험만 쓴다. luil은 고치지 않는다).
@@ -32,10 +34,12 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <process.h>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // 화면 밖 그리기 test다. 환경 변수 WSC_SNAPSHOT_DIR이 가리키는 폴더에 화면마다 PNG를 쓴다(값이 없으면 바로 끝난다).
@@ -316,25 +320,41 @@ namespace wsc {
         }
     }
 
-    WSC_TEST("presentation: the embedded app icon fits the caption's system menu slot at each scale")
+    WSC_TEST("presentation: the Plumi title fits between the system menu icon and workspace name at each scale")
     {
         WSC_CHECK(app_icon().valid());
         WSC_CHECK(app_icon().width() == app_icon().height());
-        const luil::caption_config caption { make_app_caption(nullptr) };
+        const luil::caption_config caption { make_app_caption() };
+        WSC_CHECK(caption.title == u8"Plumi");
         WSC_CHECK(caption.application_icon == 0);
+        app_state state {};
+        state.workspace_name = u8"작업 영역 " + std::u8string(120, u8'x');
         for (const float scale : { 1.0f, 1.5f, 2.0f })
         {
-            const auto icon { make_caption_icon(caption, scale) };
-            WSC_CHECK(icon != nullptr);
-            if (icon == nullptr)
+            auto root { std::make_unique<luil::root_element>() };
+            root->arrange({ { 0.0f, 0.0f, 960.0f * scale, 600.0f * scale }, scale });
+            const float height { add_app_caption(*root, state, 960.0f * scale, scale) };
+            const luil::ui_tree tree { std::move(root) };
+            const auto* const bar { dynamic_cast<const luil::caption_element*>(tree.find({ luil::ui_element_kind::caption })) };
+            const auto* const icon { tree.find({ kind_mark, u8"caption-icon" }) };
+            const auto* const title { tree.find({ kind_mark, u8"caption-title" }) };
+            WSC_CHECK(bar != nullptr && icon != nullptr && title != nullptr);
+            if (bar == nullptr || icon == nullptr || title == nullptr)
                 continue;
             const luil::rect_f box { icon->bounds() };
             WSC_CHECK(box.width > 0.0f && box.width == box.height);
             WSC_CHECK(box.x >= 0.0f && box.y >= 0.0f);
             WSC_CHECK(2.0f * box.x + box.width == static_cast<float>(caption.metrics.application_icon_slot_width) * scale);
             WSC_CHECK(2.0f * box.y + box.height == static_cast<float>(caption.metrics.height) * scale);
-            WSC_CHECK(box.x + box.width <= static_cast<float>(caption.metrics.title_left_padding) * scale);
             WSC_CHECK(icon->hit_opaque() == false);
+            WSC_CHECK(title->hit_opaque() == false);
+            WSC_CHECK(title->accessibility().name == u8"Plumi");
+            const luil::rect_f script { title->bounds() };
+            WSC_CHECK(script.width > 0.0f && script.height > 0.0f);
+            WSC_CHECK(script.y >= 0.0f && script.y + script.height <= height);
+            WSC_CHECK(box.x + box.width < script.x);
+            WSC_CHECK(script.x + script.width < static_cast<float>(bar->config().metrics.title_left_padding) * scale);
+            WSC_CHECK(bar->config().title == u8"— " + state.workspace_name);
         }
     }
 

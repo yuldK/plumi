@@ -75,7 +75,9 @@ namespace wsc {
         // 정보 탭이다.
         constexpr float about_width { 680.0f };
         constexpr float about_padding_top { 30.0f };
-        constexpr float logo_size { 48.0f };
+        constexpr float logo_size { 64.0f };
+        constexpr float app_title_height { 48.0f };
+        constexpr float hero_height { app_title_height + 2.0f * 20.0f };
         constexpr float logo_gap { 16.0f };
         constexpr float principle_gap { 22.0f };
         constexpr float principle_padding_x { 14.0f };
@@ -757,7 +759,7 @@ namespace wsc {
 
             // 앱 아이콘 옆에 이름과 판, 설명을 둔다.
             auto names { make_column(u8"help-about-names", 0.0f) };
-            names->add(make_label(u8"help-about-name", u8"Workspace Cleaner", 20.0f, luil::label_color_role::primary, luil::font_weight::semibold), 28.0f);
+            names->add(make_app_title(u8"help-about-name", title_surface::dialog), { .length = app_title_height, .cross_length = app_title_width(app_title_height) });
             const std::u8string version { version_text.begin(), version_text.end() };
             auto version_row { make_row(u8"help-about-version-row", 4.0f) };
             version_row->add_fit(make_label(u8"help-about-version-prefix", u8"판", 12.0f));
@@ -769,8 +771,8 @@ namespace wsc {
             names->add(make_label(u8"help-about-description", u8"C++ 작업 영역의 빌드 산출물을 찾아 휴지통으로 정리합니다", 12.0f, luil::label_color_role::dim), 20.0f);
             auto hero { make_top_row(u8"help-about-hero", logo_gap) };
             hero->add(make_app_icon(u8"help-about-logo"), { .length = logo_size, .cross_length = logo_size });
-            hero->add(std::move(names), { .weight = 1.0f, .cross_length = 68.0f });
-            column->add(std::move(hero), 68.0f);
+            hero->add(std::move(names), { .weight = 1.0f, .cross_length = hero_height });
+            column->add(std::move(hero), hero_height);
             column->add_gap(principle_gap);
 
             // 안전 원칙 상자다. 시작 화면 아래 줄과 같은 글이다(help_principle_text).
@@ -829,7 +831,7 @@ namespace wsc {
 
             auto row { make_top_row(u8"help-about", 0.0f, luil::edge_insets { 0.0f, about_padding_top, 0.0f, 0.0f }) };
             row->add_flexible_gap();
-            row->add(std::move(column), { .length = column_width, .cross_length = 68.0f + principle_gap + principle_height + file_rows_gap + file_row_height * 3.0f + 2.0f });
+            row->add(std::move(column), { .length = column_width, .cross_length = hero_height + principle_gap + principle_height + file_rows_gap + file_row_height * 3.0f + 2.0f });
             row->add_flexible_gap();
             return row;
         }

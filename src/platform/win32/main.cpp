@@ -1,7 +1,7 @@
-// Workspace Cleaner의 진입점이다. 조립과 실행뿐이다.
+// Plumi의 진입점이다. 조립과 실행뿐이다.
 //
 // 명령줄
-//   workspace-cleaner.exe [<작업 영역 폴더>] [--folder] [--settings=<설정 파일>] [--theme=system|light|dark] [--position=x,y]
+//   Plumi.exe [<작업 영역 폴더>] [--folder] [--settings=<설정 파일>] [--theme=system|light|dark] [--position=x,y]
 //   - 첫 위치 인자는 시작하자마자 여는 작업 영역이다. 상대 경로는 지금 폴더 기준으로 푼다.
 //     UI 자동화가 폴더 대화상자를 거치지 않고 화면을 띄우는 길이기도 하다.
 //   - --folder면 그 폴더를 폴더 열기(여러 작업 영역)로 연다. 없으면 작업 영역 하나로 연다.
@@ -87,10 +87,10 @@ int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
     luil::set_ui_typeface_families({ u8"Segoe UI", u8"Malgun Gothic" });
 
     luil::win32::window_config config {};
-    config.class_name = L"WorkspaceCleaner.Window";
+    config.class_name = L"Plumi.Window";
     config.icon_resource = IDI_WSC_APP;
     // caption 값은 한 함수에서만 짓는다. 비클라이언트 판정과 tree의 caption이 같은 치수를 본다.
-    config.caption = wsc::make_app_caption(nullptr);
+    config.caption = wsc::make_app_caption();
     config.initial_width = 1280;
     config.initial_height = 800;
     config.minimum_client_width = 960;

@@ -1,10 +1,10 @@
 set(wsc_resource_directory "${CMAKE_CURRENT_SOURCE_DIR}/platform/win32/resources")
 # manifest의 assemblyIdentity 버전이 VERSIONINFO처럼 project()의 버전을 따르게 템플릿에서 빌드 폴더로 만든다.
-set(wsc_manifest_template "${wsc_resource_directory}/workspace_cleaner.manifest.in")
-set(wsc_manifest_file "${WSC_GENERATED_DIRECTORY}/workspace_cleaner.manifest")
+set(wsc_manifest_template "${wsc_resource_directory}/plumi.manifest.in")
+set(wsc_manifest_file "${WSC_GENERATED_DIRECTORY}/plumi.manifest")
 set(wsc_resource_ids_file "${wsc_resource_directory}/resource_ids.h")
-set(wsc_resource_template "${wsc_resource_directory}/workspace_cleaner.rc.in")
-set(wsc_app_icon "${PROJECT_SOURCE_DIR}/assets/workspace-cleaner.ico")
+set(wsc_resource_template "${wsc_resource_directory}/plumi.rc.in")
+set(wsc_app_icon "${PROJECT_SOURCE_DIR}/assets/plumi.ico")
 
 file(TO_CMAKE_PATH "${wsc_manifest_file}" WSC_MANIFEST_PATH)
 file(TO_CMAKE_PATH "${wsc_resource_ids_file}" WSC_RESOURCE_IDS_PATH)
@@ -23,19 +23,24 @@ set_source_files_properties(
         GENERATED TRUE
         OBJECT_DEPENDS "${wsc_manifest_file};${wsc_resource_ids_file};${wsc_app_icon}")
 
-# Windows 셸은 ICO를 읽고, 앱과 화면 테스트는 같은 SVG 원본을 라이브러리에서 읽는다.
-set(wsc_icon_svg "${PROJECT_SOURCE_DIR}/assets/workspace-cleaner.svg")
-set(wsc_icon_source "${WSC_GENERATED_DIRECTORY}/app_icon_svg.cpp")
+# 앱과 화면 테스트가 같은 아이콘과 테마별 타이틀을 쓰도록 라이브러리에 싣는다.
 set(wsc_embed_script "${WSC_THIRD_PARTY_DIRECTORY}/luil/cmake/embed_binary.cmake")
-add_custom_command(
-    OUTPUT "${wsc_icon_source}"
-    COMMAND "${CMAKE_COMMAND}"
-        "-DINPUT_FILE=${wsc_icon_svg}"
-        "-DOUTPUT_FILE=${wsc_icon_source}"
-        -DSYMBOL=wsc_app_icon_svg
-        -P "${wsc_embed_script}"
-    DEPENDS "${wsc_icon_svg}" "${wsc_embed_script}"
-    VERBATIM)
+set(wsc_svg_sources)
+foreach(asset IN ITEMS plumi plumi-title plumi-title-dark)
+    string(REPLACE "-" "_" symbol "${asset}_svg")
+    set(svg "${PROJECT_SOURCE_DIR}/assets/${asset}.svg")
+    set(source "${WSC_GENERATED_DIRECTORY}/${symbol}.cpp")
+    add_custom_command(
+        OUTPUT "${source}"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DINPUT_FILE=${svg}"
+            "-DOUTPUT_FILE=${source}"
+            "-DSYMBOL=${symbol}"
+            -P "${wsc_embed_script}"
+        DEPENDS "${svg}" "${wsc_embed_script}"
+        VERBATIM)
+    list(APPEND wsc_svg_sources "${source}")
+endforeach()
 
 # 앱 코드 전체가 하나의 static library다. 계층(domain → application → infrastructure → presentation → platform)은
 # 디렉터리 구조로 지키고 target 경계로는 나누지 않는다. 필터가 곧 source 목록이다 (wsc_add_source_filter).
@@ -169,7 +174,7 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
 
 # 앱 그림과 칸 수천 개를 직접 그리는 크기 지도다.
 wsc_add_source_filter(wsc_lib_files "presentation/ui"
-    "${wsc_icon_source}"
+    ${wsc_svg_sources}
     presentation/ui/app_icon.cpp
     presentation/ui/app_icon.h
     presentation/ui/treemap_element.cpp
@@ -195,8 +200,7 @@ wsc_add_source_filter(wsc_app_files "app"
 wsc_add_source_filter(wsc_app_files "resource"
     "${WSC_GENERATED_LUIL_RESOURCE}"
     "${WSC_GENERATED_RESOURCE}")
-add_executable(workspace_cleaner WIN32 ${wsc_app_files})
-set_target_properties(workspace_cleaner PROPERTIES OUTPUT_NAME "workspace-cleaner")
-target_link_libraries(workspace_cleaner PRIVATE wsc_lib)
-wsc_disable_automatic_windows_manifest(workspace_cleaner)
-install(TARGETS workspace_cleaner RUNTIME DESTINATION .)
+add_executable(${PROJECT_NAME} WIN32 ${wsc_app_files})
+target_link_libraries(${PROJECT_NAME} PRIVATE wsc_lib)
+wsc_disable_automatic_windows_manifest(${PROJECT_NAME})
+install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION .)

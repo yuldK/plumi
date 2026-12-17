@@ -345,6 +345,8 @@ namespace wsc {
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             WSC_CHECK(frame->focus.has_value() && frame->focus->target == luil::ui_element_id(luil::ui_element_kind::tab, u8"about"));
+            const auto* const name { frame->tree->find({ kind_mark, u8"help-about-name" }) };
+            WSC_CHECK(name != nullptr && name->accessibility().name == u8"Plumi");
         }
         // 링크(open_help_intent)도 같은 길이다.
         driver.handle(luil::app_message { open_help_intent { help_tab::judgment, {} } });
@@ -370,7 +372,7 @@ namespace wsc {
             constexpr tab_tip tips[] {
                 { u8"shortcuts", u8"단축키", u8"단축키 (F1)" }
                 , { u8"judgment", u8"판정 방식", u8"판정 방식" }
-                , { u8"about", u8"정보", u8"Workspace Cleaner 정보" }
+                , { u8"about", u8"정보", u8"Plumi 정보" }
             };
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             for (const tab_tip& item : tips)
@@ -673,6 +675,8 @@ namespace wsc {
             WSC_CHECK(link != nullptr && logs != nullptr && link->bounds().x + link->bounds().width <= logs->bounds().x);
             const luil::ui_element* const stack { frame->tree->find({ kind_label, u8"settings-version-stack" }) };
             WSC_CHECK(stack != nullptr && link != nullptr && stack->bounds().x + stack->bounds().width <= link->bounds().x);
+            const auto* const name { frame->tree->find({ kind_mark, u8"settings-version-name" }) };
+            WSC_CHECK(name != nullptr && name->accessibility().name == u8"Plumi");
         }
         WSC_CHECK(click(driver, { kind_button, u8"settings-open-judgment" }));
         WSC_CHECK(driver.state().modal == modal_kind::help && tab_of(driver) == help_tab::judgment);
@@ -684,6 +688,11 @@ namespace wsc {
         driver.handle(luil::app_message { close_help_intent {} });
 
         // 시작 화면의 링크는 도움말 판정 방식 탭을 열고, 닫으면 초점이 그 링크로 돌아간다.
+        {
+            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
+            const auto* const name { frame->tree->find({ kind_mark, u8"welcome-title" }) };
+            WSC_CHECK(name != nullptr && name->accessibility().name == u8"Plumi");
+        }
         WSC_CHECK(click(driver, { kind_button, u8"welcome-judgment" }));
         WSC_CHECK(driver.state().modal == modal_kind::help && tab_of(driver) == help_tab::judgment);
         WSC_CHECK(driver.state().help->return_to == luil::ui_element_id(kind_button, u8"welcome-judgment"));

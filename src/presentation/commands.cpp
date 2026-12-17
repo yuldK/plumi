@@ -143,7 +143,7 @@ namespace wsc {
                 , { id::palette, u8"명령 찾기…", U'C', chord(key_code::key_p, true, true), u8"Ctrl+Shift+P" }
                 , { id::judgment, u8"판정 방식", U'J' }
                 , { id::open_logs, u8"로그 폴더 열기", U'L' }
-                , { id::about, u8"Workspace Cleaner 정보", U'W', {}, {}, ci::icon_info }
+                , { id::about, u8"Plumi 정보", U'P', {}, {}, ci::icon_info }
                 , { id::ask_ai, u8"AI 판정 요청 (다음 판)", 0, {}, {}, ci::icon_sparkle }
             };
             return specs;

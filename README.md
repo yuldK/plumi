@@ -1,4 +1,4 @@
-# Workspace Cleaner
+# Plumi
 
 C++ 작업 영역에 쌓인 빌드 산출물을 찾아서 휴지통으로 정리하는 Windows 앱입니다. 작업 영역(또는 작업 영역이 여럿 든 폴더)을 열면 디스크를 훑어 CMake·Visual Studio 빌드 트리와 `.vs`, 의존성 내려받기 폴더 같은 산출물 후보를 규칙으로 판정하고, 크기 지도와 표로 보여 줍니다. 후보마다 등급(확실·후보·검토·보호)과 다시 만드는 비용을 붙이고, 사용자가 체크한 것만 휴지통으로 옮깁니다. 규칙과 예외는 앱 안에서 고칠 수 있습니다. UI는 [luil](https://github.com/yuldk/luil)(Skia + Win32, C++20)로 만들었고 판은 0.2.0입니다.
 
@@ -46,14 +46,16 @@ ctest --preset vs2026-tests-debug         # 또는 vs2026-tests-release
 | 빌드(build) | `vs2022-debug`, `vs2022-release`, `vs2026-debug`, `vs2026-release`, `vs2022-tests-debug`, `vs2022-tests-release`, `vs2026-tests-debug`, `vs2026-tests-release`, `vs2022-analysis`, `vs2026-analysis` |
 | 테스트(test) | `vs2022-tests-debug`, `vs2022-tests-release`, `vs2026-tests-debug`, `vs2026-tests-release` |
 
-결과물은 `build/<프리셋 이름>/` 아래에 생기고 앱은 `workspace-cleaner.exe`입니다. 소스 스타일(CRLF·UTF-8 무 BOM 등)은 `scripts\check_source_style.ps1`로 검사합니다.
+결과물은 `build/<프리셋 이름>/` 아래에 생기고 앱은 `Plumi.exe`입니다. 소스 스타일(CRLF·UTF-8 무 BOM 등)은 `scripts\check_source_style.ps1`로 검사합니다.
 
-앱 화면에는 [SVG 원본](assets/workspace-cleaner.svg)을, Windows에는 [여러 크기를 담은 ICO](assets/workspace-cleaner.ico)를 사용합니다. 두 파일 모두 실행 파일에 포함됩니다. SVG를 수정했다면 Node.js와 `sharp`가 있는 환경에서 `node scripts/generate_app_icon.js`를 실행해 ICO도 갱신하세요. 일반 빌드에는 Node.js가 필요 없습니다.
+실행 파일에는 [앱 아이콘](assets/plumi.svg), [Windows용 ICO](assets/plumi.ico), [라이트 테마 타이틀](assets/plumi-title.svg), [다크 테마 타이틀](assets/plumi-title-dark.svg)이 포함됩니다. 앱 아이콘 SVG를 수정했다면 Node.js와 `sharp`가 있는 환경에서 `node scripts/generate_app_icon.js`를 실행해 ICO도 갱신하세요. 일반 빌드에는 Node.js가 필요 없습니다.
 
 ## 실행
 
+Plumi는 기존 Workspace Cleaner와 같은 폴더에 설정과 로그를 저장합니다. 최근 작업 영역, 사용자 규칙과 예외를 그대로 이어서 쓸 수 있습니다.
+
 ```text
-workspace-cleaner.exe [<작업 영역 폴더>] [--folder] [--settings=<설정 파일>] [--theme=system|light|dark] [--position=x,y]
+Plumi.exe [<작업 영역 폴더>] [--folder] [--settings=<설정 파일>] [--theme=system|light|dark] [--position=x,y]
 ```
 
 - `<작업 영역 폴더>`: 시작하면서 바로 엽니다. 없으면 시작 화면이 뜹니다.

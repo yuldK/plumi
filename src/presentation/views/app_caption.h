@@ -6,11 +6,11 @@
 #include "presentation/app_state.h"
 
 #include "luil/ui/caption_element.h"
-
-#include <memory>
+#include "luil/ui/root_element.h"
 
 namespace wsc {
-    // state가 nullptr이면 시작 전(작업 영역 없음)의 값이다.
-    [[nodiscard]] luil::caption_config make_app_caption(const app_state* state);
-    [[nodiscard]] std::unique_ptr<luil::ui_element> make_caption_icon(const luil::caption_config& caption, float scale);
+    [[nodiscard]] luil::caption_config make_app_caption();
+
+    // 제목 표시줄과 그 위의 그림을 놓고 본문이 시작할 높이(물리 픽셀)를 돌려준다.
+    [[nodiscard]] float add_app_caption(luil::root_element& root, const app_state& state, float width, float scale);
 }

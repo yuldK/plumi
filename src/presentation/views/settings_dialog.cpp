@@ -5,6 +5,7 @@
 #include "presentation/intents.h"
 #include "presentation/path_text.h"
 #include "presentation/rules_editor.h"
+#include "presentation/ui/app_icon.h"
 #include "presentation/views/view_parts.h"
 
 #include "luil/generated/codicons.h"
@@ -57,6 +58,8 @@ namespace wsc {
         // 항목 줄이다. 설명이 있으면 36 이상, 없으면 32다. 라벨·설명 줄 높이는 16이다.
         constexpr float row_height { 36.0f };
         constexpr float row_height_small { 32.0f };
+        constexpr float app_title_height { 28.0f };
+        constexpr float app_icon_size { 26.0f };
         constexpr float line_height { 16.0f };
         constexpr float control_gap { 16.0f };
         constexpr float stats_row_height { 48.0f };
@@ -575,7 +578,8 @@ namespace wsc {
             section_builder section { u8"settings-about", u8"정보" };
             auto row { make_row(u8"settings-about-row", control_gap) };
             auto version { make_row(u8"settings-version", 4.0f) };
-            version->add_fit(make_label(u8"settings-version-name", u8"Workspace Cleaner", 12.0f));
+            version->add(make_app_icon(u8"settings-icon"), { .length = app_icon_size, .cross_length = app_icon_size });
+            version->add(make_app_title(u8"settings-version-name", title_surface::dialog), { .length = app_title_width(app_title_height), .cross_length = app_title_height });
             version->add_fit(make_label(u8"settings-version-number", std::u8string { version_text.begin(), version_text.end() }, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             version->add_fit(make_label(u8"settings-version-stack", u8"· luil · Skia", 12.0f, luil::label_color_role::dim));
             // 판정 방식은 도움말이 말한다. 설정을 닫고 도움말을 판정 방식 탭으로 연다(한 번에 모달 하나).

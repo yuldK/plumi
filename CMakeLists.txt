@@ -6,7 +6,7 @@ cmake_policy(SET CMP0091 NEW)
 set(WSC_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_MSVC_RUNTIME_LIBRARY "${WSC_MSVC_RUNTIME_LIBRARY}")
 
-project(workspace_cleaner VERSION 0.2.0 LANGUAGES CXX RC)
+project(Plumi VERSION 0.2.0 LANGUAGES CXX RC)
 
 set(WSC_CXX_STANDARD 20)
 set(WSC_MINIMUM_MSVC_VERSION 1940)
@@ -22,7 +22,7 @@ set(WSC_THIRD_PARTY_DIRECTORY "${PROJECT_SOURCE_DIR}/third_party")
 set(WSC_SOURCE_DIRECTORY "${PROJECT_SOURCE_DIR}/src")
 set(WSC_TEST_DIRECTORY "${PROJECT_SOURCE_DIR}/tests")
 set(WSC_GENERATED_DIRECTORY "${PROJECT_BINARY_DIR}/generated")
-set(WSC_GENERATED_RESOURCE "${WSC_GENERATED_DIRECTORY}/workspace_cleaner.rc")
+set(WSC_GENERATED_RESOURCE "${WSC_GENERATED_DIRECTORY}/plumi.rc")
 # luil이 요구하는 resource(코디콘 폰트·라이선스·고지) 조각이다. ID 101~104는 luil이 쓰고 앱 resource는 105부터다.
 set(WSC_GENERATED_LUIL_RESOURCE "${WSC_GENERATED_DIRECTORY}/luil_resources.rc")
 set(WSC_THIRD_PARTY_NOTICES "${WSC_GENERATED_DIRECTORY}/third_party_notices.txt")
@@ -33,7 +33,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # C++20 module은 쓰지 않는다. 의존성 스캔을 끄면 빌드가 빨라진다.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-option(WSC_BUILD_TESTS "Build the workspace cleaner test targets." OFF)
+option(WSC_BUILD_TESTS "Build the Plumi test targets." OFF)
 option(WSC_ENABLE_MSVC_ANALYZE "Enable MSVC /analyze for project sources." OFF)
 
 include("${WSC_CMAKE_DIRECTORY}/macro.cmake")
@@ -64,7 +64,7 @@ set(LUIL_BUILD_TESTS OFF)
 set(LUIL_BUILD_EXAMPLES OFF)
 set(LUIL_BUILD_TOOLING OFF)
 set(LUIL_ENABLE_WEBVIEW OFF)
-# 제목 표시줄과 시작 화면, 도움말의 앱 아이콘을 화면 배율에 맞춰 그린다.
+# 앱 아이콘과 타이틀을 화면 배율에 맞춰 그린다.
 set(LUIL_ENABLE_SVG ON)
 add_subdirectory(third_party/luil SYSTEM)
 # luil의 고지·resource 함수는 호출 scope의 세 변수를 읽는다. 하위 디렉터리 변수는 부모로 올라오지 않아 다시 정한다.

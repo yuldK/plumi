@@ -4,15 +4,30 @@
 
 #include "luil/generated/codicons.h"
 
+#include <cmath>
+#include <memory>
+#include <utility>
+
 namespace wsc {
-    luil::caption_config make_app_caption(const app_state* const state)
+    namespace {
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_caption_icon(const luil::caption_config& caption, const float height, const float scale)
+        {
+            if (height <= 0.0f || app_icon().valid() == false)
+                return nullptr;
+            const float width { static_cast<float>(caption.metrics.application_icon_slot_width) * scale };
+            const float size { static_cast<float>(caption.metrics.application_icon_size) * scale };
+            auto icon { make_app_icon(u8"caption-icon") };
+            icon->arrange({ { (width - size) * 0.5f, (height - size) * 0.5f, size, size }, scale });
+            return icon;
+        }
+    }
+
+    luil::caption_config make_app_caption()
     {
         // v0.2의 caption은 앱 아이콘·제목·창 단추만 든다. 열기·다시 스캔·설정은 아래 메뉴 막대 줄로 옮겼다
         // (views/menu_bar_row.h) — 같은 명령이 두 곳에 서면 한쪽만 꺼지는 어긋남이 생긴다.
         luil::caption_config caption {};
-        caption.title = u8"Workspace Cleaner";
-        if (state != nullptr && state->workspace_name.empty() == false)
-            caption.title += u8" — " + state->workspace_name;
+        caption.title = app_name;
         // luil의 캡션은 글리프만 그린다. 그림은 같은 시스템 메뉴 칸에 따로 얹는다.
         if (app_icon().valid())
         {
@@ -27,15 +42,38 @@ namespace wsc {
         return caption;
     }
 
-    std::unique_ptr<luil::ui_element> make_caption_icon(const luil::caption_config& caption, const float scale)
+    float add_app_caption(luil::root_element& root, const app_state& state, const float width, const float scale)
     {
-        const float height { luil::caption_element::height_for(caption) * scale };
-        if (height <= 0.0f || app_icon().valid() == false)
-            return nullptr;
-        const float width { static_cast<float>(caption.metrics.application_icon_slot_width) * scale };
-        const float size { static_cast<float>(caption.metrics.application_icon_size) * scale };
-        auto icon { make_app_icon(u8"caption-icon") };
-        icon->arrange({ { (width - size) * 0.5f, (height - size) * 0.5f, size, size }, scale });
-        return icon;
+        auto config { make_app_caption() };
+        const float height { luil::caption_element::height_for(config) * scale };
+        auto icon { make_caption_icon(config, height, scale) };
+        std::unique_ptr<luil::ui_element> title {};
+        if (icon != nullptr)
+        {
+            // 창 제목은 Windows에 그대로 남긴다. 화면에서는 그림 너비만큼 띄우고
+            // 작업 영역 이름의 말줄임과 창 단추 배치는 luil에 맡긴다.
+            const auto& metrics { config.metrics };
+            const float gap { static_cast<float>(metrics.title_icon_gap) };
+            const float left { (icon->bounds().x + icon->bounds().width) / scale + gap };
+            const float title_height { static_cast<float>(metrics.height) * 0.8f };
+            const float title_width { app_title_width(title_height) };
+            title = make_app_title(u8"caption-title", title_surface::caption);
+            title->arrange({ { left * scale, (height - title_height * scale) * 0.5f, title_width * scale, title_height * scale }, scale });
+            config.metrics.title_left_padding = static_cast<int>(std::ceil(left + title_width + gap));
+            config.title.clear();
+        }
+        if (state.workspace_name.empty() == false)
+        {
+            if (config.title.empty() == false)
+                config.title += u8" ";
+            config.title += u8"— " + state.workspace_name;
+        }
+
+        auto caption { std::make_unique<luil::caption_element>(std::move(config)) };
+        caption->arrange({ { 0.0f, 0.0f, width, height }, scale });
+        root.add(std::move(caption));
+        root.add(std::move(icon));
+        root.add(std::move(title));
+        return height;
     }
 }

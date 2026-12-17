@@ -1,4 +1,4 @@
-# workspace-cleaner 제품 기능 명세
+# Plumi 제품 기능 명세
 
 판: 초안 1 (2026-12-13). 근거와 출처는 [research.md](research.md)에 있다. 이 문서의 규칙 ID(CM-xx, VS-xx, OT-xx, PR-xx)는 research.md 3.4절을 가리킨다.
 표기: **[결정]**은 조사 결과가 갈려서 이 문서가 고른 것이다. **[추측]**은 실측 전 판단이다.
@@ -129,7 +129,7 @@
 
 ```text
 ┌ caption ───────────────────────────────────────────────────────────────┐
-│ [아이콘] workspace-cleaner — <작업 영역 이름>   [열기][다시 스캔][설정]  _ □ X │
+│ [아이콘] Plumi — <작업 영역 이름>               [열기][다시 스캔][설정]  _ □ X │
 ├ 탐색 막대 ─────────────────────────────────────────────────────────────┤
 │ [↑] 경로 막대: cyella > build > vs2026        범례: ■확실 ■후보 ■검토 ■의존성 ■보호 ■기타 │
 ├──────────────────────────────────────────┬┬────────────────────────────┤
@@ -445,7 +445,7 @@ struct delete_report_item { delete_item item; delete_outcome outcome; std::int32
 
 ### 7.1 계층과 디렉터리
 
-현재 골격(namespace `wsc`, 단일 정적 라이브러리 `wsc_lib`, 실행 파일 `workspace-cleaner`)을 따른다. 계층은 **domain → application → infrastructure → presentation → platform** 방향으로만 의존하고, target이 아니라 디렉터리로 지킨다.
+현재 골격(namespace `wsc`, 단일 정적 라이브러리 `wsc_lib`, 실행 파일 `Plumi.exe`)을 따른다. 계층은 **domain → application → infrastructure → presentation → platform** 방향으로만 의존하고, target이 아니라 디렉터리로 지킨다.
 
 | 계층 | 디렉터리 | 내용 | 의존 |
 |---|---|---|---|

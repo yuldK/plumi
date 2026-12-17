@@ -41,8 +41,10 @@ namespace wsc {
         constexpr float side_margin { 24.0f };
         constexpr float top_margin { 44.0f };
         constexpr float bottom_margin { 24.0f };
-        constexpr float header_height { 40.0f };
-        constexpr float app_icon_size { 40.0f };
+        constexpr float app_title_height { 60.0f };
+        constexpr float description_height { 20.0f };
+        constexpr float header_height { app_title_height + description_height };
+        constexpr float app_icon_size { 72.0f };
         constexpr float actions_gap { 24.0f };
         constexpr float action_height { 40.0f };
         constexpr float action_maximum_width { 300.0f };
@@ -476,8 +478,8 @@ namespace wsc {
             auto row { make_row(u8"welcome-header", 12.0f) };
             row->add(make_app_icon(u8"welcome-icon"), { .length = app_icon_size, .cross_length = app_icon_size });
             auto names { make_column(u8"welcome-names", 0.0f) };
-            names->add(make_label(u8"welcome-title", u8"Workspace Cleaner", 18.0f, luil::label_color_role::primary, luil::font_weight::bold), 24.0f);
-            names->add(make_label(u8"welcome-description", u8"C++ 빌드 산출물을 찾아 휴지통으로 정리합니다", 12.0f, luil::label_color_role::dim), 16.0f);
+            names->add(make_app_title(u8"welcome-title", title_surface::window), { .length = app_title_height, .cross_length = app_title_width(app_title_height) });
+            names->add(make_label(u8"welcome-description", u8"C++ 빌드 산출물을 찾아 휴지통으로 정리합니다", 12.0f, luil::label_color_role::dim), description_height);
             row->add_flexible(std::move(names));
             return row;
         }

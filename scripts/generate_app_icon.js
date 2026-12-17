@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const sharp = require("sharp");
 
-const asset = path.join(__dirname, "../assets/workspace-cleaner");
+const asset = path.join(__dirname, "../assets/plumi");
 const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
 
 async function generate() {

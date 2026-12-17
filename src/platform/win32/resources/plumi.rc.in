@@ -22,12 +22,12 @@ BEGIN
     BEGIN
         BLOCK "041204B0"
         BEGIN
-            VALUE "CompanyName", "Workspace Cleaner contributors\0"
-            VALUE "FileDescription", "Workspace Cleaner\0"
+            VALUE "CompanyName", "@PROJECT_NAME@ contributors\0"
+            VALUE "FileDescription", "@PROJECT_NAME@\0"
             VALUE "FileVersion", "@PROJECT_VERSION@\0"
-            VALUE "InternalName", "workspace-cleaner\0"
-            VALUE "OriginalFilename", "workspace-cleaner.exe\0"
-            VALUE "ProductName", "Workspace Cleaner\0"
+            VALUE "InternalName", "@PROJECT_NAME@\0"
+            VALUE "OriginalFilename", "@PROJECT_NAME@.exe\0"
+            VALUE "ProductName", "@PROJECT_NAME@\0"
             VALUE "ProductVersion", "@PROJECT_VERSION@\0"
         END
     END
