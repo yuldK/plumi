@@ -112,6 +112,11 @@ namespace wsc {
     // 폴더 열기의 "전체"면 작업 영역별 묶음 트리다(`group_visible_items`).
     [[nodiscard]] std::vector<luil::virtual_list_item> build_visible_items(const app_state& state);
 
+    // 중간 폴더에는 파일 이름으로 쓸 수 없는 접두사를 붙여 실제 정리 후보와 구분한다.
+    [[nodiscard]] std::u8string folder_row_key(std::u8string_view path);
+    [[nodiscard]] bool is_folder_row(std::u8string_view key) noexcept;
+    [[nodiscard]] std::u8string candidate_row_path(const std::u8string& key);
+
     // 정렬한 보이는 행을 작업 영역별 묶음으로 엮는다. 묶음 행(깊이 0, 키 `group_row_key`) 아래에 그 작업 영역의 행(깊이 1)이 선다.
     //  - 행이 하나도 보이지 않는 작업 영역은 묶음을 만들지 않는다.
     //  - 묶음은 처음에 모두 펼친다. 접은 묶음은 `app_state::collapsed_groups`다.

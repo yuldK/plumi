@@ -84,6 +84,7 @@ namespace wsc {
         bool check_redownload_by_default { false };
         // 산출물 표에서 보호(P) 행을 숨긴다.
         bool hide_protected_rows { false };
+        bool candidate_tree { false };
         // 휴지통으로 옮긴 뒤 다시 스캔한다(확인 대화상자의 체크 기본값).
         bool rescan_after_delete { true };
         // 오른쪽 패널 폭이다(논리 픽셀).

@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -803,6 +804,9 @@ namespace wsc {
         std::shared_ptr<const std::set<std::u8string>> checked_view {};
         // 행 가운데 가장 큰 크기다(표 크기 칸 막대의 기준). frame마다 모든 행을 돌지 않게 보이는 행을 지을 때 센다.
         std::uint64_t largest_row_bytes { 0 };
+        // 작업 영역마다 같은 폴더 이름을 쓸 수 있어 루트 기준 경로로 기억한다.
+        std::set<std::u8string, std::less<>> collapsed_folders {};
+        int candidate_depth { 0 };
         // 사용자가 손으로 체크를 바꾼 키다. 다시 판정할 때 판정이 그대로인 이 키의 체크만 지킨다(`carry_checks`).
         std::set<std::u8string> manual_checks {};
         // 고른 노드의 키다. 비어 있으면 루트다.

@@ -119,6 +119,7 @@ namespace wsc {
                 , { id::up, tr(u8"menu.up"), U'U', chord(key_code::arrow_up, false, false, true), u8"Alt+↑", ci::icon_arrow_up, chord(key_code::backspace), false, u8"Backspace" }
                 , { id::home, tr(u8"menu.home"), U'H', chord(key_code::home, false, false, true), u8"Alt+Home", ci::icon_home }
                 , { id::highlight, tr(u8"menu.highlight"), U'L', {}, {}, ci::icon_filter }
+                , { id::candidate_tree, tr(u8"menu.candidate_tree"), U'C', {}, {}, 0, {}, true }
                 , { id::hide_protected, tr(u8"menu.hide_protected"), U'P', chord(key_code::key_h, true), u8"Ctrl+H", 0, {}, true }
                 , { id::basis, tr(u8"menu.basis"), U'S' }
                 , { id::theme, tr(u8"menu.theme"), U'T', {}, {}, ci::icon_color_mode }
@@ -966,6 +967,8 @@ namespace wsc {
             return when(ready && state.zoom_forward.empty() == false, tr(u8"menu.no_forward"));
         if (id == ids::up || id == ids::home)
             return when(ready && state.zoom.empty() == false, tr(u8"menu.workspace_root"));
+        if (id == ids::candidate_tree)
+            return on(state.settings.candidate_tree);
         if (id == ids::hide_protected)
             return on(state.settings.hide_protected_rows);
         if (id == ids::basis || id == ids::theme || id == ids::builtin)
@@ -1100,6 +1103,7 @@ namespace wsc {
             items.push_back(make_item(state, ids::home));
             items.push_back(make_submenu(state, ids::highlight, dynamic_children(state, ids::highlight), true));
             items.push_back(make_item(state, ids::hide_protected));
+            items.push_back(make_item(state, ids::candidate_tree));
             items.push_back(make_submenu(state, ids::basis, dynamic_children(state, ids::basis), true));
             items.push_back(make_submenu(state, ids::theme, dynamic_children(state, ids::theme)));
             items.push_back(make_item(state, ids::panel, true));

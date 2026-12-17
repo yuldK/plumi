@@ -155,6 +155,7 @@ namespace wsc {
         void commit_bulk_check(bulk_check_result bulk);
         // 고른 여러 행 모두에 같은 체크 값을 준다(apply_bulk_check — 의심 행은 새로 체크하지 않는다).
         void check_selection(bool check);
+        void set_folder_expanded(const std::u8string& path, bool expanded);
         void double_click_row(const std::u8string& key);
         // 편집 ▸ 예외 폴더 추가…다. 폴더를 먼저 고르고, 작업 영역 안이면 그 루트 기준 상대 경로 예외로 규칙·예외 관리를 연다.
         void add_exclusion_by_folder();

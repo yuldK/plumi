@@ -65,6 +65,7 @@ namespace wsc {
         // 분류 강조 항목은 이 앞붙이 뒤에 "all"이나 분류 이름을 붙인다.
         inline constexpr std::u8string_view highlight_prefix { u8"view.highlight." };
         inline constexpr std::u8string_view highlight_all { u8"view.highlight.all" };
+        inline constexpr std::u8string_view candidate_tree { u8"view.candidate-tree" };
         inline constexpr std::u8string_view hide_protected { u8"view.hide-protected" };
         inline constexpr std::u8string_view basis { u8"view.basis" };
         inline constexpr std::u8string_view basis_allocated { u8"view.basis.allocated" };

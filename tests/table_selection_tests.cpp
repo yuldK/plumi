@@ -683,6 +683,89 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("candidate tree: 경로만 묶고 접기·보기 전환·검색 뒤에도 실제 후보의 체크를 유지한다")
+    {
+        const selection_scratch folder { L"wsc-table-tree" };
+        const std::filesystem::path root { folder.path() / L"ws" };
+        make_workspace(root);
+        put_file(root / L"a" / L"lib" / L"__pycache__" / L"z.pyc", std::string(3000, 'z'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root));
+        driver.handle(luil::app_message { metrics_intent { 1280.0f, 800.0f, 1.0f } });
+        const app_state& state { driver.state() };
+        const auto depth = [&state](const std::u8string_view key)
+        {
+            const auto& items { *state.row_items };
+            const auto found { std::ranges::find(items, key, &luil::virtual_list_item::key) };
+            return found == items.end() ? -1 : found->depth;
+        };
+        const std::u8string leaf { u8"a\\lib\\__pycache__" };
+        const std::u8string parent { folder_row_key(u8"a") };
+        const std::size_t count { state.visible_candidates };
+        WSC_CHECK(state.settings.candidate_tree == false && depth(leaf) == 0);
+        run(driver, command_ids::uncheck_all);
+        run(driver, command_ids::candidate_tree);
+        WSC_CHECK(depth(parent) == 0 && depth(folder_row_key(u8"a\\lib")) == 1 && depth(leaf) == 2);
+        WSC_CHECK(depth(u8"a\\__pycache__") == 1 && depth(u8"b\\__pycache__") == 1);
+        WSC_CHECK(std::ranges::count(*state.row_items, parent, &luil::virtual_list_item::key) == 1);
+        const auto frame { driver.make_frame() };
+        const auto* const button { frame->tree->find({ kind_button, u8"artifact-tree" }) };
+        WSC_CHECK(button != nullptr && button->accessibility().checked == std::optional<bool> { true });
+        WSC_CHECK(frame->tree->find({ luil::ui_element_kind::check, u8"artifact-check:" + parent }) == nullptr);
+
+        driver.handle(luil::app_message { table_pick_intent { parent } });
+        WSC_CHECK(state.selected == u8"a" && state.selection_summary.rows == 0);
+        run(driver, command_ids::select_all);
+        WSC_CHECK(std::ranges::none_of(state.table_selection.keys, is_folder_row));
+        driver.handle(luil::app_message { folder_expand_intent { u8"a", false } });
+        WSC_CHECK(depth(leaf) == -1 && depth(parent) == 0 && state.visible_candidates == count);
+        const auto collapsed { driver.make_frame() };
+        const auto* const head { collapsed->tree->find({ luil::ui_element_kind::check, u8"artifact-head-check" }) };
+        WSC_CHECK(head != nullptr && head->tooltip().find(u8"접은 폴더 안의 후보 포함") != std::u8string::npos);
+        WSC_CHECK(evaluate_command(state, command_ids::candidate_tree).checked);
+        driver.handle(luil::app_message { table_header_check_intent {} });
+        WSC_CHECK(state.checked.contains(leaf) && state.checked.contains(parent) == false);
+        const auto checked { state.checked };
+        driver.handle(luil::app_message { table_double_click_intent { parent } });
+        WSC_CHECK(depth(leaf) == 2 && state.checked == checked);
+        run(driver, command_ids::candidate_tree);
+        WSC_CHECK(depth(parent) == -1 && depth(leaf) == 0 && state.checked == checked);
+        run(driver, command_ids::candidate_tree);
+        driver.handle(luil::app_message { folder_expand_intent { u8"a", false } });
+        type_search(driver, u8"lib");
+        WSC_CHECK(depth(leaf) == 2 && depth(folder_row_key(u8"b")) == -1 && state.checked == checked);
+        driver.stop_workers();
+
+        cleaner_driver restored { options };
+        WSC_CHECK(restored.state().settings.candidate_tree);
+        restored.stop_workers();
+    }
+
+    WSC_TEST("candidate tree: 작업 영역별로 같은 이름의 폴더를 독립적으로 접고 펼친다")
+    {
+        const selection_scratch folder { L"wsc-table-tree-workspaces" };
+        const std::filesystem::path root { folder.path() / L"many" };
+        make_folder(root);
+        for (const auto* const workspace : { L"alpha", L"beta" })
+            put_file(root / workspace / L"lib" / L"__pycache__" / L"z.pyc", std::string(3000, 'z'));
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        cleaner_driver driver { options };
+        WSC_CHECK(open_and_wait(driver, root, open_mode::folder_of_workspaces));
+        run(driver, command_ids::candidate_tree);
+        driver.handle(luil::app_message { folder_expand_intent { u8"alpha\\lib", false } });
+        const auto& items { *driver.state().row_items };
+        const auto left { std::ranges::find(items, folder_row_key(u8"alpha\\lib"), &luil::virtual_list_item::key) };
+        const auto right { std::ranges::find(items, u8"beta\\lib\\__pycache__", &luil::virtual_list_item::key) };
+        WSC_CHECK(left != items.end() && left->depth == 1 && left->label == u8"lib" && left->expansion == luil::list_expansion::collapsed);
+        WSC_CHECK(right != items.end() && right->depth == 2);
+        WSC_CHECK(std::ranges::find(items, u8"alpha\\lib\\__pycache__", &luil::virtual_list_item::key) == items.end());
+        WSC_CHECK(std::ranges::find(items, folder_row_key(u8"alpha"), &luil::virtual_list_item::key) == items.end());
+        driver.stop_workers();
+    }
+
     WSC_TEST("table selection: 두 번 누르기는 부모 폴더로 확대하고 그 칸을 고르며, 묶음 표도 같은 규칙이다")
     {
         const selection_scratch folder { L"wsc-table-double" };

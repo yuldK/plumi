@@ -458,6 +458,13 @@ namespace wsc {
         std::u8string key {};
     };
 
+    // 정리 후보 트리에서 폴더의 전체 상대 경로로 접기 상태를 바꾼다.
+    struct folder_expand_intent
+    {
+        std::u8string path {};
+        bool expanded { false };
+    };
+
     // 표 머리 체크 상자다(세 상태). 보이는 행 가운데 체크할 수 있는 행을 모두 체크하거나(일부·없음) 모두 푼다(모두).
     struct table_header_check_intent
     {

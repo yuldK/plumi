@@ -75,9 +75,9 @@ namespace wsc {
         // 작업 영역 칩 이름의 글자 수 상한이다. 12px 글꼴에서 칩이 110px 안팎에 멈춰, 최소 패널 폭에서도 찾기 칸·거르기·자물쇠
         // 단추가 패널 안에 든다.
         constexpr std::size_t workspace_chip_limit { 12 };
-        // 표 머리 줄의 늘 차지하는 폭(좌우 여백 28 + 사이 간격 8×4 + 단추 26×2)과 제목 어림 폭(글 + 간격 8)이다.
+        // 표 머리 줄의 늘 차지하는 폭(좌우 여백 28 + 사이 간격 6×5 + 단추 26×3)과 제목 어림 폭(글 + 간격 8)이다.
         // 개수 배지는 글에 따라 "12"에서 "1,234 / 5,678"까지 늘어 따로 센다(head_badge_width).
-        constexpr float head_fixed_width { 28.0f + 32.0f + 52.0f };
+        constexpr float head_fixed_width { 28.0f + 5.0f * 6.0f + tool_button_size * 3.0f };
         constexpr float head_title_width { 86.0f };
         // 개수 배지의 최소 폭 어림과 글 밖 좌우 안쪽 여백이다.
         constexpr float head_badge_minimum_width { 40.0f };
@@ -181,7 +181,7 @@ namespace wsc {
             const std::u8string& key { (*source.items)[index].key };
             const std::optional<std::u8string> workspace { group_of_row_key(key) };
             return open_node_menu_intent {
-                .key = workspace.value_or(key)
+                .key = workspace.has_value() ? *workspace : candidate_row_path(key)
                 , .x = source.view.x + source.view.width / 2.0f
                 , .y = source.view.y + (row_top - top_offset + row_height / 2.0f) * scale
                 , .row = key
@@ -315,6 +315,13 @@ namespace wsc {
             return keys;
         }
 
+        [[nodiscard]] float name_width_floor(const app_state& state) noexcept
+        {
+            if (state.settings.candidate_tree == false)
+                return minimum_name_width;
+            return minimum_name_width + luil::list_expander_width + static_cast<float>(state.candidate_depth) * luil::list_indent_step;
+        }
+
         [[nodiscard]] std::vector<luil::table_column> make_columns(const app_state& state, const float width)
         {
             const std::vector<saved_table_column>& saved { state.settings.table_columns };
@@ -323,7 +330,7 @@ namespace wsc {
             for (const std::u8string_view key : shown)
                 fixed += table_column_width(saved, key);
             // 열을 넓혀 패널보다 넓어지면 이름 열은 최소 폭에 서고 표가 가로로 흐른다(체크 열은 고정).
-            const float name_width { std::max(minimum_name_width, width - fixed) };
+            const float name_width { std::max(name_width_floor(state), width - fixed) };
             // 정렬은 앱이 한다(`build_visible_items`). 표는 머리글의 방향 표시만 그린다.
             const auto sort_of = [&state](const std::u8string_view key)
             {
@@ -334,7 +341,7 @@ namespace wsc {
             std::vector<luil::table_column> columns {};
             columns.push_back({ .key = u8"check", .header = u8"", .width = check_column_width, .min_width = check_column_width, .resizable = false, .sortable = false });
             // 이름 칸은 앱이 짓고(name_cell) 가운데를 줄인다. 표가 그리는 글(cell_text)은 보조 기술의 칸 이름이다.
-            columns.push_back({ .key = u8"name", .header = tr(u8"table.name"), .width = name_width, .min_width = minimum_name_width, .elide = luil::text_elide::middle, .sort = sort_of(u8"name"), .resizable = shown.empty() == false });
+            columns.push_back({ .key = u8"name", .header = tr(u8"table.name"), .width = name_width, .min_width = name_width_floor(state), .elide = luil::text_elide::middle, .sort = sort_of(u8"name"), .resizable = shown.empty() == false });
             for (std::size_t index = 0; index < shown.size(); ++index)
             {
                 const optional_table_column& spec { *find_optional(shown[index]) };
@@ -643,7 +650,7 @@ namespace wsc {
     float table_scroll_limit(const app_state& state, const float width)
     {
         // 이름 열이 최소 폭에 섰을 때의 내용 폭이 패널을 넘는 몫이다(make_columns와 같은 셈).
-        float content { check_column_width + scrollbar_reserve + minimum_name_width };
+        float content { check_column_width + scrollbar_reserve + name_width_floor(state) };
         for (const std::u8string_view key : visible_optional(state.settings.table_columns))
             content += table_column_width(state.settings.table_columns, key);
         return std::max(0.0f, content - width);
@@ -744,20 +751,21 @@ namespace wsc {
     std::unique_ptr<luil::ui_element> build_artifact_head(const app_state& state, const float panel_width)
     {
         const bool ready { state.stage == app_stage::main && state.rows != nullptr };
-        auto row { make_row(u8"artifact-head", 8.0f, luil::edge_insets::symmetric(14.0f, 0.0f)) };
-        // 사이드바·확대로 작업 영역 하나를 보고 있으면 제목 뒤에 그 이름 칩이 선다. 줄은 좌우 여백·배지·단추 둘·사이 간격이 늘
+        auto row { make_row(u8"artifact-head", 6.0f, luil::edge_insets::symmetric(14.0f, 0.0f)) };
+        // 사이드바·확대로 작업 영역 하나를 보고 있으면 제목 뒤에 그 이름 칩이 선다. 줄은 좌우 여백·배지·단추 셋·사이 간격이 늘
         // 차지하고, 남는 폭을 제목·칩·찾기 칸이 나눈다. 앞 판 luil 글자 단추는 스스로 줄이지 않았으므로 칩 이름을 남는 폭에
         // 맞춰 앱이 가운데를 줄인다(luil 7695e7d에 `text_button_config::elide`가 생겼다. 앱은 아직 쓰지 않는다 — 시안·결정이
         // 먼저다). 그래도 모자라면(최소 패널 폭) 제목을 내린다 — 칩과 배지가 무엇을 보는지 말한다.
         const workspace_summary* const current { ready ? find_workspace(state, current_workspace(state)) : nullptr };
         std::size_t chip_limit { workspace_chip_limit };
-        bool show_title { true };
+        const float badge_width { std::max(head_badge_minimum_width, estimated_text_width(artifact_count_text(state)) + head_badge_padding) };
+        const float search_room { panel_width - head_fixed_width - badge_width - head_title_width };
+        bool show_title { ready == false || panel_width <= 0.0f || search_room >= minimum_chip_search_width };
         if (current != nullptr && panel_width > 0.0f)
         {
             // 배지 몫은 지금 글로 어림한다. 거르는 중의 "1,234 / 5,678"을 40으로 잡으면 칩이 그만큼 넓어 거르기·자물쇠 단추가
             // 최소 패널 폭에서 밖으로 밀린다.
-            const float badge_width { std::max(head_badge_minimum_width, estimated_text_width(artifact_count_text(state)) + head_badge_padding) };
-            const float room_with_title { panel_width - head_fixed_width - badge_width - head_title_width - minimum_chip_search_width };
+            const float room_with_title { search_room - minimum_chip_search_width };
             const auto fit_chars = [&current](const float room) -> std::size_t
             {
                 // 글자 폭은 어림이다(12px 글꼴: 라틴 7, 그 밖 12). 줄인 이름이 room 안에 드는 가장 긴 글자 수를 찾는다.
@@ -836,7 +844,15 @@ namespace wsc {
         auto field { std::make_unique<luil::text_input_element>(luil::ui_element_id { kind_search_input, std::u8string { search_input_owner } }, std::move(search_view), std::move(search)) };
         field->set_access_name(tr(u8"table.find"));
         // 칩이 서면 찾기 칸은 조금 더 좁아질 수 있다(칩이 이름을 말하므로 자리를 나눠 준다).
-        row->add(std::move(field), { .weight = 1.0f, .cross_length = search_field_height, .minimum = current != nullptr ? minimum_chip_search_width : minimum_search_width });
+        row->add(std::move(field), { .weight = 1.0f, .cross_length = search_field_height, .minimum = current != nullptr || search_room < minimum_search_width ? minimum_chip_search_width : minimum_search_width });
+
+        const bool tree { state.settings.candidate_tree };
+        auto view { std::make_unique<tool_button>(u8"artifact-tree", luil::codicons::icon_list_tree
+            , tr(u8"table.tree"), tree ? tr(u8"table.list") : tr(u8"table.tree"), luil::make_message_action(run_command_intent { std::u8string { command_ids::candidate_tree } })
+            , true, std::optional<bool> { tree }
+        )
+        };
+        row->add(std::move(view), { .length = tool_button_size, .cross_length = tool_button_size });
 
         // 분류 거르기 단추다. 분류 강조로 거르는 중이면 채운 글리프를 accent로 그린다(design.md 표 머리 막대).
         const bool filtering { state.highlight != 0 };
@@ -1001,14 +1017,17 @@ namespace wsc {
             if (menu.has_value())
                 return luil::make_app_action(std::move(*menu));
             const std::optional<std::u8string> workspace { group_of_row_key(key) };
-            return luil::make_app_action(open_node_menu_intent { workspace.value_or(key), context.x, context.y, key });
+            return luil::make_app_action(open_node_menu_intent { workspace.has_value() ? *workspace : candidate_row_path(key), context.x, context.y, key });
         };
-        if (grouped)
+        const bool tree { state.settings.candidate_tree };
+        if (grouped || tree)
         {
             table.tree_column = u8"name";
             body.set_expanded = [](const std::u8string& key, const bool expanded)
             {
-                return luil::make_app_action(group_expand_intent { group_of_row_key(key).value_or(std::u8string {}), expanded });
+                if (const auto workspace { group_of_row_key(key) }; workspace.has_value())
+                    return luil::make_app_action(group_expand_intent { *workspace, expanded });
+                return luil::make_app_action(folder_expand_intent { candidate_row_path(key), expanded });
             };
         }
         body.scroll = [](const float delta) { return luil::make_app_action(table_scroll_intent { delta }); };
@@ -1018,7 +1037,7 @@ namespace wsc {
         // 묶음 행·칩이 말한다.
         const bool relative_names { workspace_groups_active(state) };
         // 행 이름과 꼬리(보호 이유·조건 이름)를 가른다. 보호 행의 label은 "경로 — 규칙 이름"이다(build_artifact_rows).
-        const auto name_parts = [relative_names, rule_names](const artifact_row& row) -> std::pair<std::u8string, std::u8string>
+        const auto name_parts = [relative_names, rule_names, tree](const artifact_row& row) -> std::pair<std::u8string, std::u8string>
         {
             const std::u8string& shown { relative_names && row.workspace.empty() == false ? row.workspace_label : row.label };
             std::u8string tail {};
@@ -1033,7 +1052,8 @@ namespace wsc {
             {
                 tail = found->second;
             }
-            return { shown.substr(0, cut), std::move(tail) };
+            const std::size_t start { tree ? shown.rfind(u8'\\', cut) + 1 : 0 };
+            return { shown.substr(start, cut - start), std::move(tail) };
         };
         table.cell_text = [lookup, name_parts](const luil::virtual_list_item& item, std::size_t, const luil::table_column& column) -> std::u8string
         {
@@ -1047,12 +1067,28 @@ namespace wsc {
             auto [name, tail] { name_parts(*row) };
             return tail.empty() ? name : name + std::u8string { name_tail_separator } + tail;
         };
-        table.build_cell = [lookup, checked, largest, groups, name_parts](const luil::virtual_list_item& item, std::size_t, const luil::table_column& column, const bool selected) -> std::unique_ptr<luil::ui_element>
+        table.build_cell = [lookup, checked, largest, groups, name_parts, tree](const luil::virtual_list_item& item, std::size_t, const luil::table_column& column, const bool selected) -> std::unique_ptr<luil::ui_element>
         {
             if (lookup.rows == nullptr)
                 return nullptr;
             if (const auto found { groups->find(item.key) }; found != groups->end())
                 return make_group_cell(found->second, item.key, column, selected);
+            if (is_folder_row(item.key))
+            {
+                if (column.key != u8"name")
+                    return nullptr;
+                auto cell { make_row(u8"artifact-folder:" + item.key, 5.0f, luil::edge_insets { .left = luil::table_cell_padding }) };
+                cell->set_hit_opaque(false);
+                const char32_t icon { item.expansion == luil::list_expansion::expanded ? luil::codicons::icon_folder_opened : luil::codicons::icon_folder };
+                cell->add(std::make_unique<glyph_mark>(u8"folder-icon:" + item.key, icon, 14.0f
+                    , [](const luil::ui_color_palette& palette, luil::color_theme) { return palette.secondary_foreground; }
+                ), { .length = 15.0f });
+                auto label { make_label(u8"folder-name:" + item.key, item.label, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold) };
+                label->set_tooltip(candidate_row_path(item.key));
+                label->set_tooltip_passthrough(true);
+                cell->add(std::move(label), { .weight = 1.0f });
+                return cell;
+            }
             const artifact_row* const row { lookup.find(item.key) };
             if (row == nullptr)
                 return nullptr;
@@ -1062,7 +1098,10 @@ namespace wsc {
             if (column.key == u8"name")
             {
                 auto [name, tail] { name_parts(*row) };
-                return std::make_unique<name_cell>(luil::ui_element_id { kind_cell, id }, std::move(name), std::move(tail), row->checkable == false);
+                auto cell { std::make_unique<name_cell>(luil::ui_element_id { kind_cell, id }, std::move(name), std::move(tail), row->checkable == false) };
+                if (tree)
+                    cell->set_tooltip(row->key);
+                return cell;
             }
             if (column.key == u8"size")
             {
@@ -1117,7 +1156,9 @@ namespace wsc {
                 : std::u8string { tr(u8"table.select") }
             ;
             // 접은 묶음의 행도 이 상자가 다룬다(묶음 머리가 그 합계와 세 상태를 보인다). 보이지 않는 행이 함께 바뀐다는 것을 미리 말한다.
-            if (grouped && state.collapsed_groups.empty() == false)
+            if (tree && state.collapsed_folders.empty() == false)
+                config.tooltip += tr(u8"table.collapsed_folders");
+            else if (grouped && state.collapsed_groups.empty() == false)
                 config.tooltip += tr(u8"table.collapsed");
             config.toggle = luil::make_message_action(table_header_check_intent {});
             auto check { std::make_unique<luil::check_element>(std::move(config)) };

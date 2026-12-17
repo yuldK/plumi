@@ -357,6 +357,7 @@ namespace wsc {
             output["check_medium_by_default"] = settings.check_medium_by_default;
             output["check_redownload_by_default"] = settings.check_redownload_by_default;
             output["hide_protected_rows"] = settings.hide_protected_rows;
+            output["candidate_tree"] = settings.candidate_tree;
             output["rescan_after_delete"] = settings.rescan_after_delete;
             output["panel_width"] = settings.panel_width;
             output["panel_visible"] = settings.panel_visible;
@@ -611,6 +612,7 @@ namespace wsc {
             read_bool(object, "check_medium_by_default", settings.check_medium_by_default);
             read_bool(object, "check_redownload_by_default", settings.check_redownload_by_default);
             read_bool(object, "hide_protected_rows", settings.hide_protected_rows);
+            read_bool(object, "candidate_tree", settings.candidate_tree);
             read_bool(object, "rescan_after_delete", settings.rescan_after_delete);
 
             read_width(object, "panel_width", settings.panel_width);

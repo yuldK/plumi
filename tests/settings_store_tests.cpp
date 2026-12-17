@@ -81,6 +81,7 @@ namespace wsc {
             settings.check_medium_by_default = true;
             settings.check_redownload_by_default = true;
             settings.hide_protected_rows = true;
+            settings.candidate_tree = true;
             settings.rescan_after_delete = false;
             settings.panel_width = 512.5f;
             settings.panel_visible = false;
@@ -206,6 +207,7 @@ namespace wsc {
             WSC_CHECK_EQ(expected.check_medium_by_default, actual.check_medium_by_default);
             WSC_CHECK_EQ(expected.check_redownload_by_default, actual.check_redownload_by_default);
             WSC_CHECK_EQ(expected.hide_protected_rows, actual.hide_protected_rows);
+            WSC_CHECK_EQ(expected.candidate_tree, actual.candidate_tree);
             WSC_CHECK_EQ(expected.rescan_after_delete, actual.rescan_after_delete);
             WSC_CHECK_EQ(expected.panel_width, actual.panel_width);
             WSC_CHECK_EQ(expected.panel_visible, actual.panel_visible);

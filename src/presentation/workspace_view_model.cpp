@@ -378,6 +378,95 @@ namespace wsc {
         return row_matches_search(row, query);
     }
 
+    std::u8string folder_row_key(const std::u8string_view path)
+    {
+        return u8">" + std::u8string { path };
+    }
+
+    bool is_folder_row(const std::u8string_view key) noexcept
+    {
+        return key.starts_with(u8'>');
+    }
+
+    std::u8string candidate_row_path(const std::u8string& key)
+    {
+        return is_folder_row(key) ? key.substr(1) : key;
+    }
+
+    namespace {
+        struct candidate_branch
+        {
+            std::u8string_view path {};
+            const artifact_row* row {};
+            std::vector<std::size_t> children {};
+        };
+
+        void append_candidate_rows(std::vector<luil::virtual_list_item>& items, const app_state& state
+            , const std::vector<const artifact_row*>& rows, const int depth, const std::u8string_view workspace_name
+        )
+        {
+            if (state.settings.candidate_tree == false)
+            {
+                for (const artifact_row* row : rows)
+                    items.push_back({ .key = row->key, .label = row_access_name(*row, workspace_name), .depth = depth });
+                return;
+            }
+
+            // 정렬한 후보의 첫 등장 순서를 형제 순서로 쓴다. 경로 조각은 원본 행의 키를 빌린다.
+            std::vector<candidate_branch> branches(1);
+            std::unordered_map<std::u8string_view, std::size_t> by_path {};
+            for (const artifact_row* row : rows)
+            {
+                const std::u8string_view key { row->key };
+                std::size_t parent { 0 };
+                std::size_t start { workspace_name.empty() || row->workspace.empty() ? 0 : row->workspace.size() + 1 };
+                for (;;)
+                {
+                    const std::size_t end { key.find(u8'\\', start) };
+                    const std::u8string_view path { key.substr(0, end) };
+                    const auto [it, inserted] { by_path.try_emplace(path, branches.size()) };
+                    if (inserted)
+                    {
+                        branches[parent].children.push_back(it->second);
+                        branches.push_back({ .path = path });
+                    }
+                    parent = it->second;
+                    if (end == std::u8string_view::npos)
+                        break;
+                    start = end + 1;
+                }
+                // 폴더 자체도 판정된 경우에는 별도 중간 행을 만들지 않는다.
+                branches[parent].row = row;
+            }
+
+            // 파일 시스템 깊이만큼 호출 스택이 늘지 않도록 직접 순회한다.
+            std::vector<std::pair<std::size_t, int>> pending {};
+            pending.emplace_back(0, depth - 1);
+            while (pending.empty() == false)
+            {
+                const auto [index, level] { pending.back() };
+                pending.pop_back();
+                const candidate_branch& branch { branches[index] };
+                if (index != 0)
+                {
+                    const bool folder { branch.row == nullptr };
+                    const bool collapsed { branch.children.empty() == false && state.collapsed_folders.contains(branch.path) };
+                    luil::virtual_list_item item {};
+                    item.key = folder ? folder_row_key(branch.path) : branch.row->key;
+                    item.label = folder ? std::u8string { branch.path.substr(branch.path.rfind(u8'\\') + 1) } : row_access_name(*branch.row, workspace_name);
+                    item.depth = level;
+                    if (branch.children.empty() == false)
+                        item.expansion = collapsed ? luil::list_expansion::collapsed : luil::list_expansion::expanded;
+                    items.push_back(std::move(item));
+                    if (collapsed)
+                        continue;
+                }
+                for (auto it { branch.children.rbegin() }; it != branch.children.rend(); ++it)
+                    pending.emplace_back(*it, level + 1);
+            }
+        }
+    }
+
     std::vector<luil::virtual_list_item> build_visible_items(const app_state& state)
     {
         std::vector<luil::virtual_list_item> items {};
@@ -428,13 +517,9 @@ namespace wsc {
             return group_visible_items(state, visible);
 
         // 폴더 열기에서 작업 영역 하나를 골랐으면 행 이름은 그 작업 영역 기준이다(표가 그렇게 보인다). 보조 기술 이름도 맞춘다.
-        const bool relative { workspace_groups_active(state) };
         items.reserve(visible.size());
-        for (const artifact_row* row : visible)
-        {
-            const workspace_summary* const summary { relative && row->workspace.empty() == false ? find_workspace(state, row->workspace) : nullptr };
-            items.push_back(luil::virtual_list_item { .key = row->key, .label = row_access_name(*row, summary != nullptr ? std::u8string_view { summary->name } : std::u8string_view {}) });
-        }
+        const workspace_summary* const summary { workspace.empty() ? nullptr : find_workspace(state, workspace) };
+        append_candidate_rows(items, state, visible, 0, summary != nullptr ? std::u8string_view { summary->name } : std::u8string_view {});
         return items;
     }
 
@@ -500,8 +585,7 @@ namespace wsc {
             });
             if (collapsed)
                 continue;
-            for (const artifact_row* row : value.rows)
-                items.push_back(luil::virtual_list_item { .key = row->key, .label = row_access_name(*row, row->workspace.empty() ? std::u8string_view {} : std::u8string_view { value.name }), .depth = 1 });
+            append_candidate_rows(items, state, value.rows, 1, value.name);
         }
         return items;
     }

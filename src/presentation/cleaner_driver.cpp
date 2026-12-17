@@ -129,6 +129,19 @@ namespace wsc {
             return separator == std::u8string::npos ? std::u8string {} : key.substr(0, separator);
         }
 
+        bool expand_candidate_parents(app_state& state, const std::u8string& path)
+        {
+            if (state.settings.candidate_tree == false || state.collapsed_folders.empty())
+                return false;
+            bool changed { false };
+            for (std::u8string parent { parent_key(path) }; parent.empty() == false; parent = parent_key(parent))
+            {
+                if (state.collapsed_folders.erase(parent) > 0)
+                    changed = true;
+            }
+            return changed;
+        }
+
         [[nodiscard]] std::vector<workspace_notice> make_notices(const scan_result& result, const classification& classes, const open_mode mode, const bool fixed_drive
             , const std::optional<cleanup_location>& cleanup
         )
@@ -466,6 +479,7 @@ namespace wsc {
             keep(file.basis, started.basis, now.basis);
             keep(file.check_medium_by_default, started.check_medium_by_default, now.check_medium_by_default);
             keep(file.check_redownload_by_default, started.check_redownload_by_default, now.check_redownload_by_default);
+            keep(file.candidate_tree, started.candidate_tree, now.candidate_tree);
             keep(file.hide_protected_rows, started.hide_protected_rows, now.hide_protected_rows);
             keep(file.rescan_after_delete, started.rescan_after_delete, now.rescan_after_delete);
             keep(file.panel_width, started.panel_width, now.panel_width);
@@ -944,6 +958,12 @@ namespace wsc {
         if (const auto* const twice { message.get<table_double_click_intent>() }; twice != nullptr)
         {
             double_click_row(twice->key);
+            return;
+        }
+        if (const auto* const folder { message.get<folder_expand_intent>() }; folder != nullptr)
+        {
+            if (table_ready() && state_.settings.candidate_tree)
+                set_folder_expanded(folder->path, folder->expanded);
             return;
         }
         if (message.get<table_header_check_intent>() != nullptr)
@@ -2195,7 +2215,7 @@ namespace wsc {
                 return;
             // 묶음 행은 산출물이 아니라 고르지 않는다(묶음 체크 상자가 그 몫이다).
             luil::item_selection all { luil::selection_select_all(state_.table_selection, *state_.row_items) };
-            std::erase_if(all.keys, [](const std::u8string& key) { return group_of_row_key(key).has_value(); });
+            std::erase_if(all.keys, [](const std::u8string& key) { return is_folder_row(key) || group_of_row_key(key).has_value(); });
             if (all.keys.empty() == false && (all.cursor.empty() || luil::selection_contains(all, all.cursor) == false))
                 all.cursor = all.keys.front();
             if (all.anchor.empty())
@@ -2311,6 +2331,17 @@ namespace wsc {
             return;
         }
         // 보기 메뉴와 설정 대화상자가 같은 값을 바꾼다. 두 길이 같은 도우미를 쓴다.
+        if (id == ids::candidate_tree)
+        {
+            state_.settings.candidate_tree = state_.settings.candidate_tree == false;
+            state_.table_scroll = 0.0f;
+            state_.table_scroll_x = 0.0f;
+            expand_candidate_parents(state_, state_.selected);
+            if (state_.rows != nullptr)
+                refresh_visible_rows();
+            persist();
+            return;
+        }
         if (id == ids::hide_protected)
         {
             apply_switch(settings_switch::hide_protected_rows, state_.settings.hide_protected_rows == false);
@@ -2532,6 +2563,8 @@ namespace wsc {
             state_.outside_emphasis = false;
             state_.sidebar_scroll = 0.0f;
             state_.collapsed_groups.clear();
+            state_.collapsed_folders.clear();
+            state_.candidate_depth = 0;
             state_.sidebar_sort_open = false;
             // 앞 작업 영역 드라이브의 게이지다. 늦게 온 읽기도 버린다.
             state_.drive.reset();
@@ -3184,6 +3217,8 @@ namespace wsc {
                 state_.search_composition.reset();
                 refilter = true;
             }
+            if (expand_candidate_parents(state_, row->key))
+                refilter = true;
             if (state_.collapsed_groups.erase(row->workspace) > 0)
                 refilter = true;
         }
@@ -3823,7 +3858,13 @@ namespace wsc {
         }
         if (request.target == target_search)
         {
+            const std::u8string before { state_.search.text };
             luil::apply_text_edit(state_.search, request);
+            if (state_.settings.candidate_tree && state_.search.text != before)
+            {
+                state_.collapsed_folders.clear();
+                state_.collapsed_groups.clear();
+            }
             state_.table_scroll = 0.0f;
             refresh_visible_rows();
             return;
@@ -4304,13 +4345,14 @@ namespace wsc {
     {
         // 여럿을 고를 때 묶음 행은 뺀다. 묶음 행은 산출물이 아니고 그 체크는 묶음 체크 상자의 몫이다.
         if (selection.keys.size() > 1)
-            std::erase_if(selection.keys, [](const std::u8string& key) { return group_of_row_key(key).has_value(); });
+            std::erase_if(selection.keys, [](const std::u8string& key) { return is_folder_row(key) || group_of_row_key(key).has_value(); });
         // 상세 카드가 보던 하나가 표에서 고른 것이었는가다(묶음 행이면 그 작업 영역 루트, 산출물 안쪽이면 품은 후보 행).
         const artifact_row* const enclosing { enclosing_candidate_row(state_, state_.selected) };
         const bool owned_by_table {
             state_.selected.empty() == false
             && (luil::selection_contains(state_.table_selection, state_.selected)
                 || luil::selection_contains(state_.table_selection, group_row_key(state_.selected))
+                || luil::selection_contains(state_.table_selection, folder_row_key(state_.selected))
                 || (enclosing != nullptr && luil::selection_contains(state_.table_selection, enclosing->key)))
         };
         state_.table_selection = std::move(selection);
@@ -4319,7 +4361,7 @@ namespace wsc {
         if (chosen.keys.empty() == false)
         {
             const std::u8string primary { luil::selection_contains(chosen, chosen.cursor) ? chosen.cursor : chosen.keys.front() };
-            select_node(primary);
+            select_node(candidate_row_path(primary));
         }
         else if (owned_by_table)
         {
@@ -4334,10 +4376,15 @@ namespace wsc {
         std::u8string key {};
         if (state_.selected.empty() == false && state_.rows != nullptr)
         {
+            if (expand_candidate_parents(state_, state_.selected))
+                refresh_visible_rows();
             if (find_row(state_, state_.selected) != nullptr)
                 key = state_.selected;
             else if (workspace_groups_active(state_) && current_workspace(state_).empty() && find_workspace(state_, state_.selected) != nullptr)
                 key = group_row_key(state_.selected);
+            else if (state_.settings.candidate_tree && state_.row_items != nullptr
+                && std::ranges::find(*state_.row_items, folder_row_key(state_.selected), &luil::virtual_list_item::key) != state_.row_items->end())
+                key = folder_row_key(state_.selected);
             // 산출물 안쪽 칸을 골랐으면 표는 그것을 품은 후보 행을 고른다. 지도는 안쪽 칸에 선택 테를 두므로 둘이 같은 후보를 가리킨다.
             // 고른 키(state_.selected)는 안쪽 폴더 그대로 둔다 — 상세 카드가 그 폴더를 말하고, Enter·두 번 누르기가 그리로 들어간다.
             else if (const artifact_row* const row { enclosing_candidate_row(state_, state_.selected) }; row != nullptr)
@@ -4366,11 +4413,26 @@ namespace wsc {
         commit_bulk_check(apply_selection_check(state_, check));
     }
 
+    void cleaner_driver::set_folder_expanded(const std::u8string& path, const bool expanded)
+    {
+        if (expanded)
+            state_.collapsed_folders.erase(path);
+        else
+            state_.collapsed_folders.insert(path);
+        refresh_visible_rows();
+    }
+
     void cleaner_driver::double_click_row(const std::u8string& key)
     {
         if (table_ready() == false)
             return;
         // 묶음 행은 그 작업 영역으로 확대한다(사이드바에서 고른 것과 같다).
+        if (state_.settings.candidate_tree && is_folder_row(key))
+        {
+            const std::u8string path { candidate_row_path(key) };
+            set_folder_expanded(path, state_.collapsed_folders.contains(path));
+            return;
+        }
         if (const std::optional<std::u8string> workspace { group_of_row_key(key) }; workspace.has_value())
         {
             if (find_workspace(state_, *workspace) == nullptr)
@@ -4668,6 +4730,13 @@ namespace wsc {
         ensure_row_index();
         const std::shared_ptr<const std::vector<luil::virtual_list_item>> previous { state_.row_items };
         state_.row_items = std::make_shared<const std::vector<luil::virtual_list_item>>(build_visible_items(state_));
+        state_.candidate_depth = 0;
+        if (state_.settings.candidate_tree)
+        {
+            for (const luil::virtual_list_item& item : *state_.row_items)
+                state_.candidate_depth = std::max(state_.candidate_depth, item.depth);
+            state_.table_scroll_x = std::clamp(state_.table_scroll_x, 0.0f, table_scroll_limit(state_, table_panel_width()));
+        }
         // 거르기·정렬·다시 판정으로 행이 바뀌면 고른 것을 새 행에 맞춘다(사라진 행은 빠지고 순서는 새 표의 것이다).
         if (state_.table_selection.keys.empty() == false || state_.table_selection.cursor.empty() == false)
         {
