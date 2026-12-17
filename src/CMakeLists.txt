@@ -184,6 +184,8 @@ wsc_add_source_filter(wsc_lib_files "presentation/views"
     presentation/views/scan_errors_dialog.h
     presentation/views/scanning_view.cpp
     presentation/views/scanning_view.h
+    presentation/views/settings_appearance.cpp
+    presentation/views/settings_appearance.h
     presentation/views/settings_dialog.cpp
     presentation/views/settings_dialog.h
     presentation/views/summary_bar.cpp

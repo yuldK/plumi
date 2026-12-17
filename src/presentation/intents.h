@@ -18,7 +18,6 @@
 #include "luil/ui/menu_bar_element.h"
 #include "luil/ui/ui_interaction.h"
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -677,7 +676,7 @@ namespace wsc {
     // 다른 대화상자로 가는 링크다. 도움말을 닫고 연다(한 번에 모달 하나).
     enum class help_link : std::uint8_t
     {
-        // 설정을 판정 절로 흘려 연다.
+        // 설정의 판정 페이지를 바로 연다.
         settings_judgment,
         // 규칙·예외 관리를 기본 규칙 탭으로 연다.
         builtin_rules,
@@ -711,6 +710,11 @@ namespace wsc {
         theme_choice theme { theme_choice::system };
     };
 
+    struct settings_accent_intent
+    {
+        std::u8string accent_id {};
+    };
+
     struct settings_basis_intent
     {
         size_basis basis { size_basis::allocated };
@@ -731,23 +735,20 @@ namespace wsc {
         bool value { false };
     };
 
-    // 범주를 눌렀다(↑↓도). top은 그 절이 항목 열 맨 위에 오는 흘림, maximum은 그 frame의 최대 흘림이다 — driver는
-    // 절의 높이와 창 높이를 모른다(`recent_scroll_intent`와 같은 까닭).
+    // 범주를 누르거나 화살표 키로 다른 설정 페이지를 선택했다.
     struct settings_category_intent
     {
         settings_category category { settings_category::general };
-        float top { 0.0f };
-        float maximum { 0.0f };
     };
 
-    // 항목 열을 흘렸다. tops는 그 frame의 절 머리 자리다 — 맨 위에 걸친 절의 범주를 켠다.
+    // 이벤트가 발생한 페이지를 함께 보내 페이지를 전환하기 전의 입력을 구별한다.
     struct settings_scroll_intent
     {
         float value { 0.0f };
         // 참이면 value가 절대 자리(UIA·막대 끌기)이고, 거짓이면 변화량(휠)이다.
         bool absolute { false };
         float maximum { 0.0f };
-        std::array<float, settings_category_count> tops {};
+        settings_category category { settings_category::general };
     };
 
     // "최근 목록 비우기"다. 고정한 것은 남기고 알림에 [되돌리기]를 단다(파일 ▸ 최근 작업 영역 ▸ 목록 지우기와 같은 길).

@@ -2805,6 +2805,7 @@ namespace wsc {
         {
             saved_settings kept {};
             kept.theme = theme_choice::dark;
+            kept.accent_id = u8"indigo";
             kept.sort_column = u8"name";
             kept.sort_descending = false;
             kept.sidebar_width = 300.0f;
@@ -2847,6 +2848,7 @@ namespace wsc {
         WSC_CHECK(now.window.valid && now.window.x == 40 && now.window.width == 1100);
         // 바꾼 것은 이번 실행 값이다.
         WSC_CHECK(now.theme == theme_choice::light);
+        WSC_CHECK(driver.make_frame()->appearance.accent_id == u8"indigo");
         WSC_CHECK(now.panel_width == changed_panel);
         // 바꾸지 않은 것과 규칙·최근 목록은 파일 값이다.
         WSC_CHECK(now.sort_column == u8"name" && now.sort_descending == false);
@@ -2859,6 +2861,7 @@ namespace wsc {
         const settings_load_result after { load_settings(path.native()) };
         WSC_CHECK(after.ok);
         WSC_CHECK(after.settings.theme == theme_choice::light);
+        WSC_CHECK(after.settings.accent_id == u8"indigo");
         WSC_CHECK(after.settings.sort_column == u8"name");
         WSC_CHECK(find_recent(after.settings, kept_recent) != nullptr);
         WSC_CHECK(after.settings.user_rules.exclusions.size() == 1);

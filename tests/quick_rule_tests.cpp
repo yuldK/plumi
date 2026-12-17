@@ -690,6 +690,7 @@ namespace wsc {
         // 설정의 "AI에게 판정 묻기": 꺼진 까닭(툴팁)이 도움말이다.
         driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::settings } } });
         WSC_CHECK(driver.state().modal == modal_kind::settings);
+        driver.handle(luil::app_message { settings_category_intent { settings_category::ai } });
         {
             const std::optional<luil::access_info> ai { dropdown_info(u8"settings-ai-mode") };
             WSC_CHECK(ai.has_value());

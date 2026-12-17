@@ -1423,6 +1423,36 @@ namespace wsc {
         driver.stop_workers();
     }
 
+    WSC_TEST("driver: key color applies immediately and survives theme changes and restart")
+    {
+        const scratch_folder folder { L"wsc-driver-accent" };
+        cleaner_options options {};
+        options.settings_path = (folder.path() / L"settings.json").native();
+        options.theme = theme_choice::light;
+        {
+            cleaner_driver driver { options };
+            WSC_CHECK(driver.make_frame()->appearance.accent_id == luil::default_accent_id);
+            driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::settings } } });
+            driver.handle(luil::app_message { settings_accent_intent { u8"indigo" } });
+            WSC_CHECK(driver.make_frame()->appearance.accent_id == u8"indigo");
+            WSC_CHECK(driver.state().theme_override == theme_choice::light);
+            WSC_CHECK(load_settings(options.settings_path).settings.accent_id == u8"indigo");
+
+            driver.handle(luil::app_message { settings_accent_intent { u8"unknown" } });
+            driver.handle(luil::app_message { close_settings_intent {} });
+            driver.handle(luil::app_message { settings_accent_intent { u8"blue" } });
+            driver.handle(luil::app_message { run_command_intent { std::u8string { command_ids::theme_dark } } });
+            WSC_CHECK(driver.make_frame()->appearance.accent_id == u8"indigo");
+            driver.stop_workers();
+        }
+        options.theme.reset();
+        cleaner_driver relaunched { options };
+        const auto frame { relaunched.make_frame() };
+        WSC_CHECK(frame->appearance.theme == luil::theme_preference::dark);
+        WSC_CHECK(frame->appearance.accent_id == u8"indigo");
+        relaunched.stop_workers();
+    }
+
     WSC_TEST("driver: settings load at start, every change saves, and a relaunch keeps it")
     {
         const scratch_folder folder { L"wsc-driver-settings" };

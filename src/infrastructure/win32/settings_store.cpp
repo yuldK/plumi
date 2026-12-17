@@ -352,6 +352,8 @@ namespace wsc {
             json output = json::object();
             output["version"] = settings_format_version;
             put_enum(output, "theme", theme_names, settings.theme);
+            if (settings.accent_id.empty() == false)
+                output["accent_id"] = plain(settings.accent_id);
             put_enum(output, "language", language_names, settings.language);
             put_enum(output, "basis", basis_names, settings.basis);
             output["check_medium_by_default"] = settings.check_medium_by_default;
@@ -607,6 +609,7 @@ namespace wsc {
         {
             saved_settings settings {};
             read_enum(object, "theme", theme_names, settings.theme);
+            read_string(object, "accent_id", settings.accent_id);
             read_enum(object, "language", language_names, settings.language);
             read_enum(object, "basis", basis_names, settings.basis);
             read_bool(object, "check_medium_by_default", settings.check_medium_by_default);

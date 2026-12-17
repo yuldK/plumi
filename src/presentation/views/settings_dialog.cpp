@@ -7,6 +7,7 @@
 #include "presentation/path_text.h"
 #include "presentation/rules_editor.h"
 #include "presentation/ui/app_icon.h"
+#include "presentation/views/settings_appearance.h"
 #include "presentation/views/view_parts.h"
 
 #include "luil/generated/codicons.h"
@@ -37,40 +38,35 @@
 
 namespace wsc {
     namespace {
-        // 대화상자의 치수다(논리 픽셀, SettingsV2 시안·design.md "설정").
-        constexpr float dialog_width { 800.0f };
-        constexpr float dialog_height { 720.0f };
-        // 위아래 여백이다. 다른 대화상자는 16이지만 설정은 1280×800에서 720을 다 써야 모든 절이 한 번에 보인다(design.md 606행).
-        //  - 모달 자리는 메뉴 막대 아래라 800 − 36 − 28 = 736이다. 16씩 두면 704라 마지막 절이 흘러간다.
-        constexpr float screen_margin { 8.0f };
-        constexpr float body_padding_top { 12.0f };
+        constexpr float dialog_width { 864.0f };
+        constexpr float dialog_height { 648.0f };
+        constexpr float screen_margin { 16.0f };
+        constexpr float body_padding_top { 14.0f };
         constexpr float body_padding_x { 20.0f };
-        constexpr float body_padding_bottom { 10.0f };
-        // 범주 열과 항목 열 사이다.
+        constexpr float body_padding_bottom { 14.0f };
         constexpr float column_gap { 20.0f };
-        constexpr float nav_width { 148.0f };
-        // 범주 행이다. 시안은 행 34 + 사이 2다 — luil 목록은 행 사이를 두지 않으므로 행을 36으로 잡아 같은 간격을 낸다.
-        constexpr float nav_row_height { 36.0f };
+        constexpr float nav_width { 180.0f };
+        constexpr float nav_inset { 8.0f };
+        constexpr float nav_row_height { 38.0f };
         constexpr float nav_hint_height { 64.0f };
-        // 절 머리(13px 굵게, 줄 높이 20 + 아래 2)와 절 사이(7 + 1px 가름줄 + 7)다.
-        constexpr float section_title_height { 22.0f };
-        constexpr float section_gap { 4.0f };
-        constexpr float section_rule_height { 1.0f };
-        // 항목 줄이다. 설명이 있으면 36 이상, 없으면 32다. 라벨·설명 줄 높이는 16이다.
-        constexpr float row_height { 36.0f };
+        constexpr float section_title_height { 30.0f };
+        constexpr float section_gap { 8.0f };
+        constexpr float card_padding_x { 14.0f };
+        constexpr float card_padding_y { 10.0f };
+        constexpr float row_height { 38.0f };
         constexpr float row_height_small { 32.0f };
         constexpr float app_title_height { 28.0f };
         constexpr float app_icon_size { 26.0f };
-        constexpr float line_height { 16.0f };
+        constexpr float line_height { 18.0f };
         constexpr float control_gap { 16.0f };
-        constexpr float stats_row_height { 48.0f };
+        constexpr float stats_row_height { 56.0f };
         constexpr float stats_gap { 6.0f };
         constexpr float stat_padding_x { 10.0f };
-        constexpr float stat_padding_y { 5.0f };
+        constexpr float stat_padding_y { 10.0f };
         constexpr float stat_value_height { 18.0f };
         constexpr float stat_corner { 4.0f };
         constexpr float ai_dropdown_width { 132.0f };
-        constexpr float footer_height { 44.0f };
+        constexpr float footer_height { 48.0f };
         constexpr float footer_padding_x { 16.0f };
         constexpr float button_gap { 8.0f };
         // 저장 실패 막대(제목 한 줄)와 그 아래 간격이다. 막대는 add_fit으로 높이를 스스로 정하지만, 항목 열이 흘릴 수 있는
@@ -112,51 +108,6 @@ namespace wsc {
                 index += lead >= 0xF0 ? 4 : (lead >= 0xE0 ? 3 : 2);
             }
             return width;
-        }
-
-        // 쌓은 높이를 함께 센다. 흘리는 창은 내용 높이를, 범주는 절 머리 자리를 받아야 한다.
-        class column_builder
-        {
-        public:
-            explicit column_builder(std::unique_ptr<luil::stack_element> column)
-                : column_ { std::move(column) }
-            {
-            }
-
-            void add(std::unique_ptr<luil::ui_element> element, const float length)
-            {
-                column_->add(std::move(element), length);
-                height_ += length;
-            }
-
-            void gap(const float length)
-            {
-                column_->add_gap(length);
-                height_ += length;
-            }
-
-            [[nodiscard]] float height() const noexcept
-            {
-                return height_;
-            }
-
-            [[nodiscard]] std::unique_ptr<luil::stack_element> take()
-            {
-                return std::move(column_);
-            }
-
-        private:
-            std::unique_ptr<luil::stack_element> column_ {};
-            float height_ { 0.0f };
-        };
-
-        // 절 사이의 1px 가름줄이다. 위 테두리만 있는 빈 panel로 긋는다.
-        [[nodiscard]] std::unique_ptr<luil::ui_element> section_rule(std::u8string owner)
-        {
-            luil::panel_config config {};
-            config.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
-            config.border_sides = { .top = true, .right = false, .bottom = false, .left = false };
-            return std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, std::move(owner) }, std::move(config));
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> soft_badge(std::u8string owner, std::u8string text)
@@ -233,7 +184,7 @@ namespace wsc {
             std::u8string caption_ {};
         };
 
-        // 절 하나다. 높이를 함께 들고 다닌다(흘리는 창의 내용 높이와 범주의 절 머리 자리).
+        // 현재 페이지와 스크롤 범위 계산에 쓰는 전체 높이다.
         struct built_section
         {
             std::unique_ptr<luil::ui_element> element {};
@@ -269,13 +220,13 @@ namespace wsc {
             if (parts.description.empty() == false)
             {
                 const float available { context.items_width - parts.controls_estimate - control_gap };
-                description_lines = parts.mono_description || estimated_text_width(parts.description, 11.0f) <= available ? 1.0f : 2.0f;
+                description_lines = parts.mono_description || estimated_text_width(parts.description, 12.0f) <= available ? 1.0f : 2.0f;
             }
             const float text_height { line_height * (1.0f + description_lines) };
             const float height { parts.description.empty() ? row_height_small : std::max(row_height, text_height) };
 
             auto text { make_column(parts.owner + u8"-text", 0.0f) };
-            text->add(make_label(parts.owner + u8"-label", parts.label, 12.0f), line_height);
+            text->add(make_label(parts.owner + u8"-label", parts.label, 13.0f, luil::label_color_role::primary, luil::font_weight::semibold), line_height);
             if (parts.mono_description)
             {
                 text->add(std::make_unique<mono_text>(parts.owner + u8"-description", parts.description, 11.0f, secondary_color(), luil::text_elide::middle), line_height);
@@ -284,7 +235,7 @@ namespace wsc {
             {
                 luil::label_config description {};
                 description.text = parts.description;
-                description.font_size = 11.0f;
+                description.font_size = 12.0f;
                 description.color = luil::label_color_role::dim;
                 description.wrap = description_lines > 1.0f;
                 description.max_lines = static_cast<std::size_t>(description_lines);
@@ -338,36 +289,47 @@ namespace wsc {
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_section_title(std::u8string owner, std::u8string text, const bool next_version)
         {
             auto row { make_row(owner + u8"-row", 8.0f) };
-            row->add_fit(make_label(owner, std::move(text), 13.0f, next_version ? luil::label_color_role::dim : luil::label_color_role::primary, luil::font_weight::bold));
+            row->add_fit(make_label(owner, std::move(text), 16.0f, next_version ? luil::label_color_role::dim : luil::label_color_role::primary, luil::font_weight::bold));
             if (next_version)
                 row->add_fit(soft_badge(owner + u8"-badge", tr(u8"settings.later")));
             row->add_flexible_gap();
             return row;
         }
 
-        // 절 머리 + 줄들이다.
+        // 제목과 설정 카드의 높이를 페이지별로 합산한다.
         class section_builder
         {
         public:
             section_builder(std::u8string owner, std::u8string title, const bool next_version = false)
-                : column_ { make_column(owner, 0.0f) }
+                : column_ { make_column(owner, section_gap) }
             {
-                column_.add(make_section_title(owner + u8"-title", std::move(title), next_version), section_title_height);
+                column_->add(make_section_title(owner + u8"-title", std::move(title), next_version), section_title_height);
             }
 
             void add(std::pair<std::unique_ptr<luil::ui_element>, float> row)
             {
-                column_.add(std::move(row.first), row.second);
+                const std::u8string owner { row.first->id().owner + u8"-card" };
+                auto padded { make_column(owner + u8"-body", 0.0f, luil::edge_insets::symmetric(card_padding_x, card_padding_y)) };
+                padded->add(std::move(row.first), row.second);
+                luil::panel_config config {};
+                config.background = [](const luil::ui_color_palette& palette) { return luil::with_alpha(palette.primary_foreground, 0.025f); };
+                config.border = [](const luil::ui_color_palette& palette) { return palette.divider; };
+                config.corner_radius = 8.0f;
+                auto card { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, owner }, std::move(config)) };
+                card->set_content(std::move(padded));
+                const float height { row.second + 2.0f * card_padding_y };
+                column_->add(std::move(card), height);
+                height_ += section_gap + height;
             }
 
             [[nodiscard]] built_section take()
             {
-                const float height { column_.height() };
-                return { column_.take(), height };
+                return { std::move(column_), height_ };
             }
 
         private:
-            column_builder column_;
+            std::unique_ptr<luil::stack_element> column_ {};
+            float height_ { section_title_height };
         };
 
         [[nodiscard]] built_section make_general(const section_context& context)
@@ -449,27 +411,7 @@ namespace wsc {
             const saved_settings& settings { context.state->settings };
             section_builder section { u8"settings-display", tr(u8"settings.display") };
 
-            luil::choice_group_config theme {};
-            // 고르는 항목의 id가 값이다(choice_group_element.cpp:28). 다른 선택 묶음과 겹치지 않게 앞에 이름을 붙인다.
-            theme.owner = u8"settings-theme";
-            theme.style = luil::choice_style::toggle;
-            theme.items = {
-                { .value = u8"settings-theme-system", .label = tr(u8"settings.system") }
-                , { .value = u8"settings-theme-light", .label = tr(u8"settings.light") }
-                , { .value = u8"settings-theme-dark", .label = tr(u8"settings.dark") }
-            };
-            // 명령줄 --theme로 띄웠으면 그 값이 화면의 테마다. 고르는 순간 그것이 풀린다(보기 ▸ 테마와 같다).
-            const theme_choice shown { effective_theme(*context.state) };
-            theme.selected = shown == theme_choice::light ? u8"settings-theme-light" : (shown == theme_choice::dark ? u8"settings-theme-dark" : u8"settings-theme-system");
-            theme.select = [](const std::u8string& value)
-            {
-                const theme_choice choice { value == u8"settings-theme-light" ? theme_choice::light : (value == u8"settings-theme-dark" ? theme_choice::dark : theme_choice::system) };
-                return luil::make_app_action(settings_theme_intent { choice });
-            };
-            theme.name = tr(u8"settings.theme");
-            row_parts theme_row { .owner = u8"settings-theme-row", .label = tr(u8"settings.theme") };
-            theme_row.controls.push_back(std::make_unique<luil::choice_group_element>(std::move(theme)));
-            section.add(make_setting_row(context, std::move(theme_row)));
+            section.add(make_settings_appearance(*context.state, context.items_width));
 
             luil::choice_group_config basis {};
             basis.owner = u8"settings-basis";
@@ -569,9 +511,12 @@ namespace wsc {
             manage->set_tooltip(tr(u8"settings.manage_hint", { { u8"key", command_shortcut_text(command_ids::manage_rules) } }));
 
             auto row { make_row(u8"settings-rules-row", control_gap) };
-            row->add(std::move(tiles), { .weight = 1.0f, .cross_length = stats_row_height - 8.0f });
+            row->add_flexible(make_label(u8"settings-rules-label", tr(u8"settings.summary"), 13.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             row->add_fit(std::move(manage));
-            section.add({ std::move(row), stats_row_height });
+            auto summary_card { make_column(u8"settings-rules-content", section_gap) };
+            summary_card->add(std::move(row), row_height_small);
+            summary_card->add(std::move(tiles), stats_row_height);
+            section.add({ std::move(summary_card), row_height_small + section_gap + stats_row_height });
             return section.take();
         }
 
@@ -600,15 +545,13 @@ namespace wsc {
         [[nodiscard]] built_section make_about(const section_context& context)
         {
             section_builder section { u8"settings-about", tr(u8"settings.about") };
-            auto row { make_row(u8"settings-about-row", control_gap) };
             auto version { make_row(u8"settings-version", 4.0f) };
             version->add(make_app_icon(u8"settings-icon"), { .length = app_icon_size, .cross_length = app_icon_size });
             version->add(make_app_title(u8"settings-version-name", title_surface::dialog), { .length = app_title_width(app_title_height), .cross_length = app_title_height });
             version->add_fit(make_label(u8"settings-version-number", std::u8string { version_text.begin(), version_text.end() }, 12.0f, luil::label_color_role::primary, luil::font_weight::semibold));
             version->add_fit(make_label(u8"settings-version-stack", u8"· luil · Skia", 12.0f, luil::label_color_role::dim));
             // 판정 방식은 도움말이 말한다. 설정을 닫고 도움말을 판정 방식 탭으로 연다(한 번에 모달 하나).
-            //  - 줄을 따로 두지 않고 판 줄에 붙인다. 1280×800에서 모든 절이 한 번에 보이는 높이(design.md "설정")를 지킨다.
-            version->add_gap(12.0f);
+            version->add_flexible_gap();
             auto judgment {
                 make_text_button(u8"settings-open-judgment", tr(u8"settings.how"), luil::text_button_visual::link, 0
                     , luil::make_message_action(open_help_intent { help_tab::judgment, {} })
@@ -616,8 +559,7 @@ namespace wsc {
             };
             judgment->set_tooltip(tr(u8"settings.how_hint"));
             version->add_fit(std::move(judgment));
-            version->add_flexible_gap();
-            row->add_flexible(std::move(version));
+            section.add({ std::move(version), row_height_small });
 
             auto controls { make_row(u8"settings-about-controls", button_gap) };
             auto logs {
@@ -632,13 +574,13 @@ namespace wsc {
             auto notices { make_text_button(u8"settings-third-party", tr(u8"settings.notices"), luil::text_button_visual::normal, luil::codicons::icon_link_external, {}, false) };
             notices->set_tooltip(std::u8string { dialog_not_ready_reason() });
             controls->add_fit(std::move(notices));
-            row->add_fit(std::move(controls));
-            section.add({ std::move(row), row_height_small });
+            controls->add_flexible_gap();
+            section.add({ std::move(controls), row_height_small });
 
             return section.take();
         }
 
-        [[nodiscard]] std::unique_ptr<luil::ui_element> make_nav(const app_state& state, const std::array<float, settings_category_count>& tops, const float maximum)
+        [[nodiscard]] std::unique_ptr<luil::ui_element> make_nav(const app_state& state, const float height)
         {
             luil::list_config list {};
             list.owner = u8"settings-nav";
@@ -652,7 +594,7 @@ namespace wsc {
                 , { .key = category_key(settings_category::about), .label = tr(u8"settings.about"), .icon = luil::codicons::icon_info }
             };
             list.selected = category_key(state.settings_view.category);
-            list.select = [tops, maximum](const std::u8string& key)
+            list.select = [](const std::u8string& key)
             {
                 std::size_t index { 0 };
                 for (std::size_t candidate = 0; candidate < category_keys.size(); ++candidate)
@@ -660,7 +602,7 @@ namespace wsc {
                     if (category_keys[candidate] == key)
                         index = candidate;
                 }
-                return luil::make_app_action(settings_category_intent { static_cast<settings_category>(index), tops[index], maximum });
+                return luil::make_app_action(settings_category_intent { static_cast<settings_category>(index) });
             };
             auto element { std::make_unique<luil::list_element>(std::move(list)) };
             element->set_access_name(tr(u8"settings.categories"));
@@ -676,17 +618,40 @@ namespace wsc {
                 , .margin = { 0.0f, nav_row_height * static_cast<float>(ai_index) + (nav_row_height - pill_badge::height() + 2.0f) / 2.0f, 8.0f, 0.0f }
             });
 
-            auto column { make_column(u8"settings-nav-column", 0.0f) };
-            column->add(std::move(layer), nav_row_height * static_cast<float>(settings_category_count));
+            constexpr float list_height { nav_row_height * static_cast<float>(settings_category_count) };
+            auto column { make_column(u8"settings-nav-column", 0.0f, luil::edge_insets::all(nav_inset)) };
+            column->add(std::move(layer), list_height);
             column->add_flexible_gap();
-            luil::label_config hint {};
-            hint.text = tr(u8"settings.local");
-            hint.font_size = 11.0f;
-            hint.color = luil::label_color_role::dim;
-            hint.wrap = true;
-            hint.max_lines = 4;
-            column->add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"settings-nav-hint" }, std::move(hint)), nav_hint_height);
-            return column;
+            // 저장 경고 막대가 보이거나 창이 작으면 범주와 안내 문구에 우선 공간을 내어 준다.
+            const float remaining { height - 2.0f * nav_inset - list_height };
+            constexpr float brand_height { 32.0f };
+            if (remaining >= nav_hint_height + brand_height + 2.0f * nav_inset)
+            {
+                auto brand { make_row(u8"settings-nav-brand", 6.0f) };
+                brand->add_flexible_gap();
+                brand->add(make_app_icon(u8"settings-nav-icon"), { .length = brand_height, .cross_length = brand_height });
+                brand->add(make_app_title(u8"settings-nav-title", title_surface::window), { .length = app_title_width(brand_height), .cross_length = brand_height });
+                brand->add_flexible_gap();
+                column->add(std::move(brand), brand_height);
+                column->add_gap(nav_inset);
+            }
+            if (remaining >= nav_hint_height)
+            {
+                luil::label_config hint {};
+                hint.text = tr(u8"settings.local");
+                hint.font_size = 11.0f;
+                hint.color = luil::label_color_role::dim;
+                hint.wrap = true;
+                hint.max_lines = 4;
+                column->add(std::make_unique<luil::label_element>(luil::ui_element_id { kind_label, u8"settings-nav-hint" }, std::move(hint)), nav_hint_height);
+            }
+
+            luil::panel_config panel {};
+            panel.background = [](const luil::ui_color_palette& palette) { return palette.window_background; };
+            panel.corner_radius = 8.0f;
+            auto sidebar { std::make_unique<luil::panel_element>(luil::ui_element_id { kind_panel, u8"settings-nav-panel" }, std::move(panel)) };
+            sidebar->set_content(std::move(column));
+            return sidebar;
         }
 
         [[nodiscard]] std::unique_ptr<luil::ui_element> make_footer()
@@ -798,7 +763,6 @@ namespace wsc {
         const float caption_height { luil::dialog_caption_element::height_for(caption) };
         outer->add(std::make_unique<luil::dialog_caption_element>(std::move(caption)), caption_height);
 
-        // 항목 열이다. 절 머리 자리(tops)는 범주를 누를 때와 손으로 흘릴 때 함께 쓴다.
         const bool has_error { state.settings_save_error.empty() == false };
         // 저장이 막힌 실행이다. 바꾸면 바로 저장하는 대화상자라 바꾼 값이 이 실행에만 남는다고 머리 아래에 둔다.
         const bool unsaved { settings_save_blocked(state.settings_issue) };
@@ -809,50 +773,33 @@ namespace wsc {
             - (has_error ? error_bar_height + error_bar_gap : 0.0f)
             - (unsaved ? warning_line_height : 0.0f)
         };
-        const float items_width { config.content_width - body_padding_x * 2.0f - nav_width - column_gap - luil::scroll_area_bar_width };
-        const section_context context { .state = &state, .items_width = items_width };
-        std::array<built_section, settings_category_count> sections {
-            make_general(context), make_display(context), make_judgment(context), make_rules(context), make_ai(context), make_about(context)
+        const float items_width { config.content_width - body_padding_x * 2.0f - nav_width - column_gap - luil::scroll_area_bar_width - card_padding_x * 2.0f };
+        const section_context context { .state = &state, .items_width = std::max(0.0f, items_width) };
+        // 선택한 페이지만 배치한다. 다른 페이지의 컨트롤은 탭 순서와 접근성 트리에도 들어가지 않는다.
+        constexpr std::array<built_section (*)(const section_context&), settings_category_count> pages {
+            make_general, make_display, make_judgment, make_rules, make_ai, make_about
         };
-        column_builder items { make_column(u8"settings-items", 0.0f) };
-        std::array<float, settings_category_count> tops {};
-        for (std::size_t index = 0; index < sections.size(); ++index)
-        {
-            if (index > 0)
-            {
-                items.gap(section_gap);
-                items.add(section_rule(u8"settings-rule-" + std::u8string(1, static_cast<char8_t>(u8'0' + index))), section_rule_height);
-                items.gap(section_gap);
-            }
-            tops[index] = items.height();
-            items.add(std::move(sections[index].element), sections[index].height);
-        }
-        const float content_height { items.height() };
-        const float maximum { std::max(0.0f, content_height - std::max(0.0f, body_height)) };
+        const settings_category category { state.settings_view.category };
+        const std::size_t index { static_cast<std::size_t>(category) };
+        built_section page { pages[index](context) };
+        const float maximum { std::max(0.0f, page.height - std::max(0.0f, body_height)) };
 
         luil::scroll_area_config scroll {};
         scroll.owner = u8"settings-scroll";
-        scroll.content_height = content_height;
-        // 도움말의 "설정 ▸ 판정 열기"로 열었으면 그 절의 자리로 흘려 그린다. 절 자리는 여기서만 재므로 driver는 표시만 들고,
-        // 흘림·범주 누름이 오면 그 자리를 옮겨 받는다(dispatch_settings).
-        const float revealed {
-            state.settings_view.reveal.has_value()
-                ? std::min(tops[static_cast<std::size_t>(*state.settings_view.reveal)], maximum)
-                : state.settings_view.scroll
-        };
-        scroll.scroll_offset = revealed;
-        scroll.scroll = [maximum, tops](const float delta) { return luil::make_app_action(settings_scroll_intent { delta, false, maximum, tops }); };
-        scroll.scroll_to = [maximum, tops](const float offset) { return luil::make_app_action(settings_scroll_intent { offset, true, maximum, tops }); };
+        scroll.content_height = page.height;
+        scroll.scroll_offset = std::min(state.settings_view.scroll[index], maximum);
+        scroll.scroll = [maximum, category](const float delta) { return luil::make_app_action(settings_scroll_intent { delta, false, maximum, category }); };
+        scroll.scroll_to = [maximum, category](const float offset) { return luil::make_app_action(settings_scroll_intent { offset, true, maximum, category }); };
         scroll.edges = { .shadows = true };
         auto area { std::make_unique<luil::scroll_area_element>(std::move(scroll)) };
-        area->set_content(items.take());
+        area->set_content(std::move(page.element));
         area->set_access_name(tr(u8"settings.options"));
 
         luil::stack_config body_config {};
         body_config.direction = luil::stack_direction::row;
         body_config.spacing = column_gap;
         auto body_row { std::make_unique<luil::stack_element>(luil::ui_element_id { kind_layout, u8"settings-body-row" }, body_config) };
-        body_row->add(make_nav(state, tops, maximum), nav_width);
+        body_row->add(make_nav(state, body_height), nav_width);
         body_row->add_flexible(std::move(area));
 
         auto body { make_column(u8"settings-body", 0.0f, luil::edge_insets { body_padding_x, body_padding_top, body_padding_x, body_padding_bottom }) };

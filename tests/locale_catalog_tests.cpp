@@ -4,6 +4,8 @@
 #include "infrastructure/json_text_catalog.h"
 #include "platform/win32/win32_locale.h"
 
+#include "luil/theme/ui_theme.h"
+
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -73,5 +75,6 @@ namespace wsc {
         WSC_CHECK_EQ(u8"폴더를 파일로", format_text(u8"{folder|을/를} {file|으로/로}", args));
         WSC_CHECK(tr(u8"app.description").find(u8"C++") == std::u8string::npos);
         WSC_CHECK_EQ(active_ui_language() == ui_language::english ? u8"Language" : u8"언어", tr(u8"settings.language"));
+        WSC_CHECK_EQ(active_ui_language() == ui_language::english ? u8"Blue" : u8"블루", luil::accent_label(luil::accent_for(u8"blue")));
     }
 }

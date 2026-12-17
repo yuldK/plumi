@@ -77,6 +77,8 @@ namespace wsc {
     struct saved_settings
     {
         theme_choice theme { theme_choice::system };
+        // 비어 있으면 기본 키 컬러다. 현재 빌드가 모르는 식별자도 다시 고르기 전까지 보존한다.
+        std::u8string accent_id {};
         language_preference language { language_preference::system };
         size_basis basis { size_basis::allocated };
         // M(검토)·R2(다시 받기) 후보를 처음부터 체크해 둔다(classify_options와 같은 뜻).

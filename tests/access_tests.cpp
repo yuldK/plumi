@@ -588,7 +588,7 @@ namespace wsc {
             float margin;
         };
         const std::vector<opener> openers {
-            { "settings", [&driver] { run(driver, command_ids::settings); }, modal_kind::settings, 800.0f, 720.0f, 8.0f }
+            { "settings", [&driver] { run(driver, command_ids::settings); }, modal_kind::settings, 864.0f, 648.0f, 16.0f }
             , { "rules", [&driver] { run(driver, command_ids::manage_rules); }, modal_kind::rules, 0.0f, 0.0f, 16.0f }
             , { "quick-rule", [&driver] { run(driver, command_ids::mark_artifact); }, modal_kind::quick_rule, 0.0f, 0.0f, 16.0f }
             , { "quick-exclusion", [&driver] { run(driver, command_ids::mark_exclusion); }, modal_kind::quick_rule, 0.0f, 0.0f, 16.0f }
@@ -635,7 +635,7 @@ namespace wsc {
                     ;
                 };
                 measure(item.name, item.margin);
-                // 창 최소의 기본 크기: 규칙·예외 관리 928×532, 설정 800×548(바깥 여백 8 — design.md 시안과 다른 곳).
+                // 창이 최소 크기일 때 두 대화상자 모두 위아래에 여백을 남긴다.
                 if (window.scale == 1.0f && item.kind == modal_kind::rules)
                 {
                     const dialog_fit fit { check_dialogs(driver, window.width, window.height, window.scale) };
@@ -644,7 +644,7 @@ namespace wsc {
                 if (window.scale == 1.0f && item.kind == modal_kind::settings)
                 {
                     const dialog_fit fit { check_dialogs(driver, window.width, window.height, window.scale) };
-                    WSC_CHECK(std::abs(fit.width - 800.0f) < 1.0f && std::abs(fit.height - 548.0f) < 1.0f);
+                    WSC_CHECK(std::abs(fit.width - item.width) < 1.0f && std::abs(fit.height - std::min(item.height, logical_height - 36.0f - 2.0f * item.margin)) < 1.0f);
                 }
                 // 바꾼 것이 있는 규칙·예외 관리는 닫기([취소]·Esc) 전에, 쓴 글이 있는 빠른 지정은 창 닫기 요청에 묻는다. 그 확인
                 // 상자도 창 안이다.

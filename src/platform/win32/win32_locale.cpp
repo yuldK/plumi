@@ -3,9 +3,13 @@
 #include "infrastructure/json_text_catalog.h"
 #include "platform/win32/resources/resource_ids.h"
 
+#include "luil/text/string_table.h"
+
 #include <windows.h>
 
+#include <array>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace wsc {
@@ -35,5 +39,9 @@ namespace wsc {
         if (language == ui_language::english)
             active = parse_text_catalog_json(locale_resource(language), language).catalog;
         install_text_catalogs(std::move(base), std::move(active));
+
+        // 키 컬러 이름과 기본 컨트롤 문구도 앱에서 고른 언어로 읽는다.
+        const std::array languages { std::u8string { language == ui_language::english ? u8"en" : u8"ko" } };
+        luil::set_text_languages(languages);
     }
 }

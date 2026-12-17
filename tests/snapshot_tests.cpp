@@ -301,6 +301,7 @@ namespace wsc {
             state.height = height;
             state.dpi_scale = value.scale;
             state.theme = value.theme;
+            state.accent_id = frame->appearance.accent_id;
             state.style = frame->style.get();
             state.tree = frame->tree.get();
             state.interaction.hovered = hovered;
@@ -532,6 +533,12 @@ namespace wsc {
                         close_all(single);
                         run(single, command_ids::settings);
                         shoot(single, "10-settings");
+                        single.handle(luil::app_message { settings_category_intent { settings_category::display } });
+                        shoot(single, "10b-settings-display");
+                        close_all(single);
+                        run(single, command_ids::candidate_tree);
+                        shoot(single, "10c-candidate-tree");
+                        run(single, command_ids::candidate_tree);
                         close_all(single);
                         run(single, command_ids::manage_rules);
                         shoot(single, "11-rules");

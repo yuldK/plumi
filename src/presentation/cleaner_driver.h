@@ -225,8 +225,8 @@ namespace wsc {
         // 설정(S7)이다. 초안 없이 받는 즉시 `state_.settings`에 쓰고 저장한다. 메뉴의 같은 명령(테마·크기 기준·보호 행 숨기기·
         // 목록 지우기)도 아래 도우미를 쓴다.
         [[nodiscard]] bool dispatch_settings(const luil::app_message& message);
-        // 설정을 연다. reveal이 있으면 그 절로 흘려 연다(도움말의 "설정 ▸ 판정 열기").
-        void open_settings(std::optional<settings_category> reveal);
+        // 기본은 일반 페이지다. 도움말에서 판정 페이지를 바로 열 수도 있다.
+        void open_settings(settings_category category = settings_category::general);
         void close_settings();
         // 도움말이다. 탭은 여는 길이 정한다. return_to는 닫을 때 초점이 돌아갈 자리다(비면 luil이 되돌리지 않는다).
         void open_help(help_tab tab, luil::ui_element_id return_to);

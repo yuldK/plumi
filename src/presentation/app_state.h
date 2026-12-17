@@ -459,7 +459,7 @@ namespace wsc {
         reveal_held_back,
     };
 
-    // 설정 대화상자의 범주다. 순서가 곧 화면의 절 순서다.
+    // 설정 대화상자의 범주다. 순서가 곧 왼쪽 목록의 순서다.
     enum class settings_category : std::uint8_t
     {
         general,
@@ -475,13 +475,9 @@ namespace wsc {
     // 설정 대화상자(S7)가 떠 있는 동안의 화면 상태다. 값 자체는 `app_state::settings`에 바로 쓴다(초안이 없다).
     struct settings_view_state
     {
-        // 켠 범주다. 범주를 누르면 그 범주, 손으로 흘리면 맨 위에 걸친 절의 범주다.
         settings_category category { settings_category::general };
-        // 항목 열의 흘러간 양이다(논리 픽셀).
-        float scroll { 0.0f };
-        // 열 때 흘려 보일 범주다(도움말의 "설정 ▸ 판정 열기"). 절 자리는 화면이 재므로, 값이 있는 동안 화면이 그 절의 자리로
-        // 흘려 그린다. 흘림·범주 누름이 오면 driver가 그 자리를 `scroll`에 옮기고 지운다.
-        std::optional<settings_category> reveal {};
+        // 페이지를 오갈 때 각각의 스크롤 위치를 유지한다(논리 픽셀).
+        std::array<float, settings_category_count> scroll {};
     };
 
     // 최근 목록 비우기 전의 항목이다. 알림의 "되돌리기"가 그 사이 연 곳을 지우지 않고 뺀 것만 다시 넣는다.
@@ -875,7 +871,7 @@ namespace wsc {
         modal_kind modal { modal_kind::none };
         // 껐다 켜도 남는 설정이다. 테마·크기 기준·기본 체크·보호 행 숨기기·패널 폭·정렬·사용자 규칙을 모두 이 값 하나가 든다.
         saved_settings settings {};
-        // 설정 대화상자의 범주·흘림이다. 대화상자를 열 때마다 일반에서 시작한다.
+        // 설정 대화상자의 현재 페이지와 페이지별 스크롤 위치다.
         settings_view_state settings_view {};
         // 설정 파일의 절대 경로다(`cleaner_options::settings_path`). 비면 설정을 읽지도 쓰지도 않는다.
         // 설정 대화상자의 "설정 파일" 줄과 "위치 열기"·"경로 복사"가 쓴다.

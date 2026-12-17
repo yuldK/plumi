@@ -20,6 +20,7 @@ wsc_add_source_filter(wsc_test_files "tests"
     quick_rule_tests.cpp
     rules_dialog_tests.cpp
     scanner_tests.cpp
+    settings_appearance_tests.cpp
     settings_dialog_tests.cpp
     settings_store_tests.cpp
     snapshot_tests.cpp

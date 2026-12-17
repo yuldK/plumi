@@ -32,6 +32,8 @@
 #include "infrastructure/win32/elevation.h"
 #include "infrastructure/win32/workspace_scanner.h"
 
+#include "luil/theme/ui_theme.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -475,6 +477,7 @@ namespace wsc {
                     target = after;
             };
             keep(file.theme, started.theme, now.theme);
+            keep(file.accent_id, started.accent_id, now.accent_id);
             keep(file.language, started.language, now.language);
             keep(file.basis, started.basis, now.basis);
             keep(file.check_medium_by_default, started.check_medium_by_default, now.check_medium_by_default);
@@ -1390,6 +1393,15 @@ namespace wsc {
                 apply_theme(theme->theme);
             return true;
         }
+        if (const auto* const accent { message.get<settings_accent_intent>() }; accent != nullptr)
+        {
+            if (open && state_.settings.accent_id != accent->accent_id && luil::accent_exists(accent->accent_id))
+            {
+                state_.settings.accent_id = accent->accent_id;
+                persist();
+            }
+            return true;
+        }
         if (const auto* const basis { message.get<settings_basis_intent>() }; basis != nullptr)
         {
             if (open)
@@ -1404,35 +1416,18 @@ namespace wsc {
         }
         if (const auto* const category { message.get<settings_category_intent>() }; category != nullptr)
         {
-            if (open)
-            {
+            if (open && static_cast<std::size_t>(category->category) < settings_category_count)
                 state_.settings_view.category = category->category;
-                state_.settings_view.scroll = std::clamp(category->top, 0.0f, std::max(0.0f, category->maximum));
-                state_.settings_view.reveal.reset();
-            }
             return true;
         }
         if (const auto* const scroll { message.get<settings_scroll_intent>() }; scroll != nullptr)
         {
-            if (open == false)
+            if (open == false || scroll->category != state_.settings_view.category)
                 return true;
             const float maximum { std::max(0.0f, scroll->maximum) };
-            // 절로 흘려 연 뒤 처음 흘렸다. 화면이 그린 자리(그 절의 머리)에서 이어 흘린다.
-            if (const std::optional<settings_category> reveal { state_.settings_view.reveal }; reveal.has_value())
-            {
-                state_.settings_view.scroll = std::clamp(scroll->tops[static_cast<std::size_t>(*reveal)], 0.0f, maximum);
-                state_.settings_view.reveal.reset();
-            }
-            const float next { std::clamp(scroll->absolute ? scroll->value : state_.settings_view.scroll + scroll->value, 0.0f, maximum) };
-            state_.settings_view.scroll = next;
-            // 손으로 흘렸다. 맨 위에 걸친 절의 범주를 켠다(머리가 1px 안쪽이면 그 절이다).
-            std::size_t index { 0 };
-            for (std::size_t candidate = 0; candidate < settings_category_count; ++candidate)
-            {
-                if (scroll->tops[candidate] <= next + 1.0f)
-                    index = candidate;
-            }
-            state_.settings_view.category = static_cast<settings_category>(index);
+            float& offset { state_.settings_view.scroll[static_cast<std::size_t>(scroll->category)] };
+            const float next { scroll->absolute ? scroll->value : std::min(offset, maximum) + scroll->value };
+            offset = std::clamp(next, 0.0f, maximum);
             return true;
         }
         if (message.get<settings_clear_recents_intent>() != nullptr)
@@ -2173,7 +2168,7 @@ namespace wsc {
         }
         if (id == ids::settings)
         {
-            open_settings(std::nullopt);
+            open_settings();
             return;
         }
         if (id == ids::shortcuts || id == ids::judgment || id == ids::about)
@@ -3666,7 +3661,7 @@ namespace wsc {
             push_save_failure();
     }
 
-    void cleaner_driver::open_settings(const std::optional<settings_category> reveal)
+    void cleaner_driver::open_settings(const settings_category category)
     {
         // 한 번에 모달 하나다. 도움말에서 왔으면 닫고 연다. 그 밖의 모달 위에서는 열지 않는다(메뉴 명령은 이미 꺼져 있다).
         if (state_.modal == modal_kind::help)
@@ -3677,13 +3672,7 @@ namespace wsc {
         state_.palette_open = false;
         state_.menu_bar = {};
         state_.menu_bar_submenu.clear();
-        // 열 때마다 일반에서 시작한다. 지난 흘림이 남으면 범주와 보이는 절이 어긋난다. 절로 흘려 열면 그 절의 범주를 켠다.
-        state_.settings_view = {};
-        if (reveal.has_value())
-        {
-            state_.settings_view.category = *reveal;
-            state_.settings_view.reveal = reveal;
-        }
+        state_.settings_view = { .category = category };
         state_.modal = modal_kind::settings;
     }
 
@@ -4937,7 +4926,9 @@ namespace wsc {
             frame->popups.push_back(std::move(popup));
         for (luil::ui_popup& popup : build_quick_rule_popups(state_, *frame->tree, scale, { 0.0f, 0.0f, width, height }))
             frame->popups.push_back(std::move(popup));
-        frame->appearance = luil::appearance_settings { .theme = to_theme_preference(effective_theme(state_)) };
+        frame->appearance.theme = to_theme_preference(effective_theme(state_));
+        if (state_.settings.accent_id.empty() == false)
+            frame->appearance.accent_id = state_.settings.accent_id;
         // 판정 근거·현재 경로는 열이 맞아야 읽힌다. 한글은 luil이 UI 글꼴로 메운다.
         frame->fonts.code_family = u8"Consolas";
         frame->file_dialog = state_.file_dialog;

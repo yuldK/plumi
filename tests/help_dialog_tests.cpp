@@ -18,7 +18,6 @@
 #include "luil/ui/ui_tree.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -620,11 +619,10 @@ namespace wsc {
         driver.stop_workers();
     }
 
-    WSC_TEST("help: links close help and open the rules builtin tab or settings scrolled to judgment at the minimum window")
+    WSC_TEST("help: links close help and open the rules builtin tab or the judgment settings page at the minimum window")
     {
         const help_scratch folder { L"wsc-help-links" };
         cleaner_driver driver { options_in(folder) };
-        // 1280×800에서는 설정이 흘릴 것이 없어(maximum 0) 흘림을 볼 수 없다. 창 최소에서 본다.
         set_window(driver, 1280.0f, 800.0f);
 
         run(driver, command_ids::judgment);
@@ -639,40 +637,23 @@ namespace wsc {
         WSC_CHECK(click(driver, { kind_button, u8"help-open-settings-judgment" }));
         WSC_CHECK(driver.state().modal == modal_kind::settings && driver.state().help.has_value() == false);
         WSC_CHECK(driver.state().settings_view.category == settings_category::judgment);
-        float revealed { 0.0f };
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             const auto* const area { dynamic_cast<const luil::scroll_area_element*>(frame->tree->find({ luil::ui_element_kind::scroll_area, u8"settings-scroll" })) };
-            WSC_CHECK(area != nullptr && area->metrics().maximum_scroll > 0.0f);
-            WSC_CHECK(area != nullptr && area->metrics().scroll_offset > 0.0f);
-            revealed = area != nullptr ? area->metrics().scroll_offset : 0.0f;
-            // 판정 절의 머리가 창 안에 보인다.
+            WSC_CHECK(area != nullptr && area->metrics().scroll_offset == 0.0f);
+            WSC_CHECK(frame->tree->find({ luil::ui_element_kind::check, u8"settings-rescan-switch" }) == nullptr);
             const luil::ui_element* const head { frame->tree->find({ luil::ui_element_kind::check, u8"settings-medium-switch" }) };
             WSC_CHECK(head != nullptr && area != nullptr && head->bounds().y >= area->bounds().y - 0.5f && head->bounds().y < area->bounds().y + area->bounds().height);
         }
-        // 휠로 이어 흘리면 그린 자리에서 잇는다(맨 위로 튀지 않는다).
-        {
-            const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
-            const auto* const area { dynamic_cast<const luil::scroll_area_element*>(frame->tree->find({ luil::ui_element_kind::scroll_area, u8"settings-scroll" })) };
-            WSC_CHECK(area != nullptr);
-            if (area != nullptr)
-            {
-                std::array<float, settings_category_count> tops {};
-                tops[static_cast<std::size_t>(settings_category::judgment)] = revealed;
-                driver.handle(luil::app_message { settings_scroll_intent { -10.0f, false, area->metrics().maximum_scroll, tops } });
-                WSC_CHECK(driver.state().settings_view.reveal.has_value() == false);
-                WSC_CHECK(std::abs(driver.state().settings_view.scroll - (revealed - 10.0f)) < 0.5f);
-            }
-        }
 
         // 설정 ▸ 정보의 "판정 방식 보기"는 설정을 닫고 도움말 판정 방식 탭을 연다.
-        // 그 링크는 판 줄에 붙어 있다. 1280×800에서는 흘리지 않고 보이며, 오른쪽 단추와 겹치지 않는다.
         set_window(driver, 1280.0f, 800.0f);
+        WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-about" }));
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             const luil::ui_element* const link { frame->tree->find({ kind_button, u8"settings-open-judgment" }) };
             const luil::ui_element* const logs { frame->tree->find({ kind_button, u8"settings-open-logs" }) };
-            WSC_CHECK(link != nullptr && logs != nullptr && link->bounds().x + link->bounds().width <= logs->bounds().x);
+            WSC_CHECK(link != nullptr && logs != nullptr && link->bounds().y + link->bounds().height <= logs->bounds().y);
             const luil::ui_element* const stack { frame->tree->find({ kind_label, u8"settings-version-stack" }) };
             WSC_CHECK(stack != nullptr && link != nullptr && stack->bounds().x + stack->bounds().width <= link->bounds().x);
             const auto* const name { frame->tree->find({ kind_mark, u8"settings-version-name" }) };

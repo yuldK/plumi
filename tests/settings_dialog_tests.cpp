@@ -16,6 +16,7 @@
 #include "luil/ui/ui_tree.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -171,6 +172,7 @@ namespace wsc {
         options.theme = theme_choice::light;
         {
             cleaner_driver driver { options };
+            set_window(driver, 1280.0f, 800.0f);
             open_settings(driver);
             WSC_CHECK(driver.state().modal == modal_kind::settings);
             WSC_CHECK(driver.state().settings_view.category == settings_category::general);
@@ -182,7 +184,11 @@ namespace wsc {
             WSC_CHECK(active_ui_language() == ui_language::korean);
 
             // 고르는 순간 화면의 테마가 바뀌고 명령줄 --theme가 풀린다. 저장도 바로 한다.
-            driver.handle(luil::app_message { settings_theme_intent { theme_choice::dark } });
+            WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-display" }));
+            WSC_CHECK(click(driver, { luil::ui_element_kind::choice, u8"settings-theme/dark" }));
+            WSC_CHECK(click(driver, { luil::ui_element_kind::choice, u8"settings-accent/indigo" }));
+            WSC_CHECK(driver.make_frame()->appearance.accent_id == u8"indigo");
+            WSC_CHECK(load_settings(options.settings_path).settings.accent_id == u8"indigo");
             WSC_CHECK(driver.state().theme_override.has_value() == false);
             WSC_CHECK(effective_theme(driver.state()) == theme_choice::dark);
             WSC_CHECK(load_settings(options.settings_path).settings.theme == theme_choice::dark);
@@ -324,6 +330,7 @@ namespace wsc {
         cleaner_driver driver { options };
         set_window(driver, 1280.0f, 800.0f);
         open_settings(driver);
+        WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-rules" }));
         {
             const std::shared_ptr<const luil::ui_frame> frame { driver.make_frame() };
             WSC_CHECK(frame != nullptr && frame->tree != nullptr);
@@ -351,6 +358,7 @@ namespace wsc {
         WSC_CHECK(driver.state().modal == modal_kind::none);
 
         open_settings(driver);
+        WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-rules" }));
         WSC_CHECK(click(driver, { kind_button, u8"settings-summary-builtin" }));
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->tab == rules_tab::builtin);
         {
@@ -362,6 +370,7 @@ namespace wsc {
 
         // "관리…"는 마지막에 본 탭(기본 규칙)으로 연다 — Ctrl+Shift+R과 같다.
         open_settings(driver);
+        WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-rules" }));
         WSC_CHECK(click(driver, { kind_button, u8"settings-manage-rules" }));
         WSC_CHECK(driver.state().modal == modal_kind::rules);
         WSC_CHECK(driver.state().rules.has_value() && driver.state().rules->tab == rules_tab::builtin);
@@ -457,14 +466,14 @@ namespace wsc {
         driver.stop_workers();
     }
 
-    WSC_TEST("locale: settings categories scroll their section to the top, scrolling lights the top section, and Ctrl+comma and the tool button open it")
+    WSC_TEST("locale: settings renders one page at a time and remembers each scroll position until close")
     {
         const settings_scratch folder { L"wsc-settings-nav" };
         cleaner_options options {};
         options.settings_path = (folder.path() / L"settings.json").native();
         cleaner_driver driver { options };
 
-        // 창 최소(960×600)에서는 항목 열이 흘린다. 범주를 누르면 그 절이 맨 위로 온다(넘치면 끝까지만).
+        // 창 최소 크기에서 표시 페이지의 아래쪽 항목까지 스크롤한다.
         set_window(driver, 960.0f, 600.0f);
         WSC_CHECK(click(driver, { kind_button, u8"tool-settings" }));
         WSC_CHECK(driver.state().modal == modal_kind::settings);
@@ -478,32 +487,54 @@ namespace wsc {
         WSC_CHECK(frame->tree->find({ luil::ui_element_kind::list, u8"settings-nav" }) != nullptr);
         const luil::ui_element* const host { frame->tree->find({ luil::ui_element_kind::modal_host, u8"settings" }) };
         WSC_CHECK(host != nullptr && host->focus_entry() == luil::ui_element_id(luil::ui_element_kind::list, u8"settings-nav"));
-        for (const std::u8string_view owner : { u8"settings-rescan-switch", u8"settings-hide-protected-switch", u8"settings-medium-switch", u8"settings-redownload-switch" })
-            WSC_CHECK(frame->tree->find({ luil::ui_element_kind::check, std::u8string { owner } }) != nullptr);
-        const auto* const area { dynamic_cast<const luil::scroll_area_element*>(frame->tree->find({ luil::ui_element_kind::scroll_area, u8"settings-scroll" })) };
-        WSC_CHECK(area != nullptr && area->metrics().overflowing());
+        WSC_CHECK(frame->tree->find({ luil::ui_element_kind::check, u8"settings-rescan-switch" }) != nullptr);
 
-        WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-judgment" }));
-        WSC_CHECK(driver.state().settings_view.category == settings_category::judgment);
-        const float judgment_top { driver.state().settings_view.scroll };
-        WSC_CHECK(judgment_top > 0.0f);
-        WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-about" }));
-        WSC_CHECK(driver.state().settings_view.category == settings_category::about);
-        WSC_CHECK(driver.state().settings_view.scroll >= judgment_top);
+        constexpr std::array<std::u8string_view, settings_category_count> pages {
+            u8"general", u8"display", u8"judgment", u8"rules", u8"ai", u8"about"
+        };
+        for (std::size_t selected = 0; selected < pages.size(); ++selected)
+        {
+            if (selected > 0)
+                WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-" + std::u8string { pages[selected] } }));
+            WSC_CHECK(driver.state().settings_view.category == static_cast<settings_category>(selected));
+            const std::shared_ptr<const luil::ui_frame> page { driver.make_frame() };
+            for (std::size_t index = 0; index < pages.size(); ++index)
+            {
+                const luil::ui_element* const element { page->tree->find({ kind_layout, u8"settings-" + std::u8string { pages[index] } }) };
+                WSC_CHECK((element != nullptr) == (index == selected));
+            }
+            const auto* const area { dynamic_cast<const luil::scroll_area_element*>(page->tree->find({ luil::ui_element_kind::scroll_area, u8"settings-scroll" })) };
+            WSC_CHECK(area != nullptr && area->metrics().scroll_offset == 0.0f);
+            if (driver.state().settings_view.category == settings_category::display && area != nullptr)
+            {
+                WSC_CHECK(page->tree->find({ luil::ui_element_kind::check, u8"settings-hide-protected-switch" }) != nullptr);
+                WSC_CHECK(area->metrics().overflowing());
+                const float maximum { area->metrics().maximum_scroll };
+                driver.handle(luil::app_message { settings_scroll_intent { 10000.0f, true, maximum, settings_category::display } });
+                WSC_CHECK(driver.state().settings_view.scroll[selected] == maximum);
+                WSC_CHECK(driver.state().settings_view.category == settings_category::display);
+            }
+            if (driver.state().settings_view.category == settings_category::judgment)
+            {
+                WSC_CHECK(page->tree->find({ luil::ui_element_kind::check, u8"settings-medium-switch" }) != nullptr);
+                WSC_CHECK(page->tree->find({ luil::ui_element_kind::check, u8"settings-redownload-switch" }) != nullptr);
+                // 전환 전에 발생한 휠 이벤트가 새 페이지에 영향을 주지 않는다.
+                driver.handle(luil::app_message { settings_scroll_intent { -10000.0f, false, 200.0f, settings_category::display } });
+                WSC_CHECK(driver.state().settings_view.category == settings_category::judgment);
+                WSC_CHECK(driver.state().settings_view.scroll[selected] == 0.0f);
+            }
+        }
 
-        // 손으로 맨 위까지 흘리면 일반이 켜진다.
-        std::array<float, settings_category_count> tops { 0.0f, 150.0f, 300.0f, 420.0f, 520.0f, 600.0f };
-        driver.handle(luil::app_message { settings_scroll_intent { -10000.0f, false, 200.0f, tops } });
-        WSC_CHECK(driver.state().settings_view.scroll == 0.0f);
-        WSC_CHECK(driver.state().settings_view.category == settings_category::general);
-        driver.handle(luil::app_message { settings_scroll_intent { 160.0f, true, 200.0f, tops } });
-        WSC_CHECK(driver.state().settings_view.category == settings_category::display);
+        WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-display" }));
+        const std::shared_ptr<const luil::ui_frame> restored { driver.make_frame() };
+        const auto* const area { dynamic_cast<const luil::scroll_area_element*>(restored->tree->find({ luil::ui_element_kind::scroll_area, u8"settings-scroll" })) };
+        WSC_CHECK(area != nullptr && area->metrics().overflowing() && area->metrics().scroll_offset == area->metrics().maximum_scroll);
         driver.handle(luil::app_message { close_settings_intent {} });
 
-        // 1280×800에서는 모든 절이 한 번에 보인다(design.md 606행).
         set_window(driver, 1280.0f, 800.0f);
         open_settings(driver);
-        WSC_CHECK(driver.state().settings_view.scroll == 0.0f && driver.state().settings_view.category == settings_category::general);
+        WSC_CHECK(driver.state().settings_view.category == settings_category::general);
+        WSC_CHECK(std::ranges::all_of(driver.state().settings_view.scroll, [](const float value) { return value == 0.0f; }));
         const std::shared_ptr<const luil::ui_frame> large { driver.make_frame() };
         const auto* const large_area { large != nullptr && large->tree != nullptr ? dynamic_cast<const luil::scroll_area_element*>(large->tree->find({ luil::ui_element_kind::scroll_area, u8"settings-scroll" })) : nullptr };
         WSC_CHECK(large_area != nullptr && large_area->metrics().overflowing() == false);
@@ -545,6 +576,7 @@ namespace wsc {
         WSC_CHECK(copied.size() == 1 && copied.front() == to_utf8(options.settings_path));
         WSC_CHECK(has_toast_text(driver.state(), u8"경로를 복사했습니다"));
         // 로그 폴더가 아직 없으면 만들지 않고 알린다.
+        WSC_CHECK(click(driver, { luil::ui_element_kind::list_row, u8"settings-nav-about" }));
         WSC_CHECK(click(driver, { kind_button, u8"settings-open-logs" }));
         WSC_CHECK(has_toast_text(driver.state(), u8"아직 삭제 기록이 없습니다"));
         // 제3자 고지는 아직 꺼진 자리다.
